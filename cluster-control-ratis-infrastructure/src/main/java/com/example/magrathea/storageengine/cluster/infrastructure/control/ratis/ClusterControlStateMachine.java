@@ -396,12 +396,32 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     }
 
     private static boolean isExact(ObjectReferenceGeneration reference, RepairSpecification specification) {
-        return reference.generation() == specification.referenceGeneration()
+        if (reference.generation() != specification.referenceGeneration()
+                || !reference.topologyEpoch().equals(specification.topologyEpoch())
+                || !reference.policyEpoch().equals(specification.policyEpoch())) {
+            return false;
+        }
+        Optional<EcShardRepairIdentity> ecIdentity;
+        try {
+            ecIdentity = EcShardRepairIdentity.parse(specification.artifactId());
+        } catch (IllegalArgumentException malformed) {
+            return false;
+        }
+        if (ecIdentity.isPresent()) {
+            if (!reference.erasureCoded()) return false;
+            EcShardRepairIdentity identity = ecIdentity.orElseThrow();
+            return reference.ecShards().stream().anyMatch(shard ->
+                    shard.stripeIndex() == identity.stripeIndex()
+                            && shard.shardIndex() == identity.shardIndex()
+                            && shard.artifactId().equals(identity.artifactId())
+                            && shard.location().equals(specification.target())
+                            && shard.storedLength() == specification.length()
+                            && shard.sha256().equalsIgnoreCase(specification.sha256()));
+        }
+        return !reference.erasureCoded()
                 && reference.artifactId().equals(specification.artifactId())
                 && reference.length() == specification.length()
                 && reference.sha256().equalsIgnoreCase(specification.sha256())
-                && reference.topologyEpoch().equals(specification.topologyEpoch())
-                && reference.policyEpoch().equals(specification.policyEpoch())
                 && reference.replicas().contains(specification.target());
     }
 

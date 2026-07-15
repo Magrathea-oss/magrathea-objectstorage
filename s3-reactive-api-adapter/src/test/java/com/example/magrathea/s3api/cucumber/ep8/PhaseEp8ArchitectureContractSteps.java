@@ -147,11 +147,11 @@ public class PhaseEp8ArchitectureContractSteps {
                 "This upgrades only the bounded status of `REQ-CLUSTER-014`: it is `@implemented-and-validated` for its internal repository-rooted architecture validation mode.",
                 "The gate validates source and build boundaries, not S3 behavior",
                 "It provides no runtime-side-effect, runtime cluster-behavior, broad-healing, or production-readiness evidence.",
-                "ADR 0031 separately validates `REQ-CLUSTER-027`",
+                "ADR 0031 validates `REQ-CLUSTER-027`",
                 "anti-entropy beyond current named A/B/C obligations",
-                "EP-10 remains partial. Broad `REQ-CLUSTER-017` remains `@partial`; `REQ-CLUSTER-006`, `REQ-CLUSTER-007`, `REQ-CLUSTER-016`, and `REQ-CLUSTER-018` remain `@not-implemented`.",
+                "EP-10 remains partial. Broad `REQ-CLUSTER-017` remains `@partial`; `REQ-CLUSTER-006`, `REQ-CLUSTER-007`, `REQ-CLUSTER-016`, `REQ-CLUSTER-018`, and `REQ-CLUSTER-030` remain `@not-implemented`.",
                 "ADR 0032 validates local output-only EC reconstruction",
-                "Subsequent ADR 0033 completed fixed shard placement/direct transfer under `REQ-CLUSTER-015`, and ADR 0034 completed the bounded ADR 0030 kernel/committed-shard test subset under `REQ-CLUSTER-028`",
+                "ADR 0035 completed bounded one-stripe EC shard healing under `REQ-CLUSTER-029`",
                 "generalized chaos remains final",
                 "No evidence above supports a production-readiness or general distributed-storage claim");
         assertThat(antiEntropyAdr).contains(
@@ -163,16 +163,17 @@ public class PhaseEp8ArchitectureContractSteps {
                 "ADR 0030 deterministic storage-pipeline fault injection or general chaos",
                 "distributed production readiness");
         assertThat(arc42).contains(
-                "EP-10 (S3 Cluster, multi-node): `@partial`. Fixed A/B/C is implementation-informed and validated for `REQ-CLUSTER-001..005`, `008..015`, and `019..028`, with `014` architecture-only, `015` internal fixed EC placement/transfer only, and `028` bounded committed-shard test tooling only.",
-                "The sequence is EC monitoring/self-healing and read integration, shard rebalance, and cleanup; parameterized EC remains later and generalized chaos final.",
+                "EP-10 (S3 Cluster, multi-node): `@partial`. Fixed A/B/C is implementation-informed and validated for `REQ-CLUSTER-001..005`, `008..015`, and `019..029`, with `014` architecture-only, `015` fixed EC placement/transfer, `028` committed-shard test tooling, and `029` bounded one-stripe healing.",
+                "The sequence is clustered S3 EC reads, shard rebalance, and cleanup; parameterized EC remains later and generalized chaos final.",
                 "On 2026-07-14, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps in `REQ-CLUSTER-014`'s sole internal validation mode.",
                 "This validates source and build boundaries only; it is not S3 behavior and proves no runtime side effect.",
                 "Status: *implementation-informed / bounded*. `REQ-CLUSTER-019..026`, including `024`, are `@implemented-and-validated`; `REQ-CLUSTER-014` is separately `@implemented-and-validated` only for its internal repository architecture mode. Broad `REQ-CLUSTER-017` remains `@partial`; fixed internal EC 4+2 `015` is separately validated under ADR 0033, while `006/007/016/018` remain `@not-implemented`. No production-readiness, S3 behavior, runtime-side-effect, or broad healing claim follows from `014`.",
                 "Status: *implementation-informed / bounded*. Both `REQ-CLUSTER-027` scenarios are `@implemented-and-validated`; the focused gate passes 2 scenarios / 36 steps. Broad `REQ-CLUSTER-017` and EP-10 remain partial.",
                 "The cursor is never consensus state",
                 "This strategy makes no PA-6 `AntiEntropyPlanner` execution claim",
-                "Status: *implementation-informed / bounded*. ADR 0034 and `REQ-CLUSTER-028` implement and validate only the schema-2 committed-shard subset at 10 executed examples / 60 steps.",
-                "The owner-selected sequence has completed fixed distributed EC 4+2 placement/transfer and the bounded kernel/committed-shard subset; next are EC monitoring/self-healing and read integration, shard rebalance, and fenced cleanup.",
+                "Status: *implementation-informed / bounded*. ADR 0034 and `REQ-CLUSTER-028` implement and validate only the schema-2 committed-shard test subset at 10 executed examples / 60 steps.",
+                "The owner-selected sequence has completed fixed distributed EC 4+2 placement/transfer, bounded committed-shard fault tooling, and bounded consensus-owned one-stripe healing. Next are clustered S3 EC read integration, shard rebalance, and fenced cleanup.",
+                "`REQ-CLUSTER-029` passes 4 scenarios / 28 steps with real Ratis, filesystem, grpc-java/mTLS, deterministic interruption, and counter evidence.",
                 "Generalized ADR 0030 actions and realistic chaos remain final",
                 "All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; the focused gate passes 5 scenarios / 46 steps and all 15 four-of-six EC 4+2 survivor combinations.",
                 "No production distributed-cluster claim follows from the bounded first slice; see `PLAN.md` for current status per phase.");
@@ -199,7 +200,9 @@ public class PhaseEp8ArchitectureContractSteps {
                 "This is local output-only evidence",
                 "Focused `REQ-CLUSTER-015` fixed distributed EC 4+2 evidence (2026-07-14)",
                 "`ReqCluster015DistributedEcCucumberTest` passed exactly **5 scenarios / 40 steps**.",
-                "Exact status is represented from source tags: local pipeline `REQ-PIPELINE-017`, fixed internal cluster `REQ-CLUSTER-015`, and bounded test-tooling `REQ-CLUSTER-028` are implemented-and-validated only in their declared modes; broad cluster `REQ-CLUSTER-017` and EP-10 remain partial, and `006/007/016/018` remain not implemented.");
+                "Focused `REQ-CLUSTER-029` fixed EC shard-healing evidence (2026-07-15)",
+                "`ReqCluster029EcShardHealingCucumberTest` passes exactly **4 executed scenarios / 28 steps**",
+                "Exact status is represented from source tags: local pipeline `REQ-PIPELINE-017`, fixed internal publication `REQ-CLUSTER-015`, bounded test tooling `REQ-CLUSTER-028`, and bounded fixed EC healing `REQ-CLUSTER-029` are implemented-and-validated only in their declared modes");
     }
 
     @Given("ADR 0027 defines the planned gRPC surface for membership, control coordination, artifact transfer, verification, health evidence, and durable recovery-job execution")

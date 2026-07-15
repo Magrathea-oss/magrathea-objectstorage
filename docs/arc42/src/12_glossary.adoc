@@ -230,7 +230,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Minimum number of selected targets that must durably acknowledge checksum-valid immutable data before reference publication; the implemented fixed whole-object slice uses `W=2` of `N=3`
 
 |Valid-data read quorum
-|Number of checksum/length-valid sources required after committed generation resolution. Fixed failover and ADR 0029 repair validate exact whole-object replicas. ADR 0032 EC 4+2 reconstruction requires exactly four checksum-valid committed survivor snapshots; ADR 0033 publication nevertheless requires all six durable shard acknowledgements. Clustered S3 survivor collection and consensus-owned EC self-healing remain future work
+|Number of checksum/length-valid sources required after committed generation resolution. Fixed failover and ADR 0029 repair validate exact whole-object replicas. ADR 0032 EC 4+2 reconstruction requires exactly four checksum-valid committed survivor snapshots; ADR 0033 publication nevertheless requires all six durable shard acknowledgements. ADR 0035 validates bounded consensus-owned one-stripe survivor collection/healing; clustered S3 EC reads and broader healing remain future work
 
 |Degraded write
 |A write acknowledged below its declared placement/durability threshold. The fixed EP-10 slice rejects publication below `W=2` or without control quorum

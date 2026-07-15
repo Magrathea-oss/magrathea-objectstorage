@@ -112,7 +112,9 @@ Remote CI execution is not claimed until the updated workflow completes.
 
 - `REQ-CLUSTER-028` — implemented and validated for bounded committed-shard test tooling.
 - `REQ-CLUSTER-015` — fixed distributed EC 4+2 placement/transfer/publication prerequisite.
+- `REQ-CLUSTER-029` — bounded consensus-owned shard healing that consumes this test state.
 - `REQ-PIPELINE-017` — local output-only EC 4+2 reconstruction prerequisite.
 - ADR 0030 — deterministic storage-pipeline fault-injection architecture and sequencing.
 - ADR 0032 — bounded local EC reconstruction.
 - ADR 0033 — fixed distributed EC 4+2 placement and transfer.
+- ADR 0035 — consensus-owned fixed EC shard monitoring and healing.

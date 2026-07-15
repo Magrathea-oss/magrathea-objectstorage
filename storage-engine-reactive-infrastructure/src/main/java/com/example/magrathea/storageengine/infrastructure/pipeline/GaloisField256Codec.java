@@ -3,12 +3,12 @@ package com.example.magrathea.storageengine.infrastructure.pipeline;
 import java.util.Arrays;
 
 /** Shared systematic GF(256) codec used by bounded EC encoding and reconstruction. */
-final class GaloisField256Codec {
+public final class GaloisField256Codec {
 
     private GaloisField256Codec() {
     }
 
-    static byte[][] encodeParity(byte[][] dataShards, int parityBlocks) {
+    public static byte[][] encodeParity(byte[][] dataShards, int parityBlocks) {
         validateDataShards(dataShards);
         if (parityBlocks < 1) {
             throw new IllegalArgumentException("parityBlocks must be >= 1: " + parityBlocks);
@@ -21,7 +21,7 @@ final class GaloisField256Codec {
         return parity;
     }
 
-    static void reconstructMissingData(
+    public static void reconstructMissingData(
             byte[][] shards,
             int[] selectedShardIndices,
             int dataBlocks,

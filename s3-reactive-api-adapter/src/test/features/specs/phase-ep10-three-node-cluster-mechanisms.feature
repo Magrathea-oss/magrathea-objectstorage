@@ -470,6 +470,49 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And one blocked filesystem action plus four queued idempotent actions are accepted while the next submission fails as "EXECUTION_SATURATED" without another fire
       But this tooling creates no health scanner, repair job, transfer, replacement publication, rebalance, cleanup, generalized chaos, or production-readiness claim
 
+  Rule: Consensus owns bounded repair of one current committed EC shard
+
+    @REQ-CLUSTER-029 @functional-requirement @non-functional-requirement @erasure-coding @healing @monitoring @integrity @consistency @implemented-and-validated
+    Scenario: A bounded scanner turns one exact unhealthy current shard into one canonical consensus job
+      Given validation mode "fixed A/B/C EC 4+2 shard monitoring with real Ratis, filesystem inspection, deterministic fault tooling, and bounded counters" is selected for requirement "REQ-CLUSTER-029"
+      And current generation 9 for bucket "ep10-ec-healing-archive" and key "evidence/2026/healing/stripe-0.bin" names one schema-3 stripe with A="0,3", B="1,4", and C="2,5"
+      And the active schema-2 fault plan makes committed shard 0 on A unavailable after manifest commit and before its health probe
+      When A's process-local monitor inspects that exact current shard obligation
+      Then it verifies the current Ratis generation before and after the filesystem probe
+      And it ensures exactly one canonical job identified by repair kind, bucket, key, generation 9, stripe 0, shard 0, artifact, and target node A
+      And Ratis rather than scanner memory owns deduplication, attempts, claims, retries, fencing, terminal outcome, and snapshot recovery
+      But exact healthy shards, stale generations, non-authoritative locations, unrelated objects, raw paths, PA-6 plans, and repeated observations create no additional job
+
+    @REQ-CLUSTER-029 @functional-requirement @non-functional-requirement @erasure-coding @healing @reconstruction @streaming @integrity @implemented-and-validated
+    Scenario: A claimed worker reconstructs one target from exactly four authoritative survivors
+      Given one current shard-repair job for generation 9, stripe 0, shard 0, and target A is "READY"
+      When A claims the job with its stable node identity, process session, and monotonic claim generation
+      Then the worker resolves survivor identities only from the current committed EC_4_2 reference
+      And it reads at most four distinct checksum-valid 1048576-byte survivors through local filesystem or bounded grpc-java/mTLS transfer
+      And it rejects duplicate, stale, short, corrupt, wrong-location, or non-committed survivor evidence without trying an inferred or fallback target
+      And fixed EC 4+2 reconstruction runs on a bounded worker and verifies the regenerated shard against its committed length and SHA-256
+      And payload bytes remain outside Ratis while only typed job, claim, retry, and outcome evidence enters consensus
+
+    @REQ-CLUSTER-029 @functional-requirement @non-functional-requirement @erasure-coding @healing @durability @fencing @restart-safety @implemented-and-validated
+    Scenario: Replacement publication is atomic idempotent and fenced across interruption
+      Given a claimed worker has reconstructed the exact current generation-9 shard 0 for A
+      When execution is interrupted before staging, during transfer, after staging, before atomic replacement, after replacement before result commit, or after committed result with its reply withheld
+      Then retry never exposes a partial shard and never treats unverified bytes as a durable replacement
+      And current generation, shard identity, location, claim generation, node identity, and process session are revalidated before replacement and before success
+      And an already exact target completes idempotently without another reconstruction or replacement
+      And stale workers, stale claims, changed references, changed locations, and changed committed checksums cannot publish or report success
+      And restart, snapshot recovery, and leader change preserve one canonical terminal outcome without payload in Ratis
+
+    @REQ-CLUSTER-029 @functional-requirement @non-functional-requirement @erasure-coding @healing @observability @blast-radius @implemented-and-validated
+    Scenario: Bounded EC healing reports explicit blocked and restored outcomes
+      Given one-stripe RECOVERABLE fault plans select at most two committed EC 4+2 shards and EXPECT_BLOCKED plans select exactly three
+      When the monitor and consensus-owned worker process one selected target at a time
+      Then four valid survivors permit an exact atomic replacement and terminal outcome "SUCCEEDED"
+      But fewer than four valid survivors produce visible finite "BLOCKED" state without replacement publication or false success
+      And inspection exposes bounded scan, healthy, unavailable, corrupt, ensure, deduplication, claim, survivor-read, reconstruction, replacement, retry, blocked, obsolete, and success counters
+      And lifecycle teardown restores deterministic fault state independently of the product repair result
+      But this bounded slice excludes clustered S3 EC reads, multi-stripe objects, rebalance, orphan cleanup, dynamic membership, parameterized EC, generalized chaos, scale, and production readiness
+
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
       Given PA-6 can model healing and rebalance plans without executing their data side effects

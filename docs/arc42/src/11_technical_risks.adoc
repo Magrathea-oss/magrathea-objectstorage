@@ -52,10 +52,10 @@ This chapter is the central mutable architecture risk and remediation-status sou
 |EP-6 (`@implemented-and-validated` safety envelope; KA-6 remains pending)
 
 |8
-|**Distributed evidence is bounded and validation-mode specific** — real runtime consensus, whole-object `N=3/W=2` replication, failover/restart, current-generation repair, periodic discovery, and fixed internal EC 4+2 placement/transfer are validated for bounded scopes. `REQ-CLUSTER-014` is architecture-only and `015` does not include clustered S3 EC reads. Broad cluster `017`, multipart/conditional/versioned transfer, dynamic membership, EC self-healing, parameterized EC, rebalance/cleanup, ADR 0030 generalized chaos, upgrades, and broader partitions remain absent or unvalidated.
-|Consumers may overgeneralize one-coordinator-stop, bounded repair, or local decoder evidence into HA, distributed EC, self-healing, or production readiness.
-|Keep EP-10 `@partial`; report local pipeline, fixed EC transfer/publication, runtime S3 cluster, and architecture-only modes separately. Execute the remaining requirement-first sequence—EC monitoring/read/self-healing integration, rebalance, cleanup—before broader claims; parameterized EC remains later and generalized chaos final.
-|EP-10 (`@partial`; local decoder, fixed internal cluster `015`, and bounded test-tooling `028` validated separately; broader distributed readiness not claimed)
+|**Distributed evidence is bounded and validation-mode specific** — real runtime consensus, whole-object `N=3/W=2` replication, failover/restart, current-generation repair, periodic discovery, fixed internal EC 4+2 placement/transfer, and one-stripe EC shard healing are validated for bounded scopes. `REQ-CLUSTER-014` is architecture-only; `015/029` do not include clustered S3 EC reads. Broad cluster `017`, multipart/conditional/versioned transfer, dynamic membership, multi-stripe healing, parameterized EC, rebalance/cleanup, ADR 0030 generalized chaos, upgrades, and broader partitions remain absent or unvalidated.
+|Consumers may overgeneralize one-coordinator-stop, bounded repair, or fixed one-stripe evidence into HA, general self-healing, or production readiness.
+|Keep EP-10 `@partial`; report local pipeline, fixed EC transfer/publication, bounded EC healing, runtime S3 cluster, and architecture-only modes separately. Execute clustered S3 EC reads, rebalance, and cleanup before broader claims; parameterized EC remains later and generalized chaos final.
+|EP-10 (`@partial`; local decoder, fixed internal cluster `015`, bounded test tooling `028`, and bounded healing `029` validated separately; broader distributed readiness not claimed)
 
 |9
 |**Product-shell boundary regression** — ADR 0026 separation and REQ-ADMIN-032 task-group composition are implemented and validated, but future extensions could reintroduce Object Storage routes, endpoint knowledge, or models into the reusable shell.
@@ -130,10 +130,10 @@ This chapter is the central mutable architecture risk and remediation-status sou
 |EP-10 first slice (`implementation-informed`); production PKI (`blocked`, owner/review point: security and operations)
 
 |21
-|**Bounded repair and periodic discovery can be overread as broad healing** — accepted ADRs 0029/0031 restore and periodically inspect only current whole-object targets already named on fixed A/B/C. The discovery cursor is process-local, pages are not one frozen scan, and a failed page intentionally blocks cursor progress. Broad `REQ-CLUSTER-017` remains partial and does not include wider healing/topologies, rebalance, or orphan cleanup.
-|Operators could treat a PA-6 planner result or cursor/counter as durable ownership, infer exactly-once or fleet-scale discovery/cleanup, overlook page starvation/fairness and repeated-scan cost, or mistake bounded repair/discovery for production readiness.
-|Keep consensus as job/lifecycle authority and the cursor process-local; report bounded implemented-and-validated `019..027` separately from partial broad cluster `017`. Local pipeline `017` is output-only, while fixed internal EC placement/transfer `015` is a separate bounded mechanism. Proceed with consensus-owned EC monitoring/self-healing and read integration, then separate shard rebalance and fenced cleanup; keep generalized chaos, parameterized EC, wider topology, dynamic membership, multipart, partitions, scaling, and readiness explicit exclusions.
-|EP-10 repair/discovery (`implementation-informed`, bounded); wider healing/rebalance/cleanup (`partial/absent`; owners: cluster implementation and operations)
+|**Bounded repair and periodic discovery can be overread as broad healing** — ADRs 0029/0031 cover current whole-object targets, while ADR 0035 covers only one fixed schema-3 EC 4+2 stripe with a one-worker/four-queue decoder. Discovery cursors are process-local and pages are not one frozen scan. Broad `REQ-CLUSTER-017` remains partial and excludes wider topology, rebalance, and orphan cleanup.
+|Operators could treat a planner, cursor, counter, or one-stripe success as fleet-scale exactly-once healing/cleanup and overlook fairness, repeated-scan cost, history retention, or resource envelopes.
+|Keep consensus as job/lifecycle authority and cursors process-local; report bounded `019..029` scopes separately from broad cluster `017`. Proceed with clustered S3 EC reads, then separate shard rebalance and fenced cleanup; keep generalized chaos, parameterized EC, wider topology, dynamic membership, multipart, partitions, scaling, and readiness explicit exclusions.
+|EP-10 whole-object and fixed EC repair/discovery (`implementation-informed`, bounded); wider healing/rebalance/cleanup (`partial/absent`; owners: cluster implementation and operations)
 
 |22
 |**Single-pass corrupt GET has a late-failure client contract** — corruption may be detected after response headers or bytes are emitted, so the server cannot safely replace the stream with a remote replica or necessarily send a fresh S3 XML error body.
@@ -166,16 +166,16 @@ This chapter is the central mutable architecture risk and remediation-status sou
 |Reactive-streaming roadmap P0/P1/P3 (`implementation-informed`; owners: security, S3 metadata, storage lifecycle, operations)
 
 |27
-|**General dedup and future parameterized-EC policy ranges remain operationally unsafe even though fixed EC 4+2 is bounded** — dedup permits a 1 GiB copied window, while production EC now rejects every geometry except 4+2. ADRs 0032/0033 prove only fixed local decoding and bounded A/B/C transfer/publication.
-|Future parameterized configurations, encoder/downstream concurrency, queued request bytes, clustered reads, or distributed repair can still cause severe heap/CPU/network pressure; focused 5-scenario/46-step and 5-scenario/40-step evidence is not a fleet capacity result.
-|Preserve the validated decoder bound and scheduler gate. P1/P2 must still freeze formula-based general limits and lower unsafe maxima; P3 validates configured worst cases and saturation. Distributed self-healing adds independent CPU/memory/network concurrency bounds.
-|ADRs 0032/0033 fixed EC 4+2 (`implemented-and-validated` for bounded modes); parameterized/reactive/distributed-repair budgets (`needs-validation`)
+|**General dedup and future parameterized-EC policy ranges remain operationally unsafe even though fixed EC 4+2 is bounded** — dedup permits a 1 GiB copied window, while production EC rejects every geometry except 4+2. ADRs 0032/0033/0035 prove only fixed local decoding, bounded A/B/C transfer/publication, and one-worker/four-queue one-stripe healing.
+|Future parameterized configurations, encoder/downstream concurrency, queued request bytes, clustered reads, multi-stripe repair, or concurrent fleet scans can still cause severe heap/CPU/network pressure; focused semantic evidence is not a fleet capacity result.
+|Preserve the validated decoder and scheduler bounds. P1/P2 must still freeze formula-based general limits and lower unsafe maxima; P3 validates configured worst cases, concurrency, and saturation.
+|ADRs 0032/0033/0035 fixed EC 4+2 (`implemented-and-validated` for bounded modes); parameterized/reactive/production-envelope budgets (`needs-validation`)
 
 |28
 |**Current pipeline-chaos mechanisms are fragmented and not replayable** — existing filesystem, replica, and broad random mechanisms use different contracts; percentage/random timing is unsuitable for regression evidence.
-|EC self-healing cannot prove exact committed-shard loss/corruption without deterministic tooling, while an overbroad early chaos framework could destabilize unfinished normal paths.
-|Preserve ADR 0034's validated no-op-default kernel and exact schema-3 committed-shard unavailable/corruption actions with finite one-stripe blast radius, quarantine/restoration, dual non-production activation, fail-closed plans, redacted outcomes, and bounded execution. Use it solely for self-healing gates. Defer every generalized action/chaos mode until final P4; keep probabilistic mode exploratory or retire it.
-|ADR 0030/0034 (`REQ-CLUSTER-028` implemented-and-validated for early EC test tooling; generalized chaos final)
+|Bounded EC healing needs exact committed-shard loss/corruption evidence, while an overbroad early chaos framework could destabilize unfinished normal paths.
+|Preserve ADR 0034's validated no-op-default kernel and exact schema-3 committed-shard unavailable/corruption actions with finite one-stripe blast radius, quarantine/restoration, dual non-production activation, fail-closed plans, redacted outcomes, and bounded execution. Keep it limited to the validated ADR 0035 gates. Defer every generalized action/chaos mode until final P4; keep probabilistic mode exploratory or retire it.
+|ADR 0030/0034/0035 (`REQ-CLUSTER-028` test tooling and bounded `029` healing implemented-and-validated separately; generalized chaos final)
 
 |29
 |**Application read representation and online-integrity scope remain ambiguous to consumers** — filesystem GET emits bounded 64 KiB arrays from one open/read, but `StorageContext` and `ReactiveStorageOrchestrator` expose `Flux<byte[]>`, and `streamFrom` does not compare payload checksum online.
@@ -195,7 +195,7 @@ This chapter is the central mutable architecture risk and remediation-status sou
 
 [NOTE]
 ====
-Status: *needs-validation with one completed owner-approved early exception*. EP-10 remains active and the source-review sequence does not replace the EP roadmap or revoke scoped evidence. ADR 0034 / `REQ-CLUSTER-028` implements and validates the bounded ADR 0030 kernel plus exact committed-shard actions solely as test tooling for later EC self-healing. Every generalized chaos capability remains final.
+Status: *needs-validation with one completed owner-approved early exception*. EP-10 remains active and the source-review sequence does not replace the EP roadmap or revoke scoped evidence. ADR 0034 / `REQ-CLUSTER-028` implements the bounded ADR 0030 kernel plus exact committed-shard actions solely as test tooling; ADR 0035 / `REQ-CLUSTER-029` now validates the separate bounded product-healing flow. Every generalized chaos capability remains final.
 ====
 
 P0-P3 remain the normal reactive-streaming review path and may be activated as their owning requirements demand. The early EC fault subset is a narrow test-tooling dependency, not permission to bypass normal-path resource/ownership gates or broaden object sizes, concurrency, transform widths, fault actions, or support claims.

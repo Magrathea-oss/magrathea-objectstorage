@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 541
+* Scenarios discovered: 547
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,9 +29,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |250
+|`@implemented-and-validated` |254
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |10
+|`@not-implemented` |12
 |`@partial` |5
 |`@placeholder` |9
 |`unknown/not-tagged` |178
@@ -43,7 +43,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@admin-api-contract-required` |13
-|`@awscli-required` |68
+|`@awscli-required` |70
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
 |`@component-spec-required` |12
@@ -66,8 +66,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@static-architecture-required` |10
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
-|`@webclient-required` |307
-|`unknown/not-tagged` |118
+|`@webclient-required` |309
+|`unknown/not-tagged` |122
 |===
 
 ==== Classification tag counts
@@ -75,8 +75,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |291
-|`@non-functional-requirement` |204
+|`@functional-requirement` |297
+|`@non-functional-requirement` |210
 |`unknown/not-tagged` |205
 |===
 
@@ -2216,6 +2216,98 @@ and degraded writes are disabled.
 | multi-node-aws-cli
 |===
 
+===== REQ-CLUSTER-030
+
+====== Scenario Outline: GET through another node returns the exact current one-stripe EC object after one shard becomes unavailable
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:233`
+|Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
+|Requirement ID(s) |`REQ-CLUSTER-030`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@erasure-coding`, `@read-availability`, `@integrity`, `@streaming`
+|Validation mode tags |`@webclient-required`, `@awscli-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-030`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@read-availability`, `@integrity`, `@streaming`, `@webclient-required`, `@awscli-required`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-030"
+  And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
+  And generated fixture "target/test-fixtures/ep10/ec-read-one-stripe-4m.bin" contains 4194304 bytes defined by byte formula "(absoluteOffset * 31 + 17) & 0xff", SHA-256 "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45", and MD5/ETag "6571ec0aad63dcd09f50e76da3cb20cd"
+  And bucket "ep10-ec-read-archive" contains key "evidence/2026/ec/read-one-stripe.bin" as current generation 11 with one 4 MiB logical stripe and six 1 MiB schema-3 shards produced from that fixture
+  And the committed EC_4_2 reference assigns A="0,3", B="1,4", and C="2,5" with exact shard lengths, SHA-256 values, and transport-neutral node locations
+  But committed shard 0 on A is unavailable before the read begins
+  When the S3 client sends GetObject for that bucket and key to node B
+  Then B resolves only the current consensus generation and collects exactly four distinct committed checksum-valid survivors from their named locations
+  And survivor transfer uses bounded grpc-java/mTLS frames while reconstruction uses the fixed bounded EC worker outside Ratis
+  And the response streams exactly 4194304 logical bytes with SHA-256 "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45" and ETag "6571ec0aad63dcd09f50e76da3cb20cd"
+  And no payload byte, inferred shard ordering, whole-object fallback, alternate internal object API, or uncommitted location enters the read
+  And successful reconstruction does not by itself claim that the unavailable shard was repaired or replaced
+----
+
+.Examples: Clustered EC WebTestClient read validation `@webclient`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-webtestclient
+|===
+
+.Examples: Clustered EC AWS CLI read validation `@awscli`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-aws-cli
+|===
+
+====== Scenario Outline: GET fails without a partial success when fewer than four committed survivors are valid
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:258`
+|Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
+|Requirement ID(s) |`REQ-CLUSTER-030`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@erasure-coding`, `@integrity`, `@failure-handling`
+|Validation mode tags |`@webclient-required`, `@awscli-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-030`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@integrity`, `@failure-handling`, `@webclient-required`, `@awscli-required`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-030"
+  And current generation 12 for bucket "ep10-ec-read-archive" and key "evidence/2026/ec/insufficient-survivors.bin" is a fixed one-stripe EC_4_2 reference
+  And an EXPECT_BLOCKED deterministic plan makes exactly three committed shards unavailable before survivor collection
+  When the S3 client sends GetObject through node C
+  Then fewer than four checksum-valid committed survivors prevent reconstruction
+  And the request fails with an integrity or availability outcome without a successful 200 object body, padded output, mixed generation, whole-object fallback, or reference rewrite
+  And fault evidence contains no payload, key, filesystem path, credential, certificate, or free-form exception
+  And a later read can succeed only after separately validated consensus-owned shard repair restores sufficient current survivors
+----
+
+.Examples: Insufficient-survivor WebTestClient validation `@webclient`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-webtestclient
+|===
+
+.Examples: Insufficient-survivor AWS CLI validation `@awscli`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-aws-cli
+|===
+
 ===== REQ-CLUSTER-006
 
 ====== Scenario: Multipart upload is not implied by the first whole-object cluster slice
@@ -2223,7 +2315,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:233`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:281`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-006`
 |Classification |`@functional-requirement`
@@ -2250,7 +2342,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:240`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:288`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-007`
 |Classification |`@functional-requirement`
@@ -15957,6 +16049,121 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
   But this tooling creates no health scanner, repair job, transfer, replacement publication, rebalance, cleanup, generalized chaos, or production-readiness claim
 ----
 
+===== REQ-CLUSTER-029
+
+====== Scenario: A bounded scanner turns one exact unhealthy current shard into one canonical consensus job
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:476`
+|Rule |Consensus owns bounded repair of one current committed EC shard
+|Requirement ID(s) |`REQ-CLUSTER-029`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@healing`, `@monitoring`, `@integrity`, `@consistency`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-029`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@healing`, `@monitoring`, `@integrity`, `@consistency`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "fixed A/B/C EC 4+2 shard monitoring with real Ratis, filesystem inspection, deterministic fault tooling, and bounded counters" is selected for requirement "REQ-CLUSTER-029"
+  And current generation 9 for bucket "ep10-ec-healing-archive" and key "evidence/2026/healing/stripe-0.bin" names one schema-3 stripe with A="0,3", B="1,4", and C="2,5"
+  And the active schema-2 fault plan makes committed shard 0 on A unavailable after manifest commit and before its health probe
+  When A's process-local monitor inspects that exact current shard obligation
+  Then it verifies the current Ratis generation before and after the filesystem probe
+  And it ensures exactly one canonical job identified by repair kind, bucket, key, generation 9, stripe 0, shard 0, artifact, and target node A
+  And Ratis rather than scanner memory owns deduplication, attempts, claims, retries, fencing, terminal outcome, and snapshot recovery
+  But exact healthy shards, stale generations, non-authoritative locations, unrelated objects, raw paths, PA-6 plans, and repeated observations create no additional job
+----
+
+====== Scenario: A claimed worker reconstructs one target from exactly four authoritative survivors
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:487`
+|Rule |Consensus owns bounded repair of one current committed EC shard
+|Requirement ID(s) |`REQ-CLUSTER-029`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@healing`, `@reconstruction`, `@streaming`, `@integrity`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-029`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@healing`, `@reconstruction`, `@streaming`, `@integrity`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one current shard-repair job for generation 9, stripe 0, shard 0, and target A is "READY"
+  When A claims the job with its stable node identity, process session, and monotonic claim generation
+  Then the worker resolves survivor identities only from the current committed EC_4_2 reference
+  And it reads at most four distinct checksum-valid 1048576-byte survivors through local filesystem or bounded grpc-java/mTLS transfer
+  And it rejects duplicate, stale, short, corrupt, wrong-location, or non-committed survivor evidence without trying an inferred or fallback target
+  And fixed EC 4+2 reconstruction runs on a bounded worker and verifies the regenerated shard against its committed length and SHA-256
+  And payload bytes remain outside Ratis while only typed job, claim, retry, and outcome evidence enters consensus
+----
+
+====== Scenario: Replacement publication is atomic idempotent and fenced across interruption
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:497`
+|Rule |Consensus owns bounded repair of one current committed EC shard
+|Requirement ID(s) |`REQ-CLUSTER-029`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@healing`, `@durability`, `@fencing`, `@restart-safety`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-029`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@healing`, `@durability`, `@fencing`, `@restart-safety`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a claimed worker has reconstructed the exact current generation-9 shard 0 for A
+  When execution is interrupted before staging, during transfer, after staging, before atomic replacement, after replacement before result commit, or after committed result with its reply withheld
+  Then retry never exposes a partial shard and never treats unverified bytes as a durable replacement
+  And current generation, shard identity, location, claim generation, node identity, and process session are revalidated before replacement and before success
+  And an already exact target completes idempotently without another reconstruction or replacement
+  And stale workers, stale claims, changed references, changed locations, and changed committed checksums cannot publish or report success
+  And restart, snapshot recovery, and leader change preserve one canonical terminal outcome without payload in Ratis
+----
+
+====== Scenario: Bounded EC healing reports explicit blocked and restored outcomes
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:507`
+|Rule |Consensus owns bounded repair of one current committed EC shard
+|Requirement ID(s) |`REQ-CLUSTER-029`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@healing`, `@observability`, `@blast-radius`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-029`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@healing`, `@observability`, `@blast-radius`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one-stripe RECOVERABLE fault plans select at most two committed EC 4+2 shards and EXPECT_BLOCKED plans select exactly three
+  When the monitor and consensus-owned worker process one selected target at a time
+  Then four valid survivors permit an exact atomic replacement and terminal outcome "SUCCEEDED"
+  But fewer than four valid survivors produce visible finite "BLOCKED" state without replacement publication or false success
+  And inspection exposes bounded scan, healthy, unavailable, corrupt, ensure, deduplication, claim, survivor-read, reconstruction, replacement, retry, blocked, obsolete, and success counters
+  And lifecycle teardown restores deterministic fault state independently of the product repair result
+  But this bounded slice excludes clustered S3 EC reads, multi-stripe objects, rebalance, orphan cleanup, dynamic membership, parameterized EC, generalized chaos, scale, and production readiness
+----
+
 ===== REQ-CLUSTER-017
 
 ====== Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
@@ -15964,8 +16171,8 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:474`
-|Rule |Deterministic committed EC shard faults remain bounded test tooling
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:517`
+|Rule |Consensus owns bounded repair of one current committed EC shard
 |Requirement ID(s) |`REQ-CLUSTER-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@healing`, `@rebalance`, `@orphan-cleanup`, `@later-slice`
@@ -15993,8 +16200,8 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:483`
-|Rule |Deterministic committed EC shard faults remain bounded test tooling
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:526`
+|Rule |Consensus owns bounded repair of one current committed EC shard
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@fault-injection`, `@later-slice`

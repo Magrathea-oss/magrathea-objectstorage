@@ -154,9 +154,9 @@ This upgrades only the bounded status of `REQ-CLUSTER-014`: it is `@implemented-
 
 ### Explicitly unaccepted EP-10 scope
 
-EP-10 remains partial. Broad `REQ-CLUSTER-017` remains `@partial`; `REQ-CLUSTER-006`, `REQ-CLUSTER-007`, `REQ-CLUSTER-016`, and `REQ-CLUSTER-018` remain `@not-implemented`. The bounded architecture status of `REQ-CLUSTER-014` does not broaden this baseline. ADR 0031 separately validates `REQ-CLUSTER-027`; ADR 0032 validates local output-only EC reconstruction; subsequent ADR 0033 validates fixed internal A/B/C EC 4+2 placement/transfer under `REQ-CLUSTER-015`. Accordingly, multipart, conditional and versioned cluster writes, chunked-object transfer, clustered S3 EC reads, EC self-healing, parameterized EC, dynamic membership and certificate lifecycle, rolling upgrades, anti-entropy beyond current named A/B/C obligations, rebalance, automated orphan cleanup, and the broader partition/fault-injection suite remain absent or unvalidated.
+EP-10 remains partial. Broad `REQ-CLUSTER-017` remains `@partial`; `REQ-CLUSTER-006`, `REQ-CLUSTER-007`, `REQ-CLUSTER-016`, `REQ-CLUSTER-018`, and `REQ-CLUSTER-030` remain `@not-implemented`. The bounded architecture status of `REQ-CLUSTER-014` does not broaden this baseline. ADR 0031 validates `REQ-CLUSTER-027`; ADR 0032 validates local output-only EC reconstruction; ADR 0033 validates fixed internal A/B/C EC 4+2 placement/transfer under `REQ-CLUSTER-015`; ADR 0035 validates bounded one-stripe EC shard healing under `REQ-CLUSTER-029`. Accordingly, multipart, conditional and versioned cluster writes, chunked-object transfer, clustered S3 EC reads, multi-stripe healing, parameterized EC, dynamic membership and certificate lifecycle, rolling upgrades, anti-entropy beyond current named A/B/C obligations, rebalance, automated orphan cleanup, and the broader partition/generalized-fault suite remain absent or unvalidated.
 
-Subsequent ADR 0033 completed fixed shard placement/direct transfer under `REQ-CLUSTER-015`, and ADR 0034 completed the bounded ADR 0030 kernel/committed-shard test subset under `REQ-CLUSTER-028`; the next priority is EC monitoring/self-healing and read integration, followed by shard rebalance and fenced cleanup; generalized chaos remains final. Existing whole-object `N=3/W=2` replication remains valid for deployments below the arranged EC minimum and is not removed by that priority. Inter-cluster/NAS-backed replication remains later and NAS-dependent. `REQ-CLUSTER-028` alone supplies the bounded committed-shard fault-tooling evidence; `REQ-CLUSTER-014`, `REQ-CLUSTER-027`, and local `REQ-PIPELINE-017` do not. No evidence above supports a production-readiness or general distributed-storage claim.
+Subsequent ADR 0033 completed fixed shard placement/direct transfer under `REQ-CLUSTER-015`, ADR 0034 completed the bounded ADR 0030 kernel/committed-shard test subset under `REQ-CLUSTER-028`, and ADR 0035 completed bounded one-stripe EC shard healing under `REQ-CLUSTER-029`; the next priority is clustered S3 EC read integration, followed by shard rebalance and fenced cleanup; generalized chaos remains final. Existing whole-object `N=3/W=2` replication remains valid for deployments below the arranged EC minimum and is not removed by that priority. Inter-cluster/NAS-backed replication remains later and NAS-dependent. `REQ-CLUSTER-028` alone supplies the bounded committed-shard fault-tooling evidence; `REQ-CLUSTER-014`, `REQ-CLUSTER-027`, and local `REQ-PIPELINE-017` do not. No evidence above supports a production-readiness or general distributed-storage claim.
 
 ## Related Requirements
 
@@ -165,8 +165,9 @@ Subsequent ADR 0033 completed fixed shard placement/direct transfer under `REQ-C
 - `REQ-CLUSTER-014` — implemented and validated only for the repository-rooted internal architecture contract; not S3 or runtime cluster behavior.
 - `REQ-CLUSTER-017` — partial: bounded periodic current-generation fixed A/B/C anti-entropy is implemented under `REQ-CLUSTER-027`, while wider healing/topologies, rebalance, and cleanup remain absent.
 - `REQ-CLUSTER-027` — implemented and validated under ADR 0031 as a separate bounded current-reference discovery refinement; it does not rewrite this baseline.
-- `REQ-CLUSTER-006..007`, `REQ-CLUSTER-016`, and `REQ-CLUSTER-018` — not implemented.
+- `REQ-CLUSTER-006..007`, `REQ-CLUSTER-016`, `REQ-CLUSTER-018`, and `REQ-CLUSTER-030` — not implemented.
 - `REQ-CLUSTER-015` — subsequently implemented and validated for fixed internal EC 4+2 by ADR 0033.
+- `REQ-CLUSTER-029` — subsequently implemented and validated for bounded one-stripe EC shard healing by ADR 0035.
 - PA-6 distributed placement and quorum policy requirements.
 
 ## Related ADRs
@@ -175,6 +176,6 @@ Subsequent ADR 0033 completed fixed shard placement/direct transfer under `REQ-C
 - ADR 0025 — Conditional chunking and storage artifact taxonomy.
 - ADR 0027 — Authoritative cluster control plane and direct quorum data path.
 - ADR 0029 — Consensus-owned durable repair for the current whole-object generation.
-- ADR 0030 — Deterministic storage-pipeline fault injection; ADR 0034 implements its early bounded committed-shard test subset before EC self-healing, while generalized chaos remains final.
+- ADR 0030 — Deterministic storage-pipeline fault injection; ADR 0034 implements its bounded committed-shard test subset and ADR 0035 later implements bounded EC shard healing, while generalized chaos remains final.
 - ADR 0031 — Bounded periodic current-reference anti-entropy.
 - ADR 0032 — Bounded local erasure-coded reconstruction.

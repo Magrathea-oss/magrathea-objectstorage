@@ -3,12 +3,13 @@ package com.example.magrathea.storageengine.cluster.application;
 import java.util.Locale;
 import java.util.Objects;
 
-/** Immutable committed facts for one promised whole-object target. */
+/** Immutable committed facts for one whole-object or versioned EC-shard repair target. */
 public record RepairSpecification(
         RepairJobId jobId,
         String bucket,
         String objectKey,
         long referenceGeneration,
+        /** Whole-object artifact ID or canonical {@link EcShardRepairIdentity#encodedTarget()}. */
         String artifactId,
         NodeIdentity target,
         long length,

@@ -118,7 +118,7 @@ The current static distribution is generated and handed to `bootstrap-applicatio
 ==== storage-engine-reactive-application and storage-engine-reactive-infrastructure
 
 **Blackbox Description:**
-`storage-engine-reactive-application` owns reactive orchestration ports such as the chunker, storage policy catalog, `ReactiveStorageOrchestrator`, and the transport-neutral `BoundedEcReconstructionPort`. `storage-engine-reactive-infrastructure` provides YAML-backed catalogs, filesystem persistence, physical EC encoding, and the stateless local reconstruction adapter. Local runtime read/write, physical EC shards, schema-3 reconstruction facts, and output-only decoding are validated. Fixed A/B/C EC 4+2 placement/transfer is separately implemented in the cluster application/data/control modules; clustered S3 EC reads remain pending.
+`storage-engine-reactive-application` owns reactive orchestration ports such as the chunker, storage policy catalog, `ReactiveStorageOrchestrator`, and the transport-neutral `BoundedEcReconstructionPort`. `storage-engine-reactive-infrastructure` provides YAML-backed catalogs, filesystem persistence, physical EC encoding, local reconstruction, and the fixed cluster-shard reconstruction adapter. Local runtime read/write, physical EC shards, schema-3 reconstruction facts, output-only decoding, and bounded fixed-shard healing are validated. Fixed A/B/C EC 4+2 placement/transfer and consensus lifecycle ownership are implemented in the cluster application/data/control modules; clustered S3 EC reads remain pending.
 
 `MINIO_STANDARD` maps to S3 storage class `STANDARD`, disables deduplication, enables erasure coding as `4 data / 2 parity`, uses replication factor `1`, disables compression, and leaves encryption disabled by default.
 
@@ -179,7 +179,7 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-015` passes 5 scenario
 |Persist object facts and six schema-3 shard locations without payload bytes; retain snapshot-v2 backward compatibility and restart recovery.
 |===
 
-These components do not implement clustered S3 EC reads, repair/self-healing, rebalance, cleanup, dynamic membership, or parameterized EC.
+These publication components do not themselves implement clustered S3 EC reads or repair. ADR 0035 adds bounded one-stripe shard healing; rebalance, cleanup, dynamic membership, and parameterized EC remain absent.
 
 ==== Bounded committed EC shard fault-test components (accepted ADR 0034)
 
@@ -189,6 +189,35 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-028` passes 10 execute
 ====
 
 `storage-engine-fault-injection-application` contains only transport-neutral typed schema-2 plans, exact committed-shard targets, deterministic decisions/outcomes, canonical hashes, finite budgets, activation guards, and redacted evidence. `StorageFaultInjectionPort.disabled()` is inert and allocates no plan, scheduler, evidence, or side effect. `CommittedEcShardFaultAdapter` remains in gRPC/filesystem infrastructure; it resolves the exact authoritative schema-3 generation/shard before durable quarantine or one-byte XOR corruption and performs checksum-verified idempotent restoration. One worker and a four-entry queue fail explicitly on saturation. Raw paths, symlinks, metadata, stale targets, unrelated objects, false acknowledgements, arbitrary actions, and production activation are prohibited.
+
+==== Consensus-owned fixed EC shard-healing components (accepted ADR 0035)
+
+[NOTE]
+====
+Status: *implementation-informed / bounded*. `REQ-CLUSTER-029` passes 4 scenarios / 28 steps with real Ratis, filesystem stores, grpc-java/mTLS reads, deterministic interruption, and bounded counters.
+====
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|`EcShardRepairIdentity`
+|Versioned typed repair kind plus stripe, shard, immutable artifact, namespace generation, and target-node identity through the canonical repair specification/job hash.
+
+|`ClusterEcShardMonitor` and `ClusterEcShardHealingScheduler`
+|Verify the exact current reference around local probes, avoid healthy/stale/non-local work, ensure one canonical Ratis job, page current references, suppress overlap, and dispatch serially from one scheduled worker.
+
+|`ClusterEcShardRepairWorker`
+|Claim with stable node/session and monotonic generation, select exactly four committed checksum-valid survivors, read locally or through grpc-java/mTLS, reconstruct outside Ratis, and drive retry/blocked/obsolete/succeeded consensus outcomes.
+
+|`FixedEc42ClusterShardReconstructionAdapter`
+|Run one fixed 4+2 GF(256) reconstruction on a one-worker/four-queue scheduler and return only the regenerated verified target bytes.
+
+|Token-fenced repair staging
+|Write 64 KiB frames, verify full committed length/SHA-256, revalidate current reference and claim fences, atomically publish, and recover idempotently at six interruption boundaries.
+|===
+
+The implementation is one schema-3 stripe only. It does not add clustered S3 EC reads, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production readiness.
 
 === Implemented Fixed Three-Node First Slice (ADRs 0027 and 0028)
 
@@ -210,13 +239,13 @@ The **Cluster Node Runtime** is one logical C2 container instantiated as fixed n
 |Transport-neutral bounded fault plans, targets, decisions, outcomes, evidence, and activation guards. It has no filesystem, Reactor, Spring, Ratis, protobuf, grpc-java, or infrastructure dependency.
 
 |`storage-engine-cluster-application`
-|Transport-neutral cluster use cases and ports for consensus-authoritative bucket/object-reference generations, bounded current-reference pages, local artifacts, fixed `N=3/W=2` whole-object write coordination, committed-reference reads, bounded repair, and process-local periodic discovery. It has no Ratis, protobuf, generated-stub, or gRPC dependencies.
+|Transport-neutral cluster use cases and ports for consensus-authoritative bucket/object-reference generations, bounded current-reference pages, local artifacts, fixed `N=3/W=2` whole-object writes, fixed EC 4+2 publication, committed-reference reads, consensus-owned whole-object and EC-shard repair, and process-local periodic discovery. It has no Ratis, protobuf, generated-stub, or gRPC dependencies.
 
 |`cluster-protocol`
 |Versioned application-owned protobuf contracts and generated messages/stubs for internal cluster communication. It contains no S3 API or policy decisions.
 
 |`cluster-control-ratis-infrastructure`
-|Apache Ratis 3.2.2 with `ratis-grpc`, the deterministic control state machine, canonical bounded read-only current-reference paging, fixed A/B/C bootstrap, persisted version-2 log/snapshot repair state and version-1 migration, control-plane mTLS, and infrastructure mapping. The discovery cursor is never persisted; dynamic membership remains future scope.
+|Apache Ratis 3.2.2 with `ratis-grpc`, the deterministic control state machine, canonical bounded read-only current-reference paging, exact whole-object/typed EC-shard repair validation, fixed A/B/C bootstrap, persisted version-2 log/snapshot repair state and version-1 migration, control-plane mTLS, and infrastructure mapping. Discovery cursors and payload bytes are never persisted; dynamic membership remains future scope.
 
 |`cluster-data-grpc-infrastructure`
 |Independent grpc-java 1.82.2 `grpc-netty-shaded` replica servers/clients using protobuf 3.25.8, checksum/length validation, durable acknowledgements, deadlines/cancellation, replica mTLS, and a bounded manual 64 KiB flow-control bridge.
@@ -275,7 +304,7 @@ The cursor is absent from consensus/log/snapshot state, page sequences are not c
 .Deferred cluster capabilities — deliberately outside bounded repair and discovery
 image::../../c4/images/FutureClusterCapabilities.png[Deferred Cluster Capabilities, width=600]
 
-`REQ-CLUSTER-024` is implemented and validated for its bounded seven-point real-filesystem/gRPC interruption catalogue, including independent target-process restart, exact filesystem effects, snapshot/log recovery, fencing, and live leadership transfer. `REQ-CLUSTER-027` separately validates bounded periodic current-reference discovery and existing repair execution on fixed A/B/C. Neither broadens the repair target beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, automated orphan cleanup, rebalance, and wider healing/topology coverage are absent. Local output-only EC decoding exists under ADR 0032, but clustered multipart, conditional/versioned and chunked writes, clustered S3 EC reads, EC self-healing, parameterized EC, consensus-controlled dynamic membership/certificate lifecycle, rolling upgrades, ADR 0030 generalized chaos, and broader partitions remain unimplemented or unvalidated. ADR 0034 adds only bounded committed-shard test tooling.
+`REQ-CLUSTER-024` is implemented and validated for bounded whole-object interruption/recovery, and `REQ-CLUSTER-027` for periodic current-reference discovery. `REQ-CLUSTER-029` separately validates one fixed schema-3 EC 4+2 stripe through exact monitoring, consensus lifecycle ownership, four-survivor reconstruction, and atomic replacement. None broadens repair beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, automated orphan cleanup, rebalance, and wider healing/topology coverage are absent. Clustered multipart, conditional/versioned and chunked writes, clustered S3 EC reads, multi-stripe healing, parameterized EC, dynamic membership/certificate lifecycle, rolling upgrades, generalized chaos, and broader partitions remain unimplemented or unvalidated.
 
 The ordered next building blocks are consensus-owned EC monitoring/self-healing with clustered reads, shard rebalance, and fenced cleanup; generalized chaos is last. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
 

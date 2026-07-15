@@ -14,6 +14,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import org.springframework.context.SmartLifecycle;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
 import com.example.magrathea.cluster.data.grpc.GrpcReplicaClient;
 import com.example.magrathea.cluster.data.grpc.GrpcReplicaServer;
@@ -22,6 +24,10 @@ import com.example.magrathea.cluster.data.grpc.ReplicaTransferFaultPlan;
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferMetrics;
 import com.example.magrathea.storageengine.cluster.application.ClusterAntiEntropyScheduler;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
+import com.example.magrathea.storageengine.cluster.application.ClusterEcShardHealingMetrics;
+import com.example.magrathea.storageengine.cluster.application.ClusterEcShardHealingScheduler;
+import com.example.magrathea.storageengine.cluster.application.ClusterEcShardMonitor;
+import com.example.magrathea.storageengine.cluster.application.ClusterEcShardRepairWorker;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcWriteCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ClusterMember;
 import com.example.magrathea.storageengine.cluster.application.ClusterRepairCoordinator;
@@ -43,6 +49,7 @@ import com.example.magrathea.storageengine.cluster.application.TransferRequest;
 import com.example.magrathea.storageengine.cluster.application.TransferResult;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.SingleNodeRatisVoter;
+import com.example.magrathea.storageengine.infrastructure.pipeline.FixedEc42ClusterShardReconstructionAdapter;
 
 /** Spring lifecycle composition for one production JVM, one voter, and one data server. */
 public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
@@ -65,6 +72,9 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     private final ClusterRepairScheduler repairScheduler;
     private final ClusterRepairCoordinator repairCoordinator;
     private final ClusterAntiEntropyScheduler antiEntropyScheduler;
+    private final ClusterEcShardHealingMetrics ecShardHealingMetrics;
+    private final ClusterEcShardHealingScheduler ecShardHealingScheduler;
+    private final Scheduler ecReconstructionScheduler;
     private volatile GrpcReplicaServer dataServer;
     private volatile boolean running;
 
@@ -172,6 +182,18 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
         this.antiEntropyScheduler = new ClusterAntiEntropyScheduler(localIdentity, controlPlane,
                 artifacts, repairCoordinator, repairScheduler, antiEntropyInterval,
                 antiEntropyPageSize, () -> repairScheduler.status().scanFailures());
+        this.ecShardHealingMetrics = new ClusterEcShardHealingMetrics();
+        this.ecReconstructionScheduler = Schedulers.newBoundedElastic(
+                1, 4, "cluster-ec-reconstruction");
+        ClusterEcShardMonitor ecShardMonitor = new ClusterEcShardMonitor(
+                localIdentity, controlPlane, artifacts, ecShardHealingMetrics, Clock.systemUTC());
+        ClusterEcShardRepairWorker ecShardWorker = new ClusterEcShardRepairWorker(
+                localIdentity, processSession, controlPlane, artifacts, reads,
+                new FixedEc42ClusterShardReconstructionAdapter(ecReconstructionScheduler),
+                readDeadline, repairExecutionGate, ecShardHealingMetrics, Clock.systemUTC());
+        this.ecShardHealingScheduler = new ClusterEcShardHealingScheduler(
+                localIdentity, controlPlane, ecShardMonitor, ecShardWorker,
+                antiEntropyInterval, antiEntropyPageSize);
     }
 
     public NodeIdentity localIdentity() { return localIdentity; }
@@ -185,6 +207,12 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     public ClusterRepairScheduler.Status repairSchedulerStatus() { return repairScheduler.status(); }
     public ClusterAntiEntropyScheduler.Status antiEntropyStatus() {
         return antiEntropyScheduler.status();
+    }
+    public ClusterEcShardHealingMetrics.Status ecShardHealingStatus() {
+        return ecShardHealingMetrics.status();
+    }
+    public ClusterEcShardHealingScheduler.Status ecShardHealingSchedulerStatus() {
+        return ecShardHealingScheduler.status();
     }
     public String processSession() { return processSession; }
     public long publishedOpenCount(String artifactId) { return artifacts.publishedOpenCount(artifactId); }
@@ -200,10 +228,13 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                     properties.getDeadlines().getSlowReplicaAcceptance(), transferFaultPlan).start();
             repairScheduler.start();
             antiEntropyScheduler.start();
+            ecShardHealingScheduler.start();
             running = true;
         } catch (IOException | RuntimeException failure) {
+            ecShardHealingScheduler.close();
             antiEntropyScheduler.close();
             repairScheduler.close();
+            ecReconstructionScheduler.dispose();
             if (dataServer != null) dataServer.close();
             dataServer = null;
             voter.close();
@@ -234,8 +265,10 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     public synchronized void stop() {
         if (!running && dataServer == null) return;
         running = false;
+        ecShardHealingScheduler.close();
         antiEntropyScheduler.close();
         repairScheduler.close();
+        ecReconstructionScheduler.dispose();
         if (dataServer != null) dataServer.close();
         dataServer = null;
         clients.values().forEach(GrpcReplicaClient::close);

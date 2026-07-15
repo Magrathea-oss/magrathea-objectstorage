@@ -227,6 +227,54 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
         | validation_mode     |
         | multi-node-aws-cli  |
 
+  Rule: Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
+
+    @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @read-availability @integrity @streaming @webclient-required @awscli-required @not-implemented
+    Scenario Outline: GET through another node returns the exact current one-stripe EC object after one shard becomes unavailable
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-030"
+      And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
+      And generated fixture "target/test-fixtures/ep10/ec-read-one-stripe-4m.bin" contains 4194304 bytes defined by byte formula "(absoluteOffset * 31 + 17) & 0xff", SHA-256 "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45", and MD5/ETag "6571ec0aad63dcd09f50e76da3cb20cd"
+      And bucket "ep10-ec-read-archive" contains key "evidence/2026/ec/read-one-stripe.bin" as current generation 11 with one 4 MiB logical stripe and six 1 MiB schema-3 shards produced from that fixture
+      And the committed EC_4_2 reference assigns A="0,3", B="1,4", and C="2,5" with exact shard lengths, SHA-256 values, and transport-neutral node locations
+      But committed shard 0 on A is unavailable before the read begins
+      When the S3 client sends GetObject for that bucket and key to node B
+      Then B resolves only the current consensus generation and collects exactly four distinct committed checksum-valid survivors from their named locations
+      And survivor transfer uses bounded grpc-java/mTLS frames while reconstruction uses the fixed bounded EC worker outside Ratis
+      And the response streams exactly 4194304 logical bytes with SHA-256 "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45" and ETag "6571ec0aad63dcd09f50e76da3cb20cd"
+      And no payload byte, inferred shard ordering, whole-object fallback, alternate internal object API, or uncommitted location enters the read
+      And successful reconstruction does not by itself claim that the unavailable shard was repaired or replaced
+
+      @webclient
+      Examples: Clustered EC WebTestClient read validation
+        | validation_mode          |
+        | multi-node-webtestclient |
+
+      @awscli
+      Examples: Clustered EC AWS CLI read validation
+        | validation_mode     |
+        | multi-node-aws-cli  |
+
+    @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @integrity @failure-handling @webclient-required @awscli-required @not-implemented
+    Scenario Outline: GET fails without a partial success when fewer than four committed survivors are valid
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-030"
+      And current generation 12 for bucket "ep10-ec-read-archive" and key "evidence/2026/ec/insufficient-survivors.bin" is a fixed one-stripe EC_4_2 reference
+      And an EXPECT_BLOCKED deterministic plan makes exactly three committed shards unavailable before survivor collection
+      When the S3 client sends GetObject through node C
+      Then fewer than four checksum-valid committed survivors prevent reconstruction
+      And the request fails with an integrity or availability outcome without a successful 200 object body, padded output, mixed generation, whole-object fallback, or reference rewrite
+      And fault evidence contains no payload, key, filesystem path, credential, certificate, or free-form exception
+      And a later read can succeed only after separately validated consensus-owned shard repair restores sufficient current survivors
+
+      @webclient
+      Examples: Insufficient-survivor WebTestClient validation
+        | validation_mode          |
+        | multi-node-webtestclient |
+
+      @awscli
+      Examples: Insufficient-survivor AWS CLI validation
+        | validation_mode     |
+        | multi-node-aws-cli  |
+
   Rule: Broader S3 transfer semantics remain explicit backlog
 
     @REQ-CLUSTER-006 @functional-requirement @multipart @later-slice @not-implemented
