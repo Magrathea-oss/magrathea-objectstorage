@@ -1,0 +1,157 @@
+package com.example.magrathea.storageengine.cluster.application;
+
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Objects;
+
+/** Target-local executor that deletes only after permanent consensus retirement. */
+public final class ClusterEcCleanupWorker {
+    private final NodeIdentity localNode;
+    private final String processSession;
+    private final ClusterControlPlanePort controlPlane;
+    private final LocalArtifactPort artifacts;
+    private final EcCleanupExecutionGate executionGate;
+    private final EcCleanupMetrics metrics;
+    private final Clock clock;
+    private final Duration claimDuration;
+
+    public ClusterEcCleanupWorker(
+            NodeIdentity localNode,
+            String processSession,
+            ClusterControlPlanePort controlPlane,
+            LocalArtifactPort artifacts,
+            EcCleanupExecutionGate executionGate,
+            EcCleanupMetrics metrics,
+            Clock clock,
+            Duration claimDuration) {
+        this.localNode = Objects.requireNonNull(localNode, "localNode");
+        if (processSession == null || processSession.isBlank()) {
+            throw new IllegalArgumentException("process session is required");
+        }
+        this.processSession = processSession;
+        this.controlPlane = Objects.requireNonNull(controlPlane, "controlPlane");
+        this.artifacts = Objects.requireNonNull(artifacts, "artifacts");
+        this.executionGate = Objects.requireNonNull(executionGate, "executionGate");
+        this.metrics = Objects.requireNonNull(metrics, "metrics");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        if (claimDuration == null || claimDuration.isZero() || claimDuration.isNegative()) {
+            throw new IllegalArgumentException("claim duration must be positive");
+        }
+        this.claimDuration = claimDuration;
+    }
+
+    public Mono<EcCleanupJob> retire(EcArtifactRetirement retirement) {
+        Instant now = clock.instant();
+        return controlPlane.retireEcArtifact(new EcCleanupCommands.Retire(
+                        command("retire", retirement.retirementId(), 0), retirement, now))
+                .doOnNext(ignored -> metrics.retirement())
+                .doOnError(ignored -> metrics.failure());
+    }
+
+    public Mono<EcCleanupJob> execute(EcCleanupJob observed) {
+        Objects.requireNonNull(observed, "observed");
+        if (!observed.target().equals(localNode)) {
+            return Mono.error(new IllegalArgumentException(
+                    "cleanup target differs from local node"));
+        }
+        return switch (observed.state()) {
+            case READY, CLAIMED -> claimAndAuthorize(observed).flatMap(job ->
+                    job.state() == EcCleanupState.BLOCKED
+                            ? Mono.just(job) : deleteAuthorized(job));
+            case DELETION_AUTHORIZED -> deleteAuthorized(observed);
+            case SUCCEEDED, BLOCKED -> Mono.just(observed);
+        };
+    }
+
+    private Mono<EcCleanupJob> claimAndAuthorize(EcCleanupJob observed) {
+        Instant now = clock.instant();
+        EcCleanupCommands.Claim claim = new EcCleanupCommands.Claim(
+                command("claim", observed.jobId(), observed.claimGeneration() + 1),
+                observed.jobId(), localNode, processSession, now,
+                now.plus(claimDuration));
+        return controlPlane.claimEcCleanup(claim)
+                .doOnNext(ignored -> metrics.claim())
+                .flatMap(claimed -> Mono.fromCallable(() -> probe(claimed))
+                        .subscribeOn(Schedulers.boundedElastic())
+                        .flatMap(probe -> probe.status()
+                                == LocalArtifactPort.ArtifactProbe.Status.INVALID
+                                ? blockClaimedConflict(claimed)
+                                : authorize(claimed)));
+    }
+
+    private Mono<EcCleanupJob> authorize(EcCleanupJob claimed) {
+        String token = EcCleanupCommands.canonicalDeletionToken(
+                claimed.jobId(), claimed.claimGeneration());
+        EcCleanupCommands.AuthorizeDeletion authorize =
+                new EcCleanupCommands.AuthorizeDeletion(
+                        command("authorize", claimed.jobId(), claimed.claimGeneration()),
+                        claimed.jobId(), claimed.claimGeneration(), localNode,
+                        processSession, clock.instant(), token);
+        return controlPlane.authorizeEcCleanup(authorize)
+                .doOnNext(ignored -> metrics.authorization());
+    }
+
+    private LocalArtifactPort.ArtifactProbe probe(EcCleanupJob job) throws IOException {
+        EcShardReference retired = job.retirement().retiredShard();
+        return artifacts.probePublished(retired.artifactId(), retired.storedLength(),
+                retired.sha256());
+    }
+
+    private Mono<EcCleanupJob> blockClaimedConflict(EcCleanupJob claimed) {
+        metrics.blocked();
+        return controlPlane.blockEcCleanup(new EcCleanupCommands.Block(
+                command("block", claimed.jobId(), claimed.claimGeneration()),
+                claimed.jobId(), claimed.claimGeneration(), localNode, processSession,
+                clock.instant(), "retired artifact conflicts with committed identity"));
+    }
+
+    private Mono<EcCleanupJob> deleteAuthorized(EcCleanupJob authorized) {
+        if (authorized.state() != EcCleanupState.DELETION_AUTHORIZED) {
+            return Mono.error(new IllegalStateException(
+                    "cleanup deletion is not consensus-authorized"));
+        }
+        return executionGate.await(
+                        EcCleanupExecutionGate.Checkpoint.DELETION_AUTHORIZED_BEFORE_DELETE,
+                        authorized)
+                .then(Mono.fromCallable(() -> delete(authorized))
+                        .subscribeOn(Schedulers.boundedElastic()))
+                .flatMap(result -> executionGate.await(
+                                EcCleanupExecutionGate.Checkpoint.DELETE_DURABLE_BEFORE_COMPLETION,
+                                authorized)
+                        .then(controlPlane.completeEcCleanup(
+                                new EcCleanupCommands.Complete(
+                                        command("complete", authorized.jobId(),
+                                                authorized.claimGeneration()),
+                                        authorized.jobId(), authorized.deletionToken(),
+                                        clock.instant(), result.alreadyMissing()
+                                                ? "retired artifact already absent"
+                                                : "exact retired artifact durably deleted"))))
+                .doOnNext(ignored -> metrics.completion())
+                .onErrorMap(TransferException.class, failure ->
+                        new ControlPlaneException(ControlPlaneException.Code.ARTIFACT_CONFLICT,
+                                "authorized retired artifact conflicts with committed identity",
+                                failure))
+                .doOnError(ignored -> metrics.failure());
+    }
+
+    private LocalArtifactPort.CleanupDeleteResult delete(EcCleanupJob job)
+            throws IOException {
+        EcShardReference retired = job.retirement().retiredShard();
+        LocalArtifactPort.CleanupDeleteResult result = artifacts.deleteRetired(
+                retired.artifactId(), retired.storedLength(), retired.sha256(),
+                new LocalArtifactPort.CleanupDeletionToken(job.jobId(),
+                        job.claimGeneration(), job.deletionToken()));
+        if (result.alreadyMissing()) metrics.missing(); else metrics.delete();
+        return result;
+    }
+
+    private String command(
+            String action, EcArtifactRetirementId jobId, long generation) {
+        return action + "-" + jobId.value() + "-" + generation + "-" + processSession;
+    }
+}

@@ -10,7 +10,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   covered by REQ-CLUSTER-008 through REQ-CLUSTER-013, the repository-rooted architecture contract covered by
   REQ-CLUSTER-014, the bounded repair scopes covered by REQ-CLUSTER-021 through REQ-CLUSTER-026, and bounded
   periodic current-reference anti-entropy covered by REQ-CLUSTER-027, fixed EC publication/healing covered by
-  REQ-CLUSTER-015 and REQ-CLUSTER-029, and one bounded fixed-EC two-shard rebalance covered by REQ-CLUSTER-031. For
+  REQ-CLUSTER-015 and REQ-CLUSTER-029, one bounded two-shard rebalance covered by REQ-CLUSTER-031,
+  and consensus-fenced cleanup of its exact old sources covered by REQ-CLUSTER-032. For
   REQ-CLUSTER-014 only, the focused internal Ability gate parses Maven dependencies, tracked production Java
   through JDK ASTs, and the versioned proto3 contract; executes "scripts/check-module-layering.sh"; and fails
   closed for missing, unreadable, empty, or malformed inputs with exact paths and protected-input hash
@@ -24,7 +25,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   exact-target no-recopy reconciliation, stale-token fencing, and live A-to-C leader transfer. That internal
   Ability validation mode is the requirement's only agreed mode; REQ-CLUSTER-024 is not S3 behavior and does
   not require WebTestClient or AWS CLI validation. These bounded repair and discovery gates do not mark the
-  whole EP-10 mechanism backlog complete and exclude orphan cleanup, scheduled or capacity-driven broad rebalance,
+  whole EP-10 mechanism backlog complete and exclude broad or legacy garbage collection, scheduled or capacity-driven broad rebalance,
   anti-entropy beyond fixed A/B/C current-reference obligations, dynamic membership, multi-stripe EC behavior,
   and parameterized erasure coding.
 
@@ -553,13 +554,49 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And bounded payload-free counters expose validation, unchanged obligations, moved copies, publication, replay, failure, and fencing outcomes
       But this slice performs no old-location deletion, automated scheduler scan, dynamic membership, multi-stripe rebalance, parameterized EC, or production-readiness claim
 
+  Rule: Fenced cleanup deletes only exact permanently retired EC shard locations
+
+    @REQ-CLUSTER-032 @functional-requirement @non-functional-requirement @erasure-coding @orphan-cleanup @integrity @durability @implemented-and-validated
+    Scenario: Consensus retirement makes two superseded rebalance sources safely deletable
+      Given current generation 14 places shard 0 on B and shard 1 on A after operation "rebalance-ec-g13-swap-0-1"
+      And exact superseded copies shard 0 on A and shard 1 on B remain durable and the retention interval has elapsed
+      When Ratis retires each exact artifact and old location only after proving no current reference reaches either pair
+      Then two canonical cleanup jobs and permanent publication tombstones are committed without payload bytes
+      And target-local workers claim, authorize, verify, delete, fsync, and complete each exact retired copy
+      And generation 14 remains exactly readable with two shards per failure domain
+
+    @REQ-CLUSTER-032 @functional-requirement @non-functional-requirement @erasure-coding @orphan-cleanup @fencing @failure-handling @implemented-and-validated
+    Scenario: Reachable stale or conflicting candidates fail closed before deletion
+      Given a cleanup proposal arrives before retention or names a current shard location, a stale replacement generation or epoch, or bytes that differ from the retired checksum
+      When retirement and target-local cleanup are evaluated
+      Then early, current, or stale candidates receive typed rejection without a retirement tombstone or cleanup authorization
+      And conflicting local bytes produce terminal "BLOCKED" audit state and remain untouched
+      But absence from one reference or a process-local scanner result is never deletion authority
+
+    @REQ-CLUSTER-032 @functional-requirement @non-functional-requirement @erasure-coding @orphan-cleanup @restart-safety @idempotency @implemented-and-validated
+    Scenario: Crash after deletion resumes from committed authorization without a second unsafe decision
+      Given an exact cleanup job has a consensus-committed deletion authorization token
+      When its target worker deletes and fsyncs the retired shard but stops before committing completion
+      Then restart observes the same authorized job and already-missing bytes complete idempotently as "SUCCEEDED"
+      And stale claim or completion tokens cannot change the terminal outcome
+      And the current generation remains unchanged and readable throughout recovery
+
+    @REQ-CLUSTER-032 @functional-requirement @non-functional-requirement @erasure-coding @orphan-cleanup @restart-safety @audit @implemented-and-validated
+    Scenario: Snapshot recovery retains cleanup authority history and permanent publication fences
+      Given one retired shard cleanup is terminal and one remains deletion-authorized
+      When all three Ratis voters restart from persisted state and snapshot evidence
+      Then retirement tombstones, job states, claim generations, deletion tokens, and ordered audit events are unchanged
+      And the authorized cleanup resumes while the terminal cleanup is not repeated
+      And initial publication or later rebalance cannot name either retired artifact and location again
+      But this slice excludes temporary-file scavenging, legacy artifacts, superseded-generation collection beyond the exact rebalance, bucket deletion, dynamic membership, and broad garbage collection
+
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
       Given PA-6 can model healing and rebalance plans without executing their data side effects
-      And REQ-CLUSTER-019 through REQ-CLUSTER-027 and bounded fixed-EC rebalance REQ-CLUSTER-031 are "implemented-and-validated" within their declared scopes
+      And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, and exact rebalance cleanup REQ-CLUSTER-032 are "implemented-and-validated" within their declared scopes
       When cluster execution status is reported against production behavior and semantic validation
-      Then bounded current-generation repair, fixed A/B/C discovery, and one request-scoped two-shard placement swap are "implemented-and-validated" only within those narrower requirement scopes
-      But REQ-CLUSTER-017 remains "partial" because automated orphan cleanup, scheduled or capacity-driven broad rebalance, and wider healing or topology coverage remain "absent"
+      Then bounded repair/discovery, one request-scoped two-shard placement swap, and cleanup of its two exact superseded sources are "implemented-and-validated" only within those narrower requirement scopes
+      But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery/collection, scheduled or capacity-driven broad rebalance, and wider healing or topology coverage remain "absent"
       And no planner result, dry run, job schema, route, or in-memory scheduler is reported as copied, repaired, rebalanced, or reclaimed data
 
     @REQ-CLUSTER-018 @functional-requirement @non-functional-requirement @partition @fault-injection @later-slice @not-implemented

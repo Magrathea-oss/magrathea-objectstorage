@@ -63,6 +63,28 @@ public final class FileLocalArtifactStore implements LocalArtifactPort {
                 length, sha);
     }
 
+    @Override public CleanupDeleteResult deleteRetired(
+            String artifactId, long expectedLength, String expectedSha256,
+            CleanupDeletionToken token) throws IOException {
+        if (token == null) throw new IllegalArgumentException("cleanup deletion token is required");
+        Path path = publishedPath(artifactId);
+        if (!Files.exists(path)) return new CleanupDeleteResult(true, 0, "");
+        if (!Files.isRegularFile(path)) {
+            throw new TransferException(TransferError.ARTIFACT_CONFLICT,
+                    "retired artifact path is not a regular file");
+        }
+        long actualLength = Files.size(path);
+        String actualSha = HexFormat.of().formatHex(digest(path));
+        if (actualLength != expectedLength
+                || !actualSha.equals(expectedSha256.toLowerCase(Locale.ROOT))) {
+            throw new TransferException(TransferError.ARTIFACT_CONFLICT,
+                    "retired artifact differs from committed deletion identity");
+        }
+        Files.delete(path);
+        forceDirectoryStrict(path.getParent());
+        return new CleanupDeleteResult(false, actualLength, actualSha);
+    }
+
     @Override public IncomingSink beginIncoming(String operationId, String artifactId) throws IOException {
         Path destination = publishedPath(artifactId);
         if (Files.exists(destination)) {

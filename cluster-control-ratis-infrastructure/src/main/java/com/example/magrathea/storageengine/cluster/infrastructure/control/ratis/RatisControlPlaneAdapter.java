@@ -54,6 +54,28 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
     @Override public Mono<ObjectReferenceGeneration> objectReference(String bucket, String objectKey) {
         return query(ControlPlaneCodec.queryReference(bucket, objectKey)).map(this::referenceResult);
     }
+    @Override public Mono<EcCleanupJob> retireEcArtifact(EcCleanupCommands.Retire command) {
+        return cleanup(command);
+    }
+    @Override public Mono<EcCleanupJob> claimEcCleanup(EcCleanupCommands.Claim command) {
+        return cleanup(command);
+    }
+    @Override public Mono<EcCleanupJob> authorizeEcCleanup(
+            EcCleanupCommands.AuthorizeDeletion command) { return cleanup(command); }
+    @Override public Mono<EcCleanupJob> completeEcCleanup(EcCleanupCommands.Complete command) {
+        return cleanup(command);
+    }
+    @Override public Mono<EcCleanupJob> blockEcCleanup(EcCleanupCommands.Block command) {
+        return cleanup(command);
+    }
+    @Override public Mono<EcCleanupJob> ecCleanupJob(EcArtifactRetirementId jobId) {
+        return query(ControlPlaneCodec.queryCleanup(jobId))
+                .map(result -> ControlPlaneCodec.decodeCleanupJob(success(result, "C")));
+    }
+    @Override public Flux<EcCleanupJob> ecCleanupJobs(EcCleanupJobQuery filter) {
+        return query(ControlPlaneCodec.queryCleanups(filter)).flatMapMany(result ->
+                Flux.fromIterable(ControlPlaneCodec.decodeCleanupJobs(success(result, "Y"))));
+    }
     @Override public Mono<ReferencePage> currentReferences(ReferencePageQuery pageQuery) {
         return query(ControlPlaneCodec.queryReferences(pageQuery)).map(result ->
                 ControlPlaneCodec.decodeReferencePage(success(result, "P")));
@@ -74,6 +96,10 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
                 Flux.fromIterable(ControlPlaneCodec.decodeRepairJobs(success(result, "X"))));
     }
 
+    private Mono<EcCleanupJob> cleanup(EcCleanupCommands.Command command) {
+        return write(ControlPlaneCodec.cleanup(command))
+                .map(result -> ControlPlaneCodec.decodeCleanupJob(success(result, "C")));
+    }
     private Mono<RepairCommandResult> repair(RepairCommands.Command command) {
         return write(ControlPlaneCodec.repair(command)).map(result -> ControlPlaneCodec.decodeRepairResult(success(result, "J")));
     }

@@ -13,6 +13,34 @@ public interface LocalArtifactPort {
     RepairSink beginRepair(TransferRequest request, RepairToken token) throws IOException;
     IncomingSink beginIncoming(String operationId, String artifactId) throws IOException;
 
+    /** Deletes only an exact artifact under a consensus-issued permanent-retirement token. */
+    default CleanupDeleteResult deleteRetired(
+            String artifactId, long expectedLength, String expectedSha256,
+            CleanupDeletionToken token) throws IOException {
+        throw new UnsupportedOperationException("retired artifact deletion is not implemented");
+    }
+
+    record CleanupDeletionToken(
+            EcArtifactRetirementId jobId, long claimGeneration, String value) {
+        public CleanupDeletionToken {
+            if (jobId == null || claimGeneration < 1 || value == null || value.isBlank()) {
+                throw new IllegalArgumentException("complete cleanup deletion token is required");
+            }
+            String expected = EcCleanupCommands.canonicalDeletionToken(jobId, claimGeneration);
+            if (!expected.equals(value)) {
+                throw new IllegalArgumentException("cleanup deletion token is not canonical");
+            }
+        }
+    }
+
+    record CleanupDeleteResult(boolean alreadyMissing, long deletedLength, String deletedSha256) {
+        public CleanupDeleteResult {
+            if (deletedLength < 0 || deletedSha256 == null) {
+                throw new IllegalArgumentException("cleanup deletion evidence is invalid");
+            }
+        }
+    }
+
     record RepairToken(RepairJobId jobId, long claimGeneration) {
         public RepairToken {
             if (jobId == null) throw new IllegalArgumentException("repair job ID is required");

@@ -137,7 +137,13 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Accepted ADR 0036 path that revalidates one current Ratis schema-3 EC 4+2 reference, collects exactly four distinct committed checksum-valid local or grpc-java/mTLS survivors, reconstructs and verifies exact logical bytes on the bounded EC scheduler, and emits bounded S3 response frames. Fewer than four survivors fails without whole-object fallback, reference rewrite, or read-path repair
 
 |Bounded Fixed-EC Rebalance
-|Accepted ADR 0037 request-scoped placement transition that preserves one current stripe's shard identities, swaps exactly two locations, retains two shards per fixed failure domain, requires six exact target acknowledgements, and atomically advances the Ratis reference. It deletes no old location and is not automated, multi-stripe, capacity-driven, or dynamic-membership balancing
+|Accepted ADR 0037 request-scoped placement transition that preserves one current stripe's shard identities, swaps exactly two locations, retains two shards per fixed failure domain, requires six exact target acknowledgements, and atomically advances the Ratis reference. It is not automated, multi-stripe, capacity-driven, or dynamic-membership balancing
+
+|Artifact Retirement
+|Accepted ADR 0038 consensus fact proving one exact retained EC artifact/location pair is globally unreachable from current references and permanently forbidden from future publication
+
+|Deletion Authorization Token
+|Committed canonical token issued only after exact retirement and target-local verification. It survives process/voter restart and authorizes deletion plus directory fsync of only the retired length/SHA-256 identity
 
 |StorageFaultInjectionPort
 |ADR 0030 transport-neutral application contract for deterministic storage-pipeline fault decisions and sanitized outcomes. Production uses a no-op default. ADR 0034 implements and validates only the bounded schema-2 committed-shard subset under `REQ-CLUSTER-028`; generalized chaos remains final

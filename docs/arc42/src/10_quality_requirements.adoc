@@ -57,7 +57,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Integrity / Reliability / Consistency / Capacity safety
 |Bounded fixed-EC two-shard placement rebalance
 |Verify all six current sources, durably stage exactly two moved shards, require six exact target acknowledgements, and atomically advance one reference without deleting originals
-|`REQ-CLUSTER-031` implemented and validated by 4 scenarios / 24 steps; destination failure, stale publication, and response-loss replay are covered, while cleanup, scheduling, broad capacity-driven balancing, multi-stripe scope, and readiness are excluded
+|`REQ-CLUSTER-031` implemented and validated by 4 scenarios / 24 steps; destination failure, stale publication, and response-loss replay are covered, while cleanup is separately governed by `032` and broad balancing remains excluded
+
+|Integrity / Durability / Restart safety / Auditability
+|Consensus-fenced exact rebalance cleanup
+|Delete only globally unreachable, retained, permanently tombstoned artifact/location pairs after exact local verification; preserve authority and audit across restart
+|`REQ-CLUSTER-032` implemented and validated by 4 scenarios / 22 steps; exact delete/fsync, conflict blocking, delete-before-completion recovery, stale-token rejection, all-voter snapshot/restart, and permanent publication fences are covered, while broad/legacy garbage collection is excluded
 
 |Performance / Reliability
 |Repository-wide bounded reactive payload processing

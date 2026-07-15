@@ -32,6 +32,36 @@ public interface ClusterControlPlanePort {
 
     Mono<ObjectReferenceGeneration> objectReference(String bucket, String objectKey);
 
+    /** Atomically installs one permanent EC artifact/location tombstone and cleanup job. */
+    default Mono<EcCleanupJob> retireEcArtifact(EcCleanupCommands.Retire command) {
+        return Mono.error(new UnsupportedOperationException("EC cleanup is not implemented"));
+    }
+
+    default Mono<EcCleanupJob> claimEcCleanup(EcCleanupCommands.Claim command) {
+        return Mono.error(new UnsupportedOperationException("EC cleanup is not implemented"));
+    }
+
+    default Mono<EcCleanupJob> authorizeEcCleanup(
+            EcCleanupCommands.AuthorizeDeletion command) {
+        return Mono.error(new UnsupportedOperationException("EC cleanup is not implemented"));
+    }
+
+    default Mono<EcCleanupJob> completeEcCleanup(EcCleanupCommands.Complete command) {
+        return Mono.error(new UnsupportedOperationException("EC cleanup is not implemented"));
+    }
+
+    default Mono<EcCleanupJob> blockEcCleanup(EcCleanupCommands.Block command) {
+        return Mono.error(new UnsupportedOperationException("EC cleanup is not implemented"));
+    }
+
+    default Mono<EcCleanupJob> ecCleanupJob(EcArtifactRetirementId jobId) {
+        return Mono.error(new UnsupportedOperationException("EC cleanup is not implemented"));
+    }
+
+    default Flux<EcCleanupJob> ecCleanupJobs(EcCleanupJobQuery query) {
+        return Flux.error(new UnsupportedOperationException("EC cleanup is not implemented"));
+    }
+
     /** Bounded read-only page of current references in canonical namespace-key order. */
     default Mono<ReferencePage> currentReferences(ReferencePageQuery query) {
         return Mono.error(new UnsupportedOperationException(

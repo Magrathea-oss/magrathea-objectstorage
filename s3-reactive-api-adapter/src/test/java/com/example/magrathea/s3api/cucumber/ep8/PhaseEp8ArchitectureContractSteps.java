@@ -164,7 +164,7 @@ public class PhaseEp8ArchitectureContractSteps {
                 "ADR 0030 deterministic storage-pipeline fault injection or general chaos",
                 "distributed production readiness");
         assertThat(arc42).contains(
-                "EP-10 (S3 Cluster, multi-node): `@partial`. Fixed A/B/C is implementation-informed and validated for `REQ-CLUSTER-001..005`, `008..015`, and `019..030`, with `014` architecture-only, `015` fixed EC placement/transfer, `028` committed-shard test tooling, `029` bounded one-stripe healing, and `030` bounded one-stripe S3 EC reads through WebTestClient/AWS CLI.",
+                "EP-10 (S3 Cluster, multi-node): `@partial`. Fixed A/B/C is implementation-informed and validated for `REQ-CLUSTER-001..005`, `008..015`, and `019..032`, with `014` architecture-only, `015` fixed EC publication, `028` committed-shard tooling, `029` one-stripe healing, `030` one-stripe S3 reads, `031` one request-scoped two-shard placement swap, and `032` exact cleanup of its old sources.",
                 "Parameterized EC remains later and generalized chaos final.",
                 "On 2026-07-15, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps in `REQ-CLUSTER-014`'s sole internal validation mode.",
                 "This validates source and build boundaries only; it is not S3 behavior and proves no runtime side effect.",
@@ -173,7 +173,7 @@ public class PhaseEp8ArchitectureContractSteps {
                 "The cursor is never consensus state",
                 "This strategy makes no PA-6 `AntiEntropyPlanner` execution claim",
                 "Status: *implementation-informed / bounded*. ADR 0034 and `REQ-CLUSTER-028` implement and validate only the schema-2 committed-shard test subset at 10 executed examples / 60 steps.",
-                "The owner-selected sequence has completed fixed distributed EC 4+2 placement/transfer, bounded committed-shard fault tooling, bounded consensus-owned one-stripe healing, and bounded clustered S3 fixed-EC reads. Next are shard rebalance and fenced cleanup.",
+                "The owner-selected sequence has completed fixed EC 4+2 publication, committed-shard tooling, one-stripe healing/reads, one placement swap, and exact cleanup of its old sources. Parameterized EC is next.",
                 "`REQ-CLUSTER-029` passes 4 scenarios / 28 steps with real Ratis, filesystem, grpc-java/mTLS, deterministic interruption, and counter evidence.",
                 "`REQ-CLUSTER-030` passes 4 scenarios / 44 steps through WebTestClient and AWS CLI against three independent JVMs.",
                 "Generalized ADR 0030 actions and realistic chaos remain final",
@@ -206,7 +206,7 @@ public class PhaseEp8ArchitectureContractSteps {
                 "`ReqCluster029EcShardHealingCucumberTest` passes exactly **4 executed scenarios / 28 steps**",
                 "Focused `REQ-CLUSTER-030` clustered S3 fixed-EC read evidence (2026-07-15)",
                 "`PhaseEp10CreateBucketRealProcessCucumberTest` passes the `030` subset at exactly **4 executed scenarios / 44 steps**",
-                "Exact status is represented from source tags: local pipeline `REQ-PIPELINE-017`, fixed internal publication `REQ-CLUSTER-015`, bounded test tooling `REQ-CLUSTER-028`, bounded fixed EC healing `REQ-CLUSTER-029`, and bounded clustered S3 fixed-EC reads `REQ-CLUSTER-030` are implemented-and-validated only in their declared modes");
+                "Exact status is represented from source tags: local pipeline `REQ-PIPELINE-017`, fixed internal publication `REQ-CLUSTER-015`, bounded test tooling `REQ-CLUSTER-028`, bounded fixed EC healing `REQ-CLUSTER-029`, and bounded clustered S3 fixed-EC reads `REQ-CLUSTER-030`, bounded fixed-EC rebalance `REQ-CLUSTER-031`, and exact fenced cleanup `REQ-CLUSTER-032` are implemented-and-validated only in their declared modes");
     }
 
     @Given("ADR 0027 defines the planned gRPC surface for membership, control coordination, artifact transfer, verification, health evidence, and durable recovery-job execution")

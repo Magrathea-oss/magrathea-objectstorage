@@ -272,7 +272,36 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-031` passes 4 scenario
 |Expose payload-free validation/copy/publication/replay/failure/fencing counters and deterministic pre/post-publication interruption boundaries.
 |===
 
-This is one request-scoped two-shard swap in one stripe. It performs no old-location deletion, automated scheduling, capacity-driven fleet balancing, dynamic membership, multi-stripe rebalance, parameterized EC, or production-readiness work.
+This is one request-scoped two-shard swap in one stripe. Cleanup of only its exact old locations is a separate ADR 0038 component set. It performs no automated scheduling, capacity-driven fleet balancing, dynamic membership, multi-stripe rebalance, parameterized EC, or production-readiness work.
+
+==== Consensus-fenced exact cleanup components (accepted ADR 0038)
+
+[NOTE]
+====
+Status: *implementation-informed / bounded*. `REQ-CLUSTER-032` passes 4 scenarios / 22 steps with real Ratis, filesystem deletion, failure, all-voter snapshot/restart, audit, and publication-fence evidence.
+====
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|`EcArtifactRetirement` and canonical ID
+|Bind one exact old artifact/location pair to the current replacement generation, shard facts, epochs, and five-minute retention boundary.
+
+|Cleanup Ratis state and snapshot schema 3
+|Globally reject reachable/stale candidates, atomically install permanent publication tombstones and jobs, own claims and deletion authorization, and persist tokens/states/ordered events.
+
+|`ClusterEcCleanupWorker`
+|Probe the target-local exact identity, block conflicts, obtain one committed permanent deletion token, invoke exact filesystem deletion, and complete already-missing retries idempotently.
+
+|`FileLocalArtifactStore.deleteRetired`
+|Reject non-files and length/SHA-256 conflicts; delete only exact bytes and fsync the parent directory.
+
+|`ClusterEcCleanupScheduler`
+|Serially dispatch at most 16 committed local `READY`, expired `CLAIMED`, or `DELETION_AUTHORIZED` jobs; process memory owns no deletion authority.
+|===
+
+This cleanup covers only shard 0 on old A and shard 1 on old B after the bounded generation-13→14 swap. It does not discover legacy artifacts, scavenge temporary files, collect arbitrary superseded generations, implement bucket deletion GC, or claim production scale.
 
 === Implemented Fixed Three-Node First Slice (ADRs 0027 and 0028)
 
@@ -359,9 +388,9 @@ The cursor is absent from consensus/log/snapshot state, page sequences are not c
 .Deferred cluster capabilities — deliberately outside bounded repair and discovery
 image::../../c4/images/FutureClusterCapabilities.png[Deferred Cluster Capabilities, width=600]
 
-`REQ-CLUSTER-024` is implemented and validated for bounded whole-object interruption/recovery, and `REQ-CLUSTER-027` for periodic current-reference discovery. `REQ-CLUSTER-029` separately validates one fixed schema-3 EC 4+2 stripe through exact monitoring, consensus lifecycle ownership, four-survivor reconstruction, and atomic replacement. None broadens repair beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, automated orphan cleanup, scheduled/capacity-driven broad rebalance, and wider healing/topology coverage are absent; `REQ-CLUSTER-031` separately validates only one request-scoped fixed-EC two-shard swap. Clustered multipart, conditional/versioned and chunked writes, multi-stripe healing/reads/rebalance, parameterized EC, dynamic membership/certificate lifecycle, rolling upgrades, generalized chaos, and broader partitions remain unimplemented or unvalidated.
+`REQ-CLUSTER-024` is implemented and validated for bounded whole-object interruption/recovery, and `REQ-CLUSTER-027` for periodic current-reference discovery. `REQ-CLUSTER-029` separately validates one fixed schema-3 EC 4+2 stripe through exact monitoring, consensus lifecycle ownership, four-survivor reconstruction, and atomic replacement. None broadens repair beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, broad/legacy orphan discovery and collection, scheduled/capacity-driven broad rebalance, and wider healing/topology coverage are absent; `REQ-CLUSTER-031/032` separately validate one fixed swap and its exact old-source cleanup. Clustered multipart, conditional/versioned and chunked writes, multi-stripe healing/reads/rebalance, parameterized EC, dynamic membership/certificate lifecycle, rolling upgrades, generalized chaos, and broader partitions remain unimplemented or unvalidated.
 
-Fixed EC monitoring/healing, clustered reads, and one bounded placement swap are implemented; the ordered next building block is fenced cleanup, while generalized chaos remains last. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
+Fixed EC monitoring/healing, clustered reads, one bounded placement swap, and exact cleanup of its old sources are implemented; the ordered next building block is parameterized EC, while generalized chaos remains last. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 === Level 2 — Component Diagram (s3-reactive-api-adapter)
 

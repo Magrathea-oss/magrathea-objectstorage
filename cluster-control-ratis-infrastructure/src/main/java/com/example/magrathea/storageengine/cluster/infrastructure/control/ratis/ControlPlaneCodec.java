@@ -14,6 +14,7 @@ import com.example.magrathea.storageengine.cluster.application.*;
 
 final class ControlPlaneCodec {
     private static final int REPAIR_COMMAND_VERSION = 1;
+    private static final int CLEANUP_COMMAND_VERSION = 1;
 
     private ControlPlaneCodec() {}
 
@@ -128,6 +129,60 @@ final class ControlPlaneCodec {
         });
     }
 
+    static byte[] cleanup(EcCleanupCommands.Command command) {
+        return write(out -> {
+            out.writeByte(switch (command) {
+                case EcCleanupCommands.Retire ignored -> 41;
+                case EcCleanupCommands.Claim ignored -> 42;
+                case EcCleanupCommands.AuthorizeDeletion ignored -> 43;
+                case EcCleanupCommands.Complete ignored -> 44;
+                case EcCleanupCommands.Block ignored -> 45;
+            });
+            out.writeInt(CLEANUP_COMMAND_VERSION);
+            out.writeUTF(command.commandId());
+            out.writeUTF(command.jobId().value());
+            writeInstant(out, command.occurredAt());
+            switch (command) {
+                case EcCleanupCommands.Retire retire -> writeRetirement(out, retire.retirement());
+                case EcCleanupCommands.Claim claim -> {
+                    out.writeUTF(claim.owner().toString());
+                    out.writeUTF(claim.processSession());
+                    writeInstant(out, claim.deadline());
+                }
+                case EcCleanupCommands.AuthorizeDeletion authorize -> {
+                    out.writeLong(authorize.claimGeneration());
+                    out.writeUTF(authorize.owner().toString());
+                    out.writeUTF(authorize.processSession());
+                    out.writeUTF(authorize.deletionToken());
+                }
+                case EcCleanupCommands.Complete complete -> {
+                    out.writeUTF(complete.deletionToken()); out.writeUTF(complete.reason());
+                }
+                case EcCleanupCommands.Block block -> {
+                    out.writeLong(block.claimGeneration());
+                    out.writeUTF(block.owner().toString());
+                    out.writeUTF(block.processSession());
+                    out.writeUTF(block.reason());
+                }
+            }
+        });
+    }
+
+    static byte[] queryCleanup(EcArtifactRetirementId jobId) {
+        return write(out -> { out.writeByte(51); out.writeInt(CLEANUP_COMMAND_VERSION); out.writeUTF(jobId.value()); });
+    }
+
+    static byte[] queryCleanups(EcCleanupJobQuery query) {
+        return write(out -> {
+            out.writeByte(52); out.writeInt(CLEANUP_COMMAND_VERSION);
+            out.writeUTF(query.target().toString());
+            List<EcCleanupState> states = query.states().stream().sorted().toList();
+            out.writeInt(states.size());
+            for (EcCleanupState state : states) out.writeUTF(state.name());
+            writeInstant(out, query.eligibleAt()); out.writeInt(query.limit());
+        });
+    }
+
     static Command readCommand(byte[] bytes) {
         if (bytes == null) throw new IllegalArgumentException("control command is required");
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
@@ -197,6 +252,44 @@ final class ControlPlaneCodec {
                 requireRepairVersion(in); int count = in.readInt(); java.util.Set<RepairState> states = new java.util.HashSet<>();
                 for (int i = 0; i < count; i++) states.add(RepairState.valueOf(in.readUTF()));
                 return new QueryRepairs(new RepairJobQuery(states, readNullableInstant(in)));
+            }
+            if (type >= 41 && type <= 45) {
+                requireCleanupVersion(in);
+                String commandId = in.readUTF();
+                EcArtifactRetirementId jobId = new EcArtifactRetirementId(in.readUTF());
+                Instant at = readInstant(in);
+                EcCleanupCommands.Command cleanup = switch (type) {
+                    case 41 -> {
+                        EcArtifactRetirement retirement = readRetirement(in);
+                        if (!retirement.retirementId().equals(jobId)) throw new IOException("cleanup retirement ID mismatch");
+                        yield new EcCleanupCommands.Retire(commandId, retirement, at);
+                    }
+                    case 42 -> new EcCleanupCommands.Claim(commandId, jobId,
+                            NodeIdentity.parse(in.readUTF()), in.readUTF(), at, readInstant(in));
+                    case 43 -> new EcCleanupCommands.AuthorizeDeletion(commandId, jobId,
+                            in.readLong(), NodeIdentity.parse(in.readUTF()), in.readUTF(), at,
+                            in.readUTF());
+                    case 44 -> new EcCleanupCommands.Complete(commandId, jobId,
+                            in.readUTF(), at, in.readUTF());
+                    case 45 -> new EcCleanupCommands.Block(commandId, jobId,
+                            in.readLong(), NodeIdentity.parse(in.readUTF()), in.readUTF(), at,
+                            in.readUTF());
+                    default -> throw new IOException("unknown cleanup command " + type);
+                };
+                return new CleanupWrite(cleanup);
+            }
+            if (type == 51) {
+                requireCleanupVersion(in);
+                return new QueryCleanup(new EcArtifactRetirementId(in.readUTF()));
+            }
+            if (type == 52) {
+                requireCleanupVersion(in);
+                NodeIdentity target = NodeIdentity.parse(in.readUTF());
+                int count = readCount(in, "cleanup state");
+                java.util.Set<EcCleanupState> states = new java.util.HashSet<>();
+                for (int i = 0; i < count; i++) states.add(EcCleanupState.valueOf(in.readUTF()));
+                return new QueryCleanups(new EcCleanupJobQuery(target, states,
+                        readInstant(in), in.readInt()));
             }
                 throw new IOException("unknown command " + type);
             } finally {
@@ -334,6 +427,82 @@ final class ControlPlaneCodec {
         return new RepairJob(specification, state, attempt, generation, claim, eligible, reason, created, updated, history, results);
     }
 
+    static String encode(EcCleanupJob job) {
+        return encodeBinary(out -> writeCleanupJob(out, job));
+    }
+    static EcCleanupJob decodeCleanupJob(String encoded) {
+        return decodeBinary(encoded, ControlPlaneCodec::readCleanupJob);
+    }
+    static String encodeCleanupJobs(List<EcCleanupJob> jobs) {
+        return jobs.stream().map(ControlPlaneCodec::encode)
+                .reduce((left, right) -> left + "\n" + right).orElse("");
+    }
+    static List<EcCleanupJob> decodeCleanupJobs(String encoded) {
+        if (encoded.isEmpty()) return List.of();
+        return java.util.Arrays.stream(encoded.split("\n", -1))
+                .map(ControlPlaneCodec::decodeCleanupJob).toList();
+    }
+
+    static void writeCleanupJob(DataOutputStream out, EcCleanupJob job) throws IOException {
+        writeRetirement(out, job.retirement());
+        out.writeUTF(job.state().name()); out.writeLong(job.attemptNumber());
+        out.writeLong(job.claimGeneration()); out.writeBoolean(job.claim() != null);
+        if (job.claim() != null) {
+            out.writeUTF(job.claim().owner().toString());
+            out.writeUTF(job.claim().processSession());
+            out.writeLong(job.claim().claimGeneration());
+            writeInstant(out, job.claim().deadline());
+        }
+        out.writeUTF(job.deletionToken()); out.writeUTF(job.reason());
+        writeInstant(out, job.createdAt()); writeInstant(out, job.updatedAt());
+        out.writeInt(job.events().size());
+        for (EcCleanupEvent event : job.events()) {
+            out.writeLong(event.sequence()); out.writeUTF(event.commandId());
+            out.writeUTF(event.action()); writeNullableText(out,
+                    event.from() == null ? null : event.from().name());
+            out.writeUTF(event.to().name()); out.writeLong(event.claimGeneration());
+            writeInstant(out, event.occurredAt()); out.writeUTF(event.reason());
+        }
+    }
+
+    static EcCleanupJob readCleanupJob(DataInputStream in) throws IOException {
+        EcArtifactRetirement retirement = readRetirement(in);
+        EcCleanupState state = EcCleanupState.valueOf(in.readUTF());
+        long attempt = in.readLong(), generation = in.readLong();
+        EcCleanupClaim claim = null;
+        if (in.readBoolean()) claim = new EcCleanupClaim(NodeIdentity.parse(in.readUTF()),
+                in.readUTF(), in.readLong(), readInstant(in));
+        String deletionToken = in.readUTF(), reason = in.readUTF();
+        Instant created = readInstant(in), updated = readInstant(in);
+        int eventCount = readCount(in, "cleanup event");
+        List<EcCleanupEvent> events = new ArrayList<>();
+        for (int i = 0; i < eventCount; i++) {
+            long sequence = in.readLong(); String commandId = in.readUTF();
+            String action = in.readUTF(); String from = readNullableText(in);
+            events.add(new EcCleanupEvent(sequence, commandId, action,
+                    from == null ? null : EcCleanupState.valueOf(from),
+                    EcCleanupState.valueOf(in.readUTF()), in.readLong(),
+                    readInstant(in), in.readUTF()));
+        }
+        return new EcCleanupJob(retirement, state, attempt, generation, claim,
+                deletionToken, reason, created, updated, events);
+    }
+
+    private static void writeRetirement(
+            DataOutputStream out, EcArtifactRetirement retirement) throws IOException {
+        out.writeUTF(retirement.retirementId().value()); out.writeUTF(retirement.bucket());
+        out.writeUTF(retirement.objectKey()); out.writeLong(retirement.replacementGeneration());
+        out.writeUTF(retirement.replacementOperationId());
+        writeEcShard(out, retirement.retiredShard());
+        out.writeUTF(retirement.topologyEpoch()); out.writeUTF(retirement.policyEpoch());
+    }
+
+    private static EcArtifactRetirement readRetirement(DataInputStream in) throws IOException {
+        return new EcArtifactRetirement(new EcArtifactRetirementId(in.readUTF()),
+                in.readUTF(), in.readUTF(), in.readLong(), in.readUTF(),
+                readEcShard(in), in.readUTF(), in.readUTF());
+    }
+
     static void writeRepairResult(DataOutputStream out, RepairCommandResult result) throws IOException {
         out.writeUTF(result.commandId()); out.writeUTF(result.jobId().value()); out.writeBoolean(result.accepted());
         out.writeUTF(result.code().name()); writeNullableText(out, result.state() == null ? null : result.state().name());
@@ -468,6 +637,12 @@ final class ControlPlaneCodec {
     private static void requireRepairVersion(DataInputStream in) throws IOException {
         int version = in.readInt(); if (version != REPAIR_COMMAND_VERSION) throw new IOException("unsupported repair command version " + version);
     }
+    private static void requireCleanupVersion(DataInputStream in) throws IOException {
+        int version = in.readInt();
+        if (version != CLEANUP_COMMAND_VERSION) {
+            throw new IOException("unsupported cleanup command version " + version);
+        }
+    }
 
     private static String encodeBinary(IoWriter writer) { return Base64.getUrlEncoder().withoutPadding().encodeToString(write(writer)); }
     private static <T> T decodeBinary(String encoded, IoReader<T> reader) {
@@ -484,7 +659,8 @@ final class ControlPlaneCodec {
     @FunctionalInterface private interface IoReader<T> { T read(DataInputStream in) throws IOException; }
     sealed interface Command permits CreateBucket, Publish, PublishEc, RebalanceEc,
             QueryMembership, QueryBucket, QueryReference, QueryBuckets, QueryReferences,
-            RepairWrite, QueryRepair, QueryRepairs {}
+            RepairWrite, QueryRepair, QueryRepairs, CleanupWrite, QueryCleanup,
+            QueryCleanups {}
     record CreateBucket(String bucket) implements Command {}
     record Publish(String bucket, String key, long priorGeneration, String operationId, String artifactId, long length,
                    String sha256, String topologyEpoch, String policyEpoch, List<NodeIdentity> replicas,
@@ -511,4 +687,7 @@ final class ControlPlaneCodec {
     record RepairWrite(RepairCommands.Command command) implements Command {}
     record QueryRepair(RepairJobId jobId) implements Command {}
     record QueryRepairs(RepairJobQuery query) implements Command {}
+    record CleanupWrite(EcCleanupCommands.Command command) implements Command {}
+    record QueryCleanup(EcArtifactRetirementId jobId) implements Command {}
+    record QueryCleanups(EcCleanupJobQuery query) implements Command {}
 }

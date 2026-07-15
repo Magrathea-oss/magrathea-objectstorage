@@ -183,7 +183,7 @@ The only supported geometry is EC 4+2, and one publication is capped at exactly 
 
 `ClusterEcWriteCoordinator` consumes already encoded local artifacts, incrementally verifies each shard and the logical object SHA-256, opens at most two remote transfers concurrently, and collects six exact durable acknowledgements. `EcReferencePublicationService` and the Ratis state machine independently reject incomplete, conflicting, non-member, non-deterministic, stale-generation, stale-topology, or stale-policy facts. Successful consensus state is an `EC_4_2` object reference with schema-3 shard facts and transport-neutral locations; payload never enters Ratis.
 
-All six acknowledgements are mandatory even though four shards are sufficient for reconstruction. This prevents a new generation from being published already degraded. Source copies on A that are not named by the authoritative layout remain non-authoritative and require later fenced cleanup.
+All six acknowledgements are mandatory even though four shards are sufficient for reconstruction. This prevents a new generation from being published already degraded. Source copies not named by the authoritative layout remain non-authoritative; ADR 0038 now cleans only the two exact old ADR 0037 locations.
 
 This publication concept does not itself provide reads or healing. Bounded one-stripe survivor collection/replacement is added by ADR 0035, bounded current-generation S3 reads by ADR 0036, and one placement swap by ADR 0037; multi-stripe behavior, cleanup, dynamic membership, and parameterized EC remain absent. See link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[ADR 0033].
 
@@ -224,7 +224,20 @@ A rebalance request binds one immutable operation to the complete observed curre
 
 The coordinator serially verifies all six committed source identities. Four unchanged obligations are reacknowledged; two moved shards are durably staged with bounded frames. Six exact target acknowledgements form the publication barrier. Ratis uses a distinct placement-transition command to preserve object/shard facts and atomically advance the reference generation. Destination failure or stale generation/epochs/membership/layout cannot alter authority or delete original bytes. Exact committed-operation replay performs no second move.
 
-This is not PA-6 planner execution, automated balancing, or cleanup. It supplies no scheduler, free-space optimization, fourth node, multi-stripe plan, or deletion authority. See link:../../adr/0037-bounded-fixed-ec-two-shard-placement-rebalance.md[ADR 0037].
+This is not PA-6 planner execution or automated balancing. It supplies no scheduler, free-space optimization, fourth node, multi-stripe plan, or deletion authority; exact old-source cleanup is separately governed by ADR 0038. See link:../../adr/0037-bounded-fixed-ec-two-shard-placement-rebalance.md[ADR 0037].
+
+=== Permanent Retirement Before Destructive EC Cleanup (accepted ADR 0038)
+
+[NOTE]
+====
+Status: *implementation-informed / bounded*. `REQ-CLUSTER-032` passes 4 scenarios / 22 steps with real Ratis/filesystem, crash recovery, snapshot restart, audit, and publication-fence evidence.
+====
+
+An **orphan candidate** is only local evidence. An **artifact retirement** is consensus authority that binds one exact old shard/location pair to its current replacement generation, proves global current-reference unreachability after retention, and permanently prohibits future publication of that pair.
+
+A transient claim may inspect but cannot delete. Ratis must first commit a canonical **deletion authorization token** under the permanent tombstone. Exact filesystem length/SHA-256 verification, file deletion, and parent-directory fsync occur outside consensus. Missing bytes are idempotent success; conflicting bytes become visible `BLOCKED` state and remain untouched. Authorization survives process and voter restart so a delete-before-completion crash needs no second destructive decision.
+
+This concept is narrower than garbage collection. It covers only the two superseded locations from ADR 0037 and excludes temporary files, legacy objects, arbitrary failed writes, broad generation collection, and bucket deletion. See link:../../adr/0038-consensus-fenced-exact-ec-rebalance-orphan-cleanup.md[ADR 0038].
 
 [[concept-reactive-payload-pipeline]]
 === Repository-wide Reactive Payload Pipeline
@@ -307,7 +320,7 @@ Activation requires both an explicitly non-production fault-injection profile an
 
 Faults never weaken the normal safety protocol: no degraded writes; fixed `N=3/W=2`; payload bytes outside Ratis; no durable acknowledgement for corrupt/unverified bytes; and no reference proposal before checksum-valid durable acknowledgements and current fencing/epoch checks. An injected terminal condition may leave only unreachable temporary or complete orphaned bytes allowed by the existing publication model; it must never expose a reachable partial artifact or manufacture a durable acknowledgement.
 
-The owner-selected sequence has completed fixed distributed EC 4+2 placement/transfer, bounded committed-shard fault tooling, bounded consensus-owned one-stripe healing, and bounded clustered S3 fixed-EC reads. Next are shard rebalance and fenced cleanup. Generalized ADR 0030 actions and realistic chaos remain final after normal-path semantic/resource closure. Test-tooling evidence remains distinct from product evidence and cannot substitute for broader P3/P4 evidence.
+The owner-selected sequence has completed fixed EC 4+2 publication, committed-shard tooling, one-stripe healing/reads, one placement swap, and exact cleanup of its old sources. Parameterized EC is next. Generalized ADR 0030 actions and realistic chaos remain final after normal-path semantic/resource closure. Test-tooling evidence remains distinct from product evidence and cannot substitute for broader P3/P4 evidence.
 
 === Domain Purity
 
@@ -651,7 +664,7 @@ Status: *planned / not implemented beyond bounded ADR 0028/0029/0031 cluster sli
 
 **Membership and authority.** Consensus-controlled admission, catch-up, promotion, demotion, replacement, removal, topology/policy epochs, fencing, tombstones, wider namespace/configuration generations, and durable jobs beyond bounded repair remain future work. Health suspicion must not become membership mutation.
 
-**Transfer and reads.** Local output-only EC reconstruction is implemented under ADR 0032, fixed A/B/C EC 4+2 publication under ADR 0033, one-stripe healing under ADR 0035, one-stripe S3 reads under ADR 0036, and one request-scoped two-shard placement swap under ADR 0037. Multi-stripe reads/healing/rebalance, parameterized EC, and chunked/multipart/conditional/versioned cluster writes remain absent. The next order is fenced cleanup; generalized chaos remains final. Bounded whole-object repair/discovery remain under ADR 0029/0031, and whole-object replication stays valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
+**Transfer and reads.** Local output-only EC reconstruction is implemented under ADR 0032, fixed A/B/C EC 4+2 publication under ADR 0033, one-stripe healing under ADR 0035, one-stripe S3 reads under ADR 0036, one request-scoped two-shard placement swap under ADR 0037, and exact old-source cleanup under ADR 0038. Multi-stripe reads/healing/rebalance, broad garbage collection, parameterized EC, and chunked/multipart/conditional/versioned cluster writes remain absent. The next order is parameterized EC; generalized chaos remains final. Bounded whole-object repair/discovery remain under ADR 0029/0031, and whole-object replication stays valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 **Operations and security.** Production certificate enrollment/rotation/revocation/recovery, rolling and mixed-version upgrades, broader partition handling, online multi-node backup/DR, and deployment hardening require separate evidence. Test-local mTLS and one-coordinator-stop validation do not satisfy these obligations.
 

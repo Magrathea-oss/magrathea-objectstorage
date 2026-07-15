@@ -233,7 +233,24 @@ Status: *implementation-informed / implemented-and-validated for bounded interna
 5. A current-generation/epoch/membership/layout race rejects the stale proposal. Copied bytes remain non-authoritative.
 6. If generation 14 commits but the response is withheld, replay recognizes the exact operation and returns generation 14 without generation 15 or repeated shard I/O.
 
-This flow performs no old-location deletion, scheduler scan, broad capacity-driven balancing, dynamic membership, multi-stripe rebalance, or parameterized geometry. Cleanup remains a separate destructive flow.
+This flow performs no old-location deletion, scheduler scan, broad capacity-driven balancing, dynamic membership, multi-stripe rebalance, or parameterized geometry. Exact old-source cleanup is a separate ADR 0038 destructive flow.
+
+=== Scenario 6c.7 — Consensus-Fenced Exact Rebalance Cleanup (accepted ADR 0038)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated for bounded internal `REQ-CLUSTER-032`*. The focused gate passes 4 scenarios / 22 steps.
+====
+
+1. After generation 14 moves shard 0 A→B and shard 1 B→A, exact old copies remain at A and B through the five-minute retention interval.
+2. A retirement command names the complete current replacement reference and old shard identity. Ratis verifies epochs, exact replacement at another location, and global current-reference unreachability.
+3. Ratis atomically installs a permanent artifact/location publication tombstone and `READY` target-local cleanup job. Future initial publication or rebalance to that exact pair is rejected.
+4. The local scheduler queries bounded committed work. Its worker claims with node/session/generation, probes exact length/SHA-256, and blocks conflicting bytes without deletion.
+5. Exact or already-missing evidence permits a committed `DELETION_AUTHORIZED` token. The filesystem deletes only exact bytes and fsyncs the parent directory.
+6. Completion commits `SUCCEEDED`. A crash after delete resumes the same durable token and treats missing bytes as idempotent success; stale completion tokens fail.
+7. Snapshot schema 3 restores tombstones, job states, claims, deletion tokens, and ordered events across all-voter restart.
+
+This flow covers only the two old ADR 0037 locations. Temporary-file scavenging, legacy discovery, arbitrary failed uploads, broad superseded-generation collection, bucket deletion GC, dynamic membership, and production-scale garbage collection remain absent.
 
 === Scenario 6d — Fixed-Cluster CreateBucket (ADR 0028)
 
@@ -372,7 +389,7 @@ Status: *implementation-informed / implemented-and-validated for bounded `REQ-CL
 6. A terminal page resets the next cycle to the first page. Closing and reconstructing the process-local scheduler also begins at the first page; repeated observations deduplicate through the consensus repair identity. Shutdown cancels active delayed discovery and leaves no active page/target probe.
 7. Process-local counters expose cycles, pages, records, target states, failure stages, repair failures, retries, resets, stale references, deduplication, overlap, and replica reads without payloads or credentials.
 
-This is an eventually repeated sequence of bounded current-state pages, not a frozen consensus snapshot spanning the sweep. The cursor is neither logged nor snapshotted. Broad `REQ-CLUSTER-017` remains partial because wider healing/topologies, scheduled/capacity-driven broad rebalance, and automated orphan cleanup remain absent; ADR 0037 separately validates one request-scoped two-shard swap.
+This is an eventually repeated sequence of bounded current-state pages, not a frozen consensus snapshot spanning the sweep. The cursor is neither logged nor snapshotted. Broad `REQ-CLUSTER-017` remains partial because wider healing/topologies, scheduled/capacity-driven broad rebalance and broad/legacy orphan collection remain absent; ADR 0037/0038 separately validate one request-scoped swap and its exact old-source cleanup.
 
 === Scenario 7 — Reactive Chain Pattern
 
