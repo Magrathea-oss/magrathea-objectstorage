@@ -26,6 +26,7 @@ import com.example.magrathea.storageengine.cluster.application.ClusterAntiEntrop
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcObjectReader;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcReadMetrics;
+import com.example.magrathea.storageengine.cluster.application.ClusterEcRebalanceCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcShardHealingMetrics;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcShardHealingScheduler;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcShardMonitor;
@@ -38,6 +39,7 @@ import com.example.magrathea.storageengine.cluster.application.ClusterRepairSche
 import com.example.magrathea.storageengine.cluster.application.ClusterRepairWorker;
 import com.example.magrathea.storageengine.cluster.application.ClusterWriteCoordinator;
 import com.example.magrathea.storageengine.cluster.application.EcReferencePublicationService;
+import com.example.magrathea.storageengine.cluster.application.EcRebalanceMetrics;
 import com.example.magrathea.storageengine.cluster.application.FixedEc42Placement;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
@@ -78,6 +80,8 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     private final ClusterEcShardHealingScheduler ecShardHealingScheduler;
     private final ClusterEcReadMetrics ecReadMetrics;
     private final ClusterEcObjectReader ecObjectReader;
+    private final EcRebalanceMetrics ecRebalanceMetrics;
+    private final ClusterEcRebalanceCoordinator ecRebalanceCoordinator;
     private final Scheduler ecReconstructionScheduler;
     private volatile GrpcReplicaServer dataServer;
     private volatile boolean running;
@@ -203,6 +207,10 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                 localIdentity, controlPlane, artifacts, reads,
                 new FixedEc42ClusterShardReconstructionAdapter(ecReconstructionScheduler),
                 readDeadline, ecReadMetrics);
+        this.ecRebalanceMetrics = new EcRebalanceMetrics();
+        this.ecRebalanceCoordinator = new ClusterEcRebalanceCoordinator(
+                localIdentity, controlPlane, artifacts, reads, transfers,
+                transferDeadline, ecRebalanceMetrics);
     }
 
     public NodeIdentity localIdentity() { return localIdentity; }
@@ -225,6 +233,12 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     }
     public ClusterEcObjectReader ecObjectReader() { return ecObjectReader; }
     public ClusterEcReadMetrics.Status ecReadStatus() { return ecReadMetrics.status(); }
+    public ClusterEcRebalanceCoordinator ecRebalanceCoordinator() {
+        return ecRebalanceCoordinator;
+    }
+    public EcRebalanceMetrics.Status ecRebalanceStatus() {
+        return ecRebalanceMetrics.status();
+    }
     public String processSession() { return processSession; }
     public long publishedOpenCount(String artifactId) { return artifacts.publishedOpenCount(artifactId); }
 

@@ -131,10 +131,13 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Accepted ADR 0032 application/infrastructure boundary that reconstructs one EC 4+2 stripe from exactly four checksum-valid committed survivor snapshots. It verifies regenerated output, retains at most one 4 MiB stripe plus six 1 MiB shard buffers and fixed workspace, and uses one worker with queue capacity 16. It returns output snapshots only and cannot locate/publish shards, scan, repair, rebalance, clean up, or inject faults
 
 |Fixed Distributed EC 4+2
-|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Healing and S3 reads require separate ADR 0035/0036 evidence; rebalance, cleanup, and parameterized EC remain absent
+|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Healing, S3 reads, and one fixed placement swap require separate ADR 0035/0036/0037 evidence; cleanup, broad rebalance, and parameterized EC remain absent
 
 |Authoritative Clustered S3 Fixed-EC Read
 |Accepted ADR 0036 path that revalidates one current Ratis schema-3 EC 4+2 reference, collects exactly four distinct committed checksum-valid local or grpc-java/mTLS survivors, reconstructs and verifies exact logical bytes on the bounded EC scheduler, and emits bounded S3 response frames. Fewer than four survivors fails without whole-object fallback, reference rewrite, or read-path repair
+
+|Bounded Fixed-EC Rebalance
+|Accepted ADR 0037 request-scoped placement transition that preserves one current stripe's shard identities, swaps exactly two locations, retains two shards per fixed failure domain, requires six exact target acknowledgements, and atomically advances the Ratis reference. It deletes no old location and is not automated, multi-stripe, capacity-driven, or dynamic-membership balancing
 
 |StorageFaultInjectionPort
 |ADR 0030 transport-neutral application contract for deterministic storage-pipeline fault decisions and sanitized outcomes. Production uses a no-op default. ADR 0034 implements and validates only the bounded schema-2 committed-shard subset under `REQ-CLUSTER-028`; generalized chaos remains final

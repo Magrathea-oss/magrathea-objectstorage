@@ -23,6 +23,13 @@ public interface ClusterControlPlanePort {
                 "distributed EC publication is not implemented"));
     }
 
+    /** Atomically changes one current fixed-EC layout after all target copies are durable. */
+    default Mono<ObjectReferenceGeneration> compareAndRebalanceEc(
+            EcRebalanceProposal proposal) {
+        return Mono.error(new UnsupportedOperationException(
+                "distributed EC rebalance is not implemented"));
+    }
+
     Mono<ObjectReferenceGeneration> objectReference(String bucket, String objectKey);
 
     /** Bounded read-only page of current references in canonical namespace-key order. */

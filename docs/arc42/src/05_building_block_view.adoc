@@ -179,7 +179,7 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-015` passes 5 scenario
 |Persist object facts and six schema-3 shard locations without payload bytes; retain snapshot-v2 backward compatibility and restart recovery.
 |===
 
-These publication components do not themselves implement reads or repair. ADR 0035 adds bounded one-stripe shard healing and ADR 0036 adds bounded current-generation S3 reads; rebalance, cleanup, dynamic membership, multi-stripe behavior, and parameterized EC remain absent.
+These publication components do not themselves implement reads or repair. ADR 0035 adds bounded one-stripe shard healing, ADR 0036 bounded current-generation S3 reads, and ADR 0037 one request-scoped two-shard placement swap; cleanup, dynamic membership, multi-stripe behavior, and parameterized EC remain absent.
 
 ==== Bounded committed EC shard fault-test components (accepted ADR 0034)
 
@@ -217,7 +217,7 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-029` passes 4 scenario
 |Write 64 KiB frames, verify full committed length/SHA-256, revalidate current reference and claim fences, atomically publish, and recover idempotently at six interruption boundaries.
 |===
 
-The healing implementation is one schema-3 stripe only. Clustered S3 reads are implemented separately by ADR 0036; multi-stripe healing/reads, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, and production readiness remain absent.
+The healing implementation is one schema-3 stripe only. Clustered S3 reads are implemented separately by ADR 0036 and one placement swap by ADR 0037; multi-stripe healing/reads/rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, and production readiness remain absent.
 
 ==== Authoritative clustered S3 fixed-EC read components (accepted ADR 0036)
 
@@ -243,7 +243,36 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-030` passes 4 scenario
 |Expose payload-free read, local/remote survivor, reconstruction, insufficient-survivor, changed-reference, and failure counters.
 |===
 
-The read implementation is one schema-3 stripe only. It adds no replacement publication, multi-stripe behavior, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production-readiness claim.
+The read implementation is one schema-3 stripe only. It adds no replacement publication, multi-stripe behavior, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production-readiness claim. A separate bounded placement swap follows under ADR 0037.
+
+==== Bounded fixed-EC rebalance components (accepted ADR 0037)
+
+[NOTE]
+====
+Status: *implementation-informed / bounded*. `REQ-CLUSTER-031` passes 4 scenarios / 24 steps with real Ratis, filesystem, grpc-java/mTLS, failure, fencing, and replay evidence.
+====
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|`EcRebalanceRequest` and `EcRebalanceProposal`
+|Bind one immutable operation to an exact observed current reference, six target identities, and six exact durable target acknowledgements.
+
+|`ClusterEcRebalanceCoordinator`
+|Verify six current sources serially, copy exactly two moved shards with bounded frames, preserve four unchanged obligations, revalidate currentness/membership/epochs, and submit one placement transition.
+
+|`EcRebalancePublicationService`
+|Reject missing, short, corrupt, wrong-node, wrong-operation, stale-epoch, or non-durable target evidence before a control command exists.
+
+|Ratis `RebalanceEc` command
+|Independently preserve logical object/shard facts, require exactly two changed locations and two shards per current voter, atomically publish the next reference, and replay the exact committed operation idempotently.
+
+|`EcRebalanceMetrics` and execution gate
+|Expose payload-free validation/copy/publication/replay/failure/fencing counters and deterministic pre/post-publication interruption boundaries.
+|===
+
+This is one request-scoped two-shard swap in one stripe. It performs no old-location deletion, automated scheduling, capacity-driven fleet balancing, dynamic membership, multi-stripe rebalance, parameterized EC, or production-readiness work.
 
 === Implemented Fixed Three-Node First Slice (ADRs 0027 and 0028)
 
@@ -330,9 +359,9 @@ The cursor is absent from consensus/log/snapshot state, page sequences are not c
 .Deferred cluster capabilities — deliberately outside bounded repair and discovery
 image::../../c4/images/FutureClusterCapabilities.png[Deferred Cluster Capabilities, width=600]
 
-`REQ-CLUSTER-024` is implemented and validated for bounded whole-object interruption/recovery, and `REQ-CLUSTER-027` for periodic current-reference discovery. `REQ-CLUSTER-029` separately validates one fixed schema-3 EC 4+2 stripe through exact monitoring, consensus lifecycle ownership, four-survivor reconstruction, and atomic replacement. None broadens repair beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, automated orphan cleanup, rebalance, and wider healing/topology coverage are absent. Clustered multipart, conditional/versioned and chunked writes, clustered S3 EC reads, multi-stripe healing, parameterized EC, dynamic membership/certificate lifecycle, rolling upgrades, generalized chaos, and broader partitions remain unimplemented or unvalidated.
+`REQ-CLUSTER-024` is implemented and validated for bounded whole-object interruption/recovery, and `REQ-CLUSTER-027` for periodic current-reference discovery. `REQ-CLUSTER-029` separately validates one fixed schema-3 EC 4+2 stripe through exact monitoring, consensus lifecycle ownership, four-survivor reconstruction, and atomic replacement. None broadens repair beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, automated orphan cleanup, scheduled/capacity-driven broad rebalance, and wider healing/topology coverage are absent; `REQ-CLUSTER-031` separately validates only one request-scoped fixed-EC two-shard swap. Clustered multipart, conditional/versioned and chunked writes, multi-stripe healing/reads/rebalance, parameterized EC, dynamic membership/certificate lifecycle, rolling upgrades, generalized chaos, and broader partitions remain unimplemented or unvalidated.
 
-The ordered next building blocks are consensus-owned EC monitoring/self-healing with clustered reads, shard rebalance, and fenced cleanup; generalized chaos is last. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
+Fixed EC monitoring/healing, clustered reads, and one bounded placement swap are implemented; the ordered next building block is fenced cleanup, while generalized chaos remains last. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 === Level 2 — Component Diagram (s3-reactive-api-adapter)
 

@@ -217,7 +217,23 @@ Status: *implementation-informed / implemented-and-validated for bounded externa
 5. The existing S3 boundary emits bounded 64 KiB response frames and the committed ETag. Payload remains outside Ratis; no alternate internal object API or whole-object fallback is used.
 6. Fewer than four survivors, a reference change, or reconstruction mismatch fails without a successful object body or reference rewrite. Read reconstruction never publishes a replacement or reports repair success.
 
-This flow is one fixed stripe only. Multi-stripe reads/healing, range/conditional/versioned/multipart cluster semantics, rebalance, cleanup, parameterized EC, scale, and production readiness remain outside it.
+This flow is one fixed stripe only. Multi-stripe reads/healing, range/conditional/versioned/multipart cluster semantics, cleanup, parameterized EC, scale, and production readiness remain outside it. A separate bounded placement swap follows under ADR 0037.
+
+=== Scenario 6c.6 — Bounded Fixed-EC Two-Shard Rebalance (accepted ADR 0037)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated for bounded internal `REQ-CLUSTER-031`*. The focused gate passes 4 scenarios / 24 steps.
+====
+
+1. Coordinator A binds operation `rebalance-ec-g13-swap-0-1` to exact current generation 13 and target mapping A=`1,3`, B=`0,4`, C=`2,5`.
+2. Six current shard identities are verified serially from immutable local storage or bounded grpc-java/mTLS reads. Four unchanged obligations are retained; shard 0 is copied A→B and shard 1 B→A with bounded frames and complete length/SHA-256 verification.
+3. Six exact operation/target/epoch acknowledgements are required. Destination capacity/transfer failure leaves generation 13 authoritative and deletes no original shard.
+4. The coordinator revalidates the complete current reference and membership. Ratis independently preserves logical/shard facts, requires exactly two changed locations and two shards per voter, and atomically commits generation 14.
+5. A current-generation/epoch/membership/layout race rejects the stale proposal. Copied bytes remain non-authoritative.
+6. If generation 14 commits but the response is withheld, replay recognizes the exact operation and returns generation 14 without generation 15 or repeated shard I/O.
+
+This flow performs no old-location deletion, scheduler scan, broad capacity-driven balancing, dynamic membership, multi-stripe rebalance, or parameterized geometry. Cleanup remains a separate destructive flow.
 
 === Scenario 6d — Fixed-Cluster CreateBucket (ADR 0028)
 
@@ -356,7 +372,7 @@ Status: *implementation-informed / implemented-and-validated for bounded `REQ-CL
 6. A terminal page resets the next cycle to the first page. Closing and reconstructing the process-local scheduler also begins at the first page; repeated observations deduplicate through the consensus repair identity. Shutdown cancels active delayed discovery and leaves no active page/target probe.
 7. Process-local counters expose cycles, pages, records, target states, failure stages, repair failures, retries, resets, stale references, deduplication, overlap, and replica reads without payloads or credentials.
 
-This is an eventually repeated sequence of bounded current-state pages, not a frozen consensus snapshot spanning the sweep. The cursor is neither logged nor snapshotted. Broad `REQ-CLUSTER-017` remains partial because wider healing/topologies, rebalance, and automated orphan cleanup remain absent.
+This is an eventually repeated sequence of bounded current-state pages, not a frozen consensus snapshot spanning the sweep. The cursor is neither logged nor snapshotted. Broad `REQ-CLUSTER-017` remains partial because wider healing/topologies, scheduled/capacity-driven broad rebalance, and automated orphan cleanup remain absent; ADR 0037 separately validates one request-scoped two-shard swap.
 
 === Scenario 7 — Reactive Chain Pattern
 

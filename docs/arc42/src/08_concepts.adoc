@@ -185,7 +185,7 @@ The only supported geometry is EC 4+2, and one publication is capped at exactly 
 
 All six acknowledgements are mandatory even though four shards are sufficient for reconstruction. This prevents a new generation from being published already degraded. Source copies on A that are not named by the authoritative layout remain non-authoritative and require later fenced cleanup.
 
-This publication concept does not itself provide reads or healing. Bounded one-stripe survivor collection/replacement is added by ADR 0035 and bounded current-generation S3 reads by ADR 0036; multi-stripe behavior, rebalance, cleanup, dynamic membership, and parameterized EC remain absent. See link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[ADR 0033].
+This publication concept does not itself provide reads or healing. Bounded one-stripe survivor collection/replacement is added by ADR 0035, bounded current-generation S3 reads by ADR 0036, and one placement swap by ADR 0037; multi-stripe behavior, cleanup, dynamic membership, and parameterized EC remain absent. See link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[ADR 0033].
 
 === Consensus-owned Fixed EC Shard Healing (accepted ADR 0035)
 
@@ -200,7 +200,7 @@ Ratis owns ensure/deduplication, attempts, monotonic claims, node/session leases
 
 A claimed worker selects exactly four distinct checksum-valid 1 MiB survivors from that reference, using local filesystem sources or bounded grpc-java/mTLS reads. Fixed GF(256) work runs on a one-worker/four-queue scheduler. Token-fenced repair staging writes 64 KiB frames, verifies complete length/SHA-256, revalidates the reference and claim, and atomically publishes. Six deterministic interruption boundaries converge without partial visibility; an already exact target is idempotent. Fewer than four valid survivors produce finite visible `BLOCKED` without replacement or false success.
 
-The production scheduler pages current references and dispatches local shard obligations serially with overlap suppression. Counters are payload-free. S3 EC reads are a separate ADR 0036 concept; multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production readiness remain absent. See link:../../adr/0035-consensus-owned-fixed-ec-shard-monitoring-and-healing.md[ADR 0035].
+The production scheduler pages current references and dispatches local shard obligations serially with overlap suppression. Counters are payload-free. S3 EC reads are a separate ADR 0036 concept and one placement swap a separate ADR 0037 concept; multi-stripe healing/rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production readiness remain absent. See link:../../adr/0035-consensus-owned-fixed-ec-shard-monitoring-and-healing.md[ADR 0035].
 
 === Authoritative Current-generation Clustered S3 EC Reads (accepted ADR 0036)
 
@@ -211,7 +211,20 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-030` passes 4 scenario
 
 One fixed schema-3 `EC_4_2` reference is the only authority. The reader compares the complete current Ratis record before and around survivor collection, before reconstruction, and before returning bytes. It accepts exactly four distinct committed checksum-valid shards from their named local or grpc-java/mTLS locations; invalid candidates are skipped, but a current-reference change aborts the request.
 
-GF(256) reconstruction runs on the dedicated one-worker/four-queue scheduler. Output is trimmed to committed logical length and verified against the object SHA-256 before the S3 adapter emits 64 KiB frames with the committed ETag. Fewer than four survivors fails without a successful body. This path does not infer shard order, enter payload into Ratis, use a whole-object fallback, rewrite the reference, or publish repair data. Multi-stripe reads, rebalance, cleanup, parameterized EC, generalized chaos, scale, and production readiness remain absent. See link:../../adr/0036-authoritative-current-generation-clustered-s3-ec-reads.md[ADR 0036].
+GF(256) reconstruction runs on the dedicated one-worker/four-queue scheduler. Output is trimmed to committed logical length and verified against the object SHA-256 before the S3 adapter emits 64 KiB frames with the committed ETag. Fewer than four survivors fails without a successful body. This path does not infer shard order, enter payload into Ratis, use a whole-object fallback, rewrite the reference, or publish repair data. Multi-stripe reads, cleanup, parameterized EC, generalized chaos, scale, and production readiness remain absent. See link:../../adr/0036-authoritative-current-generation-clustered-s3-ec-reads.md[ADR 0036].
+
+=== Bounded Fixed-EC Placement Rebalance (accepted ADR 0037)
+
+[NOTE]
+====
+Status: *implementation-informed / bounded*. `REQ-CLUSTER-031` passes 4 scenarios / 24 steps with real Ratis, filesystem, grpc-java/mTLS, failure, fencing, and replay evidence.
+====
+
+A rebalance request binds one immutable operation to the complete observed current reference and a six-shard target layout. Only locations may change. Exactly two locations must swap, all targets remain current voters, and each fixed failure domain retains two shards.
+
+The coordinator serially verifies all six committed source identities. Four unchanged obligations are reacknowledged; two moved shards are durably staged with bounded frames. Six exact target acknowledgements form the publication barrier. Ratis uses a distinct placement-transition command to preserve object/shard facts and atomically advance the reference generation. Destination failure or stale generation/epochs/membership/layout cannot alter authority or delete original bytes. Exact committed-operation replay performs no second move.
+
+This is not PA-6 planner execution, automated balancing, or cleanup. It supplies no scheduler, free-space optimization, fourth node, multi-stripe plan, or deletion authority. See link:../../adr/0037-bounded-fixed-ec-two-shard-placement-rebalance.md[ADR 0037].
 
 [[concept-reactive-payload-pipeline]]
 === Repository-wide Reactive Payload Pipeline
@@ -638,7 +651,7 @@ Status: *planned / not implemented beyond bounded ADR 0028/0029/0031 cluster sli
 
 **Membership and authority.** Consensus-controlled admission, catch-up, promotion, demotion, replacement, removal, topology/policy epochs, fencing, tombstones, wider namespace/configuration generations, and durable jobs beyond bounded repair remain future work. Health suspicion must not become membership mutation.
 
-**Transfer and reads.** Local output-only EC reconstruction is implemented under ADR 0032, fixed A/B/C EC 4+2 placement/transfer/publication under ADR 0033, bounded one-stripe shard healing under ADR 0035, and bounded current-generation one-stripe S3 reads under ADR 0036. Multi-stripe reads/healing, parameterized EC, and chunked/multipart/conditional/versioned cluster writes remain absent. The next order is shard rebalance and fenced cleanup; generalized chaos remains final. Bounded whole-object repair/discovery remain under ADR 0029/0031, and whole-object replication stays valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
+**Transfer and reads.** Local output-only EC reconstruction is implemented under ADR 0032, fixed A/B/C EC 4+2 publication under ADR 0033, one-stripe healing under ADR 0035, one-stripe S3 reads under ADR 0036, and one request-scoped two-shard placement swap under ADR 0037. Multi-stripe reads/healing/rebalance, parameterized EC, and chunked/multipart/conditional/versioned cluster writes remain absent. The next order is fenced cleanup; generalized chaos remains final. Bounded whole-object repair/discovery remain under ADR 0029/0031, and whole-object replication stays valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 **Operations and security.** Production certificate enrollment/rotation/revocation/recovery, rolling and mixed-version upgrades, broader partition handling, online multi-node backup/DR, and deployment hardening require separate evidence. Test-local mTLS and one-coordinator-stop validation do not satisfy these obligations.
 

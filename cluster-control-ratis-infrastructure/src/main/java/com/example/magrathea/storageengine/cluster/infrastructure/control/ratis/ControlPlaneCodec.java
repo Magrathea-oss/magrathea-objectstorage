@@ -41,6 +41,18 @@ final class ControlPlaneCodec {
             writeMetadata(out, p.metadata());
         });
     }
+    static byte[] rebalanceEc(EcRebalanceProposal proposal) {
+        EcRebalanceProposal p = EcRebalancePublicationService.validate(proposal);
+        return write(out -> {
+            out.writeByte(4); out.writeUTF(p.bucket()); out.writeUTF(p.objectKey());
+            out.writeLong(p.priorGeneration()); out.writeUTF(p.operationId());
+            out.writeLong(p.objectLength()); out.writeUTF(p.objectSha256());
+            out.writeUTF(p.topologyEpoch()); out.writeUTF(p.policyEpoch());
+            out.writeInt(p.targetShards().size());
+            for (EcShardReference shard : p.targetShards()) writeEcShard(out, shard);
+            writeMetadata(out, p.metadata());
+        });
+    }
     static byte[] queryMembership() { return new byte[]{11}; }
     static byte[] queryBucket(String bucket) { return write(out -> { out.writeByte(12); out.writeUTF(bucket); }); }
     static byte[] queryReference(String bucket, String key) { return write(out -> { out.writeByte(13); out.writeUTF(bucket); out.writeUTF(key); }); }
@@ -133,14 +145,18 @@ final class ControlPlaneCodec {
                 return new Publish(bucket, key, prior, operation, artifact, length, sha,
                         topology, policy, replicas, metadata);
             }
-            if (type == 3) {
+            if (type == 3 || type == 4) {
                 String bucket = in.readUTF(), key = in.readUTF(); long prior = in.readLong();
                 String operation = in.readUTF(); long objectLength = in.readLong();
                 String objectSha = in.readUTF(), topology = in.readUTF(), policy = in.readUTF();
                 int count = readCount(in, "EC shard"); List<EcShardReference> shards = new ArrayList<>();
                 for (int index = 0; index < count; index++) shards.add(readEcShard(in));
-                return new PublishEc(bucket, key, prior, operation, objectLength, objectSha,
-                        topology, policy, shards, readMetadata(in));
+                ClusterObjectMetadata metadata = readMetadata(in);
+                return type == 3
+                        ? new PublishEc(bucket, key, prior, operation, objectLength, objectSha,
+                                topology, policy, shards, metadata)
+                        : new RebalanceEc(bucket, key, prior, operation, objectLength, objectSha,
+                                topology, policy, shards, metadata);
             }
             if (type == 11) return new QueryMembership();
             if (type == 12) return new QueryBucket(in.readUTF());
@@ -466,8 +482,9 @@ final class ControlPlaneCodec {
     }
     @FunctionalInterface private interface IoWriter { void write(DataOutputStream out) throws IOException; }
     @FunctionalInterface private interface IoReader<T> { T read(DataInputStream in) throws IOException; }
-    sealed interface Command permits CreateBucket, Publish, PublishEc, QueryMembership, QueryBucket,
-            QueryReference, QueryBuckets, QueryReferences, RepairWrite, QueryRepair, QueryRepairs {}
+    sealed interface Command permits CreateBucket, Publish, PublishEc, RebalanceEc,
+            QueryMembership, QueryBucket, QueryReference, QueryBuckets, QueryReferences,
+            RepairWrite, QueryRepair, QueryRepairs {}
     record CreateBucket(String bucket) implements Command {}
     record Publish(String bucket, String key, long priorGeneration, String operationId, String artifactId, long length,
                    String sha256, String topologyEpoch, String policyEpoch, List<NodeIdentity> replicas,
@@ -479,6 +496,12 @@ final class ControlPlaneCodec {
             long objectLength, String objectSha256, String topologyEpoch, String policyEpoch,
             List<EcShardReference> shards, ClusterObjectMetadata metadata) implements Command {
         PublishEc { shards = shards.stream().sorted().toList(); }
+    }
+    record RebalanceEc(
+            String bucket, String key, long priorGeneration, String operationId,
+            long objectLength, String objectSha256, String topologyEpoch, String policyEpoch,
+            List<EcShardReference> targetShards, ClusterObjectMetadata metadata) implements Command {
+        RebalanceEc { targetShards = targetShards.stream().sorted().toList(); }
     }
     record QueryMembership() implements Command {}
     record QueryBucket(String bucket) implements Command {}

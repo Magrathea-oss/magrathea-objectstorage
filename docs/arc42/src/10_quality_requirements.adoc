@@ -52,7 +52,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Integrity / Reliability / Availability / Streaming
 |Authoritative clustered S3 fixed-EC reads
 |Resolve only the current Ratis generation, collect exactly four distinct committed checksum-valid named survivors, reconstruct and verify exact logical bytes, and fail without a successful body below four
-|`REQ-CLUSTER-030` implemented and validated by 4 scenarios / 44 steps through WebTestClient and AWS CLI; one fixed stripe only, with multi-stripe reads, read-path repair, rebalance, cleanup, parameterized EC, scale, and readiness excluded
+|`REQ-CLUSTER-030` implemented and validated by 4 scenarios / 44 steps through WebTestClient and AWS CLI; one fixed stripe only, with multi-stripe reads, read-path repair, cleanup, parameterized EC, scale, and readiness excluded
+
+|Integrity / Reliability / Consistency / Capacity safety
+|Bounded fixed-EC two-shard placement rebalance
+|Verify all six current sources, durably stage exactly two moved shards, require six exact target acknowledgements, and atomically advance one reference without deleting originals
+|`REQ-CLUSTER-031` implemented and validated by 4 scenarios / 24 steps; destination failure, stale publication, and response-loss replay are covered, while cleanup, scheduling, broad capacity-driven balancing, multi-stripe scope, and readiness are excluded
 
 |Performance / Reliability
 |Repository-wide bounded reactive payload processing

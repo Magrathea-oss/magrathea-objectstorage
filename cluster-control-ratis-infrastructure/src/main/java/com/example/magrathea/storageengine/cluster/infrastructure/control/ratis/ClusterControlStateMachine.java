@@ -127,6 +127,80 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     publish.metadata().createdAt());
             return "OK\tR\t" + ControlPlaneCodec.encode(next);
         }
+        if (command instanceof ControlPlaneCodec.RebalanceEc rebalance) {
+            String key = rebalance.bucket() + "\u0000" + rebalance.key();
+            ObjectReferenceGeneration current = references.get(key);
+            if (current != null
+                    && current.generation() == rebalance.priorGeneration() + 1
+                    && current.operationId().equals(rebalance.operationId())
+                    && current.length() == rebalance.objectLength()
+                    && current.sha256().equals(rebalance.objectSha256())
+                    && current.topologyEpoch().equals(rebalance.topologyEpoch())
+                    && current.policyEpoch().equals(rebalance.policyEpoch())
+                    && current.metadata().equals(rebalance.metadata())
+                    && current.ecShards().equals(rebalance.targetShards())) {
+                return "OK\tR\t" + ControlPlaneCodec.encode(current);
+            }
+            long actual = current == null ? 0 : current.generation();
+            if (rebalance.priorGeneration() != actual) {
+                return error(ControlPlaneException.Code.STALE_GENERATION,
+                        "expected " + actual);
+            }
+            if (!membership.topologyEpoch().equals(rebalance.topologyEpoch())) {
+                return error(ControlPlaneException.Code.STALE_TOPOLOGY_EPOCH,
+                        "topology epoch changed");
+            }
+            if (!membership.policyEpoch().equals(rebalance.policyEpoch())) {
+                return error(ControlPlaneException.Code.STALE_POLICY_EPOCH,
+                        "policy epoch changed");
+            }
+            if (current == null || !current.erasureCoded()
+                    || current.length() != rebalance.objectLength()
+                    || !current.sha256().equals(rebalance.objectSha256())
+                    || !current.metadata().equals(rebalance.metadata())) {
+                return error(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
+                        "rebalance must preserve current logical object facts");
+            }
+            EcPublicationProposal layout = new EcPublicationProposal(
+                    rebalance.bucket(), rebalance.key(), rebalance.priorGeneration(),
+                    rebalance.operationId(), rebalance.objectLength(),
+                    rebalance.objectSha256(), rebalance.topologyEpoch(),
+                    rebalance.policyEpoch(), rebalance.targetShards(), List.of(),
+                    rebalance.metadata());
+            try {
+                EcReferencePublicationService.validateLayout(layout);
+            } catch (ControlPlaneException invalid) {
+                return error(invalid.code(), invalid.getMessage());
+            }
+            Map<Integer, EcShardReference> sources = current.ecShards().stream()
+                    .collect(java.util.stream.Collectors.toMap(
+                            EcShardReference::shardIndex, shard -> shard));
+            long moved = rebalance.targetShards().stream().filter(target -> {
+                EcShardReference source = sources.get(target.shardIndex());
+                return source != null && !source.location().equals(target.location());
+            }).count();
+            boolean exactTargets = rebalance.targetShards().stream().allMatch(target -> {
+                EcShardReference source = sources.get(target.shardIndex());
+                return source != null
+                        && ClusterEcRebalanceCoordinator.sameIdentityExceptLocation(
+                                source, target)
+                        && membership.voterIdentities().contains(target.location());
+            });
+            if (!exactTargets || moved != 2) {
+                return error(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
+                        "rebalance requires one exact two-shard placement swap");
+            }
+            ObjectReferenceGeneration next = ObjectReferenceGeneration.ec42(
+                    rebalance.bucket(), rebalance.key(), actual + 1,
+                    rebalance.operationId(), rebalance.objectLength(),
+                    rebalance.objectSha256(), rebalance.topologyEpoch(),
+                    rebalance.policyEpoch(), rebalance.targetShards(),
+                    rebalance.metadata());
+            references.put(key, next);
+            obsoleteSupersededJobs(next, "rebalance-ec:" + rebalance.operationId(),
+                    rebalance.metadata().createdAt());
+            return "OK\tR\t" + ControlPlaneCodec.encode(next);
+        }
         if (command instanceof ControlPlaneCodec.RepairWrite repair) {
             return "OK\tJ\t" + ControlPlaneCodec.encode(applyRepair(repair.command()));
         }

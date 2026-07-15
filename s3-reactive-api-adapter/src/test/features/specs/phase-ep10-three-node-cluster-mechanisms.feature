@@ -9,7 +9,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   supported client endpoint. The implemented-and-validated mechanism scope includes the fixed first slice
   covered by REQ-CLUSTER-008 through REQ-CLUSTER-013, the repository-rooted architecture contract covered by
   REQ-CLUSTER-014, the bounded repair scopes covered by REQ-CLUSTER-021 through REQ-CLUSTER-026, and bounded
-  periodic current-reference anti-entropy covered by REQ-CLUSTER-027. For
+  periodic current-reference anti-entropy covered by REQ-CLUSTER-027, fixed EC publication/healing covered by
+  REQ-CLUSTER-015 and REQ-CLUSTER-029, and one bounded fixed-EC two-shard rebalance covered by REQ-CLUSTER-031. For
   REQ-CLUSTER-014 only, the focused internal Ability gate parses Maven dependencies, tracked production Java
   through JDK ASTs, and the versioned proto3 contract; executes "scripts/check-module-layering.sh"; and fails
   closed for missing, unreadable, empty, or malformed inputs with exact paths and protected-input hash
@@ -23,8 +24,9 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   exact-target no-recopy reconciliation, stale-token fencing, and live A-to-C leader transfer. That internal
   Ability validation mode is the requirement's only agreed mode; REQ-CLUSTER-024 is not S3 behavior and does
   not require WebTestClient or AWS CLI validation. These bounded repair and discovery gates do not mark the
-  whole EP-10 mechanism backlog complete and exclude orphan cleanup, rebalance, anti-entropy beyond fixed A/B/C
-  current-reference obligations, dynamic membership, EC S3 reads, EC self-healing, and parameterized erasure coding.
+  whole EP-10 mechanism backlog complete and exclude orphan cleanup, scheduled or capacity-driven broad rebalance,
+  anti-entropy beyond fixed A/B/C current-reference obligations, dynamic membership, multi-stripe EC behavior,
+  and parameterized erasure coding.
 
   Fixed node configuration:
     | node | stable UUID                          | Ratis address   | replica address | identity root                              | Ratis root                           | object root                            | temporary root                          | runtime root                          |
@@ -513,13 +515,51 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And lifecycle teardown restores deterministic fault state independently of the product repair result
       But this bounded slice excludes clustered S3 EC reads, multi-stripe objects, rebalance, orphan cleanup, dynamic membership, parameterized EC, generalized chaos, scale, and production readiness
 
+  Rule: A bounded fixed-EC rebalance changes placement only after verified copy and consensus publication
+
+    @REQ-CLUSTER-031 @functional-requirement @non-functional-requirement @erasure-coding @rebalance @integrity @consistency @implemented-and-validated
+    Scenario: A two-shard swap preserves the fixed three-domain EC safety invariant
+      Given current generation 13 contains one schema-3 EC_4_2 stripe with A="0,3", B="1,4", and C="2,5"
+      And rebalance operation "rebalance-ec-g13-swap-0-1" targets A="1,3", B="0,4", and C="2,5" while retaining two shards in each failure domain
+      When coordinator A verifies all six current shard identities and stages only moved shards 0 and 1 through bounded filesystem or grpc-java/mTLS transfer
+      Then four unchanged obligations and two newly durable targets produce six exact operation-bound acknowledgements
+      And Ratis atomically commits generation 14 only after the current reference, membership, topology epoch, policy epoch, target layout, lengths, and SHA-256 values are revalidated
+      And generation 14 preserves the logical object length, SHA-256, ETag, and four-of-six one-node-loss reconstructability without payload in consensus
+      And the generation-13 reference remains authoritative until that single placement transition commits
+
+    @REQ-CLUSTER-031 @functional-requirement @non-functional-requirement @erasure-coding @rebalance @capacity @failure-handling @implemented-and-validated
+    Scenario: Destination capacity or transfer failure preserves the original authoritative layout
+      Given current generation 13 is readable and destination B rejects moved shard 0 before a durable acknowledgement because capacity is unavailable
+      When the bounded rebalance operation evaluates its six target obligations
+      Then no generation-14 placement reference is committed and generation 13 remains exactly readable from its original locations
+      And no missing, short, corrupt, wrong-node, wrong-operation, stale-epoch, or non-durable evidence counts as a target acknowledgement
+      And any moved shard staged before failure remains unpublished by consensus and unreachable pending separately fenced cleanup
+      But the failed rebalance never deletes an original shard or reduces the current four-survivor threshold
+
+    @REQ-CLUSTER-031 @functional-requirement @non-functional-requirement @erasure-coding @rebalance @fencing @race @implemented-and-validated
+    Scenario: Reference or epoch change after copy fences stale rebalance publication
+      Given both moved shards for generation 13 are durably staged at their proposed targets
+      When the current object generation, topology epoch, policy epoch, membership, or exact target layout changes before publication
+      Then the stale rebalance proposal cannot rewrite the newer current reference or report success
+      And copied bytes remain non-authoritative and payload-free failure evidence identifies a typed stale-generation, stale-topology, or stale-policy outcome
+      And neither retry nor scanner memory can convert stale copied bytes into an acknowledgement for a different operation
+
+    @REQ-CLUSTER-031 @functional-requirement @non-functional-requirement @erasure-coding @rebalance @restart-safety @idempotency @implemented-and-validated
+    Scenario: Committed placement replay returns one generation without a second move
+      Given Ratis committed generation 14 for operation "rebalance-ec-g13-swap-0-1" but its success response was withheld
+      When coordinator A restarts and replays that operation against observed generation 13
+      Then it recognizes the exact committed operation and returns generation 14 without publishing generation 15
+      And no shard is transferred, restaged, deleted, or acknowledged a second time
+      And bounded payload-free counters expose validation, unchanged obligations, moved copies, publication, replay, failure, and fencing outcomes
+      But this slice performs no old-location deletion, automated scheduler scan, dynamic membership, multi-stripe rebalance, parameterized EC, or production-readiness claim
+
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
       Given PA-6 can model healing and rebalance plans without executing their data side effects
-      And REQ-CLUSTER-019, REQ-CLUSTER-020, REQ-CLUSTER-021, REQ-CLUSTER-022, REQ-CLUSTER-023, REQ-CLUSTER-024, REQ-CLUSTER-025, REQ-CLUSTER-026, and REQ-CLUSTER-027 are "implemented-and-validated" within their bounded repair and discovery scopes
+      And REQ-CLUSTER-019 through REQ-CLUSTER-027 and bounded fixed-EC rebalance REQ-CLUSTER-031 are "implemented-and-validated" within their declared scopes
       When cluster execution status is reported against production behavior and semantic validation
-      Then bounded current-generation whole-object repair and bounded periodic current-generation fixed A/B/C anti-entropy are "implemented-and-validated" only within those narrower requirement scopes
-      But REQ-CLUSTER-017 remains "partial" because rebalance execution, automated orphan cleanup, and wider healing or topology coverage remain "absent"
+      Then bounded current-generation repair, fixed A/B/C discovery, and one request-scoped two-shard placement swap are "implemented-and-validated" only within those narrower requirement scopes
+      But REQ-CLUSTER-017 remains "partial" because automated orphan cleanup, scheduled or capacity-driven broad rebalance, and wider healing or topology coverage remain "absent"
       And no planner result, dry run, job schema, route, or in-memory scheduler is reported as copied, repaired, rebalanced, or reclaimed data
 
     @REQ-CLUSTER-018 @functional-requirement @non-functional-requirement @partition @fault-injection @later-slice @not-implemented
