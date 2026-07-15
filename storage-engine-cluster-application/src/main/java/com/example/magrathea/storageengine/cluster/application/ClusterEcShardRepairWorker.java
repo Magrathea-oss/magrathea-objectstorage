@@ -12,7 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
-/** Executes one fenced fixed EC 4+2 shard-repair claim outside consensus payload state. */
+/** Executes one fenced geometry-bound EC shard-repair claim outside consensus payload state. */
 public final class ClusterEcShardRepairWorker {
     private final NodeIdentity localNode;
     private final String processSession;
@@ -86,7 +86,8 @@ public final class ClusterEcShardRepairWorker {
                 .onErrorResume(StaleEcReference.class,
                         ignored -> obsolete(job, "bound EC shard reference changed"))
                 .onErrorResume(InsufficientSurvivors.class,
-                        ignored -> block(job, "fewer than four committed checksum-valid survivors"))
+                        failure -> block(job, "fewer than " + failure.required()
+                                + " committed checksum-valid survivors"))
                 .onErrorResume(failure -> retry(job, compactReason(failure)))
                 .then(controlPlane.repairJob(spec.jobId()));
     }
@@ -94,12 +95,13 @@ public final class ClusterEcShardRepairWorker {
     private Mono<List<ClusterEcShardReconstructionPort.Survivor>> collectSurvivors(
             RepairJob job, CurrentShard current, int index,
             List<ClusterEcShardReconstructionPort.Survivor> accepted) {
-        if (accepted.size() == EcShardReference.DATA_SHARDS) return Mono.just(List.copyOf(accepted));
+        int required = current.reference().ecGeometry().dataShards();
+        if (accepted.size() == required) return Mono.just(List.copyOf(accepted));
         List<EcShardReference> candidates = current.reference().ecShards().stream()
                 .filter(shard -> shard.stripeIndex() == current.target().stripeIndex())
                 .filter(shard -> shard.shardIndex() != current.target().shardIndex())
                 .sorted().toList();
-        if (index >= candidates.size()) return Mono.error(new InsufficientSurvivors());
+        if (index >= candidates.size()) return Mono.error(new InsufficientSurvivors(required));
         EcShardReference candidate = candidates.get(index);
         return readSurvivor(job, current.reference(), candidate)
                 .doOnNext(ignored -> metrics.survivorRead())
@@ -196,9 +198,10 @@ public final class ClusterEcShardRepairWorker {
             if (reference.generation() != spec.referenceGeneration()
                     || !reference.topologyEpoch().equals(spec.topologyEpoch())
                     || !reference.policyEpoch().equals(spec.policyEpoch())
-                    || !reference.fixedEc42()) return Mono.error(new StaleEcReference());
+                    || !reference.erasureCoded()) return Mono.error(new StaleEcReference());
             EcShardReference target = reference.ecShards().stream().filter(shard ->
-                            shard.stripeIndex() == identity.stripeIndex()
+                            shard.geometry().equals(identity.geometry())
+                                    && shard.stripeIndex() == identity.stripeIndex()
                                     && shard.shardIndex() == identity.shardIndex()
                                     && shard.artifactId().equals(identity.artifactId())
                                     && shard.location().equals(spec.target())
@@ -304,7 +307,11 @@ public final class ClusterEcShardRepairWorker {
 
     private record CurrentShard(ObjectReferenceGeneration reference, EcShardReference target) { }
     private static final class StaleEcReference extends IllegalStateException { }
-    private static final class InsufficientSurvivors extends IllegalStateException { }
+    private static final class InsufficientSurvivors extends IllegalStateException {
+        private final int required;
+        private InsufficientSurvivors(int required) { this.required = required; }
+        private int required() { return required; }
+    }
 
     private static final class InMemoryRepairSink implements LocalArtifactPort.RepairSink {
         private final TransferRequest request;

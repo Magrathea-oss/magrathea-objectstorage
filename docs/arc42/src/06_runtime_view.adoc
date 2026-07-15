@@ -185,7 +185,22 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 3. Non-4+2 authority uses command type 5 and commits `EC_PARAMETERIZED` with exact geometry and all shard facts; payload bytes remain outside Ratis.
 4. Replaying the exact command after response loss returns the existing generation without advancing or changing geometry.
 5. Snapshot schema 4 and parameterized reference version 1 restore exact authority after all-voter restart. Historical EC 4+2 command type 3/reference bytes and snapshot schemas 1–3 coexist unchanged.
-6. Healing, S3 reconstruction, rebalance, retirement, and cleanup fail closed for this reference pending later geometry-aware requirements.
+6. ADR 0042 separately enables representative healing; S3 reconstruction, rebalance, retirement, and cleanup remain gated.
+
+=== Scenario 6c.1d — Consensus-owned EC 3+4 Shard Healing (accepted ADR 0042)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated for internal `REQ-CLUSTER-035`*. The focused gate passes 5 scenarios / 26 steps.
+====
+
+1. A process-local monitor revalidates one current EC 3+4 shard before and after an exact artifact probe, then proposes a V2 geometry-bound repair target.
+2. Ratis deduplicates the canonical job and validates geometry, generation, location, artifact, length, checksum, and epochs. Scanner memory owns no durable lifecycle state.
+3. The claimed worker revalidates the reference and selects exactly `k=3` canonical survivors. Local or grpc-java/mTLS reads accept only committed one-MiB bytes from named locations.
+4. `BoundedClusterShardReconstructionAdapter` regenerates the exact data or parity shard on the one-worker/four-queue scheduler.
+5. Claim-token staging verifies length/SHA-256 and atomically publishes before success; payload remains outside Ratis and the object reference is unchanged.
+6. Fewer than three survivors commits finite `BLOCKED`. Snapshot/restart preserves the ready job; contradictory facts cannot publish replacement or success. Fixed 4+2 V1 identity remains compatible.
+7. Evidence is representative EC 3+4 only. Parameterized S3 reads, rebalance, retirement, cleanup, multi-stripe behavior, and wider-geometry healing remain later.
 
 === Scenario 6c.2 — Fixed Distributed EC 4+2 Publication (accepted ADR 0033)
 
@@ -200,7 +215,7 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 4. `EcReferencePublicationService` accepts exactly one matching durable acknowledgement for every shard; missing, conflicting, or stale evidence fails without a command.
 5. Membership and epochs are revalidated. Ratis independently validates the complete fixed layout and commits one `EC_4_2` reference containing object facts and six transport-neutral shard locations.
 6. Payload remains outside the Ratis command/log/snapshot. Complete voter restart recovers the same generation and locations.
-7. Bounded one-stripe monitoring/replacement is implemented separately by ADR 0035. Clustered S3 read selection, multi-stripe healing, rebalance, cleanup, dynamic membership, and parameterized later-lifecycle authority remain later flows.
+7. Bounded one-stripe monitoring/replacement is implemented separately by ADR 0035. Clustered S3 read selection, multi-stripe healing, rebalance, cleanup, dynamic membership, and parameterized reads/rebalance/retirement/cleanup and wider-geometry healing remain later flows.
 
 === Scenario 6c.3 — Bounded Committed EC Shard Fault and Restoration (accepted ADR 0034)
 
@@ -229,7 +244,7 @@ Status: *implementation-informed / implemented-and-validated for bounded interna
 4. Fixed 4+2 GF(256) reconstruction runs on a one-worker/four-queue scheduler outside Ratis. The regenerated 1 MiB shard must match committed SHA-256.
 5. Token-specific repair staging accepts 64 KiB frames, verifies the complete file, revalidates reference and claim fences, and atomically publishes before a fenced success command.
 6. Six deterministic interruption boundaries recover without exposing partial bytes. An already exact target completes idempotently. Fewer than four valid survivors commit `BLOCKED` without replacement or false success.
-7. Counters expose bounded activity. Payload remains outside consensus. Clustered S3 reads are a separate ADR 0036 flow; multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized later-lifecycle authority, scale, and production readiness remain outside this healing flow.
+7. Counters expose bounded activity. Payload remains outside consensus. Clustered S3 reads are a separate ADR 0036 flow; multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized reads/rebalance/retirement/cleanup and wider-geometry healing, scale, and production readiness remain outside this healing flow.
 
 === Scenario 6c.5 — Authoritative Clustered S3 Fixed-EC Read (accepted ADR 0036)
 

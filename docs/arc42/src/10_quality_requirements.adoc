@@ -52,17 +52,22 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Integrity / Reliability / Consistency / Restart safety
 |Versioned parameterized Ratis EC publication
 |Require exact durable acknowledgement for every `k+m` obligation, retain exact geometry through command/reference/snapshot replay, and preserve historical EC 4+2 bytes without payload in consensus
-|`REQ-CLUSTER-034` implemented and validated by 5 scenarios / 24 steps: all 34 safe geometries pass the barrier, EC 3+4 replay/restart is exact, legacy 4+2 coexists, and parameterized later lifecycle remains excluded
+|`REQ-CLUSTER-034` implemented and validated by 5 scenarios / 24 steps: all 34 safe geometries pass the barrier, EC 3+4 replay/restart is exact, legacy 4+2 coexists, and later lifecycle remains separately gated
+
+|Integrity / Reliability / Consistency / Restart safety / Observability
+|Consensus-owned parameterized EC 3+4 healing
+|Bind exact geometry into canonical repair authority, select exactly committed `k`, atomically replace verified data or parity, and block visibly below `k` without payload in Ratis
+|`REQ-CLUSTER-035` implemented and validated by 5 scenarios / 26 steps: V2 EC 3+4 jobs, exactly three survivors, data/parity replacement, blocked counters, restart fencing, contradictory-fact rejection, and legacy V1 compatibility
 
 |Integrity / Reliability / Consistency
 |Fixed distributed EC 4+2 publication
 |Assign six schema-3 shards across fixed A/B/C, require six exact durable acknowledgements through bounded mTLS transfer, then publish one fenced Ratis reference without payload
-|`REQ-CLUSTER-015` implemented and validated by 5 scenarios / 40 steps; clustered S3 EC reads, repair, rebalance, cleanup, and parameterized later-lifecycle authority excluded; ADR 0041 separately adds publication
+|`REQ-CLUSTER-015` implemented and validated by 5 scenarios / 40 steps; clustered S3 EC reads, repair, rebalance, cleanup, and parameterized reads/rebalance/retirement/cleanup and wider-geometry healing excluded; ADRs 0041/0042 separately add publication and representative healing
 
 |Integrity / Reliability / Consistency / Observability
 |Bounded fixed EC shard healing
 |Detect one exact unhealthy current shard, let Ratis own canonical lifecycle state, reconstruct from exactly four committed valid survivors, and atomically publish only a verified fenced replacement
-|`REQ-CLUSTER-029` implemented and validated by 4 scenarios / 28 steps, including six interruption boundaries and explicit `BLOCKED`; clustered S3 reads are separate ADR 0036 evidence, while multi-stripe healing, rebalance, cleanup, parameterized later-lifecycle authority, scale, and readiness are excluded
+|`REQ-CLUSTER-029` implemented and validated by 4 scenarios / 28 steps, including six interruption boundaries and explicit `BLOCKED`; clustered S3 reads are separate ADR 0036 evidence, while multi-stripe healing, rebalance, cleanup, parameterized reads/rebalance/retirement/cleanup and wider-geometry healing, scale, and readiness are excluded
 
 |Integrity / Reliability / Availability / Streaming
 |Authoritative clustered S3 fixed-EC reads
@@ -300,7 +305,7 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 - **Stimulus:** Plan placement, transfer the four non-local shards through real grpc-java/mTLS, attempt complete and invalid publication, snapshot Ratis state, and restart all voters.
 - **Response:** A owns indexes 0/3, B 1/4, C 2/5; all six exact acknowledgements precede one `EC_4_2` generation; missing/checksum/stale evidence publishes nothing; payload stays outside Ratis; restart recovers the same six locations.
 - **Metric (2026-07-14):** `ReqCluster015DistributedEcCucumberTest` passes **5 scenarios / 40 steps**. Frames are at most 65,536 bytes, inbound demand remains bounded, and any one-node loss leaves four authoritative shard identities.
-- **Limitations:** Bounded fixed shard repair/replacement is separately validated by `REQ-CLUSTER-029` below. No clustered S3 EC read, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized later-lifecycle authority, generalized chaos, or production-readiness result is implied.
+- **Limitations:** Bounded fixed shard repair/replacement is separately validated by `REQ-CLUSTER-029` below. No clustered S3 EC read, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized reads/rebalance/retirement/cleanup and wider-geometry healing, generalized chaos, or production-readiness result is implied.
 
 ==== Scenario 18d — Bounded Committed EC Shard Fault Tooling (`REQ-CLUSTER-028`)
 
@@ -318,7 +323,7 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 - **Stimulus:** Probe the exact target, ensure and claim canonical work, read survivors locally or through grpc-java/mTLS, reconstruct, interrupt at each of six typed boundaries, restart consensus, and retry.
 - **Response:** Ratis owns one typed job and all lifecycle fences without payload. Exactly four distinct checksum-valid 1 MiB survivors produce a verified token-fenced atomic replacement and `SUCCEEDED`; fewer than four produce `BLOCKED`; stale evidence cannot publish or report success; an exact target is idempotent.
 - **Metric (2026-07-15):** `ReqCluster029EcShardHealingCucumberTest` passes **4 scenarios / 28 steps** against real three-node Ratis and filesystem stores. GF(256) work uses one worker with queue capacity four; survivor reads stop at four; all six interruption boundaries converge; payload-free counters expose the declared activity surface.
-- **Limitations:** One stripe and fixed 4+2 only. No clustered S3 EC read, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized later-lifecycle authority, generalized chaos, scale, or production-readiness result is implied.
+- **Limitations:** One stripe and fixed 4+2 only. No clustered S3 EC read, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized reads/rebalance/retirement/cleanup and wider-geometry healing, generalized chaos, scale, or production-readiness result is implied.
 
 ==== Scenario 19 — Pooled-buffer Ownership Under Every Terminal Path
 

@@ -768,10 +768,11 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             return false;
         }
         if (ecIdentity.isPresent()) {
-            if (!reference.fixedEc42()) return false;
+            if (!reference.erasureCoded()) return false;
             EcShardRepairIdentity identity = ecIdentity.orElseThrow();
             return reference.ecShards().stream().anyMatch(shard ->
-                    shard.stripeIndex() == identity.stripeIndex()
+                    shard.geometry().equals(identity.geometry())
+                            && shard.stripeIndex() == identity.stripeIndex()
                             && shard.shardIndex() == identity.shardIndex()
                             && shard.artifactId().equals(identity.artifactId())
                             && shard.location().equals(specification.target())

@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 570
+* Scenarios discovered: 575
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |279
+|`@implemented-and-validated` |284
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -67,7 +67,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
 |`@webclient-required` |309
-|`unknown/not-tagged` |140
+|`unknown/not-tagged` |145
 |===
 
 ==== Classification tag counts
@@ -75,8 +75,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |320
-|`@non-functional-requirement` |233
+|`@functional-requirement` |325
+|`@non-functional-requirement` |238
 |`unknown/not-tagged` |205
 |===
 
@@ -16771,7 +16771,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
   And no fallback to EC 4+2, reduced shard set, whole-object replication, or payload-in-Ratis path is permitted
 ----
 
-====== Scenario: Parameterized authority does not silently enable later fixed-only lifecycle operations
+====== Scenario: Parameterized publication does not silently enable unvalidated lifecycle operations
 
 [cols="1h,3",options="header"]
 |===
@@ -16791,9 +16791,142 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [source,gherkin]
 ----
   Given one current authoritative "EC_3_4" generation is available after restart
-  When fixed-only healing, S3 reconstruction, rebalance, retirement, or cleanup evaluates that reference
-  Then each operation fails closed before replacement, placement transition, tombstone, deletion authorization, or successful S3 body
-  But parameterized healing, reads, rebalance, retirement, and cleanup require later shared requirements and validation modes
+  When fixed-only S3 reconstruction, rebalance, retirement, or cleanup evaluates that reference
+  Then each operation fails closed before placement transition, tombstone, deletion authorization, or successful S3 body
+  But parameterized healing is separately governed by REQ-CLUSTER-035 while reads, rebalance, retirement, and cleanup require later shared requirements
+----
+
+===== REQ-CLUSTER-035
+
+====== Scenario: A parameterized shard observation creates one geometry-bound consensus job
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:672`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-035`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@monitoring`, `@consistency`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-035`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@monitoring`, `@consistency`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "authoritative EC_3_4 healing with real three-voter Ratis, filesystem shards, grpc-java/mTLS survivor reads, and bounded reconstruction" is selected for requirement "REQ-CLUSTER-035"
+  And current generation 1 for bucket "req-cluster-035" and key "healing/data-shard-0.bin" is one authoritative schema-3 "EC_3_4" stripe with A="0,3,6", B="1,4", and C="2,5"
+  And committed data shard 0 on A becomes unavailable before its exact local probe
+  When A's process-local monitor inspects that current geometry-bound obligation twice
+  Then Ratis owns exactly one canonical repair job whose versioned identity retains geometry "EC_3_4", stripe 0, shard 0, artifact, generation, and target A
+  And the repeated observation is deduplicated without raw path, payload, inferred geometry, or another job
+----
+
+====== Scenario: A parameterized data shard is reconstructed from exactly k authoritative survivors
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:681`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-035`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@reconstruction`, `@streaming`, `@integrity`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-035`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@reconstruction`, `@streaming`, `@integrity`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one current "EC_3_4" repair job targets unavailable data shard 0 on A
+  When A claims and executes that job under its stable identity, process session, and monotonic claim generation
+  Then the worker selects exactly 3 distinct checksum-valid committed survivors in canonical shard order
+  And local filesystem plus bounded grpc-java/mTLS reads accept only their named locations, lengths, checksums, stripe, and geometry
+  And bounded GF(256) reconstruction regenerates exact shard 0 bytes and atomically publishes them under the claim token
+  And Ratis commits one terminal "SUCCEEDED" outcome without payload bytes or reference mutation
+----
+
+====== Scenario: A parameterized parity shard is regenerated without whole-object fallback
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:690`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-035`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@parity`, `@integrity`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-035`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@parity`, `@integrity`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one current "EC_3_4" repair job targets unavailable parity shard 6 on A
+  When A claims and executes that parity job from exactly 3 authoritative survivors
+  Then the regenerated parity bytes match the committed one-MiB length and SHA-256
+  And no fourth survivor, inferred ordering, whole-object replica, alternate object API, reference rewrite, or repair success before atomic publication occurs
+----
+
+====== Scenario: Fewer than k valid survivors block parameterized healing visibly
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:697`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-035`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@failure-handling`, `@observability`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-035`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@failure-handling`, `@observability`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one current "EC_3_4" repair job targets unavailable shard 0 and only 2 other committed shards remain checksum-valid and readable
+  When A claims and executes the bounded repair attempt
+  Then the job reaches finite state "BLOCKED" without replacement, retry storm, fallback geometry, or false success
+  And counters report one scan, one ensure, one claim, exactly 2 accepted survivor reads, zero reconstruction, zero replacement, and one blocked outcome
+----
+
+====== Scenario: Geometry-aware repair authority survives restart and preserves legacy identity
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:704`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-035`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@fencing`, `@restart-safety`, `@compatibility`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-035`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@parameterized-geometry`, `@healing`, `@fencing`, `@restart-safety`, `@compatibility`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one ready "EC_3_4" shard job and one historical fixed EC 4+2 repair identity coexist in Ratis-compatible state
+  When all voters snapshot and restart before the parameterized worker claims its job
+  Then exact geometry, job identity, claim generation, and current-reference fences are unchanged
+  And the restored worker completes only the exact current parameterized target
+  And mixed geometry, changed generation, location, artifact, length, or checksum cannot publish replacement or success
+  But the historical fixed EC 4+2 identity retains its version-1 encoding and existing REQ-CLUSTER-029 behavior
 ----
 
 ===== REQ-CLUSTER-017
@@ -16803,7 +16936,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:672`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:713`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16832,7 +16965,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:681`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:722`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

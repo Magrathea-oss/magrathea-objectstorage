@@ -9,7 +9,6 @@ import reactor.core.publisher.Mono;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -270,11 +269,8 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
         Assertions.assertEquals(identity, outcome.ecGeometry().identity());
     }
 
-    @When("fixed-only healing, S3 reconstruction, rebalance, retirement, or cleanup evaluates that reference")
+    @When("fixed-only S3 reconstruction, rebalance, retirement, or cleanup evaluates that reference")
     public void fixedOnlyLifecyclesEvaluate() {
-        expectFailure(() -> new ClusterEcShardMonitor(ReqCluster034Harness.A,
-                harness.rawControl, unusedArtifacts(), new ClusterEcShardHealingMetrics(),
-                Clock.systemUTC()).inspect(outcome, 0).block());
         expectFailure(() -> reader().read(outcome).block());
         expectFailure(() -> new EcRebalancePublicationService(harness.rawControl)
                 .publish(new EcRebalanceProposal(outcome.bucket(), outcome.objectKey(),
@@ -290,13 +286,13 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
                 outcome.ecShards().get(1), outcome.topologyEpoch(), outcome.policyEpoch()));
     }
 
-    @Then("each operation fails closed before replacement, placement transition, tombstone, deletion authorization, or successful S3 body")
+    @Then("each operation fails closed before placement transition, tombstone, deletion authorization, or successful S3 body")
     public void lifecycleFailuresAreClosed() {
-        Assertions.assertEquals(5, rejected);
+        Assertions.assertEquals(4, rejected);
         Assertions.assertEquals(beforeRestart, harness.reference(key));
     }
 
-    @Then("parameterized healing, reads, rebalance, retirement, and cleanup require later shared requirements and validation modes")
+    @Then("parameterized healing is separately governed by REQ-CLUSTER-035 while reads, rebalance, retirement, and cleanup require later shared requirements")
     public void laterRequirementsRemainNecessary() {
         Assertions.assertEquals(ClusterStorageLayout.EC_PARAMETERIZED,
                 harness.reference(key).storageLayout());

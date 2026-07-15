@@ -55,10 +55,10 @@ This decision parameterizes publication authority only. Healing, S3 reconstructi
 
 ## Evidence
 
-`ReqCluster034ParameterizedEcPublicationCucumberTest` passes 5 scenarios / 24 steps. The focused gate publishes all 34 safe geometries through the exact acknowledgement barrier, commits representative EC 3+4 authority in a real three-voter Ratis cluster, snapshots and restarts all voters from their original non-empty identity and Ratis roots, replays a lost response without generation advance, restores parameterized and legacy 4+2 references together, rejects contradictory geometry/placement/epoch/generation evidence, verifies unknown command-version rejection and historical fixed command encoding, and proves fixed-only lifecycle operations fail closed.
+`ReqCluster034ParameterizedEcPublicationCucumberTest` passes 5 scenarios / 24 steps. The focused gate publishes all 34 safe geometries through the exact acknowledgement barrier, commits representative EC 3+4 authority in a real three-voter Ratis cluster, snapshots and restarts all voters from their original non-empty identity and Ratis roots, replays a lost response without generation advance, restores parameterized and legacy 4+2 references together, rejects contradictory geometry/placement/epoch/generation evidence, verifies unknown command-version rejection and historical fixed command encoding, and proves then-unvalidated lifecycle operations fail closed. ADR 0042 subsequently enables representative EC 3+4 healing while retaining the remaining gates.
 
 Existing `REQ-CLUSTER-015`, `029`, `031`, `032`, and `033` remain separate fixed or placement-scoped evidence. EP-10 remains partial.
 
 ## Next decision
 
-Geometry-aware healing and clustered S3 reads should be requirement-first slices over current-generation `EC_PARAMETERIZED` references. Rebalance, retirement, and cleanup remain later separate consensus transitions. Generalized ADR 0030 chaos remains final.
+ADR 0042 now supplies representative geometry-aware healing. Clustered S3 reads remain the next requirement-first slice over current-generation `EC_PARAMETERIZED` references. Rebalance, retirement, and cleanup remain later separate consensus transitions. Generalized ADR 0030 chaos remains final.

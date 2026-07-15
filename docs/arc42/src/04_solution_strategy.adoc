@@ -95,7 +95,7 @@ Status: *implementation-informed / implemented-and-validated*. `REQ-PIPELINE-018
 
 The local codec accepts `2<=k<=8`, `1<=m<=8`, and `k+m<=12` with fixed one-MiB shards. Non-4+2 geometries use a systematic Vandermonde generator transformed by the inverse of its top `k` rows. The existing validated 4+2 generator bytes remain compatible. Exact `(k,m)` selects the cached generator and is validated before encoding or reconstruction; the formerly singular 3+4 survivor subset `3,4,6` now reconstructs.
 
-The workspace remains one geometry-bounded stripe rather than object-sized. This local decision does not itself parameterize cluster references or any Ratis lifecycle transition; ADRs 0040/0041 separately validate fixed-three-node placement and publication, while healing, reads, rebalance, retirement, and cleanup remain fixed 4+2. See link:../../adr/0039-bounded-parameterized-local-erasure-coding.md[ADR 0039].
+The workspace remains one geometry-bounded stripe rather than object-sized. This local decision does not itself parameterize cluster references or any Ratis lifecycle transition; ADRs 0040–0042 separately validate fixed-three-node placement, publication, and representative EC 3+4 healing, while reads, rebalance, retirement, cleanup, and wider-geometry healing remain fixed or unvalidated. See link:../../adr/0039-bounded-parameterized-local-erasure-coding.md[ADR 0039].
 
 === Parameterized Three-node EC Geometry and Placement (accepted ADR 0040)
 
@@ -115,7 +115,16 @@ Placement alone is intentionally pre-authority. ADR 0041 subsequently adds versi
 Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-034` passes 5 scenarios / 24 steps through the application acknowledgement contract and real three-voter Ratis replay/restart mode.
 ====
 
-All 34 safe geometries require exact durable evidence for every `k+m` obligation before consensus invocation. Parameterized command type 5 and reference encoding version 1 retain exact geometry; snapshot schema 4 restores it after all-voter restart. Exact response-loss replay returns the existing generation. Historical EC 4+2 command type 3 and reference bytes remain unchanged, schemas 1–3 remain readable, and payload bytes stay outside Ratis. Parameterized healing, S3 reads, rebalance, retirement, and cleanup remain fail-closed later slices. See link:../../adr/0041-versioned-parameterized-ratis-ec-publication.md[ADR 0041].
+All 34 safe geometries require exact durable evidence for every `k+m` obligation before consensus invocation. Parameterized command type 5 and reference encoding version 1 retain exact geometry; snapshot schema 4 restores it after all-voter restart. Exact response-loss replay returns the existing generation. Historical EC 4+2 command type 3 and reference bytes remain unchanged, schemas 1–3 remain readable, and payload bytes stay outside Ratis. Parameterized healing is separately bounded by ADR 0042; S3 reads, rebalance, retirement, and cleanup remain fail-closed later slices. See link:../../adr/0041-versioned-parameterized-ratis-ec-publication.md[ADR 0041].
+
+=== Consensus-owned Parameterized EC Shard Healing (accepted ADR 0042)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-035` passes 5 scenarios / 26 steps for representative EC 3+4 against real Ratis, filesystem shards, and grpc-java/mTLS reads.
+====
+
+A V2 canonical repair target carries exact `k,m` while fixed EC 4+2 retains V1 bytes. The monitor only discovers exact current obligations; Ratis owns work, claims, fencing, recovery, and outcomes. The worker selects exactly committed `k`, validates every survivor, and invokes `BoundedClusterShardReconstructionAdapter` on the existing one-worker/four-queue scheduler. Data and parity replacement are claim-token fenced and atomic; below `k` becomes `BLOCKED`. Payload remains outside Ratis. Reads, rebalance, retirement, cleanup, multi-stripe behavior, and healing beyond EC 3+4 remain later. See link:../../adr/0042-consensus-owned-parameterized-ec-shard-healing.md[ADR 0042].
 
 === Fixed Distributed EC 4+2 Placement and Transfer (accepted ADR 0033)
 
@@ -208,7 +217,7 @@ The cursor advances only after every record and required durable ensure in the p
 
 This strategy makes no PA-6 `AntiEntropyPlanner` execution claim and does not implement rebalance, automated orphan cleanup, wider healing/topologies, dynamic membership, production scale/readiness, or ADR 0030 generalized chaos. See link:../../adr/0031-bounded-periodic-current-reference-anti-entropy.md[accepted ADR 0031].
 
-EC monitoring/self-healing, bounded clustered reads, one two-shard rebalance, and exact cleanup of its old locations are complete for one fixed stripe. Bounded local parameterization, fixed-three-node geometry/placement, and versioned publication are complete under ADRs 0039–0041; the active continuation is geometry-aware healing and reads, and generalized chaos remains final. Whole-object `N=3/W=2` replication remains valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
+EC monitoring/self-healing, bounded clustered reads, one two-shard rebalance, and exact cleanup of its old locations are complete for one fixed stripe. Bounded local parameterization, fixed-three-node geometry/placement, versioned publication, and representative EC 3+4 healing are complete under ADRs 0039–0042; the active continuation is parameterized clustered S3 reads, and generalized chaos remains final. Whole-object `N=3/W=2` replication remains valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 === Quality Strategy
 

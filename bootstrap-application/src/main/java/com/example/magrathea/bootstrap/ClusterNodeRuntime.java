@@ -57,6 +57,7 @@ import com.example.magrathea.storageengine.cluster.application.TransferRequest;
 import com.example.magrathea.storageengine.cluster.application.TransferResult;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.SingleNodeRatisVoter;
+import com.example.magrathea.storageengine.infrastructure.pipeline.BoundedClusterShardReconstructionAdapter;
 import com.example.magrathea.storageengine.infrastructure.pipeline.FixedEc42ClusterShardReconstructionAdapter;
 
 /** Spring lifecycle composition for one production JVM, one voter, and one data server. */
@@ -204,7 +205,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                 localIdentity, controlPlane, artifacts, ecShardHealingMetrics, Clock.systemUTC());
         ClusterEcShardRepairWorker ecShardWorker = new ClusterEcShardRepairWorker(
                 localIdentity, processSession, controlPlane, artifacts, reads,
-                new FixedEc42ClusterShardReconstructionAdapter(ecReconstructionScheduler),
+                new BoundedClusterShardReconstructionAdapter(ecReconstructionScheduler),
                 readDeadline, repairExecutionGate, ecShardHealingMetrics, Clock.systemUTC());
         this.ecShardHealingScheduler = new ClusterEcShardHealingScheduler(
                 localIdentity, controlPlane, ecShardMonitor, ecShardWorker,

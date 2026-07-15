@@ -2,7 +2,7 @@ package com.example.magrathea.storageengine.cluster.application;
 
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Payload-free bounded activity counters for fixed EC shard monitoring and healing. */
+/** Payload-free bounded activity counters for geometry-bound EC shard monitoring and healing. */
 public final class ClusterEcShardHealingMetrics {
     private final AtomicLong scans = new AtomicLong();
     private final AtomicLong healthy = new AtomicLong();

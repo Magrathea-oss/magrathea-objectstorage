@@ -139,7 +139,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[0033]
 |Fixed distributed EC 4+2 placement and transfer
-|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded healing, S3 reads, and one placement swap are separate ADR 0035/0036/0037 evidence, while parameterized later-lifecycle authority and broad rebalance/garbage collection remain absent; ADR 0041 separately adds publication; exact cleanup is separate ADR 0038 evidence
+|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded healing, S3 reads, and one placement swap are separate ADR 0035/0036/0037 evidence, while parameterized reads/rebalance/retirement/cleanup, wider-geometry healing, and broad rebalance/garbage collection remain absent; ADRs 0041/0042 separately add publication and representative healing; exact cleanup is separate ADR 0038 evidence
 
 |link:../../adr/0034-bounded-committed-ec-shard-fault-test-tooling.md[0034]
 |Bounded committed EC shard fault test tooling
@@ -171,5 +171,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0041-versioned-parameterized-ratis-ec-publication.md[0041]
 |Versioned parameterized Ratis EC publication
-|✅ Accepted — implementation-informed for `REQ-CLUSTER-034` (5 scenarios / 24 steps); all 34 safe geometries require exact `k+m` acknowledgements, EC 3+4 replay and snapshot/restart retain exact authority, legacy EC 4+2 bytes coexist unchanged, and later lifecycle operations remain fixed-only
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-034` (5 scenarios / 24 steps); all 34 safe geometries require exact `k+m` acknowledgements, EC 3+4 replay and snapshot/restart retain exact authority, legacy EC 4+2 bytes coexist unchanged, and later lifecycle operations remain separately gated; ADR 0042 adds representative healing
+
+|link:../../adr/0042-consensus-owned-parameterized-ec-shard-healing.md[0042]
+|Consensus-owned parameterized EC shard healing
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-035` (5 scenarios / 26 steps); representative EC 3+4 data/parity repair uses exactly three survivors, geometry-bound V2 identity, blocked/restart fencing, and legacy V1 compatibility; reads and destructive lifecycle remain later
 |===

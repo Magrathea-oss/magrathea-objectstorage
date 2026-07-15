@@ -5,14 +5,14 @@ import reactor.core.publisher.Mono;
 import java.util.Arrays;
 import java.util.List;
 
-/** Bounded application port for reconstructing one exact committed EC 4+2 shard. */
+/** Bounded application port for reconstructing one exact committed EC shard. */
 public interface ClusterEcShardReconstructionPort {
     Mono<byte[]> reconstruct(
             ObjectReferenceGeneration reference,
             EcShardReference target,
             List<Survivor> survivors);
 
-    /** Reconstructs and verifies the exact logical bytes of one fixed current stripe. */
+    /** Reconstructs and verifies the exact logical bytes of one current stripe. */
     Mono<byte[]> reconstructLogicalStripe(
             ObjectReferenceGeneration reference,
             List<Survivor> survivors);
