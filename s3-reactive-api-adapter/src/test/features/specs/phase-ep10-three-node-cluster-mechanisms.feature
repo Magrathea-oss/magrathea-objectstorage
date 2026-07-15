@@ -144,6 +144,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And the inspected production boundary evidence is:
         | responsibility                              | module POM                                                               | production source or protocol path                                                                 |
         | transport-neutral cluster application       | storage-engine-cluster-application/pom.xml                               | storage-engine-cluster-application/src/main/java                                                    |
+        | transport-neutral fault application         | storage-engine-fault-injection-application/pom.xml                       | storage-engine-fault-injection-application/src/main/java                                            |
         | versioned internal cluster protocol         | cluster-protocol/pom.xml                                                  | cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto                          |
         | Ratis control infrastructure                | cluster-control-ratis-infrastructure/pom.xml                              | cluster-control-ratis-infrastructure/src/main/java                                                   |
         | gRPC replica infrastructure                 | cluster-data-grpc-infrastructure/pom.xml                                  | cluster-data-grpc-infrastructure/src/main/java                                                       |
@@ -154,6 +155,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When the validation mode parses every module declared by "pom.xml", every non-test Maven dependency including profile-specific declarations, and every tracked production Java package, import, and referenced type across those modules
       And it parses every protobuf declaration under "cluster-protocol/src/main/proto" and executes "scripts/check-module-layering.sh" from the repository root
       Then "storage-engine-cluster-application" exposes only transport-neutral cluster use cases and ports, with no non-test dependency or production source reference to Ratis, protobuf, generated replica stubs, grpc-java, or infrastructure modules
+      And "storage-engine-fault-injection-application" exposes only transport-neutral bounded plans, decisions, outcomes, evidence, and activation guards, with no non-test dependency or production source reference to filesystem, Reactor, Spring, Ratis, protobuf, grpc-java, or infrastructure modules
       And "cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto" is a proto3 contract with protobuf package "magrathea.cluster.v1" and Java package "com.example.magrathea.cluster.protocol.v1"
       And all "cluster-protocol" contracts are versioned internal node-to-node transport only, with no S3 or Spring API and no storage-policy, placement, quorum, anti-entropy, rebalance, or other domain decision logic
       And Apache Ratis library package and type references rooted at "org.apache.ratis" occur only under "cluster-control-ratis-infrastructure/src/main/java"
@@ -406,6 +408,67 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And inspection exposes cycle, page, record, exact-target, missing-target, corrupt-target, query-failure, probe-failure, ensure-failure, repair-failure, retry, cursor-reset, stale-reference, deduplication, overlap, and grpc replica-read counters
       And PA-6 AntiEntropyPlanner findings or plans remain planner output and are never treated as an ensure, claim, transfer, publication, repair success, or execution counter
       But this bounded gate excludes rebalance, orphan cleanup, dynamic membership, broad partitions, erasure coding, chunks, multipart, versioning, production scale or readiness, and ADR 0030 general chaos
+
+  Rule: Deterministic committed EC shard faults remain bounded test tooling
+
+    @REQ-CLUSTER-028 @functional-requirement @non-functional-requirement @fault-injection @erasure-coding @activation @safety @implemented-and-validated
+    Scenario: Disabled fault injection is inert and active plans require both non-production guards
+      Given validation mode "fixed EC 4+2 committed-shard fault tooling with real Ratis reference, filesystem inspection, bounded evidence, and lifecycle restoration" is selected for requirement "REQ-CLUSTER-028"
+      And current consensus generation 1 for bucket "ep10-ec-fault-archive" and key "evidence/2026/faults/stripe-0.bin" authoritatively names schema-3 stripe 0 shards A="0,3", B="1,4", and C="2,5"
+      When no dedicated fault-injection profile and enable property are active
+      Then the disabled StorageFaultInjectionPort returns only "NO_FAULT" without a plan, counter, scheduler, evidence record, quarantine directory, or filesystem side effect
+      But a supplied plan without profile "fault-injection-test", property "magrathea.storage.fault-injection.enabled=true", or an identical canonical plan hash on every participant fails before any shard event
+      And profile "production" combined with active fault injection fails before serving requests
+
+    @REQ-CLUSTER-028 @functional-requirement @non-functional-requirement @fault-injection @erasure-coding @filesystem @durability @integrity @implemented-and-validated
+    Scenario: One exact committed EC shard can be quarantined and restored idempotently
+      Given the active schema-2 plan "ec-unavailable-001" binds operation "ec-fi-op-001" to generation 1, stripe 0, shard 0, artifact "ec-s0-shard-0", node A, stored length 1048576, and its committed SHA-256
+      And action "MAKE_COMMITTED_EC_SHARD_UNAVAILABLE" is selected at "AFTER_EC_MANIFEST_COMMIT_BEFORE_SHARD_HEALTH_PROBE" with blast radius "RECOVERABLE"
+      When the node-A adapter applies the exact committed-shard event beneath "target/ep10/fault-injection/node-a" and experiment quarantine root "target/ep10/fault-injection/quarantine"
+      Then shard 0 is observably absent while its pristine bytes are durably quarantined and the authoritative Ratis generation, checksum, artifact identity, and location remain unchanged
+      And replaying the same event ID returns the same decision without moving another file or consuming another fire count
+      And evidence contains only bounded opaque IDs, typed coordinates, "FIRED", and "APPLIED" without payload bytes, object keys, filesystem paths, credentials, certificates, or free-form exceptions
+      When lifecycle-owned teardown restores the experiment
+      Then shard 0 again has exact committed length and SHA-256, quarantine is empty, and repeated teardown is idempotent
+
+    @REQ-CLUSTER-028 @functional-requirement @non-functional-requirement @fault-injection @erasure-coding @filesystem @integrity @deterministic @implemented-and-validated
+    Scenario: One exact committed EC shard byte can be corrupted and restored deterministically
+      Given the active schema-2 plan "ec-corrupt-001" binds operation "ec-fi-op-002" to generation 1, stripe 0, shard 3, artifact "ec-s0-shard-3", node A, stored length 1048576, and its committed SHA-256
+      And action "CORRUPT_COMMITTED_EC_SHARD_BYTE" selects absolute offset 65535 and non-zero XOR mask 90 at "AFTER_EC_MANIFEST_COMMIT_BEFORE_SHARD_HEALTH_PROBE"
+      When the node-A adapter applies that exact event twice with the same event ID
+      Then exactly one byte differs by XOR mask 90, the stored SHA-256 no longer equals the committed SHA-256, and no checksum, reference, location, or durable acknowledgement is rewritten
+      And the second evaluation returns the original decision and outcome without toggling the byte or consuming another fire count
+      And repeating the same plan and logical event sequence from pristine state produces the same decision IDs and redacted evidence trace
+      When lifecycle-owned teardown restores the experiment
+      Then shard 3 is byte-for-byte equal to its pristine committed bytes and quarantine is empty
+
+    @REQ-CLUSTER-028 @functional-requirement @non-functional-requirement @fault-injection @erasure-coding @failure-handling @path-safety @implemented-and-validated
+    Scenario Outline: Changed or unsafe committed-shard targets fail closed without broadening selection
+      Given an active schema-2 exact committed-shard plan differs from current authority by "<difference>"
+      When the node-A adapter resolves and applies the bound event
+      Then the action outcome is "REJECTED_TARGET_MISMATCH" and no committed shard byte, authoritative reference, acknowledgement, or unrelated file changes
+      And no raw path, wildcard, alternate shard, or fallback target is selected
+      And lifecycle teardown remains safe and idempotent
+
+      Examples:
+        | difference |
+        | stale reference generation |
+        | different artifact identity |
+        | different committed SHA-256 |
+        | different transport-neutral node location |
+        | stored shard bytes differ from committed SHA-256 |
+        | symlinked artifact escaping the storage root |
+
+    @REQ-CLUSTER-028 @functional-requirement @non-functional-requirement @fault-injection @erasure-coding @blast-radius @backpressure @observability @implemented-and-validated
+    Scenario: Plan validation enforces one-stripe blast radius and finite replay evidence
+      Given schema-2 plans use one stable operation, exact committed targets, maximum fire count 1 per rule, evaluation budget 16, and evidence budget 32
+      Then a "RECOVERABLE" plan may target at most 2 unique shards in stripe 0
+      And an "EXPECT_BLOCKED" plan must target exactly 3 unique shards in stripe 0 and forbids repair publication
+      But 3 "RECOVERABLE" targets, fewer or more than 3 "EXPECT_BLOCKED" targets, duplicate targets, mixed stripes, mixed generations, unknown actions, out-of-range offsets, non-canonical hashes, zero budgets, and unbounded selectors fail closed
+      When the same finite event set is evaluated in forward and reverse callback order
+      Then decisions and evidence ordered by deterministic decision ID are identical and never exceed their configured budgets
+      And one blocked filesystem action plus four queued idempotent actions are accepted while the next submission fails as "EXECUTION_SATURATED" without another fire
+      But this tooling creates no health scanner, repair job, transfer, replacement publication, rebalance, cleanup, generalized chaos, or production-readiness claim
 
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup

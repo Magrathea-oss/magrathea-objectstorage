@@ -99,6 +99,11 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>storage-engine-fault-injection-application</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>cluster-control-ratis-infrastructure</artifactId>
             <scope>test</scope>
         </dependency>

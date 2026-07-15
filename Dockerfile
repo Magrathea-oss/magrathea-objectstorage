@@ -31,6 +31,7 @@ COPY pom.xml .
 COPY object-store-domain/pom.xml ./object-store-domain/
 COPY storage-engine-domain/pom.xml ./storage-engine-domain/
 COPY cluster-protocol/pom.xml ./cluster-protocol/
+COPY storage-engine-fault-injection-application/pom.xml ./storage-engine-fault-injection-application/
 COPY storage-engine-cluster-application/pom.xml ./storage-engine-cluster-application/
 COPY cluster-control-ratis-infrastructure/pom.xml ./cluster-control-ratis-infrastructure/
 COPY cluster-data-grpc-infrastructure/pom.xml ./cluster-data-grpc-infrastructure/
@@ -70,6 +71,7 @@ COPY admin-api-adapter/src ./admin-api-adapter/src/
 COPY object-store-domain/src ./object-store-domain/src/
 COPY storage-engine-domain/src ./storage-engine-domain/src/
 COPY cluster-protocol/src ./cluster-protocol/src/
+COPY storage-engine-fault-injection-application/src ./storage-engine-fault-injection-application/src/
 COPY storage-engine-cluster-application/src ./storage-engine-cluster-application/src/
 COPY cluster-control-ratis-infrastructure/src ./cluster-control-ratis-infrastructure/src/
 COPY cluster-data-grpc-infrastructure/src ./cluster-data-grpc-infrastructure/src/

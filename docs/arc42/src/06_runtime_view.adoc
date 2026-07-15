@@ -174,6 +174,20 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 6. Payload remains outside the Ratis command/log/snapshot. Complete voter restart recovers the same generation and locations.
 7. Clustered S3 read selection/reconstruction, replacement publication, self-healing, rebalance, cleanup, dynamic membership, and parameterized EC remain later flows.
 
+=== Scenario 6c.3 — Bounded Committed EC Shard Fault and Restoration (accepted ADR 0034)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated for internal test-tooling `REQ-CLUSTER-028`*. The focused gate passes 10 executed examples / 60 steps. No healing or production activation is implied.
+====
+
+1. Production composition uses `StorageFaultInjectionPort.disabled()` and creates no plan, scheduler, evidence, quarantine directory, or side effect. Active tooling requires both `fault-injection-test`, the explicit enable property, and an identical canonical plan hash across A/B/C; a production profile conflict fails before serving requests.
+2. A typed schema-2 event names exact bucket/key digests, reference generation, stripe, shard, artifact, node/location, length, and SHA-256. The adapter resolves those facts against the current Ratis `EC_4_2` reference and rejects stale or mismatched targets before filesystem mutation.
+3. The bounded action either atomically quarantines one exact shard or applies one deterministic byte XOR, then emits sanitized typed evidence without payload, key, path, secret, or free-form exception content.
+4. Replay cannot fire beyond the rule budget. One worker and four queued tasks bound execution; further work fails explicitly as saturation.
+5. Lifecycle teardown restores the exact committed bytes, verifies length/SHA-256, fsyncs/renames as required, and is idempotent. Symlinks and paths outside managed roots fail closed.
+6. No scanner, repair job, shard transfer/reconstruction, replacement publication, rebalance, cleanup, active-quarantine restart recovery, or generalized chaos occurs.
+
 === Scenario 6d — Fixed-Cluster CreateBucket (ADR 0028)
 
 [NOTE]
@@ -239,7 +253,7 @@ image::../../c4/images/ClusterCompleteRestartRuntime.png[Cluster Complete Restar
 3. Each node recovers its stable UUID; seed order does not rewrite persisted three-voter state or committed generations.
 4. A `GetObject` through B returns the original exact bytes, length, SHA-256, and ETag.
 
-The shared Java 21 real-process gate now passes `REQ-CLUSTER-001..005`, `019`, and `020` in both WebTestClient and AWS CLI modes (14 scenarios, 188 steps); its repair-only `019/020` run passes 4 scenarios / 80 steps. Focused Ratis/gRPC/cross-module scenarios pass for `REQ-CLUSTER-008..013`, and the historical repair-control `021..026` result passes 22 scenarios / 210 steps. Root Maven success is only supporting integration evidence. Those whole-object results do not cover clustered multipart, conditional/versioned writes, clustered S3 EC reads, EC self-healing, dynamic membership, rebalance, orphan cleanup, rolling upgrades, or the broader partition suite; bounded periodic discovery is separately evidenced by `REQ-CLUSTER-027`, and fixed internal EC 4+2 placement/transfer by `REQ-CLUSTER-015`. Local output-only reconstruction under ADR 0032 remains separate evidence.
+The shared Java 21 real-process gate now passes `REQ-CLUSTER-001..005`, `019`, and `020` in both WebTestClient and AWS CLI modes (14 scenarios, 188 steps); its repair-only `019/020` run passes 4 scenarios / 80 steps. Focused Ratis/gRPC/cross-module scenarios pass for `REQ-CLUSTER-008..013`, and the historical repair-control `021..026` result passes 22 scenarios / 210 steps. Root Maven success is only supporting integration evidence. Those whole-object results do not cover clustered multipart, conditional/versioned writes, clustered S3 EC reads, EC self-healing, dynamic membership, rebalance, orphan cleanup, rolling upgrades, or the broader partition suite; bounded periodic discovery is separately evidenced by `REQ-CLUSTER-027`, fixed internal EC 4+2 placement/transfer by `REQ-CLUSTER-015`, and bounded committed-shard test tooling by `REQ-CLUSTER-028`. Local output-only reconstruction under ADR 0032 remains separate evidence.
 
 === Scenario 6h — Missing-local Repair Before GET Response (accepted ADR 0029)
 
@@ -300,7 +314,7 @@ Prepared-artifact intents, orphan cleanup, rebalance, periodic discovery, dynami
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated for bounded `REQ-CLUSTER-027`*. The focused 2026-07-14 gate passes 2 scenarios / 36 steps. No rebalance, automated orphan cleanup, wider healing/topology, ADR 0030 general-chaos, scale, or production-readiness behavior is implied.
+Status: *implementation-informed / implemented-and-validated for bounded `REQ-CLUSTER-027`*. The focused 2026-07-14 gate passes 2 scenarios / 36 steps. No rebalance, automated orphan cleanup, wider healing/topology, ADR 0030 generalized-chaos, scale, or production-readiness behavior is implied.
 ====
 
 1. `ClusterNodeRuntime` starts one process-local discovery scheduler for each fixed node. A cycle issues one bounded read-only Ratis query using its current exclusive cursor; the state machine returns only current references in canonical bucket/object-key order.

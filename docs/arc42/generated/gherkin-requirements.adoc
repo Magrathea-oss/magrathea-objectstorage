@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 536
+* Scenarios discovered: 541
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |245
+|`@implemented-and-validated` |250
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -67,7 +67,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
 |`@webclient-required` |307
-|`unknown/not-tagged` |113
+|`unknown/not-tagged` |118
 |===
 
 ==== Classification tag counts
@@ -75,8 +75,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |286
-|`@non-functional-requirement` |199
+|`@functional-requirement` |291
+|`@non-functional-requirement` |204
 |`unknown/not-tagged` |205
 |===
 
@@ -15328,6 +15328,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
   When the validation mode parses every module declared by "pom.xml", every non-test Maven dependency including profile-specific declarations, and every tracked production Java package, import, and referenced type across those modules
   And it parses every protobuf declaration under "cluster-protocol/src/main/proto" and executes "scripts/check-module-layering.sh" from the repository root
   Then "storage-engine-cluster-application" exposes only transport-neutral cluster use cases and ports, with no non-test dependency or production source reference to Ratis, protobuf, generated replica stubs, grpc-java, or infrastructure modules
+  And "storage-engine-fault-injection-application" exposes only transport-neutral bounded plans, decisions, outcomes, evidence, and activation guards, with no non-test dependency or production source reference to filesystem, Reactor, Spring, Ratis, protobuf, grpc-java, or infrastructure modules
   And "cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto" is a proto3 contract with protobuf package "magrathea.cluster.v1" and Java package "com.example.magrathea.cluster.protocol.v1"
   And all "cluster-protocol" contracts are versioned internal node-to-node transport only, with no S3 or Spring API and no storage-policy, placement, quorum, anti-entropy, rebalance, or other domain decision logic
   And Apache Ratis library package and type references rooted at "org.apache.ratis" occur only under "cluster-control-ratis-infrastructure/src/main/java"
@@ -15347,7 +15348,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:171`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:173`
 |Rule |Consensus owns one deterministic repair job for one current replica obligation
 |Requirement ID(s) |`REQ-CLUSTER-021`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15381,7 +15382,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:187`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:189`
 |Rule |The repair lifecycle is explicit deterministic consensus state
 |Requirement ID(s) |`REQ-CLUSTER-022`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15426,7 +15427,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:211`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:213`
 |Rule |Claim generation and process session jointly reject stale workers
 |Requirement ID(s) |`REQ-CLUSTER-023`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15462,7 +15463,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:229`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:231`
 |Rule |Repair remains idempotent across worker crashes process restarts snapshots and leader changes
 |Requirement ID(s) |`REQ-CLUSTER-024`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15522,7 +15523,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:268`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:270`
 |Rule |A repair job cannot outlive the exact current-reference obligation
 |Requirement ID(s) |`REQ-CLUSTER-025`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15563,7 +15564,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:288`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:290`
 |Rule |Snapshot version 2 recovers repair state and safely migrates version 1
 |Requirement ID(s) |`REQ-CLUSTER-026`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15598,7 +15599,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:312`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:314`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-015`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15627,7 +15628,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:323`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:325`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-015`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15662,7 +15663,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:340`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:342`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-015`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15700,7 +15701,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:355`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:357`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-016`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15729,7 +15730,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:364`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:366`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-027`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15769,7 +15770,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:391`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:393`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-027`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15802,6 +15803,160 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
   But this bounded gate excludes rebalance, orphan cleanup, dynamic membership, broad partitions, erasure coding, chunks, multipart, versioning, production scale or readiness, and ADR 0030 general chaos
 ----
 
+===== REQ-CLUSTER-028
+
+====== Scenario: Disabled fault injection is inert and active plans require both non-production guards
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:415`
+|Rule |Deterministic committed EC shard faults remain bounded test tooling
+|Requirement ID(s) |`REQ-CLUSTER-028`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@fault-injection`, `@erasure-coding`, `@activation`, `@safety`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-028`, `@functional-requirement`, `@non-functional-requirement`, `@fault-injection`, `@erasure-coding`, `@activation`, `@safety`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "fixed EC 4+2 committed-shard fault tooling with real Ratis reference, filesystem inspection, bounded evidence, and lifecycle restoration" is selected for requirement "REQ-CLUSTER-028"
+  And current consensus generation 1 for bucket "ep10-ec-fault-archive" and key "evidence/2026/faults/stripe-0.bin" authoritatively names schema-3 stripe 0 shards A="0,3", B="1,4", and C="2,5"
+  When no dedicated fault-injection profile and enable property are active
+  Then the disabled StorageFaultInjectionPort returns only "NO_FAULT" without a plan, counter, scheduler, evidence record, quarantine directory, or filesystem side effect
+  But a supplied plan without profile "fault-injection-test", property "magrathea.storage.fault-injection.enabled=true", or an identical canonical plan hash on every participant fails before any shard event
+  And profile "production" combined with active fault injection fails before serving requests
+----
+
+====== Scenario: One exact committed EC shard can be quarantined and restored idempotently
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:424`
+|Rule |Deterministic committed EC shard faults remain bounded test tooling
+|Requirement ID(s) |`REQ-CLUSTER-028`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@fault-injection`, `@erasure-coding`, `@filesystem`, `@durability`, `@integrity`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-028`, `@functional-requirement`, `@non-functional-requirement`, `@fault-injection`, `@erasure-coding`, `@filesystem`, `@durability`, `@integrity`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the active schema-2 plan "ec-unavailable-001" binds operation "ec-fi-op-001" to generation 1, stripe 0, shard 0, artifact "ec-s0-shard-0", node A, stored length 1048576, and its committed SHA-256
+  And action "MAKE_COMMITTED_EC_SHARD_UNAVAILABLE" is selected at "AFTER_EC_MANIFEST_COMMIT_BEFORE_SHARD_HEALTH_PROBE" with blast radius "RECOVERABLE"
+  When the node-A adapter applies the exact committed-shard event beneath "target/ep10/fault-injection/node-a" and experiment quarantine root "target/ep10/fault-injection/quarantine"
+  Then shard 0 is observably absent while its pristine bytes are durably quarantined and the authoritative Ratis generation, checksum, artifact identity, and location remain unchanged
+  And replaying the same event ID returns the same decision without moving another file or consuming another fire count
+  And evidence contains only bounded opaque IDs, typed coordinates, "FIRED", and "APPLIED" without payload bytes, object keys, filesystem paths, credentials, certificates, or free-form exceptions
+  When lifecycle-owned teardown restores the experiment
+  Then shard 0 again has exact committed length and SHA-256, quarantine is empty, and repeated teardown is idempotent
+----
+
+====== Scenario: One exact committed EC shard byte can be corrupted and restored deterministically
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:435`
+|Rule |Deterministic committed EC shard faults remain bounded test tooling
+|Requirement ID(s) |`REQ-CLUSTER-028`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@fault-injection`, `@erasure-coding`, `@filesystem`, `@integrity`, `@deterministic`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-028`, `@functional-requirement`, `@non-functional-requirement`, `@fault-injection`, `@erasure-coding`, `@filesystem`, `@integrity`, `@deterministic`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the active schema-2 plan "ec-corrupt-001" binds operation "ec-fi-op-002" to generation 1, stripe 0, shard 3, artifact "ec-s0-shard-3", node A, stored length 1048576, and its committed SHA-256
+  And action "CORRUPT_COMMITTED_EC_SHARD_BYTE" selects absolute offset 65535 and non-zero XOR mask 90 at "AFTER_EC_MANIFEST_COMMIT_BEFORE_SHARD_HEALTH_PROBE"
+  When the node-A adapter applies that exact event twice with the same event ID
+  Then exactly one byte differs by XOR mask 90, the stored SHA-256 no longer equals the committed SHA-256, and no checksum, reference, location, or durable acknowledgement is rewritten
+  And the second evaluation returns the original decision and outcome without toggling the byte or consuming another fire count
+  And repeating the same plan and logical event sequence from pristine state produces the same decision IDs and redacted evidence trace
+  When lifecycle-owned teardown restores the experiment
+  Then shard 3 is byte-for-byte equal to its pristine committed bytes and quarantine is empty
+----
+
+====== Scenario Outline: Changed or unsafe committed-shard targets fail closed without broadening selection
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:446`
+|Rule |Deterministic committed EC shard faults remain bounded test tooling
+|Requirement ID(s) |`REQ-CLUSTER-028`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@fault-injection`, `@erasure-coding`, `@failure-handling`, `@path-safety`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-028`, `@functional-requirement`, `@non-functional-requirement`, `@fault-injection`, `@erasure-coding`, `@failure-handling`, `@path-safety`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given an active schema-2 exact committed-shard plan differs from current authority by "<difference>"
+  When the node-A adapter resolves and applies the bound event
+  Then the action outcome is "REJECTED_TARGET_MISMATCH" and no committed shard byte, authoritative reference, acknowledgement, or unrelated file changes
+  And no raw path, wildcard, alternate shard, or fallback target is selected
+  And lifecycle teardown remains safe and idempotent
+----
+
+.Examples
+[cols="1",options="header"]
+|===
+| difference
+| stale reference generation
+| different artifact identity
+| different committed SHA-256
+| different transport-neutral node location
+| stored shard bytes differ from committed SHA-256
+| symlinked artifact escaping the storage root
+|===
+
+====== Scenario: Plan validation enforces one-stripe blast radius and finite replay evidence
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:463`
+|Rule |Deterministic committed EC shard faults remain bounded test tooling
+|Requirement ID(s) |`REQ-CLUSTER-028`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@fault-injection`, `@erasure-coding`, `@blast-radius`, `@backpressure`, `@observability`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-028`, `@functional-requirement`, `@non-functional-requirement`, `@fault-injection`, `@erasure-coding`, `@blast-radius`, `@backpressure`, `@observability`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given schema-2 plans use one stable operation, exact committed targets, maximum fire count 1 per rule, evaluation budget 16, and evidence budget 32
+  Then a "RECOVERABLE" plan may target at most 2 unique shards in stripe 0
+  And an "EXPECT_BLOCKED" plan must target exactly 3 unique shards in stripe 0 and forbids repair publication
+  But 3 "RECOVERABLE" targets, fewer or more than 3 "EXPECT_BLOCKED" targets, duplicate targets, mixed stripes, mixed generations, unknown actions, out-of-range offsets, non-canonical hashes, zero budgets, and unbounded selectors fail closed
+  When the same finite event set is evaluated in forward and reverse callback order
+  Then decisions and evidence ordered by deterministic decision ID are identical and never exceed their configured budgets
+  And one blocked filesystem action plus four queued idempotent actions are accepted while the next submission fails as "EXECUTION_SATURATED" without another fire
+  But this tooling creates no health scanner, repair job, transfer, replacement publication, rebalance, cleanup, generalized chaos, or production-readiness claim
+----
+
 ===== REQ-CLUSTER-017
 
 ====== Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
@@ -15809,8 +15964,8 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:411`
-|Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:474`
+|Rule |Deterministic committed EC shard faults remain bounded test tooling
 |Requirement ID(s) |`REQ-CLUSTER-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@healing`, `@rebalance`, `@orphan-cleanup`, `@later-slice`
@@ -15838,8 +15993,8 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:420`
-|Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:483`
+|Rule |Deterministic committed EC shard faults remain bounded test tooling
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@fault-injection`, `@later-slice`
@@ -16956,8 +17111,9 @@ PUT/GET, direct N=3/W=2 replication without degraded writes, one-coordinator fai
 under REQ-CLUSTER-001..005 and REQ-CLUSTER-008..013. ADR 0027 remains "Accepted — architectural
 decision only", and REQ-HA-001..008 remain implemented-and-validated architecture contracts rather than
 runtime requirements. The bounded slice realizes only part of their Ratis control-plane and direct-data-path
-intent. Overall EP-10 remains partial: dynamic membership, erasure coding, healing and rebalance execution,
-and comprehensive partition and fault suites remain not implemented. Passing these EP-8 architecture-contract
+intent. Overall EP-10 remains partial: fixed internal EC 4+2 placement/transfer and bounded committed-shard
+fault test tooling exist, but clustered S3 EC reads/self-healing, dynamic membership, rebalance/cleanup,
+and comprehensive partition and generalized-chaos suites remain not implemented. Passing these EP-8 architecture-contract
 scenarios remains evidence of architecture intent, not duplicate validation of either the bounded runtime
 slice or the later EP-10 backlog.
 The cluster protocol is internal infrastructure behind the object-store and storage-engine boundaries.
@@ -16984,7 +17140,7 @@ version qualifier or claim that a non-published development evidence run was rel
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:41`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:42`
 |Rule |ADR 0027 remains architectural authority while ADR 0028 records bounded current execution
 |Requirement ID(s) |`REQ-HA-001`
 |Classification |`@non-functional-requirement`
@@ -17023,7 +17179,7 @@ It neither replaces ADR 0027 as target architecture authority nor turns this arc
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:59`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:61`
 |Rule |Production bootstrap composition preserves the private cluster boundary
 |Requirement ID(s) |`REQ-HA-002`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17036,8 +17192,9 @@ It neither replaces ADR 0027 as target architecture authority nor turns this arc
 
 .Rule description
 ----
-The bootstrap application may depend on cluster-protocol, storage-engine-cluster-application,
-cluster-control-ratis-infrastructure, and cluster-data-grpc-infrastructure as production composition.
+The bootstrap application may compose cluster-protocol, storage-engine-cluster-application,
+storage-engine-fault-injection-application, cluster-control-ratis-infrastructure, and
+cluster-data-grpc-infrastructure as production or transitive production dependencies.
 Those internal dependencies do not become supported client endpoints or alternate object APIs.
 ----
 
@@ -17059,7 +17216,7 @@ Those internal dependencies do not become supported client endpoints or alternat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:70`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:72`
 |Rule |ADR 0027 remains ordered-publication authority while ADR 0028 records bounded current execution
 |Requirement ID(s) |`REQ-HA-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17087,7 +17244,7 @@ Those internal dependencies do not become supported client endpoints or alternat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:86`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:88`
 |Rule |ADR 0027 remains ordered-publication authority while ADR 0028 records bounded current execution
 |Requirement ID(s) |`REQ-HA-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17131,7 +17288,7 @@ Those internal dependencies do not become supported client endpoints or alternat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:109`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:111`
 |Rule |Identity, bootstrap, membership, and suspicion have separate authorities
 |Requirement ID(s) |`REQ-HA-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17162,7 +17319,7 @@ Those internal dependencies do not become supported client endpoints or alternat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:120`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:122`
 |Rule |Identity, bootstrap, membership, and suspicion have separate authorities
 |Requirement ID(s) |`REQ-HA-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17193,7 +17350,7 @@ Those internal dependencies do not become supported client endpoints or alternat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:133`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:135`
 |Rule |Cluster topology extends rather than contaminates PA-6 policy
 |Requirement ID(s) |`REQ-HA-007`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17226,7 +17383,7 @@ Those internal dependencies do not become supported client endpoints or alternat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:150`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:152`
 |Rule |Application and image SBOMs are complete, traceable, and reproducible
 |Requirement ID(s) |`REQ-SUPPLY-001`
 |Classification |`@non-functional-requirement`
@@ -17240,7 +17397,7 @@ Those internal dependencies do not become supported client endpoints or alternat
 .Rule description
 ----
 The expanded production inventory is the contract for a future acceptance-eligible clean evidence run.
-Historical EP-8 evidence does not claim SBOM coverage for the four newly composed EP-10 modules.
+Historical EP-8 evidence does not claim SBOM coverage for the five current EP-10 modules.
 ----
 
 .Gherkin steps
@@ -17268,7 +17425,7 @@ Historical EP-8 evidence does not claim SBOM coverage for the four newly compose
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:185`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:188`
 |Rule |Application and image SBOMs are complete, traceable, and reproducible
 |Requirement ID(s) |`REQ-SUPPLY-001`
 |Classification |`@non-functional-requirement`
@@ -17282,7 +17439,7 @@ Historical EP-8 evidence does not claim SBOM coverage for the four newly compose
 .Rule description
 ----
 The expanded production inventory is the contract for a future acceptance-eligible clean evidence run.
-Historical EP-8 evidence does not claim SBOM coverage for the four newly composed EP-10 modules.
+Historical EP-8 evidence does not claim SBOM coverage for the five current EP-10 modules.
 ----
 
 .Gherkin steps
@@ -17302,7 +17459,7 @@ Historical EP-8 evidence does not claim SBOM coverage for the four newly compose
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:193`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:196`
 |Rule |Application and image SBOMs are complete, traceable, and reproducible
 |Requirement ID(s) |`REQ-SUPPLY-002`
 |Classification |`@non-functional-requirement`
@@ -17316,7 +17473,7 @@ Historical EP-8 evidence does not claim SBOM coverage for the four newly compose
 .Rule description
 ----
 The expanded production inventory is the contract for a future acceptance-eligible clean evidence run.
-Historical EP-8 evidence does not claim SBOM coverage for the four newly composed EP-10 modules.
+Historical EP-8 evidence does not claim SBOM coverage for the five current EP-10 modules.
 ----
 
 .Gherkin steps
@@ -17341,7 +17498,7 @@ Historical EP-8 evidence does not claim SBOM coverage for the four newly compose
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:208`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:211`
 |Rule |License and vulnerability evidence remains truthful without phase-local remediation
 |Requirement ID(s) |`REQ-SUPPLY-003`
 |Classification |`@non-functional-requirement`
@@ -17376,7 +17533,7 @@ Historical EP-8 evidence does not claim SBOM coverage for the four newly compose
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:223`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:226`
 |Rule |License and vulnerability evidence remains truthful without phase-local remediation
 |Requirement ID(s) |`REQ-SUPPLY-004`
 |Classification |`@non-functional-requirement`
@@ -17418,7 +17575,7 @@ Historical EP-8 evidence does not claim SBOM coverage for the four newly compose
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:244`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:247`
 |Rule |The exact evidence image runs with least privilege without losing required behavior
 |Requirement ID(s) |`REQ-SUPPLY-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17461,7 +17618,7 @@ Historical EP-8 evidence does not claim SBOM coverage for the four newly compose
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:269`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature:272`
 |Rule |EP-8 evidence remains distinct from bounded EP-10 validation and the later cluster backlog
 |Requirement ID(s) |`REQ-HA-008`, `REQ-SUPPLY-006`
 |Classification |`@non-functional-requirement`

@@ -155,6 +155,7 @@ The focused CI job is wired as a non-publishing evidence gate, but CI execution 
 - ADR 0027 — Authoritative cluster control plane and direct quorum data path.
 - ADR 0028 — First three-node cluster implementation baseline.
 - ADR 0029 — Consensus-owned durable repair for the current whole-object generation.
-- ADR 0030 — Deterministic storage-pipeline fault injection, amended to permit a planned early bounded committed-shard test subset while retaining generalized chaos as final work.
+- ADR 0030 — Deterministic storage-pipeline fault injection, whose early bounded committed-shard test subset is subsequently implemented by ADR 0034 while generalized chaos remains final work.
 - ADR 0031 — Bounded periodic current-reference anti-entropy for existing whole-object obligations.
 - ADR 0033 — Fixed distributed EC 4+2 placement and transfer.
+- ADR 0034 — Bounded committed EC shard fault test tooling.

@@ -10,8 +10,9 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
   under REQ-CLUSTER-001..005 and REQ-CLUSTER-008..013. ADR 0027 remains "Accepted — architectural
   decision only", and REQ-HA-001..008 remain implemented-and-validated architecture contracts rather than
   runtime requirements. The bounded slice realizes only part of their Ratis control-plane and direct-data-path
-  intent. Overall EP-10 remains partial: dynamic membership, erasure coding, healing and rebalance execution,
-  and comprehensive partition and fault suites remain not implemented. Passing these EP-8 architecture-contract
+  intent. Overall EP-10 remains partial: fixed internal EC 4+2 placement/transfer and bounded committed-shard
+  fault test tooling exist, but clustered S3 EC reads/self-healing, dynamic membership, rebalance/cleanup,
+  and comprehensive partition and generalized-chaos suites remain not implemented. Passing these EP-8 architecture-contract
   scenarios remains evidence of architecture intent, not duplicate validation of either the bounded runtime
   slice or the later EP-10 backlog.
 
@@ -51,8 +52,9 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
       And architecture-contract scenarios are reported separately from runtime and artifact evidence
 
   Rule: Production bootstrap composition preserves the private cluster boundary
-    The bootstrap application may depend on cluster-protocol, storage-engine-cluster-application,
-    cluster-control-ratis-infrastructure, and cluster-data-grpc-infrastructure as production composition.
+    The bootstrap application may compose cluster-protocol, storage-engine-cluster-application,
+    storage-engine-fault-injection-application, cluster-control-ratis-infrastructure, and
+    cluster-data-grpc-infrastructure as production or transitive production dependencies.
     Those internal dependencies do not become supported client endpoints or alternate object APIs.
 
     @REQ-HA-002 @functional-requirement @non-functional-requirement @architecture @boundary @internal-api @s3-api @security @ep10-runtime-partial @implemented-and-validated
@@ -144,7 +146,7 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
 
   Rule: Application and image SBOMs are complete, traceable, and reproducible
     The expanded production inventory is the contract for a future acceptance-eligible clean evidence run.
-    Historical EP-8 evidence does not claim SBOM coverage for the four newly composed EP-10 modules.
+    Historical EP-8 evidence does not claim SBOM coverage for the five current EP-10 modules.
 
     @REQ-SUPPLY-001 @non-functional-requirement @security @supply-chain @sbom @cyclonedx @reproducibility @machine-readable @implemented-not-e2e-validated
     Scenario: CycloneDX JSON and XML describe the complete production application reactor
@@ -161,6 +163,7 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
         | storage-engine-domain |
         | cluster-protocol |
         | storage-engine-cluster-application |
+        | storage-engine-fault-injection-application |
         | cluster-control-ratis-infrastructure |
         | cluster-data-grpc-infrastructure |
         | storage-engine-reactive-repository-application |

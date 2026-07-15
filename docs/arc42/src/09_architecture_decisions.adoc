@@ -127,7 +127,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0030-deterministic-storage-pipeline-fault-injection.md[0030]
 |Deterministic storage-pipeline fault injection
-|✅ Accepted target, amended sequence — bounded committed-EC-shard test subset planned before self-healing; generalized chaos final; implementation/fault evidence needs validation
+|✅ Accepted target — ADR 0034 implements and validates only the bounded committed-EC-shard test subset; generalized chaos remains final
 
 |link:../../adr/0031-bounded-periodic-current-reference-anti-entropy.md[0031]
 |Bounded periodic current-reference anti-entropy
@@ -140,4 +140,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[0033]
 |Fixed distributed EC 4+2 placement and transfer
 |✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); clustered S3 EC reads, self-healing, parameterized EC, rebalance, and cleanup remain absent
+
+|link:../../adr/0034-bounded-committed-ec-shard-fault-test-tooling.md[0034]
+|Bounded committed EC shard fault test tooling
+|✅ Accepted — implementation-informed for internal `REQ-CLUSTER-028` (10 executed examples / 60 steps); production remains inert and no healing/generalized-chaos claim follows
 |===

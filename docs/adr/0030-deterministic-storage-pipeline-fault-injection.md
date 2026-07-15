@@ -8,7 +8,7 @@ Amended: 2026-07-14
 
 Accepted — the requesting user explicitly selected this target architecture and amended its sequencing on 2026-07-14.
 
-Acceptance records the architectural decision only. Production implementation, shared executable fault requirements, Cucumber fault coverage, and semantic fault validation remain planned and need validation. The amendment splits delivery into two scopes: now that ADR 0033 validates fixed distributed EC 4+2 shard placement/transfer, an early bounded no-op-default plan/evidence kernel plus exact committed-shard unavailable/corruption actions may be implemented to support EC self-healing acceptance; generalized pipeline/cluster chaos remains final, after normal-path closure and its semantic/load/leak/cancellation gates. No fault-injection implementation, regression evidence, self-healing completion, or production-readiness claim follows from this status.
+Acceptance records the target architecture. ADR 0034 subsequently implements and validates only the early schema-2 committed-EC-shard subset under `REQ-CLUSTER-028`: a no-op-default plan/evidence kernel, exact unavailable/corruption actions, finite scheduling, and lifecycle restoration. Version-1 pipeline actions, self-healing, generalized pipeline/cluster chaos, and production activation remain planned and need validation. Generalized chaos remains final after normal-path closure and its semantic/load/leak/cancellation gates. No self-healing or production-readiness claim follows from the bounded test-tooling result.
 
 ## Context
 
@@ -86,9 +86,9 @@ Offsets, frame indexes, in-frame offsets, bit indexes, XOR masks, occurrences, r
 
 These version-1 actions inject corrupt data only before the relevant publication or acknowledgement gate. They do not bypass checksum comparison, create an acknowledgement, alter quorum policy, or write an object reference.
 
-### Planned early committed-EC-shard extension
+### Implemented early committed-EC-shard extension
 
-EC self-healing needs a later at-rest boundary that version 1 deliberately cannot express. With `REQ-CLUSTER-015` now supplying authoritative fixed EC 4+2 shard placement and direct transfer, a planned schema version `2` may add only these two action combinations before EC self-healing is implemented:
+EC self-healing needs a later at-rest boundary that version 1 deliberately cannot express. With `REQ-CLUSTER-015` supplying authoritative fixed EC 4+2 shard placement and direct transfer, schema version `2` now adds only these two action combinations before EC self-healing is implemented:
 
 | Action | Allowed semantic point | Exact semantics |
 |---|---|---|
@@ -204,7 +204,7 @@ A corrupted replica never contributes a false durable acknowledgement. One rejec
 
 Injected failure or future injected cancellation must not expose a partial final artifact, manufacture a durable acknowledgement, or make an unpublished artifact reachable through a committed reference. Temporary partial bytes remain unreachable and are cleaned or quarantined according to the normal pipeline contract. A failure after successful atomic publication may leave a complete checksum-valid orphan, as already allowed by ADRs 0027 and 0028, but never a reachable partial artifact or a reference lacking the required durable acknowledgements.
 
-The planned committed-shard actions occur only after authoritative EC manifest commit and therefore model at-rest loss/corruption; they do not retroactively invalidate the original durable acknowledgement or authorize a replacement acknowledgement. Detection, consensus-owned repair work, verified transfer, atomic shard publication, and manifest/currentness fencing remain separate self-healing behavior. Experiment teardown restores the exact pre-fault bytes/location independently of whether the product repair path succeeded, failed, or reported `BLOCKED`.
+The implemented bounded committed-shard actions occur only after authoritative EC manifest commit and therefore model at-rest loss/corruption; they do not retroactively invalidate the original durable acknowledgement or authorize a replacement acknowledgement. Detection, consensus-owned repair work, verified transfer, atomic shard publication, and manifest/currentness fencing remain separate self-healing behavior. Experiment teardown restores the exact pre-fault bytes/location independently of whether the product repair path succeeded, failed, or reported `BLOCKED`.
 
 Fault evaluation is finite, deterministic, non-blocking, and does not sleep or perform file/network I/O. Blocking mutation and bounded evidence persistence run only at the owning infrastructure boundary on an explicitly finite blocking scheduler/queue, never on a Reactor event-loop thread. Queue saturation is an explicit active-experiment failure.
 
@@ -237,7 +237,7 @@ No generic action is silently available merely because a semantic point is prese
 - The no-op production path remains the default, while attempted production activation or malformed active plans fail before request processing.
 - Existing broad random chaos remains useful only as explicitly exploratory scaffolding and cannot upgrade deterministic requirement status.
 - The early committed-shard subset enables deterministic self-healing tests without making generalized chaos an implementation prerequisite for every normal cluster path.
-- Version-2 target identity, quarantine/restoration, and blast-radius rules add infrastructure and lifecycle complexity and remain planned.
+- Version-2 target identity, quarantine/restoration, blast-radius rules, redacted evidence, and finite executor saturation are implemented and validated only for `REQ-CLUSTER-028`'s bounded internal test-tooling mode.
 - The reserved point catalog creates no current authorization to inject delays, cancellation, exceptions, fsync failures, publication failures, or arbitrary at-rest mutations.
 - Until the planned fault requirements and gates pass, this amendment changes architectural authority and sequencing only and does not change any fault-injection or self-healing requirement implementation status.
 
@@ -271,9 +271,9 @@ Planning evidence only was reviewed on 2026-07-14 at repository HEAD `2fa762c79e
 - static source inspection located `FileSystemWriteFaultInjector`, `PropertyControlledFileSystemWriteFaultInjector`, `FaultInjectingStorageCluster`, `ChaosStrategy`, and `ReplicaTransferFaultPlan` with the separate responsibilities summarized in Context; and
 - the existing ADRs establish the integrity, fixed-quorum, direct-transfer, Ratis-reference, single-pass, and bounded-execution constraints preserved here.
 
-No Maven, Cucumber, WebTestClient, AWS CLI, multi-node, replay, fault-action, buffer-leak, scheduler-saturation, or production-profile validation was run for this ADR. The source audit is not semantic implementation evidence.
+That historical source audit was not semantic implementation evidence. Subsequent ADR 0034 and `REQ-CLUSTER-028` now provide focused local evidence for the early schema-2 subset: **10 scenarios / 60 steps** with real Ratis authority, real filesystem shards, deterministic replay, exact quarantine/corruption/restoration, path safety, finite blast radius/evidence, and one-worker/four-queue saturation. Remote CI has not yet run. Version-1 actions, production activation, self-healing, buffer/leak integration, and generalized chaos remain planned.
 
-Every fault-injection validation gate is currently **planned / needs-validation**, including:
+The following wider fault-injection validation gates remain **planned / needs-validation** except where ADR 0034 explicitly covers the committed-shard subset:
 
 - fail-closed schema, selector, activation, profile, and cross-node plan-hash validation;
 - exact committed schema-3 target binding with no raw-path/wildcard selection, path escape, generation drift, or metadata mutation;
@@ -290,9 +290,9 @@ Every fault-injection validation gate is currently **planned / needs-validation*
 - no-op default equivalence and rejection of production activation; and
 - evidence completeness, boundedness, canonical plan hashing, and secret/payload redaction.
 
-Shared Cucumber requirements/specifications will be written or refreshed before implementation, following the repository's requirement-first policy. Externally observable S3 behavior will use shared `Business Need` scenarios and the agreed WebTestClient/AWS CLI modes where applicable; internal plan, point, buffer, filesystem, replica, consensus-boundary, committed-shard, and restoration mechanisms will use `Ability` specifications. No new fault-injection requirement ID or validated fault status is assigned by this ADR.
+Shared Cucumber requirements/specifications will be written or refreshed before implementation, following the repository's requirement-first policy. Externally observable S3 behavior will use shared `Business Need` scenarios and the agreed WebTestClient/AWS CLI modes where applicable; internal plan, point, buffer, filesystem, replica, consensus-boundary, committed-shard, and restoration mechanisms will use `Ability` specifications. Subsequent `REQ-CLUSTER-028` is implemented-and-validated only for ADR 0034's bounded committed-shard test-tooling mode.
 
-ADR 0032 and `REQ-PIPELINE-017` provide validated prerequisite identity/decoder evidence—5 scenarios / 46 steps, including all 15 four-of-six combinations—but they do not execute this port or either planned committed-shard action.
+ADR 0032 and `REQ-PIPELINE-017` provide validated prerequisite identity/decoder evidence—5 scenarios / 46 steps, including all 15 four-of-six combinations—but they do not execute this port or either committed-shard action; that separate evidence belongs to ADR 0034 and `REQ-CLUSTER-028`.
 
 ## Related ADRs
 
@@ -301,3 +301,5 @@ ADR 0032 and `REQ-PIPELINE-017` provide validated prerequisite identity/decoder 
 - ADR 0028 — First three-node cluster implementation baseline.
 - ADR 0029 — Consensus-owned durable repair for the current whole-object generation.
 - ADR 0032 — Bounded local erasure-coded reconstruction.
+- ADR 0033 — Fixed distributed EC 4+2 placement and transfer.
+- ADR 0034 — Bounded committed EC shard fault test tooling.

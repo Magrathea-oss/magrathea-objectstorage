@@ -131,5 +131,6 @@ CI is wired to retain the focused JSON, Surefire, and log evidence, but remote C
 - `REQ-PIPELINE-015` — local physical EC 4+2 shards.
 - `REQ-PIPELINE-017` — local schema-3 reconstruction and fixed-geometry rejection.
 - ADR 0027 — authoritative control plane and direct data path.
-- ADR 0030 — deterministic fault injection; bounded committed-shard actions remain next.
+- ADR 0030 — deterministic fault injection; its bounded committed-shard subset is subsequently implemented by ADR 0034.
 - ADR 0032 — bounded local EC reconstruction.
+- ADR 0034 — bounded committed EC shard fault test tooling.

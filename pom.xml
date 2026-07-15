@@ -17,6 +17,7 @@
 
         <!-- EP-10 cluster baseline: protocol and application boundaries precede infrastructure. -->
         <module>cluster-protocol</module>
+        <module>storage-engine-fault-injection-application</module>
         <module>storage-engine-cluster-application</module>
         <module>cluster-control-ratis-infrastructure</module>
         <module>cluster-data-grpc-infrastructure</module>
@@ -189,6 +190,11 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>cluster-protocol</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>storage-engine-fault-injection-application</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

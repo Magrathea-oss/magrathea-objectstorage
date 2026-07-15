@@ -27,6 +27,7 @@ public final class FileLocalArtifactStore implements LocalArtifactPort {
     }
 
     public Path publishedPath(String artifactId) { return publishedRoot.resolve(safe(artifactId) + ".artifact"); }
+    Path publishedRoot() { return publishedRoot; }
     public long temporaryFileCount() throws IOException {
         try (var files = Files.walk(temporaryRoot)) { return files.filter(Files::isRegularFile).count(); }
     }

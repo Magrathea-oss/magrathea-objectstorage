@@ -85,6 +85,8 @@ final class ReqCluster014ArchitectureContractValidator {
     private static final String ACL_MODULE =
             "object-store-reactive-repository-storage-engine-infrastructure";
     private static final String APPLICATION_MODULE = "storage-engine-cluster-application";
+    private static final String FAULT_APPLICATION_MODULE =
+            "storage-engine-fault-injection-application";
     private static final String PROTOCOL_MODULE = "cluster-protocol";
     private static final String DOMAIN_MODULE = "storage-engine-domain";
     private static final String S3_MODULE = "s3-reactive-api-adapter";
@@ -247,7 +249,7 @@ final class ReqCluster014ArchitectureContractValidator {
 
     void assertCriticalEvidenceTracked(
             ReactorSnapshot reactor, Map<String, BoundaryEvidence> expectedEvidence) {
-        require(expectedEvidence.size() == 7, "REQ-CLUSTER-014 boundary table must contain seven rows");
+        require(expectedEvidence.size() == 8, "REQ-CLUSTER-014 boundary table must contain eight rows");
         for (BoundaryEvidence evidence : expectedEvidence.values()) {
             ProjectModel project = reactor.projectForPom(evidence.pomPath());
             require(project != null, "boundary POM is not a discovered reactor module: " + evidence.pomPath());
@@ -303,6 +305,31 @@ final class ReqCluster014ArchitectureContractValidator {
                         "ClusterControlPlanePort", "LocalArtifactPort", "ReplicaTransferPort", "ReplicaReadPort",
                         "ClusterWriteCoordinator", "ClusterRepairCoordinator", "ReferencePublicationService")),
                 APPLICATION_MODULE + " does not expose the expected transport-neutral use cases and ports");
+    }
+
+    void assertFaultApplicationBoundary(ReactorSnapshot reactor) {
+        ProjectModel faultApplication = reactor.project(FAULT_APPLICATION_MODULE);
+        require(faultApplication.productionDependencies().isEmpty(),
+                faultApplication.path() + " must have zero non-test dependencies");
+        List<JavaSourceFacts> sources = reactor.sources(FAULT_APPLICATION_MODULE);
+        require(!sources.isEmpty(), FAULT_APPLICATION_MODULE + " has no tracked production sources");
+        for (JavaSourceFacts source : sources) {
+            require(source.packageName().startsWith(
+                            "com.example.magrathea.storageengine.fault.application"),
+                    source.path() + " is outside the fault application package");
+            assertNoReference(source, "java.io", "java.nio.file", "java.nio.channels",
+                    "reactor.", "org.springframework", RATIS_PACKAGE, GRPC_PACKAGE,
+                    PROTOBUF_PACKAGE, GENERATED_REPLICA_PACKAGE,
+                    "com.example.magrathea.cluster.control",
+                    "com.example.magrathea.cluster.data");
+        }
+        Set<String> types = sources.stream()
+                .flatMap(source -> source.topLevelTypes().keySet().stream())
+                .collect(Collectors.toSet());
+        require(types.containsAll(Set.of("StorageFaultInjectionPort", "FaultPlan",
+                        "FaultRule", "FaultEvent", "FaultDecision", "FaultEvidence",
+                        "FaultInjectionActivation")),
+                FAULT_APPLICATION_MODULE + " omits the bounded plan/evidence contract");
     }
 
     void assertProtocolBoundary(ReactorSnapshot reactor, ProtoSnapshot protocols) {
@@ -383,6 +410,7 @@ final class ReqCluster014ArchitectureContractValidator {
     void assertGrpcBoundary(ReactorSnapshot reactor) {
         ProjectModel grpc = reactor.project(GRPC_MODULE);
         requireProductionDependency(grpc, APPLICATION_MODULE);
+        requireProductionDependency(grpc, FAULT_APPLICATION_MODULE);
         requireProductionDependency(grpc, PROTOCOL_MODULE);
         require(grpc.productionDependencies().stream()
                         .anyMatch(dependency -> dependency.groupId().equals("io.grpc")),

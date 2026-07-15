@@ -32,7 +32,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Reliability / Consistency / Observability
 |Bounded periodic current-reference anti-entropy
 |Serially page only current references, probe only the fixed local node's named obligations, and delegate missing/corrupt targets to the existing fenced repair path without durable cursor or payload in Ratis
-|`REQ-CLUSTER-027` implemented and validated by 2 scenarios / 36 steps; rebalance, automated orphan cleanup, wider healing/topologies, ADR 0030 faults, and production readiness excluded
+|`REQ-CLUSTER-027` implemented and validated by 2 scenarios / 36 steps; rebalance, automated orphan cleanup, wider healing/topologies, ADR 0030 generalized chaos, and production readiness excluded
 
 |Integrity / Performance / Testability
 |Bounded local EC reconstruction
@@ -52,7 +52,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Reliability / Testability
 |Deterministic storage-pipeline fault evidence
 |Replayable typed corruption at named integrity/publication/committed-shard boundaries without degraded writes, false acknowledgements, metadata mutation, payload in Ratis, raw-path targeting, or secret-bearing evidence
-|ADR 0030 accepted amended target; the bounded kernel/committed-shard subset is planned before EC self-healing, generalized chaos remains final, and all fault implementation/Cucumber evidence remains `planned / needs-validation`
+|ADR 0034 / `REQ-CLUSTER-028` validates the bounded kernel/committed-shard subset at 10 executed examples / 60 steps; production remains inert and generalized chaos remains final
 
 |Testability
 |Layered testing
@@ -80,7 +80,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 [WARNING]
 ====
-Status: *partly activated by EP-10 dependency / needs-validation*. ADR 0032's local decoder evidence is complete. Fixed distributed EC 4+2 placement/transfer now satisfies the prerequisite for the bounded ADR 0030 kernel/committed-shard test subset, which remains before EC self-healing; generalized chaos remains final. The 2026-07-14 link:../audits/2026-07-14-reactive-streaming-and-pipeline-chaos-source-audit.adoc[source audit] does not replace the EP roadmap or revoke earlier semantic evidence. Signed authentication, SSE-S3, and named blocking/ownership paths require reproduction in supported Storage Engine compositions. The legacy in-memory adapter is not the owner-confirmed single-node/default backend, is isolated behind `legacy-in-memory-test`, and may be retired separately.
+Status: *partly activated by EP-10 dependency / needs-validation*. ADR 0032's local decoder evidence and ADR 0034's bounded committed-shard test tooling are complete in their declared modes. Generalized chaos remains final. The 2026-07-14 link:../audits/2026-07-14-reactive-streaming-and-pipeline-chaos-source-audit.adoc[source audit] does not replace the EP roadmap or revoke earlier semantic evidence. Signed authentication, SSE-S3, and named blocking/ownership paths require reproduction in supported Storage Engine compositions. The legacy in-memory adapter is not the owner-confirmed single-node/default backend, is isolated behind `legacy-in-memory-test`, and may be retired separately.
 ====
 
 The quality tree for this roadmap is:
@@ -194,15 +194,15 @@ P1 must freeze numeric frame, queue, concurrency, scheduler, and memory-budget v
 - **Stimulus:** Start/restart fixed voters, transfer a multi-frame object under slow demand, cancel or expire transfer, attempt an invalid peer, evaluate publication ordering across modules, or inspect every declared source/build boundary while probing missing, unreadable, empty, and malformed inputs.
 - **Response:** Persisted fixed state recovers; flow control remains finite; cancellation/deadline releases resources without durable acknowledgement; both internal transports reject unauthenticated or identity-mismatched peers; S3 remains the only external object API. Architecture validation parses dependencies and Java/protobuf structure, executes the layering guard, and fails closed with exact paths while preserving protected-input hashes.
 - **Historical metric (2026-07-13):** Focused real Ratis, gRPC, TLS, and cross-module Cucumber reports for `REQ-CLUSTER-008..013` pass. At that evidence point, clustered multipart, conditional/versioned or chunked writes, erasure coding, dynamic membership/PKI lifecycle, healing/rebalance/orphan cleanup, rolling upgrades, and broader partitions remained not implemented or unvalidated (`006/007`, `015..018`). Bounded periodic discovery is separately validated later under `027`, and fixed internal EC 4+2 placement/transfer is separately validated later under `015`; the remaining listed gaps stay open.
-- **Focused architecture metric (2026-07-14):** `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 17 steps. It parsed 17 reactor modules, 87 direct non-test Maven dependencies plus 2 profile declarations, 473 tracked production Java sources with JDK AST parsing, and one versioned proto3 contract; executed `scripts/check-module-layering.sh`; and passed 12 missing/empty/malformed plus 4 supported POSIX unreadable probes. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. CI is wired but has not run.
+- **Focused architecture metric (2026-07-14):** `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps. It parsed 18 reactor modules, 89 direct non-test Maven dependencies plus 2 profile declarations, 505 tracked production Java sources with JDK AST parsing, and one versioned proto3 contract; executed `scripts/check-module-layering.sh`; and passed 12 missing/empty/malformed plus 4 supported POSIX unreadable probes. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed.
 - **Limitation:** `REQ-CLUSTER-014` is not S3 behavior and provides no runtime-side-effect, broad-healing, or production-readiness evidence. Broad `017` remains partial; `015` is separately bounded to fixed internal EC 4+2 placement/transfer, while `006/007/016/018` remain not implemented.
 
 ==== Scenario 14 — Supply-chain and Runtime Hardening Evidence (`REQ-SUPPLY-001..006`)
 
 - **Status:** `implementation-informed`; current complete-reactor `REQ-SUPPLY-001` is `@implemented-not-e2e-validated`. Other EP-8 scenarios retain their declared statuses and limitations; there is no publication or cluster-runtime claim.
-- **Context:** The historical clean packet assembled revision `209b3170b64d3311ba9b773fdb7bd5581519e682` and one exact local JVM image as non-published development evidence. The production reactor later gained four cluster modules without a new acceptance-eligible clean-revision application SBOM/license/image packet.
+- **Context:** The historical clean packet assembled revision `209b3170b64d3311ba9b773fdb7bd5581519e682` and one exact local JVM image as non-published development evidence. The production reactor later gained five EP-10 modules without a new acceptance-eligible clean-revision application SBOM/license/image packet.
 - **Stimulus:** Execute application/image SBOM generation, license normalization, fail-closed OWASP monitoring, hardened-container replacement, and the two EP-8 Cucumber runners against one clean full revision. A dirty checkout must fail acceptance-evidence identity generation rather than reuse the historical packet.
-- **Response:** For the historical revision, CycloneDX 1.6 application JSON/XML reconcile at 102 components and 103 dependencies; Syft 1.31.0 inspects exact image ID `sha256:e5b5862948853a613f8b92adc8135fa81b84bdd9f36c9ae8d69b9a6bd6dd7966`; license unknown/ambiguous entries stay visible without a compliance conclusion; the runtime uses UID/GID 10001, read-only root, explicit writable mounts, `no-new-privileges`, dropped capabilities, isolated host namespaces, and no engine socket while preserving Admin readiness and exact object bytes across replacement. None of those historical values claims coverage of the four later cluster modules.
+- **Response:** For the historical revision, CycloneDX 1.6 application JSON/XML reconcile at 102 components and 103 dependencies; Syft 1.31.0 inspects exact image ID `sha256:e5b5862948853a613f8b92adc8135fa81b84bdd9f36c9ae8d69b9a6bd6dd7966`; license unknown/ambiguous entries stay visible without a compliance conclusion; the runtime uses UID/GID 10001, read-only root, explicit writable mounts, `no-new-privileges`, dropped capabilities, isolated host namespaces, and no engine socket while preserving Admin readiness and exact object bytes across replacement. None of those historical values claims coverage of the five later EP-10 modules.
 - **Metric:** Architecture Cucumber passed 13/13 expanded scenarios and 114 steps; the historical supply-chain Cucumber run passed 9/9 and 103 steps. Historical-only hashes are: application JSON `4025d7206af01683da5cffa84862f20f68c7568dd9338ee9920d55947df545d1`, application XML `b934de56a243cf6b5464566f45635e1f6ac0fc244d2ceb7c1f7418308012952f`, license inventory `0df3a3eac37e554dce6d67f227ffead9b28675f47fca9dab741d6850ac47b214`, and 7,105-component image SBOM `8d13ae409ef7230d52b4d850d0700db69132297910e55cffdbe27c08e28a90ba`. OWASP remains `unknown/error` after NVD HTTP 429 at 190,000/364,891 records (`clean=null`, 8 errors), so no vulnerability or remediation conclusion follows. The dirty-working-tree ordinary root pass is supporting integration evidence only.
 
 ==== Scenario 15 — Missing-local Repair Before GET Response (`REQ-CLUSTER-019`)
@@ -267,13 +267,22 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 - **Metric (2026-07-14):** `ReqCluster015DistributedEcCucumberTest` passes **5 scenarios / 40 steps**. Frames are at most 65,536 bytes, inbound demand remains bounded, and any one-node loss leaves four authoritative shard identities.
 - **Limitations:** No clustered S3 EC read, repair/replacement, scanner/daemon, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, or production-readiness result is implied.
 
+==== Scenario 18d — Bounded Committed EC Shard Fault Tooling (`REQ-CLUSTER-028`)
+
+- **Status:** `implementation-informed`, `@implemented-and-validated` only for the internal schema-2 test-tooling subset.
+- **Context:** A real Ratis `EC_4_2` generation authoritatively names one schema-3 stripe's six shards under managed filesystem roots; all A/B/C participants have an identical canonical plan and both non-production guards.
+- **Stimulus:** Disable tooling; quarantine or corrupt one exact committed shard; replay; supply stale, mismatched, corrupt-on-entry, or symlinked targets; violate blast-radius/budget rules; saturate the bounded executor; then tear down twice.
+- **Response:** Disabled mode is allocation/side-effect inert. Active exact actions are deterministic and finite; unsafe targets fail before broadening selection; evidence is sanitized; saturation is explicit; teardown restores exact committed bytes idempotently. Authority, checksums, locations, and acknowledgements are never rewritten.
+- **Metric (2026-07-14):** `ReqCluster028CommittedEcFaultCucumberTest` passes **10 executed examples / 60 steps** using real Ratis and filesystem effects, one worker, queue capacity four, evaluation budget 16, evidence budget 32, and one fire per rule.
+- **Limitations:** No health scan, repair job, reconstruction/transfer, replacement publication, rebalance, cleanup, active-quarantine process recovery, production activation, or generalized chaos is implied.
+
 ==== Scenario 19 — Pooled-buffer Ownership Under Every Terminal Path
 
 - **Status:** `planned / needs-validation`; no leak-test result is claimed.
 - **Context:** Signed/SSE uploads, over-limit rejection, ignored-body handling, dedup/EC stages, filesystem persistence, and response streaming use pooled buffers.
 - **Stimulus:** Exercise normal completion, upstream/downstream error, cancellation at every hand-off, discard, timeout, over-limit, and each enabled injected corruption.
 - **Response:** Every owned buffer is transferred or released exactly once; files/channels close; no late buffer is retained by fault evidence; cleanup remains reachable and no durable acknowledgement is fabricated.
-- **Metric:** Zero pooled-buffer leak reports under the selected paranoid detector, explicit ownership assertions for each hand-off, and one terminal outcome per operation. Normal-path tooling/execution is P3. The planned early committed-shard subset must cover its quarantine/mutation/restoration ownership before EC self-healing; all generalized injected-fault ownership paths remain final.
+- **Metric:** Zero pooled-buffer leak reports under the selected paranoid detector, explicit ownership assertions for each hand-off, and one terminal outcome per operation. Normal-path tooling/execution is P3. The implemented early committed-shard subset covers quarantine/mutation/restoration lifecycle ownership without pooled buffers; all generalized injected-fault ownership paths remain final.
 
 ==== Scenario 20 — Reactive and gRPC Callback Thread Isolation
 
@@ -285,11 +294,11 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 
 ==== Scenario 21 — Deterministic Corruption Replay
 
-- **Status:** `accepted target / planned / needs-validation` under amended ADR 0030; the common kernel is needed by the early committed-shard subset, while generalized replay remains final.
+- **Status:** `implemented-and-validated` only for `REQ-CLUSTER-028` exact committed-shard replay; version-1 pipeline actions and generalized replay remain planned.
 - **Context:** A canonical versioned plan selects one operation and finite semantic coordinates for each permitted action.
 - **Stimulus:** Replay the same logical event sequence repeatedly and with unrelated operations interleaved.
 - **Response:** The selected rule fires or skips at the same semantic coordinate with the same typed outcome; unrelated operations do not consume its occurrence or fire budget.
-- **Metric:** Decision traces are identical after excluding non-oracle diagnostic timestamps and contain matching plan hash, rule/decision ID, operation, point, coordinate, fire ordinal/count, and outcome. No replay evidence exists yet.
+- **Metric:** Decision traces are identical after excluding non-oracle diagnostic timestamps and contain matching plan hash, rule/decision ID, operation, point, coordinate, fire ordinal/count, and outcome. `REQ-CLUSTER-028` proves replay for the exact committed-shard schema-2 subset; version-1 pipeline actions and generalized replay have no evidence yet.
 
 ==== Scenario 22 — Faulted Replica Cannot Satisfy Publication Quorum
 
@@ -309,11 +318,11 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 
 ==== Scenario 24 — Fault Activation and Evidence Fail Closed
 
-- **Status:** `planned / needs-validation`.
+- **Status:** `implemented-and-validated` only for the bounded `REQ-CLUSTER-028` schema-2 subset; wider ADR 0030 activation/evidence remains planned.
 - **Context:** Production/no-profile startup, non-production fault profile, opt-in property, valid/invalid plans, and multi-node plan hashes are evaluated.
 - **Stimulus:** Omit either activation guard; combine active injection with production; load unknown versions/stages/actions or unbounded parameters; create a node plan-hash mismatch; exhaust the finite evidence sink.
 - **Response:** Ordinary production selects the no-op port. Requested active experiments reject unsafe/malformed/mismatched state before payload processing or fail explicitly; they never silently downgrade to a different plan/no-op and never emit payloads, paths, object keys, credentials, secrets, or keys in evidence.
-- **Metric:** Startup/experiment outcomes and bounded redaction assertions cover every fail-closed case. No activation or evidence gate has run.
+- **Metric:** `ReqCluster028CommittedEcFaultCucumberTest` covers disabled no-op behavior, dual activation, production conflict, identical A/B/C plan hashes, canonical-plan rejection, finite evidence budgets, and payload/key/path/secret-free evidence within its 10 examples / 60 steps. Wider action catalogs remain unvalidated.
 
 ==== Scenario 25 — One-open Single-pass GET Contract Remains Truthful
 

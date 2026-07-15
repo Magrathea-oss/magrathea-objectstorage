@@ -181,6 +181,15 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-015` passes 5 scenario
 
 These components do not implement clustered S3 EC reads, repair/self-healing, rebalance, cleanup, dynamic membership, or parameterized EC.
 
+==== Bounded committed EC shard fault-test components (accepted ADR 0034)
+
+[NOTE]
+====
+Status: *implementation-informed / bounded*. `REQ-CLUSTER-028` passes 10 executed examples / 60 steps with real Ratis authority and filesystem shards. This is non-production test tooling, not healing.
+====
+
+`storage-engine-fault-injection-application` contains only transport-neutral typed schema-2 plans, exact committed-shard targets, deterministic decisions/outcomes, canonical hashes, finite budgets, activation guards, and redacted evidence. `StorageFaultInjectionPort.disabled()` is inert and allocates no plan, scheduler, evidence, or side effect. `CommittedEcShardFaultAdapter` remains in gRPC/filesystem infrastructure; it resolves the exact authoritative schema-3 generation/shard before durable quarantine or one-byte XOR corruption and performs checksum-verified idempotent restoration. One worker and a four-entry queue fail explicitly on saturation. Raw paths, symlinks, metadata, stale targets, unrelated objects, false acknowledgements, arbitrary actions, and production activation are prohibited.
+
 === Implemented Fixed Three-Node First Slice (ADRs 0027 and 0028)
 
 [NOTE]
@@ -196,6 +205,9 @@ The **Cluster Node Runtime** is one logical C2 container instantiated as fixed n
 [cols="3,5",options="header"]
 |===
 |Module |Responsibility
+
+|`storage-engine-fault-injection-application`
+|Transport-neutral bounded fault plans, targets, decisions, outcomes, evidence, and activation guards. It has no filesystem, Reactor, Spring, Ratis, protobuf, grpc-java, or infrastructure dependency.
 
 |`storage-engine-cluster-application`
 |Transport-neutral cluster use cases and ports for consensus-authoritative bucket/object-reference generations, bounded current-reference pages, local artifacts, fixed `N=3/W=2` whole-object write coordination, committed-reference reads, bounded repair, and process-local periodic discovery. It has no Ratis, protobuf, generated-stub, or gRPC dependencies.
@@ -216,7 +228,7 @@ The implemented behavior is restricted to unconditional `CreateBucket`, single-p
 
 The PA-6 `DistributedPlacementPlanner`, `QuorumPolicy`, `AntiEntropyPlanner`, `RebalancePlanner`, and `DistributedReadinessReporter` remain pure components inside `storage-engine-domain`; they do not acquire Ratis, gRPC, protobuf, Spring, filesystem, certificate, retry, or lifecycle dependencies. `REQ-CLUSTER-014` is now implemented and validated for its sole internal repository-rooted architecture mode: the gate parses every reactor module and direct non-test/profile dependency, tracked production Java boundary through JDK ASTs, and versioned cluster proto3 contract; executes the layering guard; and fails closed on missing, unreadable, empty, or malformed inputs.
 
-On 2026-07-14, `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 17 steps over 17 modules, 87 direct non-test dependencies plus 2 profile declarations, 473 tracked production Java sources, one proto3 contract, 12 missing/empty/malformed probes, and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The CI job is wired but has not run. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
+On 2026-07-14, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 89 direct non-test dependencies plus 2 profile declarations, 505 tracked production Java sources, one proto3 contract, 12 missing/empty/malformed probes, and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
 
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 
@@ -258,14 +270,14 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-027` is implemented an
 
 This refinement also adds no C2 container or external API. `ClusterAntiEntropyScheduler` is a transport-neutral application component owned by each `ClusterNodeRuntime`; `ReferencePageQuery` and `ReferencePage` bound its read port. `RatisControlPlaneAdapter` maps that port to fail-closed read-only state-machine queries over canonical current references. The scheduler keeps one process-local exclusive cursor, serially probes only references naming the local UUID, and delegates missing/corrupt obligations to the existing durable repair coordinator and worker. `ClusterNodeRuntime` starts/stops both schedulers; cursor reconstruction begins at the first page.
 
-The cursor is absent from consensus/log/snapshot state, page sequences are not claimed as one frozen snapshot, local probes run on `boundedElastic`, and whole-object repair bytes remain on the existing UUID-bound mTLS replica path. Counters expose bounded activity/failure without payloads or credentials. No PA-6 planner, rebalance, cleanup, new repair lifecycle, or ADR 0030 chaos component is introduced.
+The cursor is absent from consensus/log/snapshot state, page sequences are not claimed as one frozen snapshot, local probes run on `boundedElastic`, and whole-object repair bytes remain on the existing UUID-bound mTLS replica path. Counters expose bounded activity/failure without payloads or credentials. No PA-6 planner, rebalance, cleanup, new repair lifecycle, or ADR 0030 generalized-chaos component is introduced.
 
 .Deferred cluster capabilities — deliberately outside bounded repair and discovery
 image::../../c4/images/FutureClusterCapabilities.png[Deferred Cluster Capabilities, width=600]
 
-`REQ-CLUSTER-024` is implemented and validated for its bounded seven-point real-filesystem/gRPC interruption catalogue, including independent target-process restart, exact filesystem effects, snapshot/log recovery, fencing, and live leadership transfer. `REQ-CLUSTER-027` separately validates bounded periodic current-reference discovery and existing repair execution on fixed A/B/C. Neither broadens the repair target beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, automated orphan cleanup, rebalance, and wider healing/topology coverage are absent. Local output-only EC decoding exists under ADR 0032, but clustered multipart, conditional/versioned and chunked writes, clustered S3 EC reads, EC self-healing, parameterized EC, consensus-controlled dynamic membership/certificate lifecycle, rolling upgrades, ADR 0030 faults, and broader partitions remain unimplemented or unvalidated.
+`REQ-CLUSTER-024` is implemented and validated for its bounded seven-point real-filesystem/gRPC interruption catalogue, including independent target-process restart, exact filesystem effects, snapshot/log recovery, fencing, and live leadership transfer. `REQ-CLUSTER-027` separately validates bounded periodic current-reference discovery and existing repair execution on fixed A/B/C. Neither broadens the repair target beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, automated orphan cleanup, rebalance, and wider healing/topology coverage are absent. Local output-only EC decoding exists under ADR 0032, but clustered multipart, conditional/versioned and chunked writes, clustered S3 EC reads, EC self-healing, parameterized EC, consensus-controlled dynamic membership/certificate lifecycle, rolling upgrades, ADR 0030 generalized chaos, and broader partitions remain unimplemented or unvalidated. ADR 0034 adds only bounded committed-shard test tooling.
 
-The ordered next building blocks are distributed shard placement/transfer, the planned bounded ADR 0030 committed-shard test kernel/actions, consensus-owned EC self-healing, shard rebalance, and fenced cleanup; generalized chaos is last. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
+The ordered next building blocks are consensus-owned EC monitoring/self-healing with clustered reads, shard rebalance, and fenced cleanup; generalized chaos is last. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 === Level 2 — Component Diagram (s3-reactive-api-adapter)
 

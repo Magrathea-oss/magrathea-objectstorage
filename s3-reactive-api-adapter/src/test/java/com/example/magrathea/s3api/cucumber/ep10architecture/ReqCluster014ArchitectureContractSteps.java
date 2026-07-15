@@ -134,6 +134,13 @@ public final class ReqCluster014ArchitectureContractSteps {
         validator.assertApplicationBoundary(reactor);
     }
 
+    @Then("{string} exposes only transport-neutral bounded plans, decisions, outcomes, evidence, and activation guards, with no non-test dependency or production source reference to filesystem, Reactor, Spring, Ratis, protobuf, grpc-java, or infrastructure modules")
+    public void faultApplicationIsTransportNeutral(String module) {
+        require(module.equals("storage-engine-fault-injection-application"),
+                "unexpected fault application: " + module);
+        validator.assertFaultApplicationBoundary(reactor);
+    }
+
     @Then("{string} is a proto3 contract with protobuf package {string} and Java package {string}")
     public void expectedReplicaProtoContract(String path, String protobufPackage, String javaPackage) {
         require(path.equals("cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto"),
@@ -260,6 +267,10 @@ public final class ReqCluster014ArchitectureContractSteps {
                 "transport-neutral cluster application",
                 "storage-engine-cluster-application/pom.xml",
                 "storage-engine-cluster-application/src/main/java");
+        add(expected,
+                "transport-neutral fault application",
+                "storage-engine-fault-injection-application/pom.xml",
+                "storage-engine-fault-injection-application/src/main/java");
         add(expected,
                 "versioned internal cluster protocol",
                 "cluster-protocol/pom.xml",

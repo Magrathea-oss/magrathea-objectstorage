@@ -23,6 +23,7 @@ public class PhaseEp8ArchitectureContractSteps {
     private static final List<String> CLUSTER_MODULES = List.of(
             "cluster-protocol",
             "storage-engine-cluster-application",
+            "storage-engine-fault-injection-application",
             "cluster-control-ratis-infrastructure",
             "cluster-data-grpc-infrastructure");
     private static final List<String> PUBLICATION_STAGES = List.of(
@@ -142,7 +143,7 @@ public class PhaseEp8ArchitectureContractSteps {
         assertThat(implementationAdr).contains(
                 "Accepted — implementation-informed baseline for the bounded first fixed three-node EP-10 slice",
                 "Acceptance is limited to the evidenced A/B/C topology",
-                "`ReqCluster014ArchitectureContractCucumberTest` passed **1 scenario/17 steps** in the requirement's sole agreed validation mode.",
+                "The refreshed `ReqCluster014ArchitectureContractCucumberTest` passed **1 scenario/18 steps** in the requirement's sole agreed validation mode.",
                 "This upgrades only the bounded status of `REQ-CLUSTER-014`: it is `@implemented-and-validated` for its internal repository-rooted architecture validation mode.",
                 "The gate validates source and build boundaries, not S3 behavior",
                 "It provides no runtime-side-effect, runtime cluster-behavior, broad-healing, or production-readiness evidence.",
@@ -150,7 +151,7 @@ public class PhaseEp8ArchitectureContractSteps {
                 "anti-entropy beyond current named A/B/C obligations",
                 "EP-10 remains partial. Broad `REQ-CLUSTER-017` remains `@partial`; `REQ-CLUSTER-006`, `REQ-CLUSTER-007`, `REQ-CLUSTER-016`, and `REQ-CLUSTER-018` remain `@not-implemented`.",
                 "ADR 0032 validates local output-only EC reconstruction",
-                "Subsequent ADR 0033 completed fixed shard placement and direct transfer under `REQ-CLUSTER-015`",
+                "Subsequent ADR 0033 completed fixed shard placement/direct transfer under `REQ-CLUSTER-015`, and ADR 0034 completed the bounded ADR 0030 kernel/committed-shard test subset under `REQ-CLUSTER-028`",
                 "generalized chaos remains final",
                 "No evidence above supports a production-readiness or general distributed-storage claim");
         assertThat(antiEntropyAdr).contains(
@@ -162,22 +163,22 @@ public class PhaseEp8ArchitectureContractSteps {
                 "ADR 0030 deterministic storage-pipeline fault injection or general chaos",
                 "distributed production readiness");
         assertThat(arc42).contains(
-                "EP-10 (S3 Cluster, multi-node): `@partial`. Fixed A/B/C is implementation-informed and validated for `REQ-CLUSTER-001..005`, `008..015`, and `019..027`, with `014` architecture-only and `015` internal fixed EC placement/transfer only.",
-                "The sequence is bounded ADR 0030 committed-shard test tooling, EC self-healing/read integration, shard rebalance, and cleanup; parameterized EC remains later and generalized chaos final.",
-                "On 2026-07-14, the separate `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 17 steps in `REQ-CLUSTER-014`'s sole internal validation mode.",
+                "EP-10 (S3 Cluster, multi-node): `@partial`. Fixed A/B/C is implementation-informed and validated for `REQ-CLUSTER-001..005`, `008..015`, and `019..028`, with `014` architecture-only, `015` internal fixed EC placement/transfer only, and `028` bounded committed-shard test tooling only.",
+                "The sequence is EC monitoring/self-healing and read integration, shard rebalance, and cleanup; parameterized EC remains later and generalized chaos final.",
+                "On 2026-07-14, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps in `REQ-CLUSTER-014`'s sole internal validation mode.",
                 "This validates source and build boundaries only; it is not S3 behavior and proves no runtime side effect.",
                 "Status: *implementation-informed / bounded*. `REQ-CLUSTER-019..026`, including `024`, are `@implemented-and-validated`; `REQ-CLUSTER-014` is separately `@implemented-and-validated` only for its internal repository architecture mode. Broad `REQ-CLUSTER-017` remains `@partial`; fixed internal EC 4+2 `015` is separately validated under ADR 0033, while `006/007/016/018` remain `@not-implemented`. No production-readiness, S3 behavior, runtime-side-effect, or broad healing claim follows from `014`.",
                 "Status: *implementation-informed / bounded*. Both `REQ-CLUSTER-027` scenarios are `@implemented-and-validated`; the focused gate passes 2 scenarios / 36 steps. Broad `REQ-CLUSTER-017` and EP-10 remain partial.",
                 "The cursor is never consensus state",
                 "This strategy makes no PA-6 `AntiEntropyPlanner` execution claim",
-                "Status: *accepted target architecture and amended sequencing; planned / needs-validation*. No production fault implementation, Cucumber fault requirement, replay result, committed-shard action, or fault-safety result is claimed.",
-                "The owner-selected sequence has completed fixed distributed EC 4+2 placement/transfer; next are the bounded kernel/committed-shard subset, EC self-healing/read integration, shard rebalance, and fenced cleanup.",
+                "Status: *implementation-informed / bounded*. ADR 0034 and `REQ-CLUSTER-028` implement and validate only the schema-2 committed-shard subset at 10 executed examples / 60 steps.",
+                "The owner-selected sequence has completed fixed distributed EC 4+2 placement/transfer and the bounded kernel/committed-shard subset; next are EC monitoring/self-healing and read integration, shard rebalance, and fenced cleanup.",
                 "Generalized ADR 0030 actions and realistic chaos remain final",
                 "All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; the focused gate passes 5 scenarios / 46 steps and all 15 four-of-six EC 4+2 survivor combinations.",
                 "No production distributed-cluster claim follows from the bounded first slice; see `PLAN.md` for current status per phase.");
         assertThat(testReport).contains(
                 "Opt-in EP-10 real-process acceptance, focused EP-8 supply-chain, and Docker-required `REQ-OPS-023/025` modes were not activated; their separately reported evidence is not replaced by these totals.",
-                "These hashes remain historical evidence only: the production reactor now composes `cluster-protocol`, `storage-engine-cluster-application`, `cluster-control-ratis-infrastructure`, and `cluster-data-grpc-infrastructure`, and no new clean-revision application SBOM/license/image packet was generated after that expansion.",
+                "These hashes remain historical evidence only: the production reactor now composes `cluster-protocol`, `storage-engine-fault-injection-application`, `storage-engine-cluster-application`, `cluster-control-ratis-infrastructure`, and `cluster-data-grpc-infrastructure`, and no new clean-revision application SBOM/license/image packet was generated after that expansion.",
                 "Therefore current complete-reactor `REQ-SUPPLY-001` is `@implemented-not-e2e-validated`; the other EP-8 requirement statuses and their explicit limitations remain unchanged.",
                 "Historical EP-10 bounded fixed-cluster and current-generation repair evidence (2026-07-13)",
                 "That evidence point did not yet execute the complete `024` real-filesystem/gRPC matrix; this sentence records the historical limitation rather than current status.",
@@ -190,7 +191,7 @@ public class PhaseEp8ArchitectureContractSteps {
                 "Focused `REQ-CLUSTER-027` periodic current-reference anti-entropy evidence (2026-07-14)",
                 "`ReqCluster027CucumberTest` passed exactly **2 scenarios / 36 steps**.",
                 "Both `REQ-CLUSTER-027` scenarios are `@implemented-and-validated`; broad `017` remains partial because rebalance, automated orphan cleanup, and wider healing/topology coverage remain absent.",
-                "The non-publishing EP-10 CI job is wired to run/upload this focused JSON and Surefire evidence, but **CI has not run**.",
+                "The non-publishing EP-10 CI job subsequently ran for `6532f9b6` in workflow `29398547323`, but the combined job failed; no passing remote `REQ-CLUSTER-027` result is claimed.",
                 "The cursor is process-local, pages are not one frozen scan, payload remains outside Ratis, PA-6 plans remain planner output, and no production scale/readiness or ADR 0030 general chaos is claimed.",
                 "Focused `REQ-PIPELINE-017` bounded local EC reconstruction evidence (2026-07-14 reconciliation)",
                 "`ReqPipeline017EcReconstructionCucumberTest` passed exactly **5 scenarios / 46 steps**.",
@@ -198,7 +199,7 @@ public class PhaseEp8ArchitectureContractSteps {
                 "This is local output-only evidence",
                 "Focused `REQ-CLUSTER-015` fixed distributed EC 4+2 evidence (2026-07-14)",
                 "`ReqCluster015DistributedEcCucumberTest` passed exactly **5 scenarios / 40 steps**.",
-                "Exact status is represented from source tags: local pipeline `REQ-PIPELINE-017` is implemented-and-validated, while fixed cluster `REQ-CLUSTER-015` is implemented-and-validated for its bounded internal mechanism, broad cluster `REQ-CLUSTER-017` and EP-10 remain partial, and `006/007/016/018` remain not implemented.");
+                "Exact status is represented from source tags: local pipeline `REQ-PIPELINE-017`, fixed internal cluster `REQ-CLUSTER-015`, and bounded test-tooling `REQ-CLUSTER-028` are implemented-and-validated only in their declared modes; broad cluster `REQ-CLUSTER-017` and EP-10 remain partial, and `006/007/016/018` remain not implemented.");
     }
 
     @Given("ADR 0027 defines the planned gRPC surface for membership, control coordination, artifact transfer, verification, health evidence, and durable recovery-job execution")

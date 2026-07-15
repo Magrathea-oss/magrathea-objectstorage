@@ -90,6 +90,7 @@ PY
 for module in object-store-domain storage-engine-domain; do
   for forbidden in \
     storage-engine-cluster-application \
+    storage-engine-fault-injection-application \
     'cluster-*' \
     '*-infrastructure' \
     'protobuf-*' \
@@ -99,6 +100,9 @@ for module in object-store-domain storage-engine-domain; do
     check_absent_production_dependency "$module" "$forbidden"
   done
 done
+
+# The shared fault-injection application contract is pure and transport-neutral.
+check_absent_production_dependency "storage-engine-fault-injection-application" '*'
 
 # The cluster application is transport-neutral. The protocol is an independent internal
 # transport contract and must not point back into domain, application, adapter, or infrastructure modules.
@@ -130,6 +134,7 @@ done
 check_present_production_dependency "storage-engine-cluster-application" "storage-engine-domain"
 check_present_production_dependency "cluster-control-ratis-infrastructure" "storage-engine-cluster-application"
 check_present_production_dependency "cluster-data-grpc-infrastructure" "storage-engine-cluster-application"
+check_present_production_dependency "cluster-data-grpc-infrastructure" "storage-engine-fault-injection-application"
 check_present_production_dependency "cluster-data-grpc-infrastructure" "cluster-protocol"
 check_present_production_dependency "object-store-reactive-repository-storage-engine-infrastructure" "storage-engine-cluster-application"
 check_present_production_dependency "bootstrap-application" "cluster-control-ratis-infrastructure"
