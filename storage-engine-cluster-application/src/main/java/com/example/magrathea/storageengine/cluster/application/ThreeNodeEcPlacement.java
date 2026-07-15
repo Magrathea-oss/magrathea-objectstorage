@@ -4,8 +4,9 @@ import java.util.Comparator;
 import java.util.List;
 
 /** Deterministic balanced placement for bounded EC geometries on fixed A/B/C membership. */
-public final class ThreeNodeEcPlacement {
+public final class ThreeNodeEcPlacement implements EcPlacementPlanner {
 
+    @Override
     public List<EcShardReference> plan(
             MembershipSnapshot membership, List<PreparedEcShard> preparedShards) {
         if (membership == null) throw new IllegalArgumentException("membership is required");

@@ -139,7 +139,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[0033]
 |Fixed distributed EC 4+2 placement and transfer
-|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded healing, S3 reads, and one placement swap are separate ADR 0035/0036/0037 evidence, while parameterized cluster authority and broad rebalance/garbage collection remain absent; exact cleanup is separate ADR 0038 evidence
+|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded healing, S3 reads, and one placement swap are separate ADR 0035/0036/0037 evidence, while parameterized later-lifecycle authority and broad rebalance/garbage collection remain absent; ADR 0041 separately adds publication; exact cleanup is separate ADR 0038 evidence
 
 |link:../../adr/0034-bounded-committed-ec-shard-fault-test-tooling.md[0034]
 |Bounded committed EC shard fault test tooling
@@ -163,9 +163,13 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0039-bounded-parameterized-local-erasure-coding.md[0039]
 |Bounded parameterized local erasure coding
-|✅ Accepted — implementation-informed for local `REQ-PIPELINE-018` (10 scenarios / 53 steps); all 46 bounded geometries and all 7,374 survivor combinations pass, while authoritative cluster lifecycle remains fixed 4+2
+|✅ Accepted — implementation-informed for local `REQ-PIPELINE-018` (10 scenarios / 53 steps); all 46 bounded geometries and all 7,374 survivor combinations pass; ADRs 0040/0041 separately govern cluster placement/publication
 
 |link:../../adr/0040-bounded-parameterized-three-node-ec-geometry-and-placement.md[0040]
 |Bounded parameterized three-node EC geometry and placement
-|✅ Accepted — implementation-informed for `REQ-CLUSTER-033` (5 scenarios / 24 steps); 34 cluster-safe geometries have deterministic balanced A/B/C placement, 12 unsafe geometries fail before output, and publication remains fixed 4+2
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-033` (5 scenarios / 24 steps); 34 cluster-safe geometries have deterministic balanced A/B/C placement and 12 unsafe geometries fail before output; publication follows separately in ADR 0041
+
+|link:../../adr/0041-versioned-parameterized-ratis-ec-publication.md[0041]
+|Versioned parameterized Ratis EC publication
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-034` (5 scenarios / 24 steps); all 34 safe geometries require exact `k+m` acknowledgements, EC 3+4 replay and snapshot/restart retain exact authority, legacy EC 4+2 bytes coexist unchanged, and later lifecycle operations remain fixed-only
 |===

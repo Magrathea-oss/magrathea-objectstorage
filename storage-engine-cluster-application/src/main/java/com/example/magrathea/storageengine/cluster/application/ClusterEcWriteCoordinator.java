@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletionStage;
 
-/** Distributes already encoded fixed EC 4+2 shards and publishes only complete fenced layouts. */
+/** Distributes already encoded bounded EC shards and publishes only complete fenced layouts. */
 public final class ClusterEcWriteCoordinator {
     private static final int CHECKSUM_BUFFER_BYTES = 65_536;
     private static final int MAX_PARALLEL_TRANSFERS = 2;
@@ -25,7 +25,7 @@ public final class ClusterEcWriteCoordinator {
     private final ClusterControlPlanePort controlPlane;
     private final LocalArtifactPort localArtifacts;
     private final ReplicaTransferPort replicaTransfers;
-    private final FixedEc42Placement placement;
+    private final EcPlacementPlanner placement;
     private final EcReferencePublicationService publicationService;
     private final ReferencePublicationBarrier publicationBarrier;
     private final Duration transferDeadline;
@@ -37,7 +37,7 @@ public final class ClusterEcWriteCoordinator {
             ReplicaTransferPort replicaTransfers,
             Duration transferDeadline) {
         this(coordinator, controlPlane, localArtifacts, replicaTransfers,
-                new FixedEc42Placement(), new EcReferencePublicationService(controlPlane),
+                new ThreeNodeEcPlacement(), new EcReferencePublicationService(controlPlane),
                 ReferencePublicationBarrier.none(), transferDeadline);
     }
 
@@ -46,7 +46,7 @@ public final class ClusterEcWriteCoordinator {
             ClusterControlPlanePort controlPlane,
             LocalArtifactPort localArtifacts,
             ReplicaTransferPort replicaTransfers,
-            FixedEc42Placement placement,
+            EcPlacementPlanner placement,
             EcReferencePublicationService publicationService,
             ReferencePublicationBarrier publicationBarrier,
             Duration transferDeadline) {
@@ -68,11 +68,7 @@ public final class ClusterEcWriteCoordinator {
         requireNonBlank(bucket, "bucket");
         requireNonBlank(objectKey, "objectKey");
         Objects.requireNonNull(object, "object");
-        if (!object.geometry().fixedEc42()) {
-            return Mono.error(new ControlPlaneException(
-                    ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
-                    "current distributed publication accepts only EC_4_2"));
-        }
+        object.geometry().requireThreeNodeSurvivability();
         if (object.shards().stream().anyMatch(
                 shard -> !coordinator.equals(shard.artifact().localNode()))) {
             return Mono.error(new IllegalArgumentException(

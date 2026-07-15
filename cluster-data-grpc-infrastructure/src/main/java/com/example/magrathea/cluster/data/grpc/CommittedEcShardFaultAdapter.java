@@ -227,7 +227,7 @@ public final class CommittedEcShardFaultAdapter implements AutoCloseable {
             ObjectReferenceGeneration reference,
             CommittedEcShardTarget target,
             FaultDecision.Fire fire) throws TargetMismatch {
-        if (!reference.erasureCoded()
+        if (!reference.fixedEc42()
                 || reference.generation() != target.referenceGeneration()
                 || !reference.operationId().equals(target.referenceIdentity())
                 || !localNode.toString().equals(target.nodeId())

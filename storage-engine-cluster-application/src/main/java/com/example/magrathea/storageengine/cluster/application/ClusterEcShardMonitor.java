@@ -34,7 +34,7 @@ public final class ClusterEcShardMonitor {
 
     public Mono<Inspection> inspect(ObjectReferenceGeneration observed, int shardIndex) {
         Objects.requireNonNull(observed, "observed");
-        if (!observed.erasureCoded()) {
+        if (!observed.fixedEc42()) {
             return Mono.error(new IllegalArgumentException("EC shard monitoring requires EC_4_2"));
         }
         EcShardReference shard = observed.ecShards().stream()

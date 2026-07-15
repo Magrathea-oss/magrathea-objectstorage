@@ -252,7 +252,7 @@ public class ReqCluster033EcGeometrySteps {
         assertThat(placed).hasSize(7);
     }
 
-    @When("the current fixed EC publication service evaluates those obligations")
+    @When("the publication service evaluates those obligations without durable acknowledgements")
     public void fixedPublicationEvaluatesParameterized() {
         controlPlane = new CountingControlPlane(membership);
         EcReferencePublicationService service = new EcReferencePublicationService(controlPlane);
@@ -270,7 +270,7 @@ public class ReqCluster033EcGeometrySteps {
         assertThat(parameterizedPublicationFailure)
                 .isInstanceOfSatisfying(ControlPlaneException.class, failure ->
                         assertThat(failure.code()).isEqualTo(
-                                ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY));
+                                ControlPlaneException.Code.INSUFFICIENT_DURABLE_ACKNOWLEDGEMENTS));
         assertThat(controlPlane.ecPublications()).isZero();
     }
 
@@ -296,7 +296,7 @@ public class ReqCluster033EcGeometrySteps {
         assertThat(controlPlane.ecPublications()).isEqualTo(1);
     }
 
-    @Then("healing, S3 reads, rebalance, retirement, cleanup, snapshots, and Ratis publication remain fixed EC 4+2 until later requirements carry geometry authority")
+    @Then("parameterized publication authority belongs to REQ-CLUSTER-034 while healing, S3 reads, rebalance, retirement, and cleanup remain fixed EC 4+2")
     public void laterLifecycleRemainsFixed() {
         assertThat(fixedPublished.storageLayout().name()).isEqualTo("EC_4_2");
         assertThat(parameterizedPublicationFailure).isNotNull();

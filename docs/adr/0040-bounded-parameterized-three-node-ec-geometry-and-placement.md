@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-07-15
 - Requirement: `REQ-CLUSTER-033`
-- Related: ADR 0033, ADR 0035, ADR 0036, ADR 0037, ADR 0038, ADR 0039
+- Related: ADR 0033, ADR 0035, ADR 0036, ADR 0037, ADR 0038, ADR 0039, ADR 0041
 
 ## Context
 
@@ -28,7 +28,7 @@ For fixed three-node balanced placement, a geometry is cluster-safe only when `c
 
 `ThreeNodeEcPlacement` sorts the three committed stable node identities and assigns `shardIndex mod 3`. This produces floor-or-ceiling balanced counts, deterministic replay, and at most `m` obligations on any node for every cluster-safe geometry. Mixed, incomplete, duplicate, contradictory, or cluster-unsafe inputs fail before any location result is returned.
 
-This decision does not parameterize publication. `FixedEc42Placement` and `EcReferencePublicationService` explicitly reject non-4+2 geometry with `UNSUPPORTED_EC_GEOMETRY` before transfer or consensus invocation. Existing EC 4+2 publication and its old binary/snapshot representation remain unchanged. Rebalance identity comparison now also includes `k` and `m` so a placement transition cannot mutate geometry.
+At this decision point, publication remained fixed 4+2 and parameterized plans could not become authoritative. ADR 0041 subsequently adds a distinct versioned parameterized command/reference/snapshot representation and an all-shard acknowledgement barrier while retaining the historical EC 4+2 binary representation. Rebalance identity comparison includes `k` and `m` so a placement transition cannot mutate geometry.
 
 ## Consequences
 
@@ -42,7 +42,7 @@ This decision does not parameterize publication. `FixedEc42Placement` and `EcRef
 ### Negative
 
 - Local support still exceeds clustered support because failure-domain survivability narrows the envelope.
-- Parameterized placement is planning evidence only; it cannot yet publish an authoritative reference.
+- Parameterized placement alone is planning evidence; ADR 0041 is additionally required for authoritative publication.
 - Compatibility constants and constructors remain until the complete fixed lifecycle is migrated.
 
 ## Rejected alternatives
@@ -54,8 +54,8 @@ This decision does not parameterize publication. `FixedEc42Placement` and `EcRef
 
 ## Evidence
 
-`ReqCluster033EcGeometryCucumberTest` passes 5 scenarios / 24 steps. It classifies all 46 local geometries, plans every one of the 34 safe geometries, verifies independent A/B/C loss, rejects all 12 unsafe geometries, preserves `EC_3_4` through prepared and placed facts, rejects contradictory geometry, and proves that non-4+2 placement cannot invoke the current publication port. `REQ-CLUSTER-015`, `029`, `031`, and `032` remain green in their fixed scopes.
+`ReqCluster033EcGeometryCucumberTest` passes 5 scenarios / 24 steps. It classifies all 46 local geometries, plans every one of the 34 safe geometries, verifies independent A/B/C loss, rejects all 12 unsafe geometries, preserves `EC_3_4` through prepared and placed facts, rejects contradictory geometry, and proves that placement without durable acknowledgements cannot invoke the publication port. `REQ-CLUSTER-015`, `029`, `031`, and `032` remain green in their fixed scopes. ADR 0041 separately supplies parameterized publication authority.
 
-## Next decision
+## Superseding publication decision
 
-A later requirement must add a versioned parameterized Ratis publication command and snapshot representation, exact `(k,m)` acknowledgement barriers, restart/replay evidence, and fail-closed coexistence with legacy EC 4+2 before any non-4+2 reference becomes authoritative.
+ADR 0041 adds the versioned parameterized Ratis publication command, committed-reference and snapshot representation, exact `(k,m)` acknowledgement barrier, restart/replay evidence, and fail-closed coexistence with legacy EC 4+2. This ADR remains authoritative for geometry classification and placement.

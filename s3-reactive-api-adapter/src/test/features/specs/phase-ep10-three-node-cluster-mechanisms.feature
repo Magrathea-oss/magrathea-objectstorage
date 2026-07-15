@@ -622,12 +622,51 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       But a mixed geometry, duplicate index, missing index, or contradictory parity role rejects the prepared object
 
     @REQ-CLUSTER-033 @functional-requirement @non-functional-requirement @erasure-coding @publication-boundary @failure-handling @implemented-and-validated
-    Scenario: Geometry planning does not bypass the fixed publication lifecycle
+    Scenario: Geometry planning alone does not bypass the parameterized publication barrier
       Given parameterized placement can produce complete geometry "EC_3_4" with seven exact shard obligations
-      When the current fixed EC publication service evaluates those obligations
+      When the publication service evaluates those obligations without durable acknowledgements
       Then it rejects them before invoking the consensus publication port
       And fixed EC 4+2 publication remains backward compatible with its six exact acknowledgements
-      But healing, S3 reads, rebalance, retirement, cleanup, snapshots, and Ratis publication remain fixed EC 4+2 until later requirements carry geometry authority
+      But parameterized publication authority belongs to REQ-CLUSTER-034 while healing, S3 reads, rebalance, retirement, and cleanup remain fixed EC 4+2
+
+    @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @consensus @durability @implemented-and-validated
+    Scenario: Every cluster-safe geometry requires all exact shard acknowledgements
+      Given validation mode "parameterized EC publication with application acknowledgement contract and real three-voter Ratis restart" is selected for requirement "REQ-CLUSTER-034"
+      And all 34 fixed-three-node-safe geometries have one complete deterministically placed schema-3 stripe
+      When the parameterized publication barrier evaluates exact operation, artifact, location, length, SHA-256, topology epoch, and policy epoch evidence
+      Then each geometry accepts exactly k+m unique durable acknowledgements
+      And missing, conflicting, stale-geometry, wrong-location, wrong-operation, or non-durable evidence invokes no consensus command
+
+    @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @ratis @restart-safety @implemented-and-validated
+    Scenario: Ratis commits and restores one exact parameterized EC reference
+      Given geometry "EC_3_4" has seven exact durable acknowledgements for generation 0 under topology epoch "topology-34" and policy epoch "policy-34"
+      When the versioned parameterized publication command is committed for bucket "req-cluster-034" and key "geometry/ec-3-4.bin"
+      Then generation 1 records layout "EC_PARAMETERIZED", geometry "EC_3_4", all seven shard identities, and no payload bytes
+      And the command encoding is distinct from legacy fixed EC 4+2 publication
+      When all voters snapshot and restart from their original non-empty identity and Ratis roots
+      Then the same generation, geometry, shard facts, and locations are restored exactly
+
+    @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @idempotency @restart-safety @implemented-and-validated
+    Scenario: Parameterized publication replay is exact and coexists with legacy EC 4+2
+      Given generation 1 for operation "publish-ec-3-4-g1" was committed but its success response was lost
+      When the exact operation is replayed against prior generation 0
+      Then Ratis returns generation 1 without committing generation 2 or changing any geometry fact
+      And a separate legacy EC 4+2 reference still uses layout "EC_4_2" and its historical shard encoding
+      And restart restores both layouts without translating either reference
+
+    @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @fencing @failure-handling @implemented-and-validated
+    Scenario: Geometry and epoch changes fence parameterized publication
+      Given a complete "EC_3_4" proposal was prepared against generation 0 and committed fixed A/B/C membership
+      When its k, m, shard geometry, placement, topology epoch, policy epoch, or prior generation differs at the publication or consensus validation boundary
+      Then every stale or contradictory proposal receives a typed failure without an authoritative reference
+      And no fallback to EC 4+2, reduced shard set, whole-object replication, or payload-in-Ratis path is permitted
+
+    @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @lifecycle-boundary @failure-handling @implemented-and-validated
+    Scenario: Parameterized authority does not silently enable later fixed-only lifecycle operations
+      Given one current authoritative "EC_3_4" generation is available after restart
+      When fixed-only healing, S3 reconstruction, rebalance, retirement, or cleanup evaluates that reference
+      Then each operation fails closed before replacement, placement transition, tombstone, deletion authorization, or successful S3 body
+      But parameterized healing, reads, rebalance, retirement, and cleanup require later shared requirements and validation modes
 
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup

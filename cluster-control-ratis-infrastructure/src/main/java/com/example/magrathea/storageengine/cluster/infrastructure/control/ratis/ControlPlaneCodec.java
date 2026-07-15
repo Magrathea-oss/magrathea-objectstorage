@@ -15,6 +15,8 @@ import com.example.magrathea.storageengine.cluster.application.*;
 final class ControlPlaneCodec {
     private static final int REPAIR_COMMAND_VERSION = 1;
     private static final int CLEANUP_COMMAND_VERSION = 1;
+    private static final int PARAMETERIZED_EC_COMMAND_VERSION = 1;
+    private static final int PARAMETERIZED_EC_REFERENCE_VERSION = 1;
 
     private ControlPlaneCodec() {}
 
@@ -32,13 +34,24 @@ final class ControlPlaneCodec {
     }
     static byte[] publishEc(EcPublicationProposal proposal) {
         EcPublicationProposal p = EcReferencePublicationService.validate(proposal);
+        ClusterEcGeometry geometry = p.shards().get(0).geometry();
         return write(out -> {
-            out.writeByte(3); out.writeUTF(p.bucket()); out.writeUTF(p.objectKey());
+            out.writeByte(geometry.fixedEc42() ? 3 : 5);
+            if (!geometry.fixedEc42()) {
+                out.writeInt(PARAMETERIZED_EC_COMMAND_VERSION);
+            }
+            out.writeUTF(p.bucket()); out.writeUTF(p.objectKey());
             out.writeLong(p.priorGeneration()); out.writeUTF(p.operationId());
             out.writeLong(p.objectLength()); out.writeUTF(p.objectSha256());
             out.writeUTF(p.topologyEpoch()); out.writeUTF(p.policyEpoch());
+            if (!geometry.fixedEc42()) {
+                out.writeInt(geometry.dataShards()); out.writeInt(geometry.parityShards());
+            }
             out.writeInt(p.shards().size());
-            for (EcShardReference shard : p.shards()) writeEcShard(out, shard);
+            for (EcShardReference shard : p.shards()) {
+                if (geometry.fixedEc42()) writeEcShard(out, shard);
+                else writeParameterizedEcShard(out, shard, geometry);
+            }
             writeMetadata(out, p.metadata());
         });
     }
@@ -200,18 +213,29 @@ final class ControlPlaneCodec {
                 return new Publish(bucket, key, prior, operation, artifact, length, sha,
                         topology, policy, replicas, metadata);
             }
-            if (type == 3 || type == 4) {
+            if (type == 3 || type == 4 || type == 5) {
+                if (type == 5) requireParameterizedEcCommandVersion(in);
                 String bucket = in.readUTF(), key = in.readUTF(); long prior = in.readLong();
                 String operation = in.readUTF(); long objectLength = in.readLong();
                 String objectSha = in.readUTF(), topology = in.readUTF(), policy = in.readUTF();
+                ClusterEcGeometry geometry = type == 5
+                        ? ClusterEcGeometry.of(in.readInt(), in.readInt()) : null;
                 int count = readCount(in, "EC shard"); List<EcShardReference> shards = new ArrayList<>();
-                for (int index = 0; index < count; index++) shards.add(readEcShard(in));
+                for (int index = 0; index < count; index++) {
+                    shards.add(type == 5
+                            ? readParameterizedEcShard(in, geometry) : readEcShard(in));
+                }
                 ClusterObjectMetadata metadata = readMetadata(in);
-                return type == 3
-                        ? new PublishEc(bucket, key, prior, operation, objectLength, objectSha,
-                                topology, policy, shards, metadata)
-                        : new RebalanceEc(bucket, key, prior, operation, objectLength, objectSha,
-                                topology, policy, shards, metadata);
+                if (type == 3) {
+                    return new PublishEc(bucket, key, prior, operation, objectLength,
+                            objectSha, topology, policy, shards, metadata);
+                }
+                if (type == 5) {
+                    return new PublishEcParameterized(bucket, key, prior, operation,
+                            objectLength, objectSha, topology, policy, shards, metadata);
+                }
+                return new RebalanceEc(bucket, key, prior, operation, objectLength,
+                        objectSha, topology, policy, shards, metadata);
             }
             if (type == 11) return new QueryMembership();
             if (type == 12) return new QueryBucket(in.readUTF());
@@ -317,7 +341,8 @@ final class ControlPlaneCodec {
         return String.join("\t", r.bucket(), r.objectKey(), Long.toString(r.generation()), r.operationId(), r.artifactId(),
                 Long.toString(r.length()), r.sha256(), r.topologyEpoch(), r.policyEpoch(),
                 r.replicas().stream().sorted().map(NodeIdentity::toString).reduce((a,b) -> a + "," + b).orElse(""),
-                encodeMetadata(r.metadata()), r.storageLayout().name(), encodeEcShards(r.ecShards()));
+                encodeMetadata(r.metadata()), r.storageLayout().name(),
+                encodeEcShards(r.ecShards(), r.storageLayout()));
     }
     static ObjectReferenceGeneration decodeReference(String value) {
         String[] f = value.split("\\t", -1);
@@ -326,23 +351,49 @@ final class ControlPlaneCodec {
                 ? decodeMetadata(f[10]) : ClusterObjectMetadata.EMPTY;
         ClusterStorageLayout layout = f.length > 11
                 ? ClusterStorageLayout.valueOf(f[11]) : ClusterStorageLayout.WHOLE_OBJECT_REPLICATED;
-        List<EcShardReference> ecShards = f.length > 12 ? decodeEcShards(f[12]) : List.of();
+        List<EcShardReference> ecShards = f.length > 12
+                ? decodeEcShards(f[12], layout) : List.of();
         return new ObjectReferenceGeneration(f[0], f[1], Long.parseLong(f[2]), f[3], f[4],
                 Long.parseLong(f[5]), f[6], f[7], f[8], replicas, metadata, layout, ecShards);
     }
 
-    private static String encodeEcShards(List<EcShardReference> shards) {
+    private static String encodeEcShards(
+            List<EcShardReference> shards, ClusterStorageLayout layout) {
         return encodeBinary(out -> {
-            out.writeInt(shards.size());
-            for (EcShardReference shard : shards) writeEcShard(out, shard);
+            if (layout == ClusterStorageLayout.EC_PARAMETERIZED) {
+                if (shards.isEmpty()) throw new IOException("parameterized EC shards are required");
+                ClusterEcGeometry geometry = shards.get(0).geometry();
+                out.writeInt(PARAMETERIZED_EC_REFERENCE_VERSION);
+                out.writeInt(geometry.dataShards()); out.writeInt(geometry.parityShards());
+                out.writeInt(shards.size());
+                for (EcShardReference shard : shards) {
+                    writeParameterizedEcShard(out, shard, geometry);
+                }
+            } else {
+                out.writeInt(shards.size());
+                for (EcShardReference shard : shards) writeEcShard(out, shard);
+            }
         });
     }
 
-    private static List<EcShardReference> decodeEcShards(String encoded) {
+    private static List<EcShardReference> decodeEcShards(
+            String encoded, ClusterStorageLayout layout) {
         return decodeBinary(encoded, in -> {
+            ClusterEcGeometry geometry = null;
+            if (layout == ClusterStorageLayout.EC_PARAMETERIZED) {
+                int version = in.readInt();
+                if (version != PARAMETERIZED_EC_REFERENCE_VERSION) {
+                    throw new IOException(
+                            "unsupported parameterized EC reference version " + version);
+                }
+                geometry = ClusterEcGeometry.of(in.readInt(), in.readInt());
+            }
             int count = readCount(in, "EC shard reference");
             List<EcShardReference> shards = new ArrayList<>();
-            for (int index = 0; index < count; index++) shards.add(readEcShard(in));
+            for (int index = 0; index < count; index++) {
+                shards.add(layout == ClusterStorageLayout.EC_PARAMETERIZED
+                        ? readParameterizedEcShard(in, geometry) : readEcShard(in));
+            }
             return List.copyOf(shards);
         });
     }
@@ -357,6 +408,31 @@ final class ControlPlaneCodec {
 
     private static EcShardReference readEcShard(DataInputStream in) throws IOException {
         return new EcShardReference(in.readLong(), in.readInt(), in.readBoolean(),
+                in.readLong(), in.readLong(), in.readUTF(), in.readLong(), in.readUTF(),
+                NodeIdentity.parse(in.readUTF()));
+    }
+
+    private static void writeParameterizedEcShard(
+            DataOutputStream out,
+            EcShardReference shard,
+            ClusterEcGeometry geometry) throws IOException {
+        if (!geometry.equals(shard.geometry())) {
+            throw new IOException("parameterized EC shard geometry mismatch");
+        }
+        out.writeLong(shard.stripeIndex()); out.writeInt(shard.shardIndex());
+        out.writeBoolean(shard.parity()); out.writeLong(shard.stripeLogicalLength());
+        out.writeLong(shard.logicalDataLength()); out.writeUTF(shard.artifactId());
+        out.writeLong(shard.storedLength()); out.writeUTF(shard.sha256());
+        out.writeUTF(shard.location().toString());
+    }
+
+    private static EcShardReference readParameterizedEcShard(
+            DataInputStream in, ClusterEcGeometry geometry) throws IOException {
+        if (geometry == null || geometry.fixedEc42()) {
+            throw new IOException("parameterized EC geometry is required");
+        }
+        return new EcShardReference(in.readLong(), in.readInt(),
+                geometry.dataShards(), geometry.parityShards(), in.readBoolean(),
                 in.readLong(), in.readLong(), in.readUTF(), in.readLong(), in.readUTF(),
                 NodeIdentity.parse(in.readUTF()));
     }
@@ -643,6 +719,14 @@ final class ControlPlaneCodec {
             throw new IOException("unsupported cleanup command version " + version);
         }
     }
+    private static void requireParameterizedEcCommandVersion(
+            DataInputStream in) throws IOException {
+        int version = in.readInt();
+        if (version != PARAMETERIZED_EC_COMMAND_VERSION) {
+            throw new IOException(
+                    "unsupported parameterized EC command version " + version);
+        }
+    }
 
     private static String encodeBinary(IoWriter writer) { return Base64.getUrlEncoder().withoutPadding().encodeToString(write(writer)); }
     private static <T> T decodeBinary(String encoded, IoReader<T> reader) {
@@ -657,7 +741,7 @@ final class ControlPlaneCodec {
     }
     @FunctionalInterface private interface IoWriter { void write(DataOutputStream out) throws IOException; }
     @FunctionalInterface private interface IoReader<T> { T read(DataInputStream in) throws IOException; }
-    sealed interface Command permits CreateBucket, Publish, PublishEc, RebalanceEc,
+    sealed interface Command permits CreateBucket, Publish, EcPublish, RebalanceEc,
             QueryMembership, QueryBucket, QueryReference, QueryBuckets, QueryReferences,
             RepairWrite, QueryRepair, QueryRepairs, CleanupWrite, QueryCleanup,
             QueryCleanups {}
@@ -667,11 +751,29 @@ final class ControlPlaneCodec {
                    ClusterObjectMetadata metadata) implements Command {
         Publish { replicas = replicas.stream().distinct().sorted(Comparator.naturalOrder()).toList(); }
     }
+    sealed interface EcPublish extends Command permits PublishEc, PublishEcParameterized {
+        String bucket();
+        String key();
+        long priorGeneration();
+        String operationId();
+        long objectLength();
+        String objectSha256();
+        String topologyEpoch();
+        String policyEpoch();
+        List<EcShardReference> shards();
+        ClusterObjectMetadata metadata();
+    }
     record PublishEc(
             String bucket, String key, long priorGeneration, String operationId,
             long objectLength, String objectSha256, String topologyEpoch, String policyEpoch,
-            List<EcShardReference> shards, ClusterObjectMetadata metadata) implements Command {
+            List<EcShardReference> shards, ClusterObjectMetadata metadata) implements EcPublish {
         PublishEc { shards = shards.stream().sorted().toList(); }
+    }
+    record PublishEcParameterized(
+            String bucket, String key, long priorGeneration, String operationId,
+            long objectLength, String objectSha256, String topologyEpoch, String policyEpoch,
+            List<EcShardReference> shards, ClusterObjectMetadata metadata) implements EcPublish {
+        PublishEcParameterized { shards = shards.stream().sorted().toList(); }
     }
     record RebalanceEc(
             String bucket, String key, long priorGeneration, String operationId,

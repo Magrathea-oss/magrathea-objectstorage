@@ -12,7 +12,7 @@ import java.util.Set;
 import static com.example.magrathea.storageengine.cluster.application.ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT;
 import static com.example.magrathea.storageengine.cluster.application.ControlPlaneException.Code.INSUFFICIENT_DURABLE_ACKNOWLEDGEMENTS;
 
-/** Requires exact durable evidence for every fixed EC 4+2 shard before consensus publication. */
+/** Requires exact durable evidence for every bounded EC shard before consensus publication. */
 public final class EcReferencePublicationService {
     private final ClusterControlPlanePort controlPlane;
 
@@ -60,7 +60,7 @@ public final class EcReferencePublicationService {
         }
         if (accepted.size() != byArtifact.size()) {
             throw new ControlPlaneException(INSUFFICIENT_DURABLE_ACKNOWLEDGEMENTS,
-                    "every fixed EC 4+2 shard requires one exact durable acknowledgement");
+                    "every configured EC shard requires one exact durable acknowledgement");
         }
         return new EcPublicationProposal(
                 proposal.bucket(), proposal.objectKey(), proposal.priorGeneration(),
@@ -70,10 +70,17 @@ public final class EcReferencePublicationService {
     }
 
     public static void validateLayout(EcPublicationProposal proposal) {
-        if (proposal.shards().stream().anyMatch(shard -> !shard.fixedEc42())) {
+        if (proposal.shards().isEmpty()) {
+            throw new ControlPlaneException(INSUFFICIENT_DURABLE_ACKNOWLEDGEMENTS,
+                    "EC publication requires one complete stripe");
+        }
+        ClusterEcGeometry geometry = proposal.shards().get(0).geometry()
+                .requireThreeNodeSurvivability();
+        if (proposal.shards().stream().anyMatch(shard ->
+                !geometry.equals(shard.geometry()))) {
             throw new ControlPlaneException(
                     ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
-                    "current consensus publication lifecycle accepts only EC_4_2");
+                    "every published shard must retain one exact EC geometry");
         }
         Map<Long, List<EcShardReference>> stripes = proposal.shards().stream()
                 .collect(java.util.stream.Collectors.groupingBy(
@@ -91,9 +98,10 @@ public final class EcReferencePublicationService {
                         "EC stripe indexes must be contiguous from zero");
             }
             List<EcShardReference> stripe = entry.getValue();
-            if (stripe.size() != EcShardReference.TOTAL_SHARDS) {
+            if (stripe.size() != geometry.totalShards()) {
                 throw new ControlPlaneException(INSUFFICIENT_DURABLE_ACKNOWLEDGEMENTS,
-                        "every EC 4+2 stripe requires six shard obligations");
+                        "every " + geometry.identity() + " stripe requires "
+                                + geometry.totalShards() + " shard obligations");
             }
             Set<Integer> indices = new HashSet<>();
             Set<NodeIdentity> locations = new HashSet<>();
@@ -108,11 +116,16 @@ public final class EcReferencePublicationService {
                 locations.add(shard.location());
                 perNode.merge(shard.location(), 1, Integer::sum);
             }
-            if (indices.size() != EcShardReference.TOTAL_SHARDS
+            int floor = Math.floorDiv(geometry.totalShards(), 3);
+            int ceiling = Math.ceilDiv(geometry.totalShards(), 3);
+            if (indices.size() != geometry.totalShards()
                     || locations.size() != 3
-                    || perNode.values().stream().anyMatch(count -> count != 2)) {
+                    || perNode.values().stream().anyMatch(count ->
+                            count < floor || count > ceiling
+                                    || count > geometry.parityShards())) {
                 throw new ControlPlaneException(INVALID_ACKNOWLEDGEMENT,
-                        "fixed EC 4+2 requires two shards in each of three failure domains");
+                        geometry.identity()
+                                + " requires balanced survivable placement across three failure domains");
             }
             logicalLength = Math.addExact(logicalLength, stripeLength);
         }

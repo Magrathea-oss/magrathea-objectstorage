@@ -260,7 +260,7 @@ public final class ClusterEcRebalanceCoordinator {
             EcRebalanceRequest request,
             ObjectReferenceGeneration current,
             MembershipSnapshot membership) {
-        if (!current.erasureCoded()
+        if (!current.fixedEc42()
                 || current.ecShards().size() != EcShardReference.TOTAL_SHARDS
                 || request.targetShards().size() != EcShardReference.TOTAL_SHARDS
                 || request.operationId().equals(current.operationId())

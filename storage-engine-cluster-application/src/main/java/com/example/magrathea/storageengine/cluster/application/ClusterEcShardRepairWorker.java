@@ -196,7 +196,7 @@ public final class ClusterEcShardRepairWorker {
             if (reference.generation() != spec.referenceGeneration()
                     || !reference.topologyEpoch().equals(spec.topologyEpoch())
                     || !reference.policyEpoch().equals(spec.policyEpoch())
-                    || !reference.erasureCoded()) return Mono.error(new StaleEcReference());
+                    || !reference.fixedEc42()) return Mono.error(new StaleEcReference());
             EcShardReference target = reference.ecShards().stream().filter(shard ->
                             shard.stripeIndex() == identity.stripeIndex()
                                     && shard.shardIndex() == identity.shardIndex()

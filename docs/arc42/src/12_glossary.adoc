@@ -137,10 +137,13 @@ ifndef::imagesdir[:imagesdir: ../images]
 |ADR 0040 bounded `EC_k_m` identity satisfying `ceil((k+m)/3)<=m` for balanced fixed A/B/C placement. Exactly 34 of ADR 0039's 46 local geometries are cluster-safe; the other 12 remain local-only and fail before placement output
 
 |Parameterized Three-node EC Placement
-|Accepted ADR 0040 mechanism that retains exact schema-3 `k,m` and maps canonical shard index modulo three sorted stable identities. It is deterministic planning evidence only and cannot transfer, acknowledge, publish, heal, read, rebalance, retire, or clean a non-4+2 reference
+|Accepted ADR 0040 mechanism that retains exact schema-3 `k,m` and maps canonical shard index modulo three sorted stable identities. It is deterministic planning evidence only; ADR 0041 separately governs acknowledgement/publication, while healing, reads, rebalance, retirement, and cleanup remain fixed-only
+
+|Versioned Parameterized EC Publication
+|Accepted ADR 0041 authority transition requiring exact durable acknowledgement of all `k+m` obligations for one cluster-safe stripe. Command type 5, `EC_PARAMETERIZED`, reference version 1, and snapshot schema 4 retain exact geometry through replay/restart while historical EC 4+2 command type 3/reference bytes remain unchanged. Payload remains outside Ratis
 
 |Fixed Distributed EC 4+2
-|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Healing, S3 reads, one fixed placement swap, and exact cleanup have separate ADR 0035–0038 evidence; parameterized consensus/lifecycle authority and broad rebalance remain absent
+|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Healing, S3 reads, one fixed placement swap, and exact cleanup have separate ADR 0035–0038 evidence; parameterized healing/read/rebalance/retirement/cleanup authority and broad rebalance remain absent
 
 |Authoritative Clustered S3 Fixed-EC Read
 |Accepted ADR 0036 path that revalidates one current Ratis schema-3 EC 4+2 reference, collects exactly four distinct committed checksum-valid local or grpc-java/mTLS survivors, reconstructs and verifies exact logical bytes on the bounded EC scheduler, and emits bounded S3 response frames. Fewer than four survivors fails without whole-object fallback, reference rewrite, or read-path repair

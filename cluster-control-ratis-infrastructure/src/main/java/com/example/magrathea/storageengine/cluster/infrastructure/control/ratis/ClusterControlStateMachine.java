@@ -23,6 +23,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private static final int SNAPSHOT_VERSION_1 = 1;
     private static final int SNAPSHOT_VERSION_2 = 2;
     private static final int SNAPSHOT_VERSION_3 = 3;
+    private static final int SNAPSHOT_VERSION_4 = 4;
     private final MembershipSnapshot membership;
     private final ControlSnapshotCheckpoint snapshotCheckpoint;
     private final SimpleStateMachineStorage storage = new SimpleStateMachineStorage();
@@ -93,9 +94,20 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             obsoleteSupersededJobs(next, "publish:" + publish.operationId(), publish.metadata().createdAt());
             return "OK\tR\t" + ControlPlaneCodec.encode(next);
         }
-        if (command instanceof ControlPlaneCodec.PublishEc publish) {
+        if (command instanceof ControlPlaneCodec.EcPublish publish) {
             String key = publish.bucket() + "\u0000" + publish.key();
             ObjectReferenceGeneration current = references.get(key);
+            if (current != null
+                    && current.generation() == publish.priorGeneration() + 1
+                    && current.operationId().equals(publish.operationId())
+                    && current.length() == publish.objectLength()
+                    && current.sha256().equals(publish.objectSha256())
+                    && current.topologyEpoch().equals(publish.topologyEpoch())
+                    && current.policyEpoch().equals(publish.policyEpoch())
+                    && current.metadata().equals(publish.metadata())
+                    && current.ecShards().equals(publish.shards())) {
+                return "OK\tR\t" + ControlPlaneCodec.encode(current);
+            }
             long actual = current == null ? 0 : current.generation();
             if (publish.priorGeneration() != actual) {
                 return error(ControlPlaneException.Code.STALE_GENERATION, "expected " + actual);
@@ -128,9 +140,9 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                                             arranged.get(shard.shardIndex() % arranged.size())));
             if (!validLocations) {
                 return error(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
-                        "EC shard locations do not match fixed A/B/C placement");
+                        "EC shard locations do not match deterministic A/B/C placement");
             }
-            ObjectReferenceGeneration next = ObjectReferenceGeneration.ec42(
+            ObjectReferenceGeneration next = ObjectReferenceGeneration.ec(
                     publish.bucket(), publish.key(), actual + 1, publish.operationId(),
                     publish.objectLength(), publish.objectSha256(), publish.topologyEpoch(),
                     publish.policyEpoch(), publish.shards(), publish.metadata());
@@ -170,7 +182,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 return error(ControlPlaneException.Code.REACHABLE_ARTIFACT,
                         "EC rebalance targets a permanently retired artifact location");
             }
-            if (current == null || !current.erasureCoded()
+            if (current == null || !current.fixedEc42()
                     || current.length() != rebalance.objectLength()
                     || !current.sha256().equals(rebalance.objectSha256())
                     || !current.metadata().equals(rebalance.metadata())) {
@@ -299,8 +311,10 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         if (applied == null || applied.getIndex() < 0) return -1;
         File target = storage.getSnapshotFile(applied.getTerm(), applied.getIndex());
         File temporary = new File(target.getParentFile(), target.getName() + ".tmp");
-        int snapshotVersion = cleanupJobs.isEmpty()
-                ? SNAPSHOT_VERSION_2 : SNAPSHOT_VERSION_3;
+        boolean parameterizedEc = references.values().stream().anyMatch(reference ->
+                reference.storageLayout() == ClusterStorageLayout.EC_PARAMETERIZED);
+        int snapshotVersion = parameterizedEc ? SNAPSHOT_VERSION_4
+                : cleanupJobs.isEmpty() ? SNAPSHOT_VERSION_2 : SNAPSHOT_VERSION_3;
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(temporary)))) {
             out.writeInt(snapshotVersion); out.writeUTF(membership.topologyEpoch()); out.writeUTF(membership.policyEpoch());
             out.writeInt(buckets.size()); for (BucketNamespace bucket : buckets.values()) { out.writeUTF(bucket.bucket()); out.writeLong(bucket.generation()); }
@@ -326,7 +340,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(snapshot.getFile().getPath().toFile())))) {
             int version = in.readInt();
             if (version != SNAPSHOT_VERSION_1 && version != SNAPSHOT_VERSION_2
-                    && version != SNAPSHOT_VERSION_3) {
+                    && version != SNAPSHOT_VERSION_3 && version != SNAPSHOT_VERSION_4) {
                 throw new IOException("unsupported control snapshot version " + version);
             }
             if (!membership.topologyEpoch().equals(in.readUTF()) || !membership.policyEpoch().equals(in.readUTF())) throw new IOException("bootstrap epochs cannot rewrite persisted state");
@@ -414,7 +428,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             throw cleanupError(ControlPlaneException.Code.STALE_POLICY_EPOCH,
                     "policy epoch changed before retirement");
         }
-        if (!current.erasureCoded()
+        if (!current.fixedEc42()
                 || !membership.voterIdentities().contains(
                         retirement.retiredShard().location())) {
             throw cleanupError(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
@@ -754,7 +768,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             return false;
         }
         if (ecIdentity.isPresent()) {
-            if (!reference.erasureCoded()) return false;
+            if (!reference.fixedEc42()) return false;
             EcShardRepairIdentity identity = ecIdentity.orElseThrow();
             return reference.ecShards().stream().anyMatch(shard ->
                     shard.stripeIndex() == identity.stripeIndex()

@@ -16,6 +16,11 @@ public final class EcRebalancePublicationService {
 
     public static EcRebalanceProposal validate(EcRebalanceProposal proposal) {
         java.util.Objects.requireNonNull(proposal, "proposal");
+        if (proposal.targetShards().stream().anyMatch(shard -> !shard.fixedEc42())) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                    "current rebalance lifecycle accepts only EC_4_2");
+        }
         EcPublicationProposal validated = EcReferencePublicationService.validate(
                 new EcPublicationProposal(proposal.bucket(), proposal.objectKey(),
                         proposal.priorGeneration(), proposal.operationId(),

@@ -48,7 +48,7 @@ public final class ClusterEcObjectReader {
 
     public Mono<ReadResult> read(ObjectReferenceGeneration observed) {
         Objects.requireNonNull(observed, "observed");
-        if (!observed.erasureCoded()
+        if (!observed.fixedEc42()
                 || observed.ecShards().size() != EcShardReference.TOTAL_SHARDS
                 || observed.length() < 1
                 || observed.length() > EcShardReference.STRIPE_BYTES) {

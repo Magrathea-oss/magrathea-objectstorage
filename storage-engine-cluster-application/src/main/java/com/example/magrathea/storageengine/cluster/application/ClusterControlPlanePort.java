@@ -17,7 +17,7 @@ public interface ClusterControlPlanePort {
 
     Mono<ObjectReferenceGeneration> compareAndPublish(PublicationProposal proposal);
 
-    /** Publishes one complete fixed EC 4+2 layout after exact shard evidence validation. */
+    /** Publishes one complete bounded EC layout after exact shard evidence validation. */
     default Mono<ObjectReferenceGeneration> compareAndPublishEc(EcPublicationProposal proposal) {
         return Mono.error(new UnsupportedOperationException(
                 "distributed EC publication is not implemented"));

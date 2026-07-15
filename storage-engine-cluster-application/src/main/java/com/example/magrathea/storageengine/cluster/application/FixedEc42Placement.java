@@ -3,8 +3,9 @@ package com.example.magrathea.storageengine.cluster.application;
 import java.util.List;
 
 /** Deterministic fixed A/B/C placement: shard index modulo three selects the failure domain. */
-public final class FixedEc42Placement {
+public final class FixedEc42Placement implements EcPlacementPlanner {
 
+    @Override
     public List<EcShardReference> plan(
             MembershipSnapshot membership, List<PreparedEcShard> preparedShards) {
         if (membership == null) throw new IllegalArgumentException("membership is required");

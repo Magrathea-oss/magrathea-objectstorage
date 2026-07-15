@@ -38,13 +38,28 @@ public record ObjectReferenceGeneration(
         if (storageLayout == ClusterStorageLayout.WHOLE_OBJECT_REPLICATED && !ecShards.isEmpty()) {
             throw new IllegalArgumentException("whole-object references cannot contain EC shards");
         }
-        if (storageLayout == ClusterStorageLayout.EC_4_2) {
-            if (ecShards.isEmpty()) throw new IllegalArgumentException("EC_4_2 references require shard facts");
-            if (ecShards.stream().anyMatch(shard -> !shard.fixedEc42())) {
+        if (storageLayout == ClusterStorageLayout.EC_4_2
+                || storageLayout == ClusterStorageLayout.EC_PARAMETERIZED) {
+            if (ecShards.isEmpty()) throw new IllegalArgumentException("EC references require shard facts");
+            ClusterEcGeometry geometry = ecShards.get(0).geometry();
+            if (ecShards.stream().anyMatch(shard ->
+                    !geometry.equals(shard.geometry()))) {
+                throw new ControlPlaneException(
+                        ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                        "EC references require one exact geometry");
+            }
+            if (storageLayout == ClusterStorageLayout.EC_4_2 && !geometry.fixedEc42()) {
                 throw new ControlPlaneException(
                         ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
                         "EC_4_2 references cannot contain another geometry");
             }
+            if (storageLayout == ClusterStorageLayout.EC_PARAMETERIZED
+                    && geometry.fixedEc42()) {
+                throw new ControlPlaneException(
+                        ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                        "legacy EC_4_2 geometry must retain its historical layout identity");
+            }
+            geometry.requireThreeNodeSurvivability();
             if (!replicas.equals(ecShards.stream().map(EcShardReference::location)
                     .distinct().sorted().toList())) {
                 throw new IllegalArgumentException("EC replica locations must equal shard locations");
@@ -86,7 +101,7 @@ public record ObjectReferenceGeneration(
                 topologyEpoch, policyEpoch, replicas, ClusterObjectMetadata.EMPTY);
     }
 
-    public static ObjectReferenceGeneration ec42(
+    public static ObjectReferenceGeneration ec(
             String bucket,
             String objectKey,
             long generation,
@@ -98,17 +113,56 @@ public record ObjectReferenceGeneration(
             List<EcShardReference> shards,
             ClusterObjectMetadata metadata) {
         List<EcShardReference> ordered = shards.stream().sorted().toList();
+        if (ordered.isEmpty()) throw new IllegalArgumentException("EC shards are required");
+        ClusterEcGeometry geometry = ordered.get(0).geometry();
         List<NodeIdentity> locations = ordered.stream().map(EcShardReference::location)
                 .distinct().sorted().toList();
+        ClusterStorageLayout layout = geometry.fixedEc42()
+                ? ClusterStorageLayout.EC_4_2
+                : ClusterStorageLayout.EC_PARAMETERIZED;
+        String artifactPrefix = geometry.fixedEc42()
+                ? "ec-4-2:" : "ec-" + geometry.dataShards() + "-"
+                        + geometry.parityShards() + ":";
         return new ObjectReferenceGeneration(
                 bucket, objectKey, generation, operationId,
-                "ec-4-2:" + operationId, objectLength, objectSha256,
-                topologyEpoch, policyEpoch, locations, metadata,
-                ClusterStorageLayout.EC_4_2, ordered);
+                artifactPrefix + operationId, objectLength, objectSha256,
+                topologyEpoch, policyEpoch, locations, metadata, layout, ordered);
+    }
+
+    public static ObjectReferenceGeneration ec42(
+            String bucket,
+            String objectKey,
+            long generation,
+            String operationId,
+            long objectLength,
+            String objectSha256,
+            String topologyEpoch,
+            String policyEpoch,
+            List<EcShardReference> shards,
+            ClusterObjectMetadata metadata) {
+        if (shards.stream().anyMatch(shard -> !shard.fixedEc42())) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                    "ec42 factory accepts only EC_4_2 shard facts");
+        }
+        return ec(bucket, objectKey, generation, operationId, objectLength,
+                objectSha256, topologyEpoch, policyEpoch, shards, metadata);
     }
 
     public boolean erasureCoded() {
+        return storageLayout == ClusterStorageLayout.EC_4_2
+                || storageLayout == ClusterStorageLayout.EC_PARAMETERIZED;
+    }
+
+    public boolean fixedEc42() {
         return storageLayout == ClusterStorageLayout.EC_4_2;
+    }
+
+    public ClusterEcGeometry ecGeometry() {
+        if (!erasureCoded() || ecShards.isEmpty()) {
+            throw new IllegalStateException("reference is not erasure coded");
+        }
+        return ecShards.get(0).geometry();
     }
 
     public String namespaceKey() {
