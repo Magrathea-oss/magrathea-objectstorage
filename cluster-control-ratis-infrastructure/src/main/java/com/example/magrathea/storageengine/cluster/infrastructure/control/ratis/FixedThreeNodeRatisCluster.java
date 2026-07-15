@@ -1,6 +1,9 @@
-package com.example.magrathea.cluster.control.ratis;
+package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;
 
-import com.example.magrathea.storageengine.cluster.application.*;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
 import org.apache.ratis.RaftConfigKeys;
 import org.apache.ratis.client.RaftClient;
 import org.apache.ratis.conf.Parameters;
@@ -12,13 +15,9 @@ import org.apache.ratis.rpc.SupportedRpcType;
 import org.apache.ratis.server.RaftServer;
 import org.apache.ratis.server.RaftServerConfigKeys;
 import org.apache.ratis.util.TimeDuration;
+import com.example.magrathea.storageengine.cluster.application.*;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
-
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.*;
-import java.util.concurrent.TimeUnit;
 
 /** Lifecycle owner for the EP-10 fixed localhost A/B/C voter group. Dynamic membership is intentionally absent. */
 public final class FixedThreeNodeRatisCluster implements AutoCloseable {

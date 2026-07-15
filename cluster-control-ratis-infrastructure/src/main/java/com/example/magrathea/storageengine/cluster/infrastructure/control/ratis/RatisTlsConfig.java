@@ -1,12 +1,11 @@
-package com.example.magrathea.cluster.control.ratis;
-
-import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
-import org.apache.ratis.grpc.GrpcTlsConfig;
+package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Set;
+import org.apache.ratis.grpc.GrpcTlsConfig;
+import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 
 /** Mandatory mounted mTLS material and stable peer-identity policy for one Ratis process. */
 public record RatisTlsConfig(Path certificateChain, Path privateKey, Path trustCertificate,

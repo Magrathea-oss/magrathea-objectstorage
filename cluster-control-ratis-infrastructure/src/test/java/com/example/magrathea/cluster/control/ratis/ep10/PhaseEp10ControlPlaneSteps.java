@@ -1,17 +1,5 @@
 package com.example.magrathea.cluster.control.ratis.ep10;
 
-import com.example.magrathea.cluster.control.ratis.FixedThreeNodeRatisCluster;
-import com.example.magrathea.cluster.control.ratis.RatisTlsConfig;
-import com.example.magrathea.storageengine.cluster.application.*;
-import io.cucumber.java.After;
-import io.cucumber.java.Before;
-import io.cucumber.java.en.Given;
-import io.cucumber.java.en.Then;
-import io.cucumber.java.en.When;
-
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManagerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -22,6 +10,17 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.*;
 import java.util.stream.Stream;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManagerFactory;
+import com.example.magrathea.storageengine.cluster.application.*;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.FixedThreeNodeRatisCluster;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
+import io.cucumber.java.After;
+import io.cucumber.java.Before;
+import io.cucumber.java.en.Given;
+import io.cucumber.java.en.Then;
+import io.cucumber.java.en.When;
 
 public class PhaseEp10ControlPlaneSteps {
     private static final NodeIdentity A = NodeIdentity.parse("11111111-1111-4111-8111-111111111111");
@@ -242,7 +241,7 @@ public class PhaseEp10ControlPlaneSteps {
 
     @Then("neither listener exposes CreateBucket, PutObject, GetObject, multipart, list, delete, tagging, ACL, or metadata operations")
     public void noExternalObjectProtocol() throws Exception {
-        String stateMachine = Files.readString(Path.of("src/main/java/com/example/magrathea/cluster/control/ratis/ClusterControlStateMachine.java"));
+        String stateMachine = Files.readString(Path.of("src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/ClusterControlStateMachine.java"));
         require(!stateMachine.contains("PutObject") && !stateMachine.contains("GetObject") && !stateMachine.contains("multipart")
                 && !stateMachine.contains("tagging") && !stateMachine.contains("ACL"), "Ratis listener exposes an external object protocol");
     }

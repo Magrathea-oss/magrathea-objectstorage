@@ -1,18 +1,5 @@
 package com.example.magrathea.cluster.control.ratis.ep10;
 
-import com.example.magrathea.cluster.control.ratis.FixedThreeNodeRatisCluster;
-import com.example.magrathea.cluster.control.ratis.RatisTlsConfig;
-import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
-import com.example.magrathea.storageengine.cluster.application.*;
-import io.cucumber.datatable.DataTable;
-import io.cucumber.java.After;
-import io.cucumber.java.Before;
-import io.cucumber.java.en.Given;
-import io.cucumber.java.en.Then;
-import io.cucumber.java.en.When;
-import org.apache.ratis.util.MD5FileUtil;
-import reactor.core.publisher.Mono;
-
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.*;
@@ -24,6 +11,18 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.apache.ratis.util.MD5FileUtil;
+import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
+import com.example.magrathea.storageengine.cluster.application.*;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.FixedThreeNodeRatisCluster;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
+import io.cucumber.datatable.DataTable;
+import io.cucumber.java.After;
+import io.cucumber.java.Before;
+import io.cucumber.java.en.Given;
+import io.cucumber.java.en.Then;
+import io.cucumber.java.en.When;
+import reactor.core.publisher.Mono;
 
 /** Real three-voter acceptance glue for transport-neutral repair control; it performs no repair transfer. */
 public final class PhaseEp10RepairControlSteps {

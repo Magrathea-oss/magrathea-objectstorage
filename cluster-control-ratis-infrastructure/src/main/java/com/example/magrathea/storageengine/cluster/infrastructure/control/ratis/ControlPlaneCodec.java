@@ -1,6 +1,4 @@
-package com.example.magrathea.cluster.control.ratis;
-
-import com.example.magrathea.storageengine.cluster.application.*;
+package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import com.example.magrathea.storageengine.cluster.application.*;
 
 final class ControlPlaneCodec {
     private static final int REPAIR_COMMAND_VERSION = 1;

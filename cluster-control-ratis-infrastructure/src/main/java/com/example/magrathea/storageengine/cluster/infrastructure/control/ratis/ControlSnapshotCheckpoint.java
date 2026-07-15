@@ -1,4 +1,4 @@
-package com.example.magrathea.cluster.control.ratis;
+package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;
 
 import java.io.IOException;
 import java.nio.file.Path;

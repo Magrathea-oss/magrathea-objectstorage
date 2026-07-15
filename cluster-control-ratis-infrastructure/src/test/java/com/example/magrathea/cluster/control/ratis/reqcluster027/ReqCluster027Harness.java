@@ -1,17 +1,5 @@
 package com.example.magrathea.cluster.control.ratis.reqcluster027;
 
-import com.example.magrathea.cluster.control.ratis.FixedThreeNodeRatisCluster;
-import com.example.magrathea.cluster.control.ratis.RatisTlsConfig;
-import com.example.magrathea.cluster.control.ratis.ReferencePageCodecEvidence;
-import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
-import com.example.magrathea.cluster.data.grpc.GrpcReplicaClient;
-import com.example.magrathea.cluster.data.grpc.GrpcReplicaServer;
-import com.example.magrathea.cluster.data.grpc.ReplicaTlsConfig;
-import com.example.magrathea.cluster.data.grpc.ReplicaTransferMetrics;
-import com.example.magrathea.storageengine.cluster.application.*;
-import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
@@ -36,6 +24,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
+import com.example.magrathea.cluster.data.grpc.GrpcReplicaClient;
+import com.example.magrathea.cluster.data.grpc.GrpcReplicaServer;
+import com.example.magrathea.cluster.data.grpc.ReplicaTlsConfig;
+import com.example.magrathea.cluster.data.grpc.ReplicaTransferMetrics;
+import com.example.magrathea.storageengine.cluster.application.*;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.FixedThreeNodeRatisCluster;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.ReferencePageCodecEvidence;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 /** Real Ratis, filesystem, and UUID-bound grpc-java mTLS acceptance harness. */
 final class ReqCluster027Harness implements AutoCloseable {

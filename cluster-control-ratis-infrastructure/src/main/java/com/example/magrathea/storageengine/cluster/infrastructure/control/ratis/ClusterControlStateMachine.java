@@ -1,6 +1,10 @@
-package com.example.magrathea.cluster.control.ratis;
+package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;
 
-import com.example.magrathea.storageengine.cluster.application.*;
+import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import org.apache.ratis.protocol.Message;
 import org.apache.ratis.server.RaftServer;
 import org.apache.ratis.server.protocol.TermIndex;
@@ -12,12 +16,7 @@ import org.apache.ratis.statemachine.impl.BaseStateMachine;
 import org.apache.ratis.statemachine.impl.SimpleStateMachineStorage;
 import org.apache.ratis.statemachine.impl.SingleFileSnapshotInfo;
 import org.apache.ratis.util.MD5FileUtil;
-
-import java.io.*;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.util.*;
-import java.util.concurrent.CompletableFuture;
+import com.example.magrathea.storageengine.cluster.application.*;
 
 /** Deterministic replicated state machine for fixed metadata and fenced repair control facts. */
 final class ClusterControlStateMachine extends BaseStateMachine {

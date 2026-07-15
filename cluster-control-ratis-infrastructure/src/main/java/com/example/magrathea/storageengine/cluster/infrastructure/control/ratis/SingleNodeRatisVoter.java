@@ -1,9 +1,12 @@
-package com.example.magrathea.cluster.control.ratis;
+package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;
 
-import com.example.magrathea.storageengine.cluster.application.ClusterMember;
-import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
-import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
-import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.apache.ratis.RaftConfigKeys;
 import org.apache.ratis.conf.Parameters;
 import org.apache.ratis.conf.RaftProperties;
@@ -17,16 +20,12 @@ import org.apache.ratis.rpc.SupportedRpcType;
 import org.apache.ratis.server.RaftServer;
 import org.apache.ratis.server.RaftServerConfigKeys;
 import org.apache.ratis.util.TimeDuration;
+import com.example.magrathea.storageengine.cluster.application.ClusterMember;
+import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
+import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
+import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
-
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 /** Owns exactly one local Ratis voter while clients address the complete fixed group. */
 public final class SingleNodeRatisVoter implements AutoCloseable {

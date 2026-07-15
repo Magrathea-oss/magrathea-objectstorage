@@ -1,7 +1,23 @@
 package com.example.magrathea.cluster.control.ratis.reqcluster015;
 
-import com.example.magrathea.cluster.control.ratis.FixedThreeNodeRatisCluster;
-import com.example.magrathea.cluster.control.ratis.RatisTlsConfig;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import com.example.magrathea.cluster.control.ratis.ep10.TestCertificateAuthority;
 import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
 import com.example.magrathea.cluster.data.grpc.GrpcReplicaClient;
@@ -31,6 +47,8 @@ import com.example.magrathea.storageengine.cluster.application.TransferError;
 import com.example.magrathea.storageengine.cluster.application.TransferException;
 import com.example.magrathea.storageengine.cluster.application.TransferRequest;
 import com.example.magrathea.storageengine.cluster.application.TransferResult;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.FixedThreeNodeRatisCluster;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
 import com.example.magrathea.storageengine.domain.valueobject.ErasureCodingConfig;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
@@ -38,25 +56,6 @@ import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import reactor.core.publisher.Mono;
-
-import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Stream;
 
 /** Real Ratis, grpc-java/mTLS, and filesystem evidence for fixed distributed EC 4+2. */
 public final class ReqCluster015DistributedEcSteps {

@@ -489,7 +489,7 @@ final class ReqCluster014ArchitectureContractValidator {
         require(bootstrapSources.stream().anyMatch(source -> source.references(CLUSTER_APPLICATION)),
                 "bootstrap does not compose cluster application ports/use cases");
         require(bootstrapSources.stream().anyMatch(source ->
-                        source.references("com.example.magrathea.cluster.control.ratis")
+                        source.references("com.example.magrathea.storageengine.cluster.infrastructure.control.ratis")
                                 && source.references("com.example.magrathea.cluster.data.grpc")),
                 "bootstrap does not compose both cluster infrastructure adapters");
         for (JavaSourceFacts source : bootstrapSources) {

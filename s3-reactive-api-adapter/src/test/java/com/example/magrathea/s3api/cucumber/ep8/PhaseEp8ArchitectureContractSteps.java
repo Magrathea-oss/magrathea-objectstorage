@@ -504,7 +504,7 @@ public class PhaseEp8ArchitectureContractSteps {
             assertThat(Ep8EvidenceSupport.read(
                     "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterNodeRuntime.java"))
                     .contains(
-                            "com.example.magrathea.cluster.control.ratis",
+                            "com.example.magrathea.storageengine.cluster.infrastructure.control.ratis",
                             "com.example.magrathea.cluster.data.grpc",
                             "com.example.magrathea.storageengine.cluster.application");
 

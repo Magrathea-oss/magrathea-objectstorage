@@ -5,4 +5,4 @@
  * leader-mediated queries, and bounded-elastic isolation of blocking Ratis APIs. It intentionally does
  * not provide dynamic membership, data transport, mTLS, healing, rebalance, or S3 integration.
  */
-package com.example.magrathea.cluster.control.ratis;
+package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;

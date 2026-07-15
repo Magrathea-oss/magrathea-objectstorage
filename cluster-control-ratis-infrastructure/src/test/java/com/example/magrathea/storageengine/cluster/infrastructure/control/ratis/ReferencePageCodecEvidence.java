@@ -1,6 +1,4 @@
-package com.example.magrathea.cluster.control.ratis;
-
-import com.example.magrathea.storageengine.cluster.application.ReferencePageQuery;
+package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -8,6 +6,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.Base64;
+import com.example.magrathea.storageengine.cluster.application.ReferencePageQuery;
 
 /** Focused fail-closed codec evidence shared by the REQ-CLUSTER-027 Story BDD gate. */
 public final class ReferencePageCodecEvidence {

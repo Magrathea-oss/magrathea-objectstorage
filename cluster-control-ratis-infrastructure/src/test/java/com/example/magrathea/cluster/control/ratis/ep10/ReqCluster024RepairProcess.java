@@ -1,8 +1,24 @@
 package com.example.magrathea.cluster.control.ratis.ep10;
 
-import com.example.magrathea.cluster.control.ratis.ControlSnapshotCheckpoint;
-import com.example.magrathea.cluster.control.ratis.RatisTlsConfig;
-import com.example.magrathea.cluster.control.ratis.SingleNodeRatisVoter;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
 import com.example.magrathea.cluster.data.grpc.GrpcReplicaClient;
 import com.example.magrathea.cluster.data.grpc.ReplicaTlsConfig;
@@ -27,29 +43,12 @@ import com.example.magrathea.storageengine.cluster.application.RepairJobQuery;
 import com.example.magrathea.storageengine.cluster.application.ReplicaReadPort;
 import com.example.magrathea.storageengine.cluster.application.TransferRequest;
 import com.example.magrathea.storageengine.cluster.application.TransferResult;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.ControlSnapshotCheckpoint;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.SingleNodeRatisVoter;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
-
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.ByteBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 
 /** Independent B JVM used only by the REQ-CLUSTER-024 Cucumber harness. */
 public final class ReqCluster024RepairProcess {

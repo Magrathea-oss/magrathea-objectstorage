@@ -1,7 +1,4 @@
-package com.example.magrathea.cluster.control.ratis;
-
-import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
-import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
+package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -10,6 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
+import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 
 /** Atomically creates a node UUID once and rejects later bootstrap attempts to rewrite it. */
 public final class PersistedNodeIdentityStore {

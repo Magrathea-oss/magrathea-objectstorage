@@ -1,7 +1,25 @@
 package com.example.magrathea.s3api.cucumber.ep10;
 
-import com.example.magrathea.cluster.control.ratis.FixedThreeNodeRatisCluster;
-import com.example.magrathea.cluster.control.ratis.RatisTlsConfig;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
 import com.example.magrathea.cluster.data.grpc.GrpcReplicaClient;
 import com.example.magrathea.cluster.data.grpc.GrpcReplicaServer;
@@ -24,6 +42,8 @@ import com.example.magrathea.storageengine.cluster.application.TransferError;
 import com.example.magrathea.storageengine.cluster.application.TransferException;
 import com.example.magrathea.storageengine.cluster.application.TransferRequest;
 import com.example.magrathea.storageengine.cluster.application.TransferResult;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.FixedThreeNodeRatisCluster;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
 import com.example.magrathea.storageengine.domain.distributed.DistributedNode;
 import com.example.magrathea.storageengine.domain.distributed.DistributedNodeHealth;
 import com.example.magrathea.storageengine.domain.distributed.DistributedPlacementPlanner;
@@ -34,27 +54,6 @@ import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import reactor.core.publisher.Mono;
-
-import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Stream;
 
 /** Cross-module Story BDD composition for the EP-10 application coordination slice. */
 public class PhaseEp10ClusterCoordinationSteps {
