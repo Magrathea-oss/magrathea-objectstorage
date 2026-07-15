@@ -44,6 +44,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Accept only `2<=k<=8`, `1<=m<=8`, `k+m<=12`; reconstruct deterministic bytes from every k-of-k+m survivor set with one-stripe bounded workspace
 |`REQ-PIPELINE-018` implemented and validated by 10 scenarios / 53 steps, all 46 geometries, and all 7,374 survivor combinations; parameterized cluster authority excluded
 
+|Integrity / Reliability / Determinism / Failure-domain safety
+|Parameterized fixed-three-node EC geometry and placement
+|Classify the local envelope without weakening `k,m`; place every safe geometry deterministically and retain at least `k` identities after any one A/B/C loss
+|`REQ-CLUSTER-033` implemented and validated by 5 scenarios / 24 steps: 34 safe geometries placed, 12 unsafe geometries rejected before output; parameterized publication and lifecycle excluded
+
 |Integrity / Reliability / Consistency
 |Fixed distributed EC 4+2 publication
 |Assign six schema-3 shards across fixed A/B/C, require six exact durable acknowledgements through bounded mTLS transfer, then publish one fenced Ratis reference without payload

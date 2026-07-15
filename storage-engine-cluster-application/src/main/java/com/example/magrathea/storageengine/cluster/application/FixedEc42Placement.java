@@ -11,6 +11,11 @@ public final class FixedEc42Placement {
         if (preparedShards == null || preparedShards.isEmpty()) {
             throw new IllegalArgumentException("prepared shards are required");
         }
+        if (preparedShards.stream().anyMatch(shard -> !shard.geometry().fixedEc42())) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                    "fixed EC publication placement accepts only EC_4_2");
+        }
         List<ClusterMember> members = membership.voters().stream()
                 .sorted(java.util.Comparator.comparing(ClusterMember::identity)).toList();
         if (members.size() != 3 || members.stream().map(ClusterMember::failureDomain).distinct().count() != 3) {

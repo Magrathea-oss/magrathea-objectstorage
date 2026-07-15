@@ -68,6 +68,11 @@ public final class ClusterEcWriteCoordinator {
         requireNonBlank(bucket, "bucket");
         requireNonBlank(objectKey, "objectKey");
         Objects.requireNonNull(object, "object");
+        if (!object.geometry().fixedEc42()) {
+            return Mono.error(new ControlPlaneException(
+                    ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                    "current distributed publication accepts only EC_4_2"));
+        }
         if (object.shards().stream().anyMatch(
                 shard -> !coordinator.equals(shard.artifact().localNode()))) {
             return Mono.error(new IllegalArgumentException(

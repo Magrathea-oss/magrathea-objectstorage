@@ -590,12 +590,51 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And initial publication or later rebalance cannot name either retired artifact and location again
       But this slice excludes temporary-file scavenging, legacy artifacts, superseded-generation collection beyond the exact rebalance, bucket deletion, dynamic membership, and broad garbage collection
 
+    @REQ-CLUSTER-033 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @failure-domain @implemented-and-validated
+    Scenario: The bounded local geometry envelope is classified for three-node survivability
+      Given validation mode "cluster application geometry contract with fixed A/B/C membership" is selected for requirement "REQ-CLUSTER-033"
+      And the local EC envelope contains 46 geometries with k from 2 through 8, m from 1 through 8, and k+m at most 12
+      When each geometry is evaluated against three distinct failure domains
+      Then exactly 34 geometries are cluster-safe because balanced placement leaves at least k shards after loss of any one node
+      And exactly 12 local geometries remain cluster-unsafe without weakening their requested k or m
+
+    @REQ-CLUSTER-033 @functional-requirement @non-functional-requirement @erasure-coding @placement @determinism @failure-domain @implemented-and-validated
+    Scenario: Every cluster-safe geometry has deterministic balanced shard placement
+      Given committed membership contains stable nodes A, B, and C in three distinct failure domains
+      When every one of the 34 cluster-safe geometries plans one schema-3 stripe by canonical shard index
+      Then shard index modulo three selects the same sorted stable node on every replay
+      And each node receives floor or ceiling of k+m divided by three obligations and never more than m
+      And removing A, B, or C independently always leaves at least k authoritative shard identities
+
+    @REQ-CLUSTER-033 @functional-requirement @non-functional-requirement @erasure-coding @placement @failure-handling @implemented-and-validated
+    Scenario: Cluster-unsafe local geometries fail before placement side effects
+      Given local geometries "3+1,4+1,5+1,5+2,6+1,6+2,7+1,7+2,7+3,8+1,8+2,8+3" cannot survive one balanced node loss
+      When each geometry requests fixed A/B/C placement
+      Then every request receives a typed invalid-geometry failure before any shard location is returned
+      And no transfer, acknowledgement, Ratis command, object reference, fallback geometry, or reduced durability result is produced
+
+    @REQ-CLUSTER-033 @functional-requirement @non-functional-requirement @erasure-coding @schema-3 @integrity @implemented-and-validated
+    Scenario: Geometry identity is immutable across prepared and placed shard facts
+      Given one prepared schema-3 stripe declares cluster-safe geometry k=3,m=4 and shard indices 0 through 6
+      When its seven shard facts are validated and placed across A, B, and C
+      Then every prepared and placed shard retains exact geometry identity "EC_3_4"
+      And parity role, stripe length, per-data-shard logical length, stored length, checksum, artifact, and location remain self-consistent
+      But a mixed geometry, duplicate index, missing index, or contradictory parity role rejects the prepared object
+
+    @REQ-CLUSTER-033 @functional-requirement @non-functional-requirement @erasure-coding @publication-boundary @failure-handling @implemented-and-validated
+    Scenario: Geometry planning does not bypass the fixed publication lifecycle
+      Given parameterized placement can produce complete geometry "EC_3_4" with seven exact shard obligations
+      When the current fixed EC publication service evaluates those obligations
+      Then it rejects them before invoking the consensus publication port
+      And fixed EC 4+2 publication remains backward compatible with its six exact acknowledgements
+      But healing, S3 reads, rebalance, retirement, cleanup, snapshots, and Ratis publication remain fixed EC 4+2 until later requirements carry geometry authority
+
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
       Given PA-6 can model healing and rebalance plans without executing their data side effects
-      And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, and exact rebalance cleanup REQ-CLUSTER-032 are "implemented-and-validated" within their declared scopes
+      And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, exact cleanup REQ-CLUSTER-032, and parameterized placement REQ-CLUSTER-033 are "implemented-and-validated" within their declared scopes
       When cluster execution status is reported against production behavior and semantic validation
-      Then bounded repair/discovery, one request-scoped two-shard placement swap, and cleanup of its two exact superseded sources are "implemented-and-validated" only within those narrower requirement scopes
+      Then bounded repair/discovery, one request-scoped two-shard swap, cleanup of its exact superseded sources, and fixed-three-node parameterized placement are "implemented-and-validated" only within those narrower requirement scopes
       But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery/collection, scheduled or capacity-driven broad rebalance, and wider healing or topology coverage remain "absent"
       And no planner result, dry run, job schema, route, or in-memory scheduler is reported as copied, repaired, rebalanced, or reclaimed data
 

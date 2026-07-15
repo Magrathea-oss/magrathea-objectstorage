@@ -70,6 +70,11 @@ public final class EcReferencePublicationService {
     }
 
     public static void validateLayout(EcPublicationProposal proposal) {
+        if (proposal.shards().stream().anyMatch(shard -> !shard.fixedEc42())) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                    "current consensus publication lifecycle accepts only EC_4_2");
+        }
         Map<Long, List<EcShardReference>> stripes = proposal.shards().stream()
                 .collect(java.util.stream.Collectors.groupingBy(
                         EcShardReference::stripeIndex, java.util.TreeMap::new,

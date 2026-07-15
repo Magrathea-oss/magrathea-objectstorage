@@ -297,6 +297,8 @@ public final class ClusterEcRebalanceCoordinator {
             EcShardReference target) {
         return source.stripeIndex() == target.stripeIndex()
                 && source.shardIndex() == target.shardIndex()
+                && source.dataShards() == target.dataShards()
+                && source.parityShards() == target.parityShards()
                 && source.parity() == target.parity()
                 && source.stripeLogicalLength() == target.stripeLogicalLength()
                 && source.logicalDataLength() == target.logicalDataLength()

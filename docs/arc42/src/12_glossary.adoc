@@ -133,8 +133,14 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Bounded Parameterized Local EC
 |Accepted ADR 0039 envelope `2<=k<=8`, `1<=m<=8`, `k+m<=12` with systematic GF(256) MDS generators. `REQ-PIPELINE-018` validates all 46 geometries and all 7,374 k-of-k+m survivor combinations. This term is local only and does not describe cluster authority
 
+|Cluster-safe EC Geometry
+|ADR 0040 bounded `EC_k_m` identity satisfying `ceil((k+m)/3)<=m` for balanced fixed A/B/C placement. Exactly 34 of ADR 0039's 46 local geometries are cluster-safe; the other 12 remain local-only and fail before placement output
+
+|Parameterized Three-node EC Placement
+|Accepted ADR 0040 mechanism that retains exact schema-3 `k,m` and maps canonical shard index modulo three sorted stable identities. It is deterministic planning evidence only and cannot transfer, acknowledge, publish, heal, read, rebalance, retire, or clean a non-4+2 reference
+
 |Fixed Distributed EC 4+2
-|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Healing, S3 reads, one fixed placement swap, and exact cleanup have separate ADR 0035–0038 evidence; parameterized cluster authority and broad rebalance remain absent
+|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Healing, S3 reads, one fixed placement swap, and exact cleanup have separate ADR 0035–0038 evidence; parameterized consensus/lifecycle authority and broad rebalance remain absent
 
 |Authoritative Clustered S3 Fixed-EC Read
 |Accepted ADR 0036 path that revalidates one current Ratis schema-3 EC 4+2 reference, collects exactly four distinct committed checksum-valid local or grpc-java/mTLS survivors, reconstructs and verifies exact logical bytes on the bounded EC scheduler, and emits bounded S3 response frames. Fewer than four survivors fails without whole-object fallback, reference rewrite, or read-path repair

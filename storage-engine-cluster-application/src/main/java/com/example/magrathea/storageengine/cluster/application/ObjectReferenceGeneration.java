@@ -40,6 +40,11 @@ public record ObjectReferenceGeneration(
         }
         if (storageLayout == ClusterStorageLayout.EC_4_2) {
             if (ecShards.isEmpty()) throw new IllegalArgumentException("EC_4_2 references require shard facts");
+            if (ecShards.stream().anyMatch(shard -> !shard.fixedEc42())) {
+                throw new ControlPlaneException(
+                        ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                        "EC_4_2 references cannot contain another geometry");
+            }
             if (!replicas.equals(ecShards.stream().map(EcShardReference::location)
                     .distinct().sorted().toList())) {
                 throw new IllegalArgumentException("EC replica locations must equal shard locations");

@@ -24,6 +24,11 @@ public record EcArtifactRetirement(
         }
         requireText(replacementOperationId, "replacement operation ID");
         Objects.requireNonNull(retiredShard, "retiredShard");
+        if (!retiredShard.fixedEc42()) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                    "current retirement lifecycle accepts only EC_4_2");
+        }
         requireText(topologyEpoch, "topology epoch");
         requireText(policyEpoch, "policy epoch");
         EcArtifactRetirementId expected = EcArtifactRetirementId.canonical(

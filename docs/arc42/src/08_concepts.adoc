@@ -172,6 +172,17 @@ Decoder-owned retention is object-size independent and geometry-bounded: at most
 
 The port cannot publish, replace, or locate a shard and has no repository/filesystem dependency. It creates no scanner/daemon, transfer, Ratis repair lifecycle, rebalance, cleanup, or fault. ADR 0039 extends only this local boundary to 46 geometries (`2<=k<=8`, `1<=m<=8`, `k+m<=12`) using systematic MDS matrices and validates all 7,374 survivor combinations at 10 scenarios / 53 steps. Fixed distributed placement/transfer remains separate. See link:../../adr/0032-bounded-local-erasure-coded-reconstruction.md[ADR 0032] and link:../../adr/0039-bounded-parameterized-local-erasure-coding.md[ADR 0039].
 
+=== Parameterized Fixed-three-node EC Geometry and Placement (accepted ADR 0040)
+
+[NOTE]
+====
+Status: *implementation-informed / bounded*. `REQ-CLUSTER-033` passes 5 scenarios / 24 steps for cluster geometry and placement only.
+====
+
+`ClusterEcGeometry` retains exact `k,m` and canonical identity `EC_k_m`. A local geometry is safe for balanced A/B/C placement only when `ceil((k+m)/3)<=m`. This yields 34 safe geometries and rejects 12 local-only geometries without rewriting durability. `PreparedEcShard`, `PreparedEcObject`, and `EcShardReference` validate one exact geometry, complete canonical indices, parity role, stripe length, and immutable artifact facts.
+
+`ThreeNodeEcPlacement` sorts committed stable node identities and maps shard index modulo three. Replay is deterministic, counts differ by at most one, no node receives more than `m`, and removing any one node leaves at least `k` identities. The planner returns no partial result for unsafe, mixed, missing, duplicate, or contradictory input. Current consensus publication rejects every non-4+2 plan before invocation; no parameterized reference or lifecycle authority follows. See link:../../adr/0040-bounded-parameterized-three-node-ec-geometry-and-placement.md[ADR 0040].
+
 === Fixed Distributed EC 4+2 Placement and Authority (accepted ADR 0033)
 
 [NOTE]
@@ -320,7 +331,7 @@ Activation requires both an explicitly non-production fault-injection profile an
 
 Faults never weaken the normal safety protocol: no degraded writes; fixed `N=3/W=2`; payload bytes outside Ratis; no durable acknowledgement for corrupt/unverified bytes; and no reference proposal before checksum-valid durable acknowledgements and current fencing/epoch checks. An injected terminal condition may leave only unreachable temporary or complete orphaned bytes allowed by the existing publication model; it must never expose a reachable partial artifact or manufacture a durable acknowledgement.
 
-The owner-selected sequence has completed fixed EC 4+2 publication, committed-shard tooling, one-stripe healing/reads, one placement swap, exact cleanup of its old sources, and bounded local parameterization. Cluster geometry propagation is next. Generalized ADR 0030 actions and realistic chaos remain final after normal-path semantic/resource closure. Test-tooling evidence remains distinct from product evidence and cannot substitute for broader P3/P4 evidence.
+The owner-selected sequence has completed the fixed EC 4+2 lifecycle, bounded local parameterization, and fixed-three-node geometry/placement classification. Versioned parameterized Ratis publication is next. Generalized ADR 0030 actions and realistic chaos remain final after normal-path semantic/resource closure. Test-tooling evidence remains distinct from product evidence and cannot substitute for broader P3/P4 evidence.
 
 === Domain Purity
 
@@ -664,7 +675,7 @@ Status: *planned / not implemented beyond bounded ADR 0028/0029/0031 cluster sli
 
 **Membership and authority.** Consensus-controlled admission, catch-up, promotion, demotion, replacement, removal, topology/policy epochs, fencing, tombstones, wider namespace/configuration generations, and durable jobs beyond bounded repair remain future work. Health suspicion must not become membership mutation.
 
-**Transfer and reads.** Local output-only EC reconstruction is implemented under ADR 0032, fixed A/B/C EC 4+2 publication under ADR 0033, one-stripe healing under ADR 0035, one-stripe S3 reads under ADR 0036, one request-scoped two-shard placement swap under ADR 0037, and exact old-source cleanup under ADR 0038. Multi-stripe reads/healing/rebalance, broad garbage collection, parameterized cluster authority, and chunked/multipart/conditional/versioned cluster writes remain absent. The next order is cluster geometry propagation; generalized chaos remains final. Bounded whole-object repair/discovery remain under ADR 0029/0031, and whole-object replication stays valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
+**Transfer and reads.** Local output-only EC reconstruction is implemented under ADR 0032, fixed A/B/C EC 4+2 publication under ADR 0033, one-stripe healing under ADR 0035, one-stripe S3 reads under ADR 0036, one request-scoped two-shard placement swap under ADR 0037, and exact old-source cleanup under ADR 0038. Multi-stripe reads/healing/rebalance, broad garbage collection, parameterized cluster authority, and chunked/multipart/conditional/versioned cluster writes remain absent. The next order is versioned parameterized Ratis publication; generalized chaos remains final. Bounded whole-object repair/discovery remain under ADR 0029/0031, and whole-object replication stays valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 **Operations and security.** Production certificate enrollment/rotation/revocation/recovery, rolling and mixed-version upgrades, broader partition handling, online multi-node backup/DR, and deployment hardening require separate evidence. Test-local mTLS and one-coordinator-stop validation do not satisfy these obligations.
 

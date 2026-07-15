@@ -163,5 +163,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0039-bounded-parameterized-local-erasure-coding.md[0039]
 |Bounded parameterized local erasure coding
-|✅ Accepted — implementation-informed for local `REQ-PIPELINE-018` (10 scenarios / 53 steps); all 46 bounded geometries and all 7,374 survivor combinations pass, while cluster authority remains fixed 4+2
+|✅ Accepted — implementation-informed for local `REQ-PIPELINE-018` (10 scenarios / 53 steps); all 46 bounded geometries and all 7,374 survivor combinations pass, while authoritative cluster lifecycle remains fixed 4+2
+
+|link:../../adr/0040-bounded-parameterized-three-node-ec-geometry-and-placement.md[0040]
+|Bounded parameterized three-node EC geometry and placement
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-033` (5 scenarios / 24 steps); 34 cluster-safe geometries have deterministic balanced A/B/C placement, 12 unsafe geometries fail before output, and publication remains fixed 4+2
 |===

@@ -369,7 +369,7 @@ jobs:
             mvn -B --no-transfer-progress -Pep10-cluster-tests \
               -pl cluster-control-ratis-infrastructure,cluster-data-grpc-infrastructure,s3-reactive-api-adapter -am \
               -Dsurefire.failIfNoSpecifiedTests=false \
-              -Dtest=PhaseEp10ControlPlaneCucumberTest,PhaseEp10ControlPlaneTlsCucumberTest,PhaseEp10RepairControlCucumberTest,ReqCluster015DistributedEcCucumberTest,ReqCluster024CucumberTest,ReqCluster027CucumberTest,ReqCluster028CommittedEcFaultCucumberTest,ReqCluster029EcShardHealingCucumberTest,ReqCluster031EcRebalanceCucumberTest,ReqCluster032EcCleanupCucumberTest,PhaseEp10DataPlaneCucumberTest,ReqCluster014ArchitectureContractCucumberTest,PhaseEp10ClusterCoordinationCucumberTest test \
+              -Dtest=PhaseEp10ControlPlaneCucumberTest,PhaseEp10ControlPlaneTlsCucumberTest,PhaseEp10RepairControlCucumberTest,ReqCluster015DistributedEcCucumberTest,ReqCluster024CucumberTest,ReqCluster027CucumberTest,ReqCluster028CommittedEcFaultCucumberTest,ReqCluster029EcShardHealingCucumberTest,ReqCluster031EcRebalanceCucumberTest,ReqCluster032EcCleanupCucumberTest,ReqCluster033EcGeometryCucumberTest,PhaseEp10DataPlaneCucumberTest,ReqCluster014ArchitectureContractCucumberTest,PhaseEp10ClusterCoordinationCucumberTest test \
             2>&1 | tee target/ci-ep10/req-cluster-008-015-021-032-focused-mechanisms.log
           focused_status=${PIPESTATUS[0]}
           set -e
@@ -422,6 +422,8 @@ jobs:
             cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster029EcShardHealingCucumberTest*
             cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster031EcRebalanceCucumberTest*
             cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster032EcCleanupCucumberTest*
+            cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster033EcGeometryCucumberTest*
+            cluster-control-ratis-infrastructure/target/cucumber-json/req-cluster-033-ec-geometry.json
             cluster-control-ratis-infrastructure/target/ep10/three-node/
             cluster-data-grpc-infrastructure/target/cucumber-json/ep10-*.json
             cluster-data-grpc-infrastructure/target/surefire-reports/*PhaseEp10DataPlaneCucumberTest*

@@ -152,12 +152,26 @@ As of the EP-2 metadata durability work, every family below is a value object on
 Status: *implementation-informed / implemented-and-validated for local `REQ-PIPELINE-017/018`*. The fixed gate passes 5 scenarios / 46 steps and all 15 four-of-six EC 4+2 combinations; the parameterized gate passes 10 / 53 and all 7,374 combinations across 46 bounded geometries. No repair publication or distributed behavior is implied.
 ====
 
-1. A prior local EC write commits schema-3 metadata for one stripe's six artifacts, including explicit stripe/shard/k/m/parity/logical-length/stored-length/SHA-256/transport-neutral-location facts.
-2. The caller resolves exactly four checksum-valid survivor bytes from those committed locations and identifies one or two unavailable indexes. Filesystem paths are not passed as location authority.
+1. A prior local EC write commits schema-3 metadata for one stripe's `k+m` artifacts, including explicit stripe/shard/k/m/parity/logical-length/stored-length/SHA-256/transport-neutral-location facts.
+2. The caller resolves exactly `k` checksum-valid survivor bytes from those committed locations and identifies unavailable indexes. Filesystem paths are not passed as location authority.
 3. `BoundedEcReconstructionPort` validates schema/layout completeness and survivor uniqueness, range, committed length, and SHA-256. Ambiguous schema-2 EC, contradictory metadata, fewer than `k` valid survivors, and unknown schemas fail closed.
-4. The adapter moves GF(256) work from the Reactor caller onto the injected one-worker/16-queue scheduler and owns only one stripe, at most six shard buffers, and fixed matrix/index workspace.
+4. The adapter moves GF(256) work from the Reactor caller onto the injected one-worker/16-queue scheduler and owns only one geometry-bounded stripe, `k+m` shard slots, and finite `k`-square matrix/index workspace.
 5. It reconstructs the requested data/parity shards, verifies every regenerated length/SHA-256 against the committed schema-3 facts, and emits the exact logical stripe length without final-stripe padding.
 6. The result contains only verified local stripe/regenerated-shard snapshots and workspace measurements. No filesystem replacement, manifest/reference/location write, scanner/daemon, cluster transfer, Ratis job, rebalance, cleanup, or fault action occurs.
+
+=== Scenario 6c.1b — Parameterized Fixed-three-node Placement (accepted ADR 0040)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated for internal `REQ-CLUSTER-033`*. The focused gate passes 5 scenarios / 24 steps. This flow ends before transfer or consensus.
+====
+
+1. One complete prepared stripe binds canonical `EC_k_m` identity and exact schema-3 shard facts.
+2. The geometry is checked against `ceil((k+m)/3)<=m`; unsafe or contradictory input fails without any location result.
+3. Three committed distinct failure domains are sorted by stable node identity.
+4. `ThreeNodeEcPlacement` maps each canonical shard index modulo three and returns one balanced immutable location set.
+5. Replay returns the same placement, and independent loss of A, B, or C leaves at least `k` shard identities.
+6. Non-4+2 output is rejected by the current publication service before the consensus port. No transfer, acknowledgement, command, snapshot, or reference is produced.
 
 === Scenario 6c.2 — Fixed Distributed EC 4+2 Publication (accepted ADR 0033)
 

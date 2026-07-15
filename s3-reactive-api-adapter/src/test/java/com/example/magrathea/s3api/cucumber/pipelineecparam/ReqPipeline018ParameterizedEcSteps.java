@@ -276,11 +276,12 @@ public class ReqPipeline018ParameterizedEcSteps {
                 EcShardReference.PARITY_SHARDS).fixedClusterGeometry()).isTrue();
     }
 
-    @Then("non-4+2 cluster references fail closed until separate placement, acknowledgement, failure-domain, restart, and S3 evidence exists")
-    public void nonFixedClusterReferenceUnavailable() {
-        assertThat(EcShardReference.class.getRecordComponents())
-                .extracting(component -> component.getName())
-                .doesNotContain("dataBlocks", "parityBlocks");
+    @Then("non-4+2 authoritative publication fails closed until acknowledgement, Ratis, restart, and S3 lifecycle evidence exists")
+    public void nonFixedClusterPublicationUnavailable() {
+        assertThat(com.example.magrathea.storageengine.cluster.application.ClusterStorageLayout.values())
+                .extracting(Enum::name)
+                .contains("EC_4_2")
+                .doesNotContain("EC_PARAMETERIZED");
     }
 
     @Then("this local slice adds no dynamic membership, multi-stripe cluster execution, generalized chaos, scale, or production-readiness claim")

@@ -350,7 +350,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       And parameterized schema-3 metadata and local output-only reconstruction are available within the bounded envelope
       When support status is reported for distributed publication, healing, reads, rebalance, and cleanup
       Then clustered authoritative behavior remains fixed EC 4+2 under REQ-CLUSTER-015 and REQ-CLUSTER-029 through REQ-CLUSTER-032
-      And non-4+2 cluster references fail closed until separate placement, acknowledgement, failure-domain, restart, and S3 evidence exists
+      And non-4+2 authoritative publication fails closed until acknowledgement, Ratis, restart, and S3 lifecycle evidence exists
       But this local slice adds no dynamic membership, multi-stripe cluster execution, generalized chaos, scale, or production-readiness claim
 
   Rule: Write objects pass through explicit stages in a deterministic order

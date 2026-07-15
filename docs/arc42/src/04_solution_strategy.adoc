@@ -97,6 +97,17 @@ The local codec accepts `2<=k<=8`, `1<=m<=8`, and `k+m<=12` with fixed one-MiB s
 
 The workspace remains one geometry-bounded stripe rather than object-sized. This decision does not parameterize cluster references or any Ratis lifecycle transition: distributed placement, publication, healing, reads, rebalance, retirement, and cleanup remain fixed 4+2 pending separate evidence. See link:../../adr/0039-bounded-parameterized-local-erasure-coding.md[ADR 0039].
 
+=== Parameterized Three-node EC Geometry and Placement (accepted ADR 0040)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-033` passes 5 scenarios / 24 steps across all 46 local geometries.
+====
+
+`ClusterEcGeometry` carries canonical `EC_k_m` identity. Balanced fixed A/B/C placement is allowed only when `ceil((k+m)/3)<=m`: 34 geometries are safe and 12 are rejected before any location result. `PreparedEcShard` and `EcShardReference` retain exact `k,m`, while `ThreeNodeEcPlacement` maps canonical shard index modulo three sorted stable identities and proves any one-node loss leaves at least `k` identities.
+
+This is intentionally pre-publication. The current transfer/publication service and Ratis encoding accept only EC 4+2, so parameterized plans cannot become authoritative. Versioned parameterized commands, snapshots, acknowledgements, restart, and replay are the next slice. See link:../../adr/0040-bounded-parameterized-three-node-ec-geometry-and-placement.md[ADR 0040].
+
 === Fixed Distributed EC 4+2 Placement and Transfer (accepted ADR 0033)
 
 [NOTE]
@@ -188,7 +199,7 @@ The cursor advances only after every record and required durable ensure in the p
 
 This strategy makes no PA-6 `AntiEntropyPlanner` execution claim and does not implement rebalance, automated orphan cleanup, wider healing/topologies, dynamic membership, production scale/readiness, or ADR 0030 generalized chaos. See link:../../adr/0031-bounded-periodic-current-reference-anti-entropy.md[accepted ADR 0031].
 
-EC monitoring/self-healing, bounded clustered reads, one two-shard rebalance, and exact cleanup of its old locations are complete for one fixed stripe. Bounded local parameterization is complete under ADR 0039; the active continuation is cluster geometry propagation, and generalized chaos remains final. Whole-object `N=3/W=2` replication remains valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
+EC monitoring/self-healing, bounded clustered reads, one two-shard rebalance, and exact cleanup of its old locations are complete for one fixed stripe. Bounded local parameterization and fixed-three-node geometry/placement are complete under ADRs 0039/0040; the active continuation is versioned parameterized Ratis publication, and generalized chaos remains final. Whole-object `N=3/W=2` replication remains valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 === Quality Strategy
 

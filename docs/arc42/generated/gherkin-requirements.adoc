@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 560
+* Scenarios discovered: 565
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |269
+|`@implemented-and-validated` |274
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -67,7 +67,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
 |`@webclient-required` |309
-|`unknown/not-tagged` |130
+|`unknown/not-tagged` |135
 |===
 
 ==== Classification tag counts
@@ -75,8 +75,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |310
-|`@non-functional-requirement` |223
+|`@functional-requirement` |315
+|`@non-functional-requirement` |228
 |`unknown/not-tagged` |205
 |===
 
@@ -13495,7 +13495,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
   And parameterized schema-3 metadata and local output-only reconstruction are available within the bounded envelope
   When support status is reported for distributed publication, healing, reads, rebalance, and cleanup
   Then clustered authoritative behavior remains fixed EC 4+2 under REQ-CLUSTER-015 and REQ-CLUSTER-029 through REQ-CLUSTER-032
-  And non-4+2 cluster references fail closed until separate placement, acknowledgement, failure-domain, restart, and S3 evidence exists
+  And non-4+2 authoritative publication fails closed until acknowledgement, Ratis, restart, and S3 lifecycle evidence exists
   But this local slice adds no dynamic membership, multi-stripe cluster execution, generalized chaos, scale, or production-readiness claim
 ----
 
@@ -16534,6 +16534,137 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
   But this slice excludes temporary-file scavenging, legacy artifacts, superseded-generation collection beyond the exact rebalance, bucket deletion, dynamic membership, and broad garbage collection
 ----
 
+===== REQ-CLUSTER-033
+
+====== Scenario: The bounded local geometry envelope is classified for three-node survivability
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:594`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-033`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@parameterized-geometry`, `@failure-domain`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-033`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@parameterized-geometry`, `@failure-domain`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "cluster application geometry contract with fixed A/B/C membership" is selected for requirement "REQ-CLUSTER-033"
+  And the local EC envelope contains 46 geometries with k from 2 through 8, m from 1 through 8, and k+m at most 12
+  When each geometry is evaluated against three distinct failure domains
+  Then exactly 34 geometries are cluster-safe because balanced placement leaves at least k shards after loss of any one node
+  And exactly 12 local geometries remain cluster-unsafe without weakening their requested k or m
+----
+
+====== Scenario: Every cluster-safe geometry has deterministic balanced shard placement
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:602`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-033`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@placement`, `@determinism`, `@failure-domain`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-033`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@placement`, `@determinism`, `@failure-domain`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given committed membership contains stable nodes A, B, and C in three distinct failure domains
+  When every one of the 34 cluster-safe geometries plans one schema-3 stripe by canonical shard index
+  Then shard index modulo three selects the same sorted stable node on every replay
+  And each node receives floor or ceiling of k+m divided by three obligations and never more than m
+  And removing A, B, or C independently always leaves at least k authoritative shard identities
+----
+
+====== Scenario: Cluster-unsafe local geometries fail before placement side effects
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:610`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-033`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@placement`, `@failure-handling`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-033`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@placement`, `@failure-handling`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given local geometries "3+1,4+1,5+1,5+2,6+1,6+2,7+1,7+2,7+3,8+1,8+2,8+3" cannot survive one balanced node loss
+  When each geometry requests fixed A/B/C placement
+  Then every request receives a typed invalid-geometry failure before any shard location is returned
+  And no transfer, acknowledgement, Ratis command, object reference, fallback geometry, or reduced durability result is produced
+----
+
+====== Scenario: Geometry identity is immutable across prepared and placed shard facts
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:617`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-033`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@schema-3`, `@integrity`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-033`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@schema-3`, `@integrity`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one prepared schema-3 stripe declares cluster-safe geometry k=3,m=4 and shard indices 0 through 6
+  When its seven shard facts are validated and placed across A, B, and C
+  Then every prepared and placed shard retains exact geometry identity "EC_3_4"
+  And parity role, stripe length, per-data-shard logical length, stored length, checksum, artifact, and location remain self-consistent
+  But a mixed geometry, duplicate index, missing index, or contradictory parity role rejects the prepared object
+----
+
+====== Scenario: Geometry planning does not bypass the fixed publication lifecycle
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:625`
+|Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
+|Requirement ID(s) |`REQ-CLUSTER-033`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@publication-boundary`, `@failure-handling`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-033`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@publication-boundary`, `@failure-handling`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given parameterized placement can produce complete geometry "EC_3_4" with seven exact shard obligations
+  When the current fixed EC publication service evaluates those obligations
+  Then it rejects them before invoking the consensus publication port
+  And fixed EC 4+2 publication remains backward compatible with its six exact acknowledgements
+  But healing, S3 reads, rebalance, retirement, cleanup, snapshots, and Ratis publication remain fixed EC 4+2 until later requirements carry geometry authority
+----
+
 ===== REQ-CLUSTER-017
 
 ====== Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
@@ -16541,7 +16672,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:594`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:633`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16556,9 +16687,9 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [source,gherkin]
 ----
   Given PA-6 can model healing and rebalance plans without executing their data side effects
-  And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, and exact rebalance cleanup REQ-CLUSTER-032 are "implemented-and-validated" within their declared scopes
+  And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, exact cleanup REQ-CLUSTER-032, and parameterized placement REQ-CLUSTER-033 are "implemented-and-validated" within their declared scopes
   When cluster execution status is reported against production behavior and semantic validation
-  Then bounded repair/discovery, one request-scoped two-shard placement swap, and cleanup of its two exact superseded sources are "implemented-and-validated" only within those narrower requirement scopes
+  Then bounded repair/discovery, one request-scoped two-shard swap, cleanup of its exact superseded sources, and fixed-three-node parameterized placement are "implemented-and-validated" only within those narrower requirement scopes
   But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery/collection, scheduled or capacity-driven broad rebalance, and wider healing or topology coverage remain "absent"
   And no planner result, dry run, job schema, route, or in-memory scheduler is reported as copied, repaired, rebalanced, or reclaimed data
 ----
@@ -16570,7 +16701,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:603`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:642`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
