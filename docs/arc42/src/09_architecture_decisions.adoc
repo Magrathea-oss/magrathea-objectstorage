@@ -139,7 +139,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[0033]
 |Fixed distributed EC 4+2 placement and transfer
-|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded healing, S3 reads, and one placement swap are separate ADR 0035/0036/0037 evidence, while parameterized EC and broad rebalance/garbage collection remain absent; exact cleanup is separate ADR 0038 evidence
+|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded healing, S3 reads, and one placement swap are separate ADR 0035/0036/0037 evidence, while parameterized cluster authority and broad rebalance/garbage collection remain absent; exact cleanup is separate ADR 0038 evidence
 
 |link:../../adr/0034-bounded-committed-ec-shard-fault-test-tooling.md[0034]
 |Bounded committed EC shard fault test tooling
@@ -160,4 +160,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0038-consensus-fenced-exact-ec-rebalance-orphan-cleanup.md[0038]
 |Consensus-fenced exact EC rebalance orphan cleanup
 |✅ Accepted — implementation-informed for internal `REQ-CLUSTER-032` (4 scenarios / 22 steps); only the two exact superseded ADR 0037 source locations, with broad/legacy garbage collection absent
+
+|link:../../adr/0039-bounded-parameterized-local-erasure-coding.md[0039]
+|Bounded parameterized local erasure coding
+|✅ Accepted — implementation-informed for local `REQ-PIPELINE-018` (10 scenarios / 53 steps); all 46 bounded geometries and all 7,374 survivor combinations pass, while cluster authority remains fixed 4+2
 |===

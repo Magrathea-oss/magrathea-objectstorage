@@ -193,7 +193,7 @@ class YamlStoragePolicyCatalogTest {
 
         assertThatThrownBy(() -> new YamlStoragePolicyCatalog(dir))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("only fixed EC 4+2 is supported");
+                .hasMessageContaining("unsupported bounded EC geometry");
     }
 
     @Test

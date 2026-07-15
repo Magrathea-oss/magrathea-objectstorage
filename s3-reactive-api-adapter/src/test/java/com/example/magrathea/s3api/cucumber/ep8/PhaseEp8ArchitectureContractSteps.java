@@ -165,7 +165,7 @@ public class PhaseEp8ArchitectureContractSteps {
                 "distributed production readiness");
         assertThat(arc42).contains(
                 "EP-10 (S3 Cluster, multi-node): `@partial`. Fixed A/B/C is implementation-informed and validated for `REQ-CLUSTER-001..005`, `008..015`, and `019..032`, with `014` architecture-only, `015` fixed EC publication, `028` committed-shard tooling, `029` one-stripe healing, `030` one-stripe S3 reads, `031` one request-scoped two-shard placement swap, and `032` exact cleanup of its old sources.",
-                "Parameterized EC remains later and generalized chaos final.",
+                "Bounded local parameterization is complete; parameterized cluster authority remains later and generalized chaos final.",
                 "On 2026-07-15, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps in `REQ-CLUSTER-014`'s sole internal validation mode.",
                 "This validates source and build boundaries only; it is not S3 behavior and proves no runtime side effect.",
                 "Status: *implementation-informed / bounded*. `REQ-CLUSTER-019..026`, including `024`, are `@implemented-and-validated`; `REQ-CLUSTER-014` is separately `@implemented-and-validated` only for its internal repository architecture mode. Broad `REQ-CLUSTER-017` remains `@partial`; fixed internal EC 4+2 `015` is separately validated under ADR 0033, while `006/007/016/018` remain `@not-implemented`. No production-readiness, S3 behavior, runtime-side-effect, or broad healing claim follows from `014`.",
@@ -173,7 +173,7 @@ public class PhaseEp8ArchitectureContractSteps {
                 "The cursor is never consensus state",
                 "This strategy makes no PA-6 `AntiEntropyPlanner` execution claim",
                 "Status: *implementation-informed / bounded*. ADR 0034 and `REQ-CLUSTER-028` implement and validate only the schema-2 committed-shard test subset at 10 executed examples / 60 steps.",
-                "The owner-selected sequence has completed fixed EC 4+2 publication, committed-shard tooling, one-stripe healing/reads, one placement swap, and exact cleanup of its old sources. Parameterized EC is next.",
+                "The owner-selected sequence has completed fixed EC 4+2 publication, committed-shard tooling, one-stripe healing/reads, one placement swap, exact cleanup of its old sources, and bounded local parameterization. Cluster geometry propagation is next.",
                 "`REQ-CLUSTER-029` passes 4 scenarios / 28 steps with real Ratis, filesystem, grpc-java/mTLS, deterministic interruption, and counter evidence.",
                 "`REQ-CLUSTER-030` passes 4 scenarios / 44 steps through WebTestClient and AWS CLI against three independent JVMs.",
                 "Generalized ADR 0030 actions and realistic chaos remain final",

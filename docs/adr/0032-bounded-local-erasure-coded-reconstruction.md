@@ -4,7 +4,7 @@ Date: 2026-07-14
 
 ## Status
 
-Accepted — implementation-informed for the local output-only reconstruction scope in `REQ-PIPELINE-017`.
+Accepted — implementation-informed for the local output-only fixed-4+2 reconstruction scope in `REQ-PIPELINE-017`. ADR 0039 subsequently generalizes the local geometry boundary while preserving this evidence and byte compatibility.
 
 All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; the focused `ReqPipeline017EcReconstructionCucumberTest` passes **5 scenarios / 46 steps**. This decision establishes a transport-neutral decoder for one committed EC stripe and schema-3 reconstruction metadata. It does not itself implement repair publication, a scanner or self-healing daemon, distributed shard placement or transfer, Ratis repair ownership, rebalance, orphan cleanup, ADR 0030 fault injection, or generalized chaos. Subsequent ADR 0033 implements fixed A/B/C EC 4+2 placement/transfer under `REQ-CLUSTER-015`; EP-10 remains `@partial`.
 
@@ -158,4 +158,5 @@ The focused CI job is wired as a non-publishing evidence gate, but CI execution 
 - ADR 0030 — Deterministic storage-pipeline fault injection, whose early bounded committed-shard test subset is subsequently implemented by ADR 0034 while generalized chaos remains final work.
 - ADR 0031 — Bounded periodic current-reference anti-entropy for existing whole-object obligations.
 - ADR 0033 — Fixed distributed EC 4+2 placement and transfer.
+- ADR 0039 — Bounded parameterized local erasure coding; supersedes only this ADR's fixed local geometry constraint.
 - ADR 0034 — Bounded committed EC shard fault test tooling.

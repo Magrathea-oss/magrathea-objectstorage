@@ -16,13 +16,11 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Bounded physical erasure-coding step.
+ * Bounded physical erasure-coding step for the configured local geometry.
  *
  * <p>Each stripe contains {@code dataBlocks} one-MiB data shards and
- * {@code parityBlocks} parity shards. Parity uses independent GF(256) equations;
- * the first two parity rows are sufficient to reconstruct up to two missing data
- * shards. Only one stripe is retained at a time, so memory does not grow with the
- * object size.</p>
+ * {@code parityBlocks} systematic MDS parity shards. Only one configured stripe
+ * is retained at a time, so memory does not grow with object size.</p>
  */
 public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
 

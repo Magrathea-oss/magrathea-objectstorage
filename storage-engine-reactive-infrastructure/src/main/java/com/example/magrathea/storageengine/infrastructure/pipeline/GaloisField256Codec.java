@@ -1,22 +1,27 @@
 package com.example.magrathea.storageengine.infrastructure.pipeline;
 
+import com.example.magrathea.storageengine.domain.valueobject.ErasureCodingConfig;
+
 import java.util.Arrays;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /** Shared systematic GF(256) codec used by bounded EC encoding and reconstruction. */
 public final class GaloisField256Codec {
+    private static final ConcurrentMap<Geometry, int[][]> GENERATORS =
+            new ConcurrentHashMap<>();
 
     private GaloisField256Codec() {
     }
 
     public static byte[][] encodeParity(byte[][] dataShards, int parityBlocks) {
         validateDataShards(dataShards);
-        if (parityBlocks < 1) {
-            throw new IllegalArgumentException("parityBlocks must be >= 1: " + parityBlocks);
-        }
+        ErasureCodingConfig.of(dataShards.length, parityBlocks);
         byte[][] parity = new byte[parityBlocks][];
         for (int parityIndex = 0; parityIndex < parityBlocks; parityIndex++) {
-            parity[parityIndex] = encodeShard(
-                    dataShards, dataShards.length + parityIndex, dataShards.length);
+            parity[parityIndex] = encodeShard(dataShards,
+                    dataShards.length + parityIndex, dataShards.length, parityBlocks);
         }
         return parity;
     }
@@ -26,9 +31,20 @@ public final class GaloisField256Codec {
             int[] selectedShardIndices,
             int dataBlocks,
             int shardSize) {
-        if (selectedShardIndices.length != dataBlocks) {
+        if (shards == null) throw new IllegalArgumentException("shards are required");
+        int parityBlocks = shards.length - dataBlocks;
+        ErasureCodingConfig.of(dataBlocks, parityBlocks);
+        if (selectedShardIndices == null || selectedShardIndices.length != dataBlocks) {
             throw new IllegalArgumentException(
-                    "selected shard count must equal dataBlocks: " + selectedShardIndices.length);
+                    "selected shard count must equal dataBlocks");
+        }
+        if (shardSize < 1) throw new IllegalArgumentException("shard size must be positive");
+        Set<Integer> distinct = Arrays.stream(selectedShardIndices).boxed()
+                .collect(java.util.stream.Collectors.toSet());
+        if (distinct.size() != dataBlocks || distinct.stream().anyMatch(index ->
+                index < 0 || index >= shards.length)) {
+            throw new IllegalArgumentException(
+                    "selected shard indices must be distinct and in range");
         }
 
         byte[][] selected = new byte[dataBlocks][];
@@ -42,7 +58,8 @@ public final class GaloisField256Codec {
             }
             selected[row] = shard;
             for (int column = 0; column < dataBlocks; column++) {
-                matrix[row][column] = generatorCoefficient(shardIndex, column, dataBlocks);
+                matrix[row][column] = generatorCoefficient(shardIndex, column,
+                        dataBlocks, parityBlocks);
             }
         }
 
@@ -66,11 +83,17 @@ public final class GaloisField256Codec {
         }
     }
 
-    static byte[] encodeShard(byte[][] dataShards, int shardIndex, int dataBlocks) {
+    static byte[] encodeShard(byte[][] dataShards, int shardIndex, int dataBlocks,
+                              int parityBlocks) {
         validateDataShards(dataShards);
         if (dataShards.length != dataBlocks) {
             throw new IllegalArgumentException(
                     "data shard count does not match dataBlocks: " + dataShards.length);
+        }
+        ErasureCodingConfig config = ErasureCodingConfig.of(dataBlocks, parityBlocks);
+        if (shardIndex < 0 || shardIndex >= config.totalBlocks()) {
+            throw new IllegalArgumentException("shard index is outside configured geometry: "
+                    + shardIndex);
         }
         if (shardIndex < dataBlocks) {
             return Arrays.copyOf(dataShards[shardIndex], dataShards[shardIndex].length);
@@ -79,7 +102,8 @@ public final class GaloisField256Codec {
         int shardSize = dataShards[0].length;
         byte[] encoded = new byte[shardSize];
         for (int dataIndex = 0; dataIndex < dataBlocks; dataIndex++) {
-            int coefficient = generatorCoefficient(shardIndex, dataIndex, dataBlocks);
+            int coefficient = generatorCoefficient(shardIndex, dataIndex, dataBlocks,
+                    parityBlocks);
             byte[] input = dataShards[dataIndex];
             for (int offset = 0; offset < shardSize; offset++) {
                 encoded[offset] ^= (byte) multiply(input[offset] & 0xff, coefficient);
@@ -88,12 +112,54 @@ public final class GaloisField256Codec {
         return encoded;
     }
 
-    private static int generatorCoefficient(int shardIndex, int dataIndex, int dataBlocks) {
-        if (shardIndex < dataBlocks) {
-            return shardIndex == dataIndex ? 1 : 0;
+    private static int generatorCoefficient(int shardIndex, int dataIndex,
+                                            int dataBlocks, int parityBlocks) {
+        ErasureCodingConfig.of(dataBlocks, parityBlocks);
+        return generator(dataBlocks, dataBlocks + parityBlocks)[shardIndex][dataIndex];
+    }
+
+    private static int[][] generator(int dataBlocks, int totalBlocks) {
+        Geometry geometry = new Geometry(dataBlocks, totalBlocks - dataBlocks);
+        return GENERATORS.computeIfAbsent(geometry,
+                ignored -> buildGenerator(dataBlocks, totalBlocks));
+    }
+
+    private static int[][] buildGenerator(int dataBlocks, int totalBlocks) {
+        ErasureCodingConfig config = ErasureCodingConfig.of(
+                dataBlocks, totalBlocks - dataBlocks);
+        if (config.fixedClusterGeometry()) {
+            int[][] legacy = new int[totalBlocks][dataBlocks];
+            for (int row = 0; row < dataBlocks; row++) legacy[row][row] = 1;
+            for (int column = 0; column < dataBlocks; column++) {
+                legacy[dataBlocks][column] = 1;
+                legacy[dataBlocks + 1][column] = column + 1;
+            }
+            return legacy;
         }
-        int parityIndex = shardIndex - dataBlocks;
-        return power(dataIndex + 1, parityIndex);
+        int[][] vandermonde = new int[totalBlocks][dataBlocks];
+        for (int row = 0; row < totalBlocks; row++) {
+            int x = row + 1;
+            for (int column = 0; column < dataBlocks; column++) {
+                vandermonde[row][column] = power(x, column);
+            }
+        }
+        int[][] top = new int[dataBlocks][dataBlocks];
+        for (int row = 0; row < dataBlocks; row++) {
+            top[row] = Arrays.copyOf(vandermonde[row], dataBlocks);
+        }
+        int[][] topInverse = invert(top);
+        int[][] systematic = new int[totalBlocks][dataBlocks];
+        for (int row = 0; row < totalBlocks; row++) {
+            for (int column = 0; column < dataBlocks; column++) {
+                int coefficient = 0;
+                for (int inner = 0; inner < dataBlocks; inner++) {
+                    coefficient ^= multiply(vandermonde[row][inner],
+                            topInverse[inner][column]);
+                }
+                systematic[row][column] = coefficient;
+            }
+        }
+        return systematic;
     }
 
     private static int[][] invert(int[][] matrix) {
@@ -181,6 +247,8 @@ public final class GaloisField256Codec {
         }
         return result;
     }
+
+    private record Geometry(int dataBlocks, int parityBlocks) { }
 
     private static void validateDataShards(byte[][] dataShards) {
         if (dataShards == null || dataShards.length == 0 || dataShards[0] == null) {

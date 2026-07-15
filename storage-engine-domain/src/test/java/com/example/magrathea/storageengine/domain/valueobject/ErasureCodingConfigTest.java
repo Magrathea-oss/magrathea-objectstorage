@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** Narrow value-object checks complementing the fixed-geometry Cucumber requirement. */
+/** Narrow value-object checks complementing the parameterized Cucumber requirement. */
 class ErasureCodingConfigTest {
 
     @Test
@@ -18,11 +18,10 @@ class ErasureCodingConfigTest {
     }
 
     @Test
-    void everyOtherGeometryIsRejectedUntilParameterizedValidationExists() {
-        assertThrows(IllegalArgumentException.class, () -> ErasureCodingConfig.of(2, 1));
-        assertThrows(IllegalArgumentException.class, () -> ErasureCodingConfig.of(6, 3));
-        assertThrows(IllegalArgumentException.class, () -> ErasureCodingConfig.of(20, 12));
-        assertThrows(IllegalArgumentException.class, () -> ErasureCodingConfig.of(4, 1));
-        assertThrows(IllegalArgumentException.class, () -> ErasureCodingConfig.of(3, 2));
+    void geometryOutsideBoundedEnvelopeIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> ErasureCodingConfig.of(1, 1));
+        assertThrows(IllegalArgumentException.class, () -> ErasureCodingConfig.of(9, 1));
+        assertThrows(IllegalArgumentException.class, () -> ErasureCodingConfig.of(2, 9));
+        assertThrows(IllegalArgumentException.class, () -> ErasureCodingConfig.of(8, 5));
     }
 }

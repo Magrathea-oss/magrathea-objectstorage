@@ -8,7 +8,7 @@ public record EcShardLayout(
         boolean parity,
         long stripeLogicalLength) {
 
-    /** Fixed shard size for the currently supported EC stripe geometry. */
+    /** Fixed per-shard size for every bounded local EC geometry. */
     public static final long SHARD_SIZE_BYTES = 1024L * 1024;
     private static final int MAX_METADATA_BLOCKS = 32;
 

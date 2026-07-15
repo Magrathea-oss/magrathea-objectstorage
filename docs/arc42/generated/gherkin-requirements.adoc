@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 555
+* Scenarios discovered: 560
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |264
+|`@implemented-and-validated` |269
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -58,7 +58,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@live-monitoring-required` |1
 |`@log-inspection-required` |3
 |`@metrics-inspection-required` |3
-|`@pipeline-unit-required` |20
+|`@pipeline-unit-required` |25
 |`@real-process-required` |1
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
@@ -75,8 +75,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |305
-|`@non-functional-requirement` |218
+|`@functional-requirement` |310
+|`@non-functional-requirement` |223
 |`unknown/not-tagged` |205
 |===
 
@@ -13352,6 +13352,153 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
   And this requirement makes none of these later-slice claims:
 ----
 
+===== REQ-PIPELINE-018
+
+====== Scenario: Storage policy geometry is bounded and explicit
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:305`
+|Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
+|Requirement ID(s) |`REQ-PIPELINE-018`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@erasure-coding`, `@parameterized-geometry`, `@integrity`, `@pipeline-unit`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-018`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@parameterized-geometry`, `@integrity`, `@pipeline-unit-required`, `@pipeline-unit`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+  And the parameterized local EC envelope allows k from 2 through 8, m from 1 through 8, and k+m at most 12
+  When every boundary and immediately out-of-bound geometry is constructed
+  Then every in-envelope geometry is accepted with its exact k, m, total-shard, and stripe-size facts
+  And zero, negative, k=9, m=9, and k+m greater than 12 are rejected with the requested geometry
+  And fixed EC 4+2 remains backward compatible without becoming the only accepted local geometry
+----
+
+====== Scenario: Every supported survivor matrix is invertible
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:314`
+|Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
+|Requirement ID(s) |`REQ-PIPELINE-018`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@erasure-coding`, `@mds`, `@integrity`, `@pipeline-unit`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-018`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@mds`, `@integrity`, `@pipeline-unit-required`, `@pipeline-unit`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+  And all 46 supported k/m geometries in the bounded envelope
+  When all 7374 distinct k-of-k+m survivor combinations are evaluated over GF(256)
+  Then every combination reconstructs deterministic data shards byte-for-byte
+  And the formerly singular k=3,m=4 survivor subset 3,4,6 reconstructs successfully
+  And no geometry relies on artifact order or an unvalidated parity-row shortcut
+----
+
+====== Scenario: Every supported geometry rejects invalid survivor identity before reconstruction
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:323`
+|Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
+|Requirement ID(s) |`REQ-PIPELINE-018`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@erasure-coding`, `@integrity`, `@failure-handling`, `@pipeline-unit`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-018`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@integrity`, `@failure-handling`, `@pipeline-unit-required`, `@pipeline-unit`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+  And all 46 supported k/m geometries in the bounded envelope
+  When each geometry is evaluated with fewer than k, duplicate, and out-of-range selected survivor indices
+  Then all 138 invalid attempts fail before reconstructing a missing data shard
+  And no matrix result, regenerated shard, or logical stripe is accepted
+----
+
+====== Scenario Outline: Representative parameterized stripes encode and reconstruct exact logical bytes
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:331`
+|Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
+|Requirement ID(s) |`REQ-PIPELINE-018`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@erasure-coding`, `@reconstruction`, `@bounded-memory`, `@pipeline-unit`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-018`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@reconstruction`, `@bounded-memory`, `@pipeline-unit-required`, `@pipeline-unit`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+  And local EC geometry k=<k>,m=<m> and one deterministic stripe with logical length <logical_length>
+  When all shards are encoded and exactly k checksum-valid survivors reconstruct the omitted shards
+  Then the reconstructed logical stripe and every regenerated shard match committed length and SHA-256
+  And retained decoder state is bounded by one k-MiB stripe, k+m one-MiB shard slots, and finite k-square matrix workspace
+----
+
+.Examples
+[cols="1,1,1",options="header"]
+|===
+| k | m | logical_length
+| 2 | 1 | 1048609
+| 3 | 2 | 2097217
+| 3 | 4 | 2097289
+| 2 | 8 | 1048703
+| 6 | 3 | 5243003
+| 8 | 4 | 7340189
+|===
+
+====== Scenario: Local parameterization does not silently generalize cluster authority
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:348`
+|Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
+|Requirement ID(s) |`REQ-PIPELINE-018`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@erasure-coding`, `@cluster-boundary`, `@failure-handling`, `@pipeline-unit`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-018`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@cluster-boundary`, `@failure-handling`, `@pipeline-unit-required`, `@pipeline-unit`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+  And parameterized schema-3 metadata and local output-only reconstruction are available within the bounded envelope
+  When support status is reported for distributed publication, healing, reads, rebalance, and cleanup
+  Then clustered authoritative behavior remains fixed EC 4+2 under REQ-CLUSTER-015 and REQ-CLUSTER-029 through REQ-CLUSTER-032
+  And non-4+2 cluster references fail closed until separate placement, acknowledgement, failure-domain, restart, and S3 evidence exists
+  But this local slice adds no dynamic membership, multi-stripe cluster execution, generalized chaos, scale, or production-readiness claim
+----
+
 ===== REQ-PIPELINE-001
 
 ====== Scenario Outline: Write pipeline records the required stage order before publishing an object reference
@@ -13359,7 +13506,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:309`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:363`
 |Rule |Write objects pass through explicit stages in a deterministic order
 |Requirement ID(s) |`REQ-PIPELINE-001`
 |Classification |`@functional-requirement`
@@ -13418,7 +13565,7 @@ order. Later stages MUST NOT run before earlier required stages have succeeded.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:350`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:404`
 |Rule |Dedup chunk persistence preserves backpressure and bounded memory
 |Requirement ID(s) |`REQ-PIPELINE-002`
 |Classification |`@non-functional-requirement`
@@ -13478,7 +13625,7 @@ production object-content paths. This rule does not authorize chunking plain upl
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:386`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:440`
 |Rule |Upload ETag computation and dedup windowing preserve streaming request-body paths
 |Requirement ID(s) |`REQ-PIPELINE-007`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13520,7 +13667,7 @@ materializing the complete FileUnit.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:398`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:452`
 |Rule |Upload ETag computation and dedup windowing preserve streaming request-body paths
 |Requirement ID(s) |`REQ-PIPELINE-008`
 |Classification |`@non-functional-requirement`
@@ -13561,7 +13708,7 @@ materializing the complete FileUnit.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:415`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:469`
 |Rule |Read objects stream chunks in manifest order without aggregating the object
 |Requirement ID(s) |`REQ-PIPELINE-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13598,7 +13745,7 @@ before response streaming begins.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:424`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:478`
 |Rule |Read objects stream chunks in manifest order without aggregating the object
 |Requirement ID(s) |`REQ-PIPELINE-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13638,7 +13785,7 @@ before response streaming begins.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:436`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:490`
 |Rule |Read objects stream chunks in manifest order without aggregating the object
 |Requirement ID(s) |`REQ-PIPELINE-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13688,7 +13835,7 @@ before response streaming begins.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:471`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:525`
 |Rule |HTTP reads validate metadata and stream persisted bytes once
 |Requirement ID(s) |`REQ-PIPELINE-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13741,7 +13888,7 @@ Periodic at-rest detection and repair belongs to EP-4 scrubbing.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:505`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:559`
 |Rule |Multipart part persistence streams upload and copy inputs without complete-part aggregation
 |Requirement ID(s) |`REQ-PIPELINE-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13781,7 +13928,7 @@ without loading each part file as one byte array.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:517`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:571`
 |Rule |Multipart part persistence streams upload and copy inputs without complete-part aggregation
 |Requirement ID(s) |`REQ-PIPELINE-012`
 |Classification |`@non-functional-requirement`
@@ -13822,7 +13969,7 @@ without loading each part file as one byte array.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:536`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:590`
 |Rule |Existing S3 streaming boundaries apply a finite runtime demand window
 |Requirement ID(s) |`REQ-PIPELINE-013`
 |Classification |`@non-functional-requirement`
@@ -13862,7 +14009,7 @@ boundary does not validate stage ordering, manifest publication, or StorageEvent
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:553`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:607`
 |Rule |Stage failures propagate deterministically and clean up completed resources
 |Requirement ID(s) |`REQ-PIPELINE-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13920,7 +14067,7 @@ a deterministic S3 error without publishing a readable object.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:582`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:636`
 |Rule |Stage failures propagate deterministically and clean up completed resources
 |Requirement ID(s) |`REQ-PIPELINE-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13961,7 +14108,7 @@ a deterministic S3 error without publishing a readable object.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:601`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:655`
 |Rule |Cancellation before publication cleans up pipeline-owned resources
 |Requirement ID(s) |`REQ-PIPELINE-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -14022,7 +14169,7 @@ unpublished chunks or temporary files, and leave no readable object behind.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:636`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:690`
 |Rule |Each pipeline stage emits independent typed instrumentation events
 |Requirement ID(s) |`REQ-PIPELINE-006`
 |Classification |`@non-functional-requirement`
@@ -15711,7 +15858,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [source,gherkin]
 ----
   Given validation mode "fixed A/B/C EC 4+2 placement with real gRPC/mTLS transfer, Ratis publication, restart, and filesystem inspection" is selected for requirement "REQ-CLUSTER-015"
-  And the only supported erasure-coding geometry is four 1 MiB data shards plus two 1 MiB parity shards per 4 MiB logical stripe
+  And the only supported clustered erasure-coding geometry is four 1 MiB data shards plus two 1 MiB parity shards per 4 MiB logical stripe
   And committed membership arranges A, B, and C as three distinct failure domains under topology epoch "topology-1" and policy epoch "policy-1"
   When the transport-neutral distributed EC coordinator plans schema-3 stripe 0
   Then shard indices 0 and 3 are assigned to A, 1 and 4 to B, and 2 and 5 to C

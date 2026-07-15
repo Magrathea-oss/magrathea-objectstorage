@@ -271,7 +271,7 @@ Ability: Phase 3 staged reactive read and write pipeline
         | duplicate shard index            | survivor indices are 0,1,1,4                                          |
         | out-of-range shard index         | survivor indices include 6 for EC 4+2                                 |
         | inconsistent k and m             | one artifact declares k=4,m=3 while the stripe declares k=4,m=2        |
-        | unsupported EC geometry          | every artifact consistently declares a geometry other than fixed EC 4+2 |
+        | unsupported EC geometry          | every artifact consistently declares k=9,m=1 outside the bounded local envelope |
         | inconsistent stripe metadata     | one survivor declares a different stripe index or logical data length   |
         | wrong shard size                 | one survivor stored length differs from the committed schema-3 length   |
         | wrong shard checksum             | one survivor SHA-256 differs from the committed schema-3 checksum       |
@@ -298,6 +298,60 @@ Ability: Phase 3 staged reactive read and write pipeline
         | rebalance execution                |
         | orphan cleanup                     |
         | distributed or ADR 0030 chaos      |
+
+  Rule: Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
+
+    @REQ-PIPELINE-018 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @integrity @pipeline-unit-required @pipeline-unit @implemented-and-validated
+    Scenario: Storage policy geometry is bounded and explicit
+      Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+      And the parameterized local EC envelope allows k from 2 through 8, m from 1 through 8, and k+m at most 12
+      When every boundary and immediately out-of-bound geometry is constructed
+      Then every in-envelope geometry is accepted with its exact k, m, total-shard, and stripe-size facts
+      And zero, negative, k=9, m=9, and k+m greater than 12 are rejected with the requested geometry
+      And fixed EC 4+2 remains backward compatible without becoming the only accepted local geometry
+
+    @REQ-PIPELINE-018 @functional-requirement @non-functional-requirement @erasure-coding @mds @integrity @pipeline-unit-required @pipeline-unit @implemented-and-validated
+    Scenario: Every supported survivor matrix is invertible
+      Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+      And all 46 supported k/m geometries in the bounded envelope
+      When all 7374 distinct k-of-k+m survivor combinations are evaluated over GF(256)
+      Then every combination reconstructs deterministic data shards byte-for-byte
+      And the formerly singular k=3,m=4 survivor subset 3,4,6 reconstructs successfully
+      And no geometry relies on artifact order or an unvalidated parity-row shortcut
+
+    @REQ-PIPELINE-018 @functional-requirement @non-functional-requirement @erasure-coding @integrity @failure-handling @pipeline-unit-required @pipeline-unit @implemented-and-validated
+    Scenario: Every supported geometry rejects invalid survivor identity before reconstruction
+      Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+      And all 46 supported k/m geometries in the bounded envelope
+      When each geometry is evaluated with fewer than k, duplicate, and out-of-range selected survivor indices
+      Then all 138 invalid attempts fail before reconstructing a missing data shard
+      And no matrix result, regenerated shard, or logical stripe is accepted
+
+    @REQ-PIPELINE-018 @functional-requirement @non-functional-requirement @erasure-coding @reconstruction @bounded-memory @pipeline-unit-required @pipeline-unit @implemented-and-validated
+    Scenario Outline: Representative parameterized stripes encode and reconstruct exact logical bytes
+      Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+      And local EC geometry k=<k>,m=<m> and one deterministic stripe with logical length <logical_length>
+      When all shards are encoded and exactly k checksum-valid survivors reconstruct the omitted shards
+      Then the reconstructed logical stripe and every regenerated shard match committed length and SHA-256
+      And retained decoder state is bounded by one k-MiB stripe, k+m one-MiB shard slots, and finite k-square matrix workspace
+
+      Examples:
+        | k | m | logical_length |
+        | 2 | 1 | 1048609        |
+        | 3 | 2 | 2097217        |
+        | 3 | 4 | 2097289        |
+        | 2 | 8 | 1048703        |
+        | 6 | 3 | 5243003        |
+        | 8 | 4 | 7340189        |
+
+    @REQ-PIPELINE-018 @functional-requirement @non-functional-requirement @erasure-coding @cluster-boundary @failure-handling @pipeline-unit-required @pipeline-unit @implemented-and-validated
+    Scenario: Local parameterization does not silently generalize cluster authority
+      Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-018"
+      And parameterized schema-3 metadata and local output-only reconstruction are available within the bounded envelope
+      When support status is reported for distributed publication, healing, reads, rebalance, and cleanup
+      Then clustered authoritative behavior remains fixed EC 4+2 under REQ-CLUSTER-015 and REQ-CLUSTER-029 through REQ-CLUSTER-032
+      And non-4+2 cluster references fail closed until separate placement, acknowledgement, failure-domain, restart, and S3 evidence exists
+      But this local slice adds no dynamic membership, multi-stripe cluster execution, generalized chaos, scale, or production-readiness claim
 
   Rule: Write objects pass through explicit stages in a deterministic order
     A PutObject write MUST be composed from StorageStage instances connected by a

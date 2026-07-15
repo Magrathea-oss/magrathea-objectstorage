@@ -128,10 +128,13 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Manifest descriptor for one physical `LEGACY`, `PLAIN`, `DEDUPLICATED_CHUNK`, `EC_DATA`, or `EC_PARITY` artifact. Schema-3 EC references bind stripe/shard indexes, `k`, `m`, role, stripe logical length, original/stored lengths, lowercase SHA-256, and ordered node/device identities; invalid or incomplete facts fail closed
 
 |Bounded Local EC Reconstruction
-|Accepted ADR 0032 application/infrastructure boundary that reconstructs one EC 4+2 stripe from exactly four checksum-valid committed survivor snapshots. It verifies regenerated output, retains at most one 4 MiB stripe plus six 1 MiB shard buffers and fixed workspace, and uses one worker with queue capacity 16. It returns output snapshots only and cannot locate/publish shards, scan, repair, rebalance, clean up, or inject faults
+|Accepted ADR 0032/0039 application/infrastructure boundary that reconstructs one schema-3 stripe from exactly `k` checksum-valid committed survivor snapshots. It verifies regenerated output, retains at most one `k`-MiB stripe plus `k+m` one-MiB shard slots and finite matrix workspace, and uses one worker with queue capacity 16. It returns output snapshots only and cannot locate/publish shards, scan, repair, rebalance, clean up, or inject faults
+
+|Bounded Parameterized Local EC
+|Accepted ADR 0039 envelope `2<=k<=8`, `1<=m<=8`, `k+m<=12` with systematic GF(256) MDS generators. `REQ-PIPELINE-018` validates all 46 geometries and all 7,374 k-of-k+m survivor combinations. This term is local only and does not describe cluster authority
 
 |Fixed Distributed EC 4+2
-|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Healing, S3 reads, and one fixed placement swap require separate ADR 0035/0036/0037 evidence; cleanup, broad rebalance, and parameterized EC remain absent
+|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Healing, S3 reads, one fixed placement swap, and exact cleanup have separate ADR 0035–0038 evidence; parameterized cluster authority and broad rebalance remain absent
 
 |Authoritative Clustered S3 Fixed-EC Read
 |Accepted ADR 0036 path that revalidates one current Ratis schema-3 EC 4+2 reference, collects exactly four distinct committed checksum-valid local or grpc-java/mTLS survivors, reconstructs and verifies exact logical bytes on the bounded EC scheduler, and emits bounded S3 response frames. Fewer than four survivors fails without whole-object fallback, reference rewrite, or read-path repair
@@ -167,7 +170,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Internal Apache Ratis role that orders bucket/object-reference generations including fixed `EC_4_2`, bounded whole-object repair lifecycle, and read-only canonical pages of current references. Payload bytes remain outside consensus. ADR 0027's wider membership lifecycle, fencing/tombstone, and additional durable-job authority remain future scope
 
 |Cluster Data Plane
-|Internal grpc-java role that directly transfers checksum-valid immutable whole-object replicas and fixed EC 4+2 shards between A/B/C; it is not an external object API. ADR 0035 healing and ADR 0036 S3 reads reuse this bounded shard path. Whole-object replication remains valid below the arranged EC minimum. Chunked/multipart transfer, multi-stripe EC, and parameterized EC remain unimplemented
+|Internal grpc-java role that directly transfers checksum-valid immutable whole-object replicas and fixed EC 4+2 shards between A/B/C; it is not an external object API. ADR 0035 healing and ADR 0036 S3 reads reuse this bounded shard path. Whole-object replication remains valid below the arranged EC minimum. Chunked/multipart transfer, multi-stripe EC, and parameterized cluster transfer remain unimplemented
 
 |Node UUID
 |Stable persisted identifier recovered from a node's identity root. The validated fixed slice preserves it across complete JVM restart and seed reordering; it must not be cloned into concurrent live nodes

@@ -39,20 +39,25 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Bind schema-3 committed reconstruction facts and reconstruct one EC 4+2 stripe from exactly four valid survivors without publication or object-sized retention
 |`REQ-PIPELINE-017` implemented and validated by 5 scenarios / 46 steps, including all 15 four-of-six combinations; publication and self-healing excluded
 
+|Integrity / Performance / Testability
+|Bounded parameterized local EC
+|Accept only `2<=k<=8`, `1<=m<=8`, `k+m<=12`; reconstruct deterministic bytes from every k-of-k+m survivor set with one-stripe bounded workspace
+|`REQ-PIPELINE-018` implemented and validated by 10 scenarios / 53 steps, all 46 geometries, and all 7,374 survivor combinations; parameterized cluster authority excluded
+
 |Integrity / Reliability / Consistency
 |Fixed distributed EC 4+2 publication
 |Assign six schema-3 shards across fixed A/B/C, require six exact durable acknowledgements through bounded mTLS transfer, then publish one fenced Ratis reference without payload
-|`REQ-CLUSTER-015` implemented and validated by 5 scenarios / 40 steps; clustered S3 EC reads, repair, rebalance, cleanup, and parameterized EC excluded
+|`REQ-CLUSTER-015` implemented and validated by 5 scenarios / 40 steps; clustered S3 EC reads, repair, rebalance, cleanup, and parameterized cluster authority excluded
 
 |Integrity / Reliability / Consistency / Observability
 |Bounded fixed EC shard healing
 |Detect one exact unhealthy current shard, let Ratis own canonical lifecycle state, reconstruct from exactly four committed valid survivors, and atomically publish only a verified fenced replacement
-|`REQ-CLUSTER-029` implemented and validated by 4 scenarios / 28 steps, including six interruption boundaries and explicit `BLOCKED`; clustered S3 reads are separate ADR 0036 evidence, while multi-stripe healing, rebalance, cleanup, parameterized EC, scale, and readiness are excluded
+|`REQ-CLUSTER-029` implemented and validated by 4 scenarios / 28 steps, including six interruption boundaries and explicit `BLOCKED`; clustered S3 reads are separate ADR 0036 evidence, while multi-stripe healing, rebalance, cleanup, parameterized cluster authority, scale, and readiness are excluded
 
 |Integrity / Reliability / Availability / Streaming
 |Authoritative clustered S3 fixed-EC reads
 |Resolve only the current Ratis generation, collect exactly four distinct committed checksum-valid named survivors, reconstruct and verify exact logical bytes, and fail without a successful body below four
-|`REQ-CLUSTER-030` implemented and validated by 4 scenarios / 44 steps through WebTestClient and AWS CLI; one fixed stripe only, with multi-stripe reads, read-path repair, cleanup, parameterized EC, scale, and readiness excluded
+|`REQ-CLUSTER-030` implemented and validated by 4 scenarios / 44 steps through WebTestClient and AWS CLI; one fixed stripe only, with multi-stripe reads, read-path repair, cleanup, parameterized cluster authority, scale, and readiness excluded
 
 |Integrity / Reliability / Consistency / Capacity safety
 |Bounded fixed-EC two-shard placement rebalance
@@ -285,7 +290,7 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 - **Stimulus:** Plan placement, transfer the four non-local shards through real grpc-java/mTLS, attempt complete and invalid publication, snapshot Ratis state, and restart all voters.
 - **Response:** A owns indexes 0/3, B 1/4, C 2/5; all six exact acknowledgements precede one `EC_4_2` generation; missing/checksum/stale evidence publishes nothing; payload stays outside Ratis; restart recovers the same six locations.
 - **Metric (2026-07-14):** `ReqCluster015DistributedEcCucumberTest` passes **5 scenarios / 40 steps**. Frames are at most 65,536 bytes, inbound demand remains bounded, and any one-node loss leaves four authoritative shard identities.
-- **Limitations:** Bounded fixed shard repair/replacement is separately validated by `REQ-CLUSTER-029` below. No clustered S3 EC read, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, or production-readiness result is implied.
+- **Limitations:** Bounded fixed shard repair/replacement is separately validated by `REQ-CLUSTER-029` below. No clustered S3 EC read, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized cluster authority, generalized chaos, or production-readiness result is implied.
 
 ==== Scenario 18d — Bounded Committed EC Shard Fault Tooling (`REQ-CLUSTER-028`)
 
@@ -303,7 +308,7 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 - **Stimulus:** Probe the exact target, ensure and claim canonical work, read survivors locally or through grpc-java/mTLS, reconstruct, interrupt at each of six typed boundaries, restart consensus, and retry.
 - **Response:** Ratis owns one typed job and all lifecycle fences without payload. Exactly four distinct checksum-valid 1 MiB survivors produce a verified token-fenced atomic replacement and `SUCCEEDED`; fewer than four produce `BLOCKED`; stale evidence cannot publish or report success; an exact target is idempotent.
 - **Metric (2026-07-15):** `ReqCluster029EcShardHealingCucumberTest` passes **4 scenarios / 28 steps** against real three-node Ratis and filesystem stores. GF(256) work uses one worker with queue capacity four; survivor reads stop at four; all six interruption boundaries converge; payload-free counters expose the declared activity surface.
-- **Limitations:** One stripe and fixed 4+2 only. No clustered S3 EC read, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production-readiness result is implied.
+- **Limitations:** One stripe and fixed 4+2 only. No clustered S3 EC read, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized cluster authority, generalized chaos, scale, or production-readiness result is implied.
 
 ==== Scenario 19 — Pooled-buffer Ownership Under Every Terminal Path
 

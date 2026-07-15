@@ -95,20 +95,19 @@ public final class ReqCluster015DistributedEcSteps {
         require("REQ-CLUSTER-015".equals(requirement), "unexpected requirement");
     }
 
-    @Given("the only supported erasure-coding geometry is four {int} MiB data shards plus two {int} MiB parity shards per {int} MiB logical stripe")
+    @Given("the only supported clustered erasure-coding geometry is four {int} MiB data shards plus two {int} MiB parity shards per {int} MiB logical stripe")
     public void fixedGeometry(int dataShardMiB, int parityShardMiB, int stripeMiB) {
         require(dataShardMiB == 1 && parityShardMiB == 1 && stripeMiB == 4,
                 "unexpected fixed shard geometry");
-        ErasureCodingConfig config = ErasureCodingConfig.of(4, 2);
-        require(config.dataBlocks() == 4 && config.parityBlocks() == 2,
-                "fixed EC 4+2 configuration missing");
-        try {
-            ErasureCodingConfig.of(3, 2);
-            throw new AssertionError("unsupported parameterized EC geometry was accepted");
-        } catch (IllegalArgumentException expected) {
-            require(expected.getMessage().contains("only fixed EC 4+2"),
-                    "unexpected geometry rejection");
-        }
+        ErasureCodingConfig localConfig = ErasureCodingConfig.of(4, 2);
+        require(localConfig.fixedClusterGeometry(), "fixed EC 4+2 configuration missing");
+        require(EcShardReference.DATA_SHARDS == 4
+                        && EcShardReference.PARITY_SHARDS == 2
+                        && EcShardReference.TOTAL_SHARDS == 6
+                        && EcShardReference.STRIPE_BYTES == 4L * 1024 * 1024,
+                "cluster reference geometry is not fixed EC 4+2");
+        require(!ErasureCodingConfig.of(3, 2).fixedClusterGeometry(),
+                "local parameterization must not be mistaken for cluster authority");
     }
 
     @Given("committed membership arranges A, B, and C as three distinct failure domains under topology epoch {string} and policy epoch {string}")

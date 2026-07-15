@@ -120,8 +120,8 @@ public final class BoundedEcReconstructionAdapter implements BoundedEcReconstruc
             if (shardIndex < stripe.dataBlocks()) {
                 bytes = shardWorkspace[shardIndex];
             } else {
-                bytes = GaloisField256Codec.encodeShard(
-                        dataShards, shardIndex, stripe.dataBlocks());
+                bytes = GaloisField256Codec.encodeShard(dataShards, shardIndex,
+                        stripe.dataBlocks(), stripe.parityBlocks());
                 shardWorkspace[shardIndex] = bytes;
             }
             StorageArtifactReferenceDescriptor artifact = stripe.artifacts()[shardIndex];
@@ -191,11 +191,12 @@ public final class BoundedEcReconstructionAdapter implements BoundedEcReconstruc
                         "Schema-3 EC artifact is missing explicit reconstruction layout"));
         int dataBlocks = firstLayout.dataBlocks();
         int parityBlocks = firstLayout.parityBlocks();
-        if (dataBlocks != ErasureCodingConfig.FIXED_DATA_BLOCKS
-                || parityBlocks != ErasureCodingConfig.FIXED_PARITY_BLOCKS) {
-            throw rejected(Reason.UNSUPPORTED_GEOMETRY,
-                    "Only fixed EC 4+2 reconstruction is supported; received k="
-                            + dataBlocks + ", m=" + parityBlocks);
+        try {
+            ErasureCodingConfig.of(dataBlocks, parityBlocks);
+        } catch (IllegalArgumentException unsupported) {
+            throw new EcReconstructionException(Reason.UNSUPPORTED_GEOMETRY,
+                    "EC geometry is outside the bounded local envelope: k="
+                            + dataBlocks + ", m=" + parityBlocks, unsupported);
         }
         int totalBlocks = dataBlocks + parityBlocks;
         long logicalLength = firstLayout.stripeLogicalLength();

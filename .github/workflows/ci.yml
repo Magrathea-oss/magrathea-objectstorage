@@ -248,7 +248,7 @@ jobs:
           ! grep -q 'Using generated security password' target/focused-cucumber.log
 
   req-pipeline-017-bounded-local-ec-evidence:
-    name: REQ-PIPELINE-017 bounded local EC evidence (non-publishing)
+    name: REQ-PIPELINE-017/018 bounded local EC evidence (non-publishing)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -271,7 +271,7 @@ jobs:
           mkdir -p target/ci-req-pipeline-017
           mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am \
             -Dsurefire.failIfNoSpecifiedTests=false \
-            -Dtest=ReqPipeline017EcReconstructionCucumberTest,Phase3PipelineUnitSpecsCucumberTest test \
+            -Dtest=ReqPipeline017EcReconstructionCucumberTest,ReqPipeline018ParameterizedEcCucumberTest,Phase3PipelineUnitSpecsCucumberTest test \
             2>&1 | tee target/ci-req-pipeline-017/focused-local-ec.log
 
       - name: Upload focused local EC Cucumber and Surefire evidence
@@ -282,8 +282,10 @@ jobs:
           path: |
             target/ci-req-pipeline-017/focused-local-ec.log
             s3-reactive-api-adapter/target/cucumber-json/req-pipeline-017-ec-reconstruction.json
+            s3-reactive-api-adapter/target/cucumber-json/req-pipeline-018-parameterized-ec.json
             s3-reactive-api-adapter/target/cucumber-json/specs-phase-3-pipeline-unit.json
             s3-reactive-api-adapter/target/surefire-reports/*ReqPipeline017EcReconstructionCucumberTest*
+            s3-reactive-api-adapter/target/surefire-reports/*ReqPipeline018ParameterizedEcCucumberTest*
             s3-reactive-api-adapter/target/surefire-reports/*Phase3PipelineUnitSpecsCucumberTest*
           if-no-files-found: warn
           retention-days: 30

@@ -3,22 +3,20 @@ package com.example.magrathea.storageengine.infrastructure.filesystem;
 import com.example.magrathea.storageengine.application.port.ECOutcome;
 import com.example.magrathea.storageengine.domain.valueobject.ErasureCodingConfig;
 import com.example.magrathea.storageengine.domain.valueobject.NodeId;
+import com.example.magrathea.storageengine.infrastructure.pipeline.GaloisField256Codec;
 import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Mock Reed-Solomon erasure coding adapter.
+ * Bounded local Reed-Solomon erasure-coding adapter.
  * <p>
- * Splits data into k shards and computes m parity shards.
- * This is a simplified mock — actual Reed-Solomon implementation would
- * use a library like Backblaze's JavaReedSolomon or similar.
+ * Splits data into k equal padded shards and computes m systematic MDS parity shards.
  */
 public class ReedSolomonECAdapter {
 
     /**
-     * Erasure encodes the data using a mock implementation.
      * Splits data into k data shards and creates m parity shards.
      *
      * @param data   the input data
@@ -32,35 +30,17 @@ public class ReedSolomonECAdapter {
 
             // Calculate shard size
             int shardSize = (int) Math.ceil((double) data.length / k);
-            byte[][] dataShards = new byte[k][];
+            byte[][] dataShards = new byte[k][shardSize];
 
-            // Split data into k shards
             for (int i = 0; i < k; i++) {
                 int start = i * shardSize;
-                int end = Math.min(start + shardSize, data.length);
-                byte[] shard = new byte[end - start];
-                System.arraycopy(data, start, shard, 0, shard.length);
-                dataShards[i] = shard;
+                int available = Math.max(0, Math.min(shardSize, data.length - start));
+                if (available > 0) {
+                    System.arraycopy(data, start, dataShards[i], 0, available);
+                }
             }
 
-            // Mock parity shards (XOR-based parity)
-            byte[][] parityShards = new byte[m][];
-            for (int j = 0; j < m; j++) {
-                byte[] parity = new byte[shardSize];
-                // Simple mock: XOR all data shards for first parity, use data shard pattern for others
-                for (int i = 0; i < k; i++) {
-                    for (int b = 0; b < Math.min(dataShards[i].length, shardSize); b++) {
-                        parity[b] ^= dataShards[i][b];
-                    }
-                }
-                // Rotate parity for subsequent shards (mock)
-                if (j > 0) {
-                    for (int b = 0; b < shardSize; b++) {
-                        parity[b] = (byte) (parity[b] ^ (j + 1));
-                    }
-                }
-                parityShards[j] = parity;
-            }
+            byte[][] parityShards = GaloisField256Codec.encodeParity(dataShards, m);
 
             // Build node lists
             List<NodeId> dataNodes = new ArrayList<>();

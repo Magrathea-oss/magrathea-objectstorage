@@ -149,7 +149,7 @@ As of the EP-2 metadata durability work, every family below is a value object on
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated for local `REQ-PIPELINE-017`*. The focused gate passes 5 scenarios / 46 steps and all 15 four-of-six EC 4+2 survivor combinations. No repair publication or distributed behavior is implied.
+Status: *implementation-informed / implemented-and-validated for local `REQ-PIPELINE-017/018`*. The fixed gate passes 5 scenarios / 46 steps and all 15 four-of-six EC 4+2 combinations; the parameterized gate passes 10 / 53 and all 7,374 combinations across 46 bounded geometries. No repair publication or distributed behavior is implied.
 ====
 
 1. A prior local EC write commits schema-3 metadata for one stripe's six artifacts, including explicit stripe/shard/k/m/parity/logical-length/stored-length/SHA-256/transport-neutral-location facts.
@@ -172,7 +172,7 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 4. `EcReferencePublicationService` accepts exactly one matching durable acknowledgement for every shard; missing, conflicting, or stale evidence fails without a command.
 5. Membership and epochs are revalidated. Ratis independently validates the complete fixed layout and commits one `EC_4_2` reference containing object facts and six transport-neutral shard locations.
 6. Payload remains outside the Ratis command/log/snapshot. Complete voter restart recovers the same generation and locations.
-7. Bounded one-stripe monitoring/replacement is implemented separately by ADR 0035. Clustered S3 read selection, multi-stripe healing, rebalance, cleanup, dynamic membership, and parameterized EC remain later flows.
+7. Bounded one-stripe monitoring/replacement is implemented separately by ADR 0035. Clustered S3 read selection, multi-stripe healing, rebalance, cleanup, dynamic membership, and parameterized cluster authority remain later flows.
 
 === Scenario 6c.3 — Bounded Committed EC Shard Fault and Restoration (accepted ADR 0034)
 
@@ -201,7 +201,7 @@ Status: *implementation-informed / implemented-and-validated for bounded interna
 4. Fixed 4+2 GF(256) reconstruction runs on a one-worker/four-queue scheduler outside Ratis. The regenerated 1 MiB shard must match committed SHA-256.
 5. Token-specific repair staging accepts 64 KiB frames, verifies the complete file, revalidates reference and claim fences, and atomically publishes before a fenced success command.
 6. Six deterministic interruption boundaries recover without exposing partial bytes. An already exact target completes idempotently. Fewer than four valid survivors commit `BLOCKED` without replacement or false success.
-7. Counters expose bounded activity. Payload remains outside consensus. Clustered S3 reads are a separate ADR 0036 flow; multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, scale, and production readiness remain outside this healing flow.
+7. Counters expose bounded activity. Payload remains outside consensus. Clustered S3 reads are a separate ADR 0036 flow; multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized cluster authority, scale, and production readiness remain outside this healing flow.
 
 === Scenario 6c.5 — Authoritative Clustered S3 Fixed-EC Read (accepted ADR 0036)
 
@@ -217,7 +217,7 @@ Status: *implementation-informed / implemented-and-validated for bounded externa
 5. The existing S3 boundary emits bounded 64 KiB response frames and the committed ETag. Payload remains outside Ratis; no alternate internal object API or whole-object fallback is used.
 6. Fewer than four survivors, a reference change, or reconstruction mismatch fails without a successful object body or reference rewrite. Read reconstruction never publishes a replacement or reports repair success.
 
-This flow is one fixed stripe only. Multi-stripe reads/healing, range/conditional/versioned/multipart cluster semantics, cleanup, parameterized EC, scale, and production readiness remain outside it. A separate bounded placement swap follows under ADR 0037.
+This flow is one fixed stripe only. Multi-stripe reads/healing, range/conditional/versioned/multipart cluster semantics, cleanup, parameterized cluster authority, scale, and production readiness remain outside it. A separate bounded placement swap follows under ADR 0037.
 
 === Scenario 6c.6 — Bounded Fixed-EC Two-Shard Rebalance (accepted ADR 0037)
 
@@ -233,7 +233,7 @@ Status: *implementation-informed / implemented-and-validated for bounded interna
 5. A current-generation/epoch/membership/layout race rejects the stale proposal. Copied bytes remain non-authoritative.
 6. If generation 14 commits but the response is withheld, replay recognizes the exact operation and returns generation 14 without generation 15 or repeated shard I/O.
 
-This flow performs no old-location deletion, scheduler scan, broad capacity-driven balancing, dynamic membership, multi-stripe rebalance, or parameterized geometry. Exact old-source cleanup is a separate ADR 0038 destructive flow.
+This flow performs no old-location deletion, scheduler scan, broad capacity-driven balancing, dynamic membership, multi-stripe rebalance, or parameterized cluster geometry. Exact old-source cleanup is a separate ADR 0038 destructive flow.
 
 === Scenario 6c.7 — Consensus-Fenced Exact Rebalance Cleanup (accepted ADR 0038)
 

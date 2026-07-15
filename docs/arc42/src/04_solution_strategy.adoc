@@ -86,6 +86,17 @@ New reconstructable EC writes use manifest schema 3. Each typed data/parity shar
 
 The decoder has no repository or publication capability. It neither replaces a shard nor creates a scanner/daemon, cluster transfer, Ratis repair job, rebalance, cleanup, or fault. Fixed distributed placement/transfer is a separate subsequent mechanism under ADR 0033. See link:../../adr/0032-bounded-local-erasure-coded-reconstruction.md[ADR 0032].
 
+=== Bounded Parameterized Local EC (accepted ADR 0039)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated*. `REQ-PIPELINE-018` passes 10 scenarios / 53 steps, all 46 supported geometries, and all 7,374 k-of-k+m survivor combinations.
+====
+
+The local codec accepts `2<=k<=8`, `1<=m<=8`, and `k+m<=12` with fixed one-MiB shards. Non-4+2 geometries use a systematic Vandermonde generator transformed by the inverse of its top `k` rows. The existing validated 4+2 generator bytes remain compatible. Exact `(k,m)` selects the cached generator and is validated before encoding or reconstruction; the formerly singular 3+4 survivor subset `3,4,6` now reconstructs.
+
+The workspace remains one geometry-bounded stripe rather than object-sized. This decision does not parameterize cluster references or any Ratis lifecycle transition: distributed placement, publication, healing, reads, rebalance, retirement, and cleanup remain fixed 4+2 pending separate evidence. See link:../../adr/0039-bounded-parameterized-local-erasure-coding.md[ADR 0039].
+
 === Fixed Distributed EC 4+2 Placement and Transfer (accepted ADR 0033)
 
 [NOTE]
@@ -93,7 +104,7 @@ The decoder has no repository or publication capability. It neither replaces a s
 Status: *implementation-informed / implemented-and-validated for bounded internal `REQ-CLUSTER-015`*. The focused gate passes 5 scenarios / 40 steps. Bounded one-stripe healing and S3 reads are separate ADR 0035/0036 evidence; broader healing remains absent.
 ====
 
-EC configuration is deliberately fixed to 4+2 until a later parameterized codec/placement decision. For the one-stripe bounded publication, committed A/B/C membership assigns A=`0,3`, B=`1,4`, and C=`2,5`; one node loss therefore leaves four authoritative shard identities. `ClusterEcWriteCoordinator` incrementally verifies local shard and object checksums, transfers four remote shards over bounded grpc-java/mTLS streams, and requires six exact durable acknowledgements before publication.
+Cluster reference and placement configuration remain deliberately fixed to 4+2 even though ADR 0039 parameterizes the local codec. For the one-stripe bounded publication, committed A/B/C membership assigns A=`0,3`, B=`1,4`, and C=`2,5`; one node loss therefore leaves four authoritative shard identities. `ClusterEcWriteCoordinator` incrementally verifies local shard and object checksums, transfers four remote shards over bounded grpc-java/mTLS streams, and requires six exact durable acknowledgements before publication.
 
 Ratis commits one `EC_4_2` reference containing object facts and all schema-3 shard locations only after current-generation and epoch validation. Payload remains outside Ratis, and snapshot-v2 restart restores the same reference. Missing, checksum-conflicting, or stale evidence publishes nothing and never falls back to whole-object replication or a reduced shard set.
 
@@ -177,7 +188,7 @@ The cursor advances only after every record and required durable ensure in the p
 
 This strategy makes no PA-6 `AntiEntropyPlanner` execution claim and does not implement rebalance, automated orphan cleanup, wider healing/topologies, dynamic membership, production scale/readiness, or ADR 0030 generalized chaos. See link:../../adr/0031-bounded-periodic-current-reference-anti-entropy.md[accepted ADR 0031].
 
-EC monitoring/self-healing, bounded clustered reads, one two-shard rebalance, and exact cleanup of its old locations are complete for one fixed stripe. The active continuation is parameterized EC; generalized chaos remains final. Whole-object `N=3/W=2` replication remains valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
+EC monitoring/self-healing, bounded clustered reads, one two-shard rebalance, and exact cleanup of its old locations are complete for one fixed stripe. Bounded local parameterization is complete under ADR 0039; the active continuation is cluster geometry propagation, and generalized chaos remains final. Whole-object `N=3/W=2` replication remains valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 === Quality Strategy
 

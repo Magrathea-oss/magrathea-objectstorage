@@ -316,7 +316,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     @REQ-CLUSTER-015 @functional-requirement @non-functional-requirement @erasure-coding @direct-transfer @placement @integrity @failure-domain @implemented-and-validated
     Scenario: Fixed EC 4+2 placement survives loss of any one arranged node
       Given validation mode "fixed A/B/C EC 4+2 placement with real gRPC/mTLS transfer, Ratis publication, restart, and filesystem inspection" is selected for requirement "REQ-CLUSTER-015"
-      And the only supported erasure-coding geometry is four 1 MiB data shards plus two 1 MiB parity shards per 4 MiB logical stripe
+      And the only supported clustered erasure-coding geometry is four 1 MiB data shards plus two 1 MiB parity shards per 4 MiB logical stripe
       And committed membership arranges A, B, and C as three distinct failure domains under topology epoch "topology-1" and policy epoch "policy-1"
       When the transport-neutral distributed EC coordinator plans schema-3 stripe 0
       Then shard indices 0 and 3 are assigned to A, 1 and 4 to B, and 2 and 5 to C
