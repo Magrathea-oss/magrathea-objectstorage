@@ -12,6 +12,11 @@ public interface ClusterEcShardReconstructionPort {
             EcShardReference target,
             List<Survivor> survivors);
 
+    /** Reconstructs and verifies the exact logical bytes of one fixed current stripe. */
+    Mono<byte[]> reconstructLogicalStripe(
+            ObjectReferenceGeneration reference,
+            List<Survivor> survivors);
+
     record Survivor(EcShardReference reference, byte[] bytes) {
         public Survivor {
             if (reference == null) throw new IllegalArgumentException("shard reference is required");

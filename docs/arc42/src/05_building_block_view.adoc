@@ -118,7 +118,7 @@ The current static distribution is generated and handed to `bootstrap-applicatio
 ==== storage-engine-reactive-application and storage-engine-reactive-infrastructure
 
 **Blackbox Description:**
-`storage-engine-reactive-application` owns reactive orchestration ports such as the chunker, storage policy catalog, `ReactiveStorageOrchestrator`, and the transport-neutral `BoundedEcReconstructionPort`. `storage-engine-reactive-infrastructure` provides YAML-backed catalogs, filesystem persistence, physical EC encoding, local reconstruction, and the fixed cluster-shard reconstruction adapter. Local runtime read/write, physical EC shards, schema-3 reconstruction facts, output-only decoding, and bounded fixed-shard healing are validated. Fixed A/B/C EC 4+2 placement/transfer and consensus lifecycle ownership are implemented in the cluster application/data/control modules; clustered S3 EC reads remain pending.
+`storage-engine-reactive-application` owns reactive orchestration ports such as the chunker, storage policy catalog, `ReactiveStorageOrchestrator`, and the transport-neutral `BoundedEcReconstructionPort`. `storage-engine-reactive-infrastructure` provides YAML-backed catalogs, filesystem persistence, physical EC encoding, local reconstruction, and the fixed cluster-shard reconstruction adapter. Local runtime read/write, physical EC shards, schema-3 reconstruction facts, output-only decoding, bounded fixed-shard healing, and one-stripe clustered S3 EC reads are validated. Fixed A/B/C EC 4+2 placement/transfer and consensus lifecycle ownership are implemented in the cluster application/data/control modules.
 
 `MINIO_STANDARD` maps to S3 storage class `STANDARD`, disables deduplication, enables erasure coding as `4 data / 2 parity`, uses replication factor `1`, disables compression, and leaves encryption disabled by default.
 
@@ -179,7 +179,7 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-015` passes 5 scenario
 |Persist object facts and six schema-3 shard locations without payload bytes; retain snapshot-v2 backward compatibility and restart recovery.
 |===
 
-These publication components do not themselves implement clustered S3 EC reads or repair. ADR 0035 adds bounded one-stripe shard healing; rebalance, cleanup, dynamic membership, and parameterized EC remain absent.
+These publication components do not themselves implement reads or repair. ADR 0035 adds bounded one-stripe shard healing and ADR 0036 adds bounded current-generation S3 reads; rebalance, cleanup, dynamic membership, multi-stripe behavior, and parameterized EC remain absent.
 
 ==== Bounded committed EC shard fault-test components (accepted ADR 0034)
 
@@ -217,7 +217,33 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-029` passes 4 scenario
 |Write 64 KiB frames, verify full committed length/SHA-256, revalidate current reference and claim fences, atomically publish, and recover idempotently at six interruption boundaries.
 |===
 
-The implementation is one schema-3 stripe only. It does not add clustered S3 EC reads, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production readiness.
+The healing implementation is one schema-3 stripe only. Clustered S3 reads are implemented separately by ADR 0036; multi-stripe healing/reads, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, and production readiness remain absent.
+
+==== Authoritative clustered S3 fixed-EC read components (accepted ADR 0036)
+
+[NOTE]
+====
+Status: *implementation-informed / bounded*. `REQ-CLUSTER-030` passes 4 scenarios / 44 steps through the real three-JVM WebTestClient and AWS CLI modes.
+====
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|`ClusterEcObjectReader`
+|Revalidate the complete current Ratis reference around candidate collection and reconstruction; select exactly four distinct committed checksum-valid local or grpc-java/mTLS survivors; fail closed below four or on reference change.
+
+|`FixedEc42ClusterShardReconstructionAdapter`
+|Reconstruct fixed 4+2 data on the one-worker/four-queue scheduler, preserve committed logical length, and verify the complete logical SHA-256.
+
+|`ClusterReactiveS3ObjectRepository`
+|Route authoritative EC references through the reader and emit bounded 64 KiB S3 response frames without whole-object fallback or read-path repair publication.
+
+|`ClusterEcReadMetrics`
+|Expose payload-free read, local/remote survivor, reconstruction, insufficient-survivor, changed-reference, and failure counters.
+|===
+
+The read implementation is one schema-3 stripe only. It adds no replacement publication, multi-stripe behavior, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production-readiness claim.
 
 === Implemented Fixed Three-Node First Slice (ADRs 0027 and 0028)
 
@@ -257,7 +283,7 @@ The implemented behavior is restricted to unconditional `CreateBucket`, single-p
 
 The PA-6 `DistributedPlacementPlanner`, `QuorumPolicy`, `AntiEntropyPlanner`, `RebalancePlanner`, and `DistributedReadinessReporter` remain pure components inside `storage-engine-domain`; they do not acquire Ratis, gRPC, protobuf, Spring, filesystem, certificate, retry, or lifecycle dependencies. `REQ-CLUSTER-014` is now implemented and validated for its sole internal repository-rooted architecture mode: the gate parses every reactor module and direct non-test/profile dependency, tracked production Java boundary through JDK ASTs, and versioned cluster proto3 contract; executes the layering guard; and fails closed on missing, unreadable, empty, or malformed inputs.
 
-On 2026-07-14, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 89 direct non-test dependencies plus 2 profile declarations, 505 tracked production Java sources, one proto3 contract, 12 missing/empty/malformed probes, and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
+On 2026-07-15, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 90 direct non-test dependencies plus 2 profile declarations, 512 tracked production Java sources, one proto3 contract, 12 missing/empty/malformed probes, and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
 
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 

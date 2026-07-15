@@ -139,7 +139,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[0033]
 |Fixed distributed EC 4+2 placement and transfer
-|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded fixed shard healing follows in ADR 0035, while clustered S3 EC reads, parameterized EC, rebalance, and cleanup remain absent
+|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded healing and S3 reads are separate ADR 0035/0036 evidence, while parameterized EC, rebalance, and cleanup remain absent
 
 |link:../../adr/0034-bounded-committed-ec-shard-fault-test-tooling.md[0034]
 |Bounded committed EC shard fault test tooling
@@ -147,5 +147,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0035-consensus-owned-fixed-ec-shard-monitoring-and-healing.md[0035]
 |Consensus-owned fixed EC shard monitoring and healing
-|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-029` (4 scenarios / 28 steps); clustered S3 EC reads and broader healing remain absent
+|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-029` (4 scenarios / 28 steps); broader healing remains absent
+
+|link:../../adr/0036-authoritative-current-generation-clustered-s3-ec-reads.md[0036]
+|Authoritative current-generation clustered S3 EC reads
+|✅ Accepted — implementation-informed for bounded external `REQ-CLUSTER-030` (4 scenarios / 44 steps through WebTestClient and AWS CLI); multi-stripe reads and production readiness remain absent
 |===

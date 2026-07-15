@@ -1,5 +1,6 @@
 package com.example.magrathea.bootstrap.ep10;
 
+import com.example.magrathea.storageengine.cluster.application.EcShardReference;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
@@ -7,13 +8,18 @@ import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
+import org.springframework.test.web.reactive.server.FluxExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.netty.http.client.HttpClient;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,6 +27,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -31,6 +38,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -50,6 +58,9 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     private static final String FIXTURE_SHA = "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800";
     private static final String CORRUPT_FIXTURE_SHA = "92fdf1bf738ce40121046269e4db13013e3085208e16de8fce93385cde231180";
     private static final String FIXTURE_ETAG = "1ae14a405348c337d00821e272868e71";
+    private static final String EC_FIXTURE_SHA =
+            "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45";
+    private static final String EC_FIXTURE_ETAG = "6571ec0aad63dcd09f50e76da3cb20cd";
     private static final Pattern MD5_HEX = Pattern.compile("[a-f0-9]{32}");
 
     private final Map<String, Process> processes = new LinkedHashMap<>();
@@ -80,6 +91,10 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     private boolean semanticGetFailure;
     private int successfulRepairGets;
     private boolean pausedCorruptPathRemained;
+    private int ecGeneration;
+    private String ecReferenceEvidence;
+    private int ecResponseFrames;
+    private int ecMaximumResponseFrame;
 
     @Before
     public void reset() throws Exception {
@@ -111,6 +126,10 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         semanticGetFailure = false;
         successfulRepairGets = 0;
         pausedCorruptPathRemained = false;
+        ecGeneration = 0;
+        ecReferenceEvidence = null;
+        ecResponseFrames = 0;
+        ecMaximumResponseFrame = 0;
         originalIdentities.clear();
     }
 
@@ -124,7 +143,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     public void validationMode(String mode, String selectedRequirement) {
         require(Set.of("REQ-CLUSTER-001", "REQ-CLUSTER-002", "REQ-CLUSTER-003",
                         "REQ-CLUSTER-004", "REQ-CLUSTER-005", "REQ-CLUSTER-019",
-                        "REQ-CLUSTER-020").contains(selectedRequirement),
+                        "REQ-CLUSTER-020", "REQ-CLUSTER-030").contains(selectedRequirement),
                 "unexpected requirement selector");
         require(Set.of("multi-node-webtestclient", "multi-node-aws-cli",
                         "multi-node-webtestclient-restart", "multi-node-aws-cli-restart").contains(mode),
@@ -794,6 +813,196 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 + " opensB=" + openCount("B") + " metrics=" + acceptanceStatus("B"));
     }
 
+    @Given("generated fixture {string} contains {int} bytes defined by byte formula {string}, SHA-{int} {string}, and MD5\\/ETag {string}")
+    public void generatedEcFixture(
+            String path, int length, String formula, int algorithmBits,
+            String sha, String etag) throws Exception {
+        require(length == 4_194_304 && algorithmBits == 256
+                        && formula.equals("(absoluteOffset * 31 + 17) & 0xff")
+                        && sha.equals(EC_FIXTURE_SHA) && etag.equals(EC_FIXTURE_ETAG),
+                "unexpected fixed EC fixture declaration");
+        fixture = new byte[length];
+        for (int offset = 0; offset < fixture.length; offset++) {
+            fixture[offset] = (byte) ((offset * 31L + 17L) & 0xff);
+        }
+        fixturePath = Path.of(path);
+        Files.createDirectories(fixturePath.getParent());
+        Files.write(fixturePath, fixture);
+        require(sha256(fixture).equals(sha) && md5(fixture).equals(etag),
+                "generated fixed EC fixture facts differ");
+    }
+
+    @Given("bucket {string} contains key {string} as current generation {int} with one {int} MiB logical stripe and six {int} MiB schema-{int} shards produced from that fixture")
+    public void setupCurrentEcReference(
+            String bucket, String key, int generation, int stripeMiB,
+            int shardMiB, int schema) throws Exception {
+        require(generation == 11 && stripeMiB == 4 && shardMiB == 1 && schema == 3,
+                "unexpected successful EC read setup");
+        setupEcReference(bucket, key, generation);
+    }
+
+    @Given("the committed EC_4_2 reference assigns A={string}, B={string}, and C={string} with exact shard lengths, SHA-256 values, and transport-neutral node locations")
+    public void committedEcPlacement(String a, String b, String c) throws Exception {
+        require(a.equals("0,3") && b.equals("1,4") && c.equals("2,5"),
+                "unexpected fixed EC placement");
+        ecReferenceEvidence = acceptanceGet("B",
+                "/__acceptance/ec/reference/" + ecGeneration);
+        require(ecReferenceEvidence.contains("storageLayout=EC_4_2")
+                        && ecReferenceEvidence.contains("shardIndex=0")
+                        && ecReferenceEvidence.contains("shardIndex=5")
+                        && ecReferenceEvidence.contains(IDS[0])
+                        && ecReferenceEvidence.contains(IDS[1])
+                        && ecReferenceEvidence.contains(IDS[2])
+                        && ecReferenceEvidence.contains("storedLength=1048576"),
+                "authoritative EC reference evidence differs");
+    }
+
+    @Given("committed shard {int} on A is unavailable before the read begins")
+    public void committedEcShardUnavailable(int shard) {
+        require(shard == 0 && !Files.exists(nodeRoot("A").resolve("objects")
+                        .resolve("ec-read-g11-s0-shard-0.artifact")),
+                "committed shard 0 remains available");
+    }
+
+    @Then("B resolves only the current consensus generation and collects exactly four distinct committed checksum-valid survivors from their named locations")
+    public void exactFourEcSurvivors() throws Exception {
+        String status = acceptanceGet("B", "/__acceptance/ec/status");
+        long survivors = numberField(status, "ecLocalSurvivors")
+                + numberField(status, "ecRemoteSurvivors");
+        require(ecGeneration == 11 && survivors == 4
+                        && numberField(status, "ecReads") == 1,
+                "clustered EC read did not use exactly four current survivors: " + status);
+    }
+
+    @Then("survivor transfer uses bounded grpc-java\\/mTLS frames while reconstruction uses the fixed bounded EC worker outside Ratis")
+    public void boundedEcTransferAndReconstruction() throws Exception {
+        String status = acceptanceGet("B", "/__acceptance/ec/status");
+        require(numberField(status, "ecRemoteSurvivors") > 0
+                        && numberField(status, "ecReconstructions") == 1
+                        && (awsMode() || (ecResponseFrames > 1
+                                && ecMaximumResponseFrame > 0
+                                && ecMaximumResponseFrame <= 65_536)),
+                "bounded remote EC reconstruction/streaming evidence differs: " + status);
+    }
+
+    @Then("the response streams exactly {int} logical bytes with SHA-{int} {string} and ETag {string}")
+    public void exactEcResponse(int length, int algorithmBits, String sha, String etag) {
+        require(getStatus == 200 && algorithmBits == 256 && downloaded != null
+                        && downloaded.length == length && sha256(downloaded).equals(sha)
+                        && unquote(getEtag).equals(etag)
+                        && Arrays.equals(downloaded, fixture),
+                "clustered EC S3 response differs from committed logical bytes");
+    }
+
+    @Then("no payload byte, inferred shard ordering, whole-object fallback, alternate internal object API, or uncommitted location enters the read")
+    public void noEcReadFallback() throws Exception {
+        require(ecReferenceEvidence != null
+                        && !ecReferenceEvidence.contains("whole-")
+                        && !ecReferenceEvidence.contains(Base64.getEncoder()
+                                .encodeToString(Arrays.copyOf(fixture, 32))),
+                "EC read evidence contains payload or whole-object fallback");
+        String protocol = Files.readString(Path.of(
+                "../cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto")
+                .normalize());
+        require(!protocol.contains("GetObject") && !protocol.contains("PutObject"),
+                "internal replica protocol became an alternate object API");
+    }
+
+    @Then("successful reconstruction does not by itself claim that the unavailable shard was repaired or replaced")
+    public void ecReadDoesNotClaimRepair() throws Exception {
+        Path unavailable = nodeRoot("A").resolve("objects")
+                .resolve("ec-read-g11-s0-shard-0.artifact");
+        String status = acceptanceGet("A", "/__acceptance/ec/status");
+        require(!Files.exists(unavailable) && numberField(status, "healingReplacements") == 0,
+                "read reconstruction repaired or replaced the unavailable shard");
+    }
+
+    @Given("current generation {int} for bucket {string} and key {string} is a fixed one-stripe EC_4_2 reference")
+    public void setupInsufficientEcReference(
+            int generation, String bucket, String key) throws Exception {
+        require(generation == 12, "unexpected insufficient-survivor generation");
+        setupEcReference(bucket, key, generation);
+    }
+
+    @Given("an EXPECT_BLOCKED deterministic plan makes exactly three committed shards unavailable before survivor collection")
+    public void exactlyThreeEcShardsUnavailable() {
+        require(!Files.exists(nodeRoot("A").resolve("objects")
+                                .resolve("ec-read-g12-s0-shard-0.artifact"))
+                        && !Files.exists(nodeRoot("B").resolve("objects")
+                                .resolve("ec-read-g12-s0-shard-1.artifact"))
+                        && !Files.exists(nodeRoot("C").resolve("objects")
+                                .resolve("ec-read-g12-s0-shard-2.artifact")),
+                "EXPECT_BLOCKED plan did not remove exactly the selected three shards");
+    }
+
+    @When("the S3 client sends GetObject through node C")
+    public void getEcObjectThroughC() throws Exception {
+        try {
+            applyGet(getObjectThroughSelectedClient("C", currentBucket, currentKey));
+        } catch (Exception expected) {
+            getStatus = 0;
+            downloaded = null;
+            semanticGetFailure = true;
+        }
+    }
+
+    @Then("fewer than four checksum-valid committed survivors prevent reconstruction")
+    public void insufficientEcSurvivorsPreventReconstruction() throws Exception {
+        String status = acceptanceGet("C", "/__acceptance/ec/status");
+        require(numberField(status, "ecInsufficientSurvivors") == 1
+                        && numberField(status, "ecReconstructions") == 0,
+                "insufficient EC survivors did not fail before reconstruction: " + status);
+    }
+
+    @Then("the request fails with an integrity or availability outcome without a successful {int} object body, padded output, mixed generation, whole-object fallback, or reference rewrite")
+    public void ecReadFailsWithoutPartialSuccess(int successStatus) throws Exception {
+        require(successStatus == 200 && !(getStatus == 200 && downloaded != null
+                        && downloaded.length == EcShardReference.STRIPE_BYTES),
+                "insufficient-survivor read returned a successful object body");
+        String current = acceptanceGet("C", "/__acceptance/ec/reference/12");
+        require(current.contains("generation=12")
+                        && current.contains("storageLayout=EC_4_2")
+                        && !current.contains("whole-"),
+                "failed EC read rewrote or mixed the authoritative reference");
+    }
+
+    @Then("fault evidence contains no payload, key, filesystem path, credential, certificate, or free-form exception")
+    public void sanitizedEcFaultEvidence() throws Exception {
+        String evidence = acceptanceGet("A", "/__acceptance/ec/status")
+                + acceptanceGet("B", "/__acceptance/ec/status")
+                + acceptanceGet("C", "/__acceptance/ec/status");
+        require(evidence.contains("faultEvidence")
+                        && !evidence.contains(currentKey)
+                        && !evidence.contains("/objects/")
+                        && !evidence.toLowerCase().contains("credential")
+                        && !evidence.toLowerCase().contains("certificate")
+                        && !evidence.contains("Exception"),
+                "fault evidence contains forbidden data");
+    }
+
+    @Then("a later read can succeed only after separately validated consensus-owned shard repair restores sufficient current survivors")
+    public void laterEcReadRequiresRepair() throws Exception {
+        String status = acceptanceGet("C", "/__acceptance/ec/status");
+        require(numberField(status, "ecInsufficientSurvivors") == 1
+                        && numberField(status, "healingReplacements") == 0,
+                "failed read reported success without sufficient repaired survivors");
+    }
+
+    private void setupEcReference(String bucket, String key, int generation) throws Exception {
+        currentBucket = bucket;
+        currentKey = key;
+        ecGeneration = generation;
+        for (String node : NAMES) {
+            acceptancePost(node, "/__acceptance/ec/setup/" + generation);
+        }
+        ecReferenceEvidence = acceptanceGet("B",
+                "/__acceptance/ec/reference/" + generation);
+        require(ecReferenceEvidence.contains("generation=" + generation)
+                        && ecReferenceEvidence.contains("bucket=" + bucket)
+                        && ecReferenceEvidence.contains("objectKey=" + key),
+                "acceptance EC reference setup did not converge");
+    }
+
     private void ensureCleanCluster(List<String> startOrder) throws Exception {
         if (!processes.isEmpty()) return;
         TestPki pki = new TestPki(PKI);
@@ -833,6 +1042,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         command.add("--magrathea.acceptance.enabled=true");
         command.add("--magrathea.acceptance.seed-order=" + seedOrder);
         command.add("--magrathea.cluster.deadlines.transfer=750ms");
+        command.add("--magrathea.cluster.anti-entropy.interval=10m");
         command.add("--server.port=" + S3_PORTS[index]);
         command.add("--server.ssl.enabled=true");
         command.add("--server.ssl.certificate=" + certificate);
@@ -977,6 +1187,34 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                     ? Files.readAllBytes(output) : new byte[0];
             Files.deleteIfExists(output);
             return new GetResult(result.exitCode() == 0 ? 200 : 404, body, extractEtag(result.output()));
+        }
+        if ("REQ-CLUSTER-030".equals(requirement)) {
+            FluxExchangeResult<DataBuffer> result = client(node).get()
+                    .uri("/" + bucket + "/" + key)
+                    .exchange()
+                    .returnResult(DataBuffer.class);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            AtomicInteger frames = new AtomicInteger();
+            AtomicInteger maximumFrame = new AtomicInteger();
+            result.getResponseBody().doOnNext(buffer -> {
+                        try (DataBuffer.ByteBufferIterator iterator =
+                                     buffer.readableByteBuffers()) {
+                            while (iterator.hasNext()) {
+                                ByteBuffer bytes = iterator.next();
+                                byte[] frame = new byte[bytes.remaining()];
+                                bytes.get(frame);
+                                output.writeBytes(frame);
+                                frames.incrementAndGet();
+                                maximumFrame.accumulateAndGet(frame.length, Math::max);
+                            }
+                        } finally {
+                            DataBufferUtils.release(buffer);
+                        }
+                    }).then().block(Duration.ofSeconds(30));
+            ecResponseFrames = frames.get();
+            ecMaximumResponseFrame = maximumFrame.get();
+            return new GetResult(result.getStatus().value(), output.toByteArray(),
+                    result.getResponseHeaders().getETag());
         }
         EntityExchangeResult<byte[]> result = client(node).get()
                 .uri("/" + bucket + "/" + key)

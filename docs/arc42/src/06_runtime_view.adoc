@@ -201,7 +201,23 @@ Status: *implementation-informed / implemented-and-validated for bounded interna
 4. Fixed 4+2 GF(256) reconstruction runs on a one-worker/four-queue scheduler outside Ratis. The regenerated 1 MiB shard must match committed SHA-256.
 5. Token-specific repair staging accepts 64 KiB frames, verifies the complete file, revalidates reference and claim fences, and atomically publishes before a fenced success command.
 6. Six deterministic interruption boundaries recover without exposing partial bytes. An already exact target completes idempotently. Fewer than four valid survivors commit `BLOCKED` without replacement or false success.
-7. Counters expose bounded activity. Payload remains outside consensus. Clustered S3 EC reads, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, scale, and production readiness remain outside this flow.
+7. Counters expose bounded activity. Payload remains outside consensus. Clustered S3 reads are a separate ADR 0036 flow; multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, scale, and production readiness remain outside this healing flow.
+
+=== Scenario 6c.5 — Authoritative Clustered S3 Fixed-EC Read (accepted ADR 0036)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated for bounded external `REQ-CLUSTER-030`*. The shared real-process gate passes 4 scenarios / 44 steps through WebTestClient and AWS CLI.
+====
+
+1. The S3 repository resolves only the current Ratis `EC_4_2` generation containing six explicit schema-3 shard identities.
+2. `ClusterEcObjectReader` compares the complete reference before and around every survivor read, before reconstruction, and before response publication.
+3. Local survivors come from immutable published artifacts; remote survivors use bounded 64 KiB grpc-java/mTLS frames and committed node locations. Missing, short, corrupt, duplicate, stale, or mismatched shards are rejected.
+4. Collection stops at exactly four distinct committed checksum-valid survivors. The dedicated one-worker/four-queue GF(256) adapter reconstructs logical bytes, trims to committed length, and verifies object SHA-256.
+5. The existing S3 boundary emits bounded 64 KiB response frames and the committed ETag. Payload remains outside Ratis; no alternate internal object API or whole-object fallback is used.
+6. Fewer than four survivors, a reference change, or reconstruction mismatch fails without a successful object body or reference rewrite. Read reconstruction never publishes a replacement or reports repair success.
+
+This flow is one fixed stripe only. Multi-stripe reads/healing, range/conditional/versioned/multipart cluster semantics, rebalance, cleanup, parameterized EC, scale, and production readiness remain outside it.
 
 === Scenario 6d — Fixed-Cluster CreateBucket (ADR 0028)
 
@@ -268,7 +284,7 @@ image::../../c4/images/ClusterCompleteRestartRuntime.png[Cluster Complete Restar
 3. Each node recovers its stable UUID; seed order does not rewrite persisted three-voter state or committed generations.
 4. A `GetObject` through B returns the original exact bytes, length, SHA-256, and ETag.
 
-The shared Java 21 real-process gate now passes `REQ-CLUSTER-001..005`, `019`, and `020` in both WebTestClient and AWS CLI modes (14 scenarios, 188 steps); its repair-only `019/020` run passes 4 scenarios / 80 steps. Focused Ratis/gRPC/cross-module scenarios pass for `REQ-CLUSTER-008..013`, and the historical repair-control `021..026` result passes 22 scenarios / 210 steps. Root Maven success is only supporting integration evidence. Those whole-object results do not cover clustered multipart, conditional/versioned writes, clustered S3 EC reads, multi-stripe healing, dynamic membership, rebalance, orphan cleanup, rolling upgrades, or the broader partition suite; bounded periodic discovery is separately evidenced by `REQ-CLUSTER-027`, fixed internal EC 4+2 placement/transfer by `REQ-CLUSTER-015`, committed-shard test tooling by `REQ-CLUSTER-028`, and bounded one-stripe healing by `REQ-CLUSTER-029`. Local output-only reconstruction under ADR 0032 remains separate evidence.
+The shared Java 21 real-process gate now passes `REQ-CLUSTER-001..005`, `019`, `020`, and `030` in both WebTestClient and AWS CLI modes (18 scenarios, 232 steps); the `030` subset accounts for 4 scenarios / 44 steps and repair-only `019/020` for 4 / 80. Focused Ratis/gRPC/cross-module scenarios pass for `REQ-CLUSTER-008..013`, and the historical repair-control `021..026` result passes 22 scenarios / 210 steps. Root Maven success is only supporting integration evidence. These bounded results do not cover clustered multipart, conditional/versioned writes, multi-stripe EC reads/healing, dynamic membership, rebalance, orphan cleanup, rolling upgrades, or the broader partition suite; bounded periodic discovery is separately evidenced by `REQ-CLUSTER-027`, fixed internal EC 4+2 placement/transfer by `REQ-CLUSTER-015`, committed-shard test tooling by `REQ-CLUSTER-028`, one-stripe healing by `REQ-CLUSTER-029`, and one-stripe S3 reads by ADR 0036. Local output-only reconstruction under ADR 0032 remains separate evidence.
 
 === Scenario 6h — Missing-local Repair Before GET Response (accepted ADR 0029)
 

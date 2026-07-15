@@ -2,6 +2,7 @@ package com.example.magrathea.bootstrap;
 
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferFaultPlan;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
+import com.example.magrathea.storageengine.cluster.application.ClusterEcObjectReader;
 import com.example.magrathea.storageengine.cluster.application.ClusterRepairCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ClusterWriteCoordinator;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
@@ -64,6 +65,11 @@ public class ClusterProfileConfiguration {
     @Bean
     ClusterRepairCoordinator clusterRepairCoordinator(ClusterNodeRuntime runtime) {
         return runtime.repairCoordinator();
+    }
+
+    @Bean
+    ClusterEcObjectReader clusterEcObjectReader(ClusterNodeRuntime runtime) {
+        return runtime.ecObjectReader();
     }
 
     @Bean

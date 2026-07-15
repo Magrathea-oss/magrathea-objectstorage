@@ -48,7 +48,7 @@ Status: *implementation-informed / implemented-and-validated for the sole intern
 
 The contract treats repository inputs as fail-closed architecture evidence. It parses the root reactor and every module's direct non-test dependencies, including profile declarations; parses every tracked production Java package, import, and referenced type with the JDK AST; parses every versioned cluster proto3 contract; executes `scripts/check-module-layering.sh` from the repository root; and checks the Object Store-to-Storage Engine ACL, S3 adapter, cluster application, protocol, Ratis, gRPC, and pure-domain boundaries. Isolated missing, unreadable, empty, and malformed probes must name the exact path and preserve hashes of protected inputs.
 
-On 2026-07-14, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 reactor modules, 89 direct non-test dependencies plus 2 profile declarations, 505 tracked production Java sources, one versioned proto3 contract, 12 missing/empty/malformed probes, and 4 supported POSIX unreadable probes. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed.
+On 2026-07-15, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 reactor modules, 90 direct non-test dependencies plus 2 profile declarations, 512 tracked production Java sources, one versioned proto3 contract, 12 missing/empty/malformed probes, and 4 supported POSIX unreadable probes. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed.
 
 The contract verifies structure, not execution. In particular, PA-6 anti-entropy findings, rebalance moves, and dry runs remain planning output; they are not copied, repaired, rebalanced, or reclaimed data. Broad `REQ-CLUSTER-017` remains partial, and no `017` sub-capability is implemented by this gate.
 
@@ -185,7 +185,7 @@ The only supported geometry is EC 4+2, and one publication is capped at exactly 
 
 All six acknowledgements are mandatory even though four shards are sufficient for reconstruction. This prevents a new generation from being published already degraded. Source copies on A that are not named by the authoritative layout remain non-authoritative and require later fenced cleanup.
 
-This publication concept does not itself provide reads or healing. Bounded one-stripe survivor collection and shard replacement are added by ADR 0035; clustered S3 EC reads, multi-stripe healing, rebalance, cleanup, dynamic membership, and parameterized EC remain absent. See link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[ADR 0033].
+This publication concept does not itself provide reads or healing. Bounded one-stripe survivor collection/replacement is added by ADR 0035 and bounded current-generation S3 reads by ADR 0036; multi-stripe behavior, rebalance, cleanup, dynamic membership, and parameterized EC remain absent. See link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[ADR 0033].
 
 === Consensus-owned Fixed EC Shard Healing (accepted ADR 0035)
 
@@ -200,7 +200,18 @@ Ratis owns ensure/deduplication, attempts, monotonic claims, node/session leases
 
 A claimed worker selects exactly four distinct checksum-valid 1 MiB survivors from that reference, using local filesystem sources or bounded grpc-java/mTLS reads. Fixed GF(256) work runs on a one-worker/four-queue scheduler. Token-fenced repair staging writes 64 KiB frames, verifies complete length/SHA-256, revalidates the reference and claim, and atomically publishes. Six deterministic interruption boundaries converge without partial visibility; an already exact target is idempotent. Fewer than four valid survivors produce finite visible `BLOCKED` without replacement or false success.
 
-The production scheduler pages current references and dispatches local shard obligations serially with overlap suppression. Counters are payload-free. This concept does not include clustered S3 EC reads, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production readiness. See link:../../adr/0035-consensus-owned-fixed-ec-shard-monitoring-and-healing.md[ADR 0035].
+The production scheduler pages current references and dispatches local shard obligations serially with overlap suppression. Counters are payload-free. S3 EC reads are a separate ADR 0036 concept; multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized EC, generalized chaos, scale, or production readiness remain absent. See link:../../adr/0035-consensus-owned-fixed-ec-shard-monitoring-and-healing.md[ADR 0035].
+
+=== Authoritative Current-generation Clustered S3 EC Reads (accepted ADR 0036)
+
+[NOTE]
+====
+Status: *implementation-informed / bounded*. `REQ-CLUSTER-030` passes 4 scenarios / 44 steps through WebTestClient and AWS CLI against three independent JVMs.
+====
+
+One fixed schema-3 `EC_4_2` reference is the only authority. The reader compares the complete current Ratis record before and around survivor collection, before reconstruction, and before returning bytes. It accepts exactly four distinct committed checksum-valid shards from their named local or grpc-java/mTLS locations; invalid candidates are skipped, but a current-reference change aborts the request.
+
+GF(256) reconstruction runs on the dedicated one-worker/four-queue scheduler. Output is trimmed to committed logical length and verified against the object SHA-256 before the S3 adapter emits 64 KiB frames with the committed ETag. Fewer than four survivors fails without a successful body. This path does not infer shard order, enter payload into Ratis, use a whole-object fallback, rewrite the reference, or publish repair data. Multi-stripe reads, rebalance, cleanup, parameterized EC, generalized chaos, scale, and production readiness remain absent. See link:../../adr/0036-authoritative-current-generation-clustered-s3-ec-reads.md[ADR 0036].
 
 [[concept-reactive-payload-pipeline]]
 === Repository-wide Reactive Payload Pipeline
@@ -251,7 +262,7 @@ Integrity claims name the exact representation and boundary:
 
 `FileSystemStorePort` is a positive control: it streams with `DataBufferUtils.write`, calculates an incremental source digest, fsyncs the temporary artifact, and performs distinct persisted-byte verification before publication. Single-node GET deliberately remains one-open/single-pass and performs no complete payload preflight or second read. `FileSystemStorageNode.streamFrom` currently does not calculate/compare the payload checksum online; this is an explicit limitation, not a claim that EP-3 promised preflight. Any future incremental GET verification must preserve one pass and document the late-failure client contract.
 
-Dedup and future parameterized EC still need operational budgets. A permitted 1 GiB dedup window plus copy is not an acceptable default production byte discipline even though it is finite. ADRs 0032/0033/0035 validate only fixed EC 4+2 local decoding, bounded A/B/C transfer, and one-worker/four-queue one-stripe repair; arbitrary `k/m`, encoding/downstream concurrency, queued request bytes, clustered reads, multi-stripe repair, and production envelopes still require coupled byte/CPU/network budgets.
+Dedup and future parameterized EC still need operational budgets. A permitted 1 GiB dedup window plus copy is not an acceptable default production byte discipline even though it is finite. ADRs 0032/0033/0035/0036 validate only fixed EC 4+2 local decoding, bounded A/B/C transfer, one-worker/four-queue one-stripe repair, and one bounded 4 MiB clustered read result emitted as 64 KiB frames; arbitrary `k/m`, encoding/downstream concurrency, queued request bytes, multi-stripe reads/repair, and production envelopes still require coupled byte/CPU/network budgets.
 
 [[concept-deterministic-storage-fault-injection]]
 === Deterministic Storage-pipeline Fault Injection (ADR 0030)
@@ -283,7 +294,7 @@ Activation requires both an explicitly non-production fault-injection profile an
 
 Faults never weaken the normal safety protocol: no degraded writes; fixed `N=3/W=2`; payload bytes outside Ratis; no durable acknowledgement for corrupt/unverified bytes; and no reference proposal before checksum-valid durable acknowledgements and current fencing/epoch checks. An injected terminal condition may leave only unreachable temporary or complete orphaned bytes allowed by the existing publication model; it must never expose a reachable partial artifact or manufacture a durable acknowledgement.
 
-The owner-selected sequence has completed fixed distributed EC 4+2 placement/transfer, bounded committed-shard fault tooling, and bounded consensus-owned one-stripe healing. Next are clustered S3 EC read integration, shard rebalance, and fenced cleanup. Generalized ADR 0030 actions and realistic chaos remain final after normal-path semantic/resource closure. Test-tooling evidence remains distinct from product-healing evidence and cannot substitute for broader P3/P4 evidence.
+The owner-selected sequence has completed fixed distributed EC 4+2 placement/transfer, bounded committed-shard fault tooling, bounded consensus-owned one-stripe healing, and bounded clustered S3 fixed-EC reads. Next are shard rebalance and fenced cleanup. Generalized ADR 0030 actions and realistic chaos remain final after normal-path semantic/resource closure. Test-tooling evidence remains distinct from product evidence and cannot substitute for broader P3/P4 evidence.
 
 === Domain Purity
 
@@ -627,7 +638,7 @@ Status: *planned / not implemented beyond bounded ADR 0028/0029/0031 cluster sli
 
 **Membership and authority.** Consensus-controlled admission, catch-up, promotion, demotion, replacement, removal, topology/policy epochs, fencing, tombstones, wider namespace/configuration generations, and durable jobs beyond bounded repair remain future work. Health suspicion must not become membership mutation.
 
-**Transfer and reads.** Local output-only EC reconstruction is implemented under ADR 0032, fixed A/B/C EC 4+2 placement/transfer/publication under ADR 0033, and bounded consensus-owned one-stripe shard healing under ADR 0035. Clustered S3 EC reads, multi-stripe healing, parameterized EC, and chunked/multipart/conditional/versioned cluster writes remain absent. The next order is clustered S3 EC read integration, shard rebalance, and fenced cleanup; generalized chaos remains final. Bounded whole-object repair/discovery remain under ADR 0029/0031, and whole-object replication stays valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
+**Transfer and reads.** Local output-only EC reconstruction is implemented under ADR 0032, fixed A/B/C EC 4+2 placement/transfer/publication under ADR 0033, bounded one-stripe shard healing under ADR 0035, and bounded current-generation one-stripe S3 reads under ADR 0036. Multi-stripe reads/healing, parameterized EC, and chunked/multipart/conditional/versioned cluster writes remain absent. The next order is shard rebalance and fenced cleanup; generalized chaos remains final. Bounded whole-object repair/discovery remain under ADR 0029/0031, and whole-object replication stays valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 **Operations and security.** Production certificate enrollment/rotation/revocation/recovery, rolling and mixed-version upgrades, broader partition handling, online multi-node backup/DR, and deployment hardening require separate evidence. Test-local mTLS and one-coordinator-stop validation do not satisfy these obligations.
 

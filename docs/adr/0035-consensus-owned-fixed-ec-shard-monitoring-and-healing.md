@@ -78,7 +78,7 @@ The fixed one-stripe EC path now has bounded automated monitoring and self-heali
 
 The following remain outside this decision and are not implied:
 
-- clustered S3 EC reads (`REQ-CLUSTER-030`);
+- clustered S3 EC reads beyond the subsequent bounded one-stripe ADR 0036 scope;
 - multi-stripe objects or healing;
 - rebalance or orphan cleanup;
 - dynamic membership or broad partition behavior;
@@ -88,4 +88,4 @@ The following remain outside this decision and are not implied:
 
 ## Follow-up
 
-Implement `REQ-CLUSTER-030` through the shared WebTestClient/AWS CLI scenarios using authoritative current-generation shards and fail closed below four valid survivors. Rebalance and fenced cleanup remain later slices.
+ADR 0036 subsequently implements `REQ-CLUSTER-030` through shared WebTestClient/AWS CLI scenarios using authoritative current-generation shards and fail-closed behavior below four valid survivors. Rebalance and fenced cleanup remain later slices.

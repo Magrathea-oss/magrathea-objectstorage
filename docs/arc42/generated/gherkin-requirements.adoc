@@ -29,9 +29,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |254
+|`@implemented-and-validated` |256
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |12
+|`@not-implemented` |10
 |`@partial` |5
 |`@placeholder` |9
 |`unknown/not-tagged` |178
@@ -2229,9 +2229,9 @@ and degraded writes are disabled.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@erasure-coding`, `@read-availability`, `@integrity`, `@streaming`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-030`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@read-availability`, `@integrity`, `@streaming`, `@webclient-required`, `@awscli-required`, `@not-implemented`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-030`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@read-availability`, `@integrity`, `@streaming`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -2276,15 +2276,17 @@ and degraded writes are disabled.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@erasure-coding`, `@integrity`, `@failure-handling`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-030`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@integrity`, `@failure-handling`, `@webclient-required`, `@awscli-required`, `@not-implemented`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-030`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@integrity`, `@failure-handling`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
 [source,gherkin]
 ----
   Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-030"
+  And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
+  And generated fixture "target/test-fixtures/ep10/ec-read-one-stripe-4m.bin" contains 4194304 bytes defined by byte formula "(absoluteOffset * 31 + 17) & 0xff", SHA-256 "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45", and MD5/ETag "6571ec0aad63dcd09f50e76da3cb20cd"
   And current generation 12 for bucket "ep10-ec-read-archive" and key "evidence/2026/ec/insufficient-survivors.bin" is a fixed one-stripe EC_4_2 reference
   And an EXPECT_BLOCKED deterministic plan makes exactly three committed shards unavailable before survivor collection
   When the S3 client sends GetObject through node C
@@ -2315,7 +2317,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:281`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:283`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-006`
 |Classification |`@functional-requirement`
@@ -2342,7 +2344,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:288`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:290`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-007`
 |Classification |`@functional-requirement`

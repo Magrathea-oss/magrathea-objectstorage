@@ -17,6 +17,8 @@ import com.example.magrathea.objectstore.reactive.repository.application.S3Objec
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
+import com.example.magrathea.storageengine.cluster.application.ClusterEcObjectReader;
+import com.example.magrathea.storageengine.cluster.application.ClusterEcReadException;
 import com.example.magrathea.storageengine.cluster.application.ClusterRepairCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ClusterObjectMetadata;
 import com.example.magrathea.storageengine.cluster.application.ClusterWriteCoordinator;
@@ -47,7 +49,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Cluster-profile repository limited to unconditional whole-object PUT and GET. */
+/** Cluster-profile repository for bounded whole-object writes and current-generation reads. */
 @Repository
 @Profile("storage-engine & cluster")
 public final class ClusterReactiveS3ObjectRepository
@@ -59,17 +61,20 @@ public final class ClusterReactiveS3ObjectRepository
     private final LocalArtifactPort localArtifacts;
     private final ClusterWriteCoordinator writeCoordinator;
     private final ClusterRepairCoordinator repairCoordinator;
+    private final ClusterEcObjectReader ecObjectReader;
     private final AtomicLong versions = new AtomicLong(1);
 
     public ClusterReactiveS3ObjectRepository(
             ClusterControlPlanePort controlPlane,
             LocalArtifactPort localArtifacts,
             ClusterWriteCoordinator writeCoordinator,
-            ClusterRepairCoordinator repairCoordinator) {
+            ClusterRepairCoordinator repairCoordinator,
+            ClusterEcObjectReader ecObjectReader) {
         this.controlPlane = controlPlane;
         this.localArtifacts = localArtifacts;
         this.writeCoordinator = writeCoordinator;
         this.repairCoordinator = repairCoordinator;
+        this.ecObjectReader = ecObjectReader;
     }
 
     @Override
@@ -145,14 +150,17 @@ public final class ClusterReactiveS3ObjectRepository
     @Override
     public Flux<DataBuffer> getContent(ObjectKey key) {
         return controlPlane.objectReference(key.bucket(), key.key())
-                .flatMap(reference -> repairCoordinator.localArtifactExists(reference)
-                        .flatMap(exists -> exists ? Mono.just(reference)
-                                : repairCoordinator.repairMissingBeforeResponse(reference)
-                                        .thenReturn(reference)))
-                .flatMapMany(reference -> verifiedLocalStream(reference)
-                        .onErrorResume(StorageObjectIntegrityException.class, failure ->
-                                repairCoordinator.scheduleAfterIntegrityFailure(reference)
-                                        .thenMany(Flux.error(failure))));
+                .flatMapMany(reference -> reference.erasureCoded()
+                        ? reconstructedEcStream(reference)
+                        : repairCoordinator.localArtifactExists(reference)
+                                .flatMap(exists -> exists ? Mono.just(reference)
+                                        : repairCoordinator.repairMissingBeforeResponse(reference)
+                                                .thenReturn(reference))
+                                .flatMapMany(current -> verifiedLocalStream(current)
+                                        .onErrorResume(StorageObjectIntegrityException.class,
+                                                failure -> repairCoordinator
+                                                        .scheduleAfterIntegrityFailure(current)
+                                                        .thenMany(Flux.error(failure)))));
     }
 
     @Override
@@ -284,6 +292,26 @@ public final class ClusterReactiveS3ObjectRepository
                 })
                 .subscribeOn(Schedulers.boundedElastic())
                 .then();
+    }
+
+    private Flux<DataBuffer> reconstructedEcStream(ObjectReferenceGeneration reference) {
+        return ecObjectReader.read(reference)
+                .flatMapMany(result -> Flux.<DataBuffer, Integer>generate(
+                        () -> 0,
+                        (offset, sink) -> {
+                            if (offset >= result.logicalLength()) {
+                                sink.complete();
+                                return offset;
+                            }
+                            int count = Math.min(FRAME_BYTES,
+                                    result.logicalLength() - offset);
+                            sink.next(BUFFERS.wrap(result.frame(offset, count)));
+                            return offset + count;
+                        }))
+                .onErrorMap(ClusterEcReadException.class, failure ->
+                        new StorageObjectIntegrityException(
+                                "current fixed EC object has fewer than four valid survivors",
+                                failure));
     }
 
     private Flux<DataBuffer> verifiedLocalStream(ObjectReferenceGeneration reference) {

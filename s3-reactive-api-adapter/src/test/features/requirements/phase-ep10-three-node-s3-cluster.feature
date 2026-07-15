@@ -229,7 +229,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
 
   Rule: Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 
-    @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @read-availability @integrity @streaming @webclient-required @awscli-required @not-implemented
+    @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @read-availability @integrity @streaming @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: GET through another node returns the exact current one-stripe EC object after one shard becomes unavailable
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-030"
       And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
@@ -254,9 +254,11 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
         | validation_mode     |
         | multi-node-aws-cli  |
 
-    @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @integrity @failure-handling @webclient-required @awscli-required @not-implemented
+    @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @integrity @failure-handling @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: GET fails without a partial success when fewer than four committed survivors are valid
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-030"
+      And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
+      And generated fixture "target/test-fixtures/ep10/ec-read-one-stripe-4m.bin" contains 4194304 bytes defined by byte formula "(absoluteOffset * 31 + 17) & 0xff", SHA-256 "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45", and MD5/ETag "6571ec0aad63dcd09f50e76da3cb20cd"
       And current generation 12 for bucket "ep10-ec-read-archive" and key "evidence/2026/ec/insufficient-survivors.bin" is a fixed one-stripe EC_4_2 reference
       And an EXPECT_BLOCKED deterministic plan makes exactly three committed shards unavailable before survivor collection
       When the S3 client sends GetObject through node C

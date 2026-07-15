@@ -762,13 +762,16 @@ public class Phase3ReactivePipelineSteps {
         String clusterRead = clusterRepository.substring(
                 clusterRepository.indexOf("public Flux<DataBuffer> getContent(ObjectKey key)"),
                 clusterRepository.indexOf("public Mono<Void> validateContentIntegrity(ObjectKey key)"));
+        int ecRead = clusterRead.indexOf("reconstructedEcStream(reference)");
         int missingRepair = clusterRead.indexOf("repairMissingBeforeResponse(reference)");
-        int responseStream = clusterRead.indexOf("verifiedLocalStream(reference)");
-        int corruptRepair = clusterRead.indexOf("scheduleAfterIntegrityFailure(reference)");
-        assertTrue(missingRepair >= 0 && missingRepair < responseStream);
+        int responseStream = clusterRead.indexOf("verifiedLocalStream(current)");
+        int corruptRepair = clusterRead.indexOf("scheduleAfterIntegrityFailure(current)");
+        assertTrue(ecRead >= 0 && ecRead < missingRepair,
+                "an authoritative EC reference must select its bounded reconstruction path");
+        assertTrue(missingRepair < responseStream);
         assertTrue(responseStream < corruptRepair);
-        assertEquals(responseStream, clusterRead.lastIndexOf("verifiedLocalStream(reference)"),
-                "the cluster response path must open one integrity-verifying stream");
+        assertEquals(responseStream, clusterRead.lastIndexOf("verifiedLocalStream(current)"),
+                "the whole-object cluster response path must open one integrity-verifying stream");
         assertTrue(clusterRead.contains(".thenMany(Flux.error(failure))"),
                 "a corrupt response pass must fail while scheduling durable repair for a later read");
         assertFalse(clusterRead.contains("validateContentIntegrity("));
