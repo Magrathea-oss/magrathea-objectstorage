@@ -286,10 +286,36 @@ public final class ReqCluster035ParameterizedEcHealingSteps {
                 "legacy fixed repair identity compatibility changed");
     }
 
-    @Then("representative parameterized clustered S3 reads are separately governed by REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled")
-    public void parameterizedReadAndLifecycleBoundary() {
+    @Then("representative parameterized clustered S3 reads are separately governed by REQ-CLUSTER-036")
+    public void parameterizedReadBoundary() {
         require(context.reference.storageLayout() == ClusterStorageLayout.EC_PARAMETERIZED,
                 "healing reference lost its parameterized identity");
+    }
+
+    @Then("bounded parameterized EC {int}+{int} rebalance is planned by not-implemented REQ-CLUSTER-{word} while every parameterized rebalance implementation, retirement, and cleanup remains disabled")
+    public void healingDoesNotEnableLifecycle(
+            int dataShards, int parityShards, String requirement) {
+        require(dataShards == 3 && parityShards == 4 && requirement.equals("037"),
+                "unexpected bounded rebalance cross-reference");
+        String operation = "forbidden-healing-lifecycle-rebalance";
+        List<ReplicaAcknowledgement> acknowledgements = context.reference.ecShards().stream()
+                .map(shard -> new ReplicaAcknowledgement(operation, shard.artifactId(),
+                        shard.location(), shard.storedLength(), shard.sha256(),
+                        context.reference.topologyEpoch(), context.reference.policyEpoch(), true))
+                .toList();
+        try {
+            new EcRebalancePublicationService(harness.control).publish(
+                    new EcRebalanceProposal(context.reference.bucket(),
+                            context.reference.objectKey(), context.reference.generation(),
+                            operation, context.reference.length(), context.reference.sha256(),
+                            context.reference.topologyEpoch(), context.reference.policyEpoch(),
+                            context.reference, context.reference.ecShards(), acknowledgements,
+                            context.reference.metadata())).block(Duration.ofSeconds(10));
+            throw new AssertionError("non-swap parameterized rebalance became enabled");
+        } catch (ControlPlaneException expected) {
+            require(expected.code() == ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                    "non-swap rebalance rejected with an unexpected boundary");
+        }
         EcShardReference target = context.reference.ecShards().getFirst();
         try {
             new EcArtifactRetirement(context.reference.bucket(),

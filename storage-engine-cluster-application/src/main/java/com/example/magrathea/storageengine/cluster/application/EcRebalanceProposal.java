@@ -2,7 +2,7 @@ package com.example.magrathea.storageengine.cluster.application;
 
 import java.util.List;
 
-/** Compare-and-publish input for one verified fixed-EC placement transition. */
+/** Compare-and-publish input for one verified bounded EC placement transition. */
 public record EcRebalanceProposal(
         String bucket,
         String objectKey,
@@ -12,6 +12,7 @@ public record EcRebalanceProposal(
         String objectSha256,
         String topologyEpoch,
         String policyEpoch,
+        ObjectReferenceGeneration observedReference,
         List<EcShardReference> targetShards,
         List<ReplicaAcknowledgement> acknowledgements,
         ClusterObjectMetadata metadata) {
@@ -32,5 +33,27 @@ public record EcRebalanceProposal(
         targetShards = targetShards.stream().sorted().toList();
         acknowledgements = List.copyOf(acknowledgements);
         if (metadata == null) metadata = ClusterObjectMetadata.EMPTY;
+    }
+
+    /** Compatibility constructor retaining the historical fixed EC type-4 proposal shape. */
+    public EcRebalanceProposal(
+            String bucket,
+            String objectKey,
+            long priorGeneration,
+            String operationId,
+            long objectLength,
+            String objectSha256,
+            String topologyEpoch,
+            String policyEpoch,
+            List<EcShardReference> targetShards,
+            List<ReplicaAcknowledgement> acknowledgements,
+            ClusterObjectMetadata metadata) {
+        this(bucket, objectKey, priorGeneration, operationId, objectLength, objectSha256,
+                topologyEpoch, policyEpoch, null, targetShards, acknowledgements, metadata);
+    }
+
+    /** Complete observed shard facts carried by versioned parameterized rebalance. */
+    public List<EcShardReference> observedShards() {
+        return observedReference == null ? List.of() : observedReference.ecShards();
     }
 }

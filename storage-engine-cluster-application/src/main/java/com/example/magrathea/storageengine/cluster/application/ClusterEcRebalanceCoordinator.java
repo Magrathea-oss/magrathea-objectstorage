@@ -22,7 +22,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
 
-/** Executes one request-scoped, two-shard fixed-EC placement transition. */
+/**
+ * Executes verified-copy placement transitions for fixed REQ-CLUSTER-031 and the
+ * representative parameterized EC 3+4 slice in REQ-CLUSTER-037.
+ */
 public final class ClusterEcRebalanceCoordinator {
     private static final int FRAME_BYTES = 65_536;
 
@@ -143,7 +146,7 @@ public final class ClusterEcRebalanceCoordinator {
                     .map(acknowledgements -> new EcRebalanceProposal(
                             current.bucket(), current.objectKey(), current.generation(),
                             request.operationId(), current.length(), current.sha256(),
-                            current.topologyEpoch(), current.policyEpoch(),
+                            current.topologyEpoch(), current.policyEpoch(), current,
                             request.targetShards(), acknowledgements, current.metadata()))
                     .map(EcRebalancePublicationService::validate)
                     .flatMap(proposal -> executionGate.await(
@@ -260,21 +263,49 @@ public final class ClusterEcRebalanceCoordinator {
             EcRebalanceRequest request,
             ObjectReferenceGeneration current,
             MembershipSnapshot membership) {
-        if (!current.fixedEc42()
-                || current.ecShards().size() != EcShardReference.TOTAL_SHARDS
-                || request.targetShards().size() != EcShardReference.TOTAL_SHARDS
-                || request.operationId().equals(current.operationId())
-                || !current.topologyEpoch().equals(membership.topologyEpoch())
-                || !current.policyEpoch().equals(membership.policyEpoch())) {
+        if (request.operationId().equals(current.operationId())) {
             throw new ControlPlaneException(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
-                    "rebalance requires one exact current fixed EC 4+2 generation");
+                    "rebalance operation must differ from current publication");
+        }
+        if (!current.topologyEpoch().equals(membership.topologyEpoch())) {
+            throw new ControlPlaneException(ControlPlaneException.Code.STALE_TOPOLOGY_EPOCH,
+                    "topology epoch changed before rebalance");
+        }
+        if (!current.policyEpoch().equals(membership.policyEpoch())) {
+            throw new ControlPlaneException(ControlPlaneException.Code.STALE_POLICY_EPOCH,
+                    "policy epoch changed before rebalance");
+        }
+        if (current.fixedEc42()) {
+            validateFixedEc42(current, request.targetShards(), membership);
+            return;
+        }
+        if (current.storageLayout() != ClusterStorageLayout.EC_PARAMETERIZED
+                || !current.ecGeometry().equals(ClusterEcGeometry.of(3, 4))) {
+            throw new ControlPlaneException(ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                    "bounded parameterized rebalance accepts only EC 3+4");
+        }
+        if (!membership.voterIdentities().equals(Set.copyOf(current.replicas()))
+                || !exactParameterizedEc34Transition(current, request.targetShards())) {
+            throw new ControlPlaneException(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
+                    "parameterized rebalance requires the exact A/B shard-0/shard-1 swap");
+        }
+    }
+
+    private static void validateFixedEc42(
+            ObjectReferenceGeneration current,
+            List<EcShardReference> targets,
+            MembershipSnapshot membership) {
+        if (current.ecShards().size() != EcShardReference.TOTAL_SHARDS
+                || targets.size() != EcShardReference.TOTAL_SHARDS) {
+            throw new ControlPlaneException(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
+                    "fixed rebalance requires one complete EC 4+2 stripe");
         }
         Map<Integer, EcShardReference> sources = new HashMap<>();
         current.ecShards().forEach(source -> sources.put(source.shardIndex(), source));
         Set<String> artifacts = new HashSet<>();
         Map<NodeIdentity, Integer> perNode = new HashMap<>();
         int moved = 0;
-        for (EcShardReference target : request.targetShards()) {
+        for (EcShardReference target : targets) {
             EcShardReference source = sources.get(target.shardIndex());
             if (source == null || !sameIdentityExceptLocation(source, target)
                     || !artifacts.add(target.artifactId())
@@ -288,8 +319,44 @@ public final class ClusterEcRebalanceCoordinator {
         if (moved != 2 || perNode.size() != 3
                 || perNode.values().stream().anyMatch(count -> count != 2)) {
             throw new ControlPlaneException(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
-                    "bounded rebalance requires one two-shard swap and two shards per domain");
+                    "bounded fixed rebalance requires two moved shards and two per domain");
         }
+    }
+
+    /** Exact representative EC 3+4 source and shard-0/shard-1 A/B target boundary. */
+    public static boolean exactParameterizedEc34Transition(
+            ObjectReferenceGeneration observed,
+            List<EcShardReference> targets) {
+        if (observed == null
+                || observed.storageLayout() != ClusterStorageLayout.EC_PARAMETERIZED
+                || !observed.ecGeometry().equals(ClusterEcGeometry.of(3, 4))
+                || observed.ecShards().size() != 7 || targets.size() != 7
+                || observed.replicas().size() != 3) {
+            return false;
+        }
+        List<NodeIdentity> voters = observed.replicas().stream().sorted().toList();
+        Map<Integer, EcShardReference> sources = new HashMap<>();
+        observed.ecShards().forEach(source -> sources.put(source.shardIndex(), source));
+        Set<String> artifacts = new HashSet<>();
+        for (int index = 0; index < 7; index++) {
+            EcShardReference source = sources.get(index);
+            EcShardReference target = targets.get(index);
+            NodeIdentity expectedSource = voters.get(index % 3);
+            NodeIdentity expectedTarget = switch (index) {
+                case 0 -> voters.get(1);
+                case 1 -> voters.get(0);
+                default -> expectedSource;
+            };
+            if (source == null || source.shardIndex() != index
+                    || !source.location().equals(expectedSource)
+                    || target.shardIndex() != index
+                    || !target.location().equals(expectedTarget)
+                    || !sameIdentityExceptLocation(source, target)
+                    || !artifacts.add(target.artifactId())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static boolean sameIdentityExceptLocation(
@@ -310,7 +377,11 @@ public final class ClusterEcRebalanceCoordinator {
     private static boolean isCommittedReplay(
             ObjectReferenceGeneration current,
             EcRebalanceRequest request) {
-        return current.generation() == request.observed().generation() + 1
+        boolean exactTransition = request.observed().fixedEc42()
+                || exactParameterizedEc34Transition(
+                        request.observed(), request.targetShards());
+        return exactTransition
+                && current.generation() == request.observed().generation() + 1
                 && current.operationId().equals(request.operationId())
                 && current.length() == request.observed().length()
                 && current.sha256().equals(request.observed().sha256())

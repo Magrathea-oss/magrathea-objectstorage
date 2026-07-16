@@ -139,7 +139,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[0033]
 |Fixed distributed EC 4+2 placement and transfer
-|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded fixed healing/reads/swap/cleanup are separate ADR 0035–0038 evidence, while ADRs 0041/0042/0043 separately add parameterized publication, representative healing, and representative reads; parameterized rebalance/retirement/cleanup, wider-geometry reads/healing, and broad rebalance/garbage collection remain absent
+|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded fixed healing/reads/swap/cleanup are separate ADR 0035–0038 evidence, while ADRs 0041–0044 separately add parameterized publication, representative healing/reads, and one exact rebalance; parameterized retirement/cleanup, wider-geometry reads/healing, and broad rebalance/garbage collection remain absent
 
 |link:../../adr/0034-bounded-committed-ec-shard-fault-test-tooling.md[0034]
 |Bounded committed EC shard fault test tooling
@@ -171,13 +171,17 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0041-versioned-parameterized-ratis-ec-publication.md[0041]
 |Versioned parameterized Ratis EC publication
-|✅ Accepted — implementation-informed for `REQ-CLUSTER-034` (5 scenarios / 24 steps); all 34 safe geometries require exact `k+m` acknowledgements, EC 3+4 replay and snapshot/restart retain exact authority, legacy EC 4+2 bytes coexist unchanged, and later lifecycle operations remain separately gated; ADR 0042 adds representative healing
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-034` (latest regression: 5 scenarios / 25 steps); all 34 safe geometries require exact `k+m` acknowledgements, EC 3+4 replay and snapshot/restart retain exact authority, legacy EC 4+2 bytes coexist unchanged, and later lifecycle operations remain separately gated; ADR 0042 adds representative healing
 
 |link:../../adr/0042-consensus-owned-parameterized-ec-shard-healing.md[0042]
 |Consensus-owned parameterized EC shard healing
-|✅ Accepted — implementation-informed for `REQ-CLUSTER-035` (5 scenarios / 27 steps); representative EC 3+4 data/parity repair uses exactly three survivors, geometry-bound V2 identity, blocked/restart fencing, and legacy V1 compatibility; representative reads are separate ADR 0043 evidence and destructive lifecycle remains later
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-035` (latest regression: 5 scenarios / 28 steps); representative EC 3+4 data/parity repair uses exactly three survivors, geometry-bound V2 identity, blocked/restart fencing, and legacy V1 compatibility; representative reads are separate ADR 0043 evidence and destructive lifecycle remains later
 
 |link:../../adr/0043-authoritative-current-generation-parameterized-clustered-s3-ec-reads.md[0043]
 |Authoritative current-generation parameterized clustered S3 EC reads
-|✅ Accepted — implementation-informed for bounded `REQ-CLUSTER-036` (8 scenarios / 118 steps through real three-JVM WebTestClient and actual AWS CLI); representative one-stripe EC 3+4 only, exactly `k=3` canonical survivors, complete-reference fencing, 48 × 64 KiB frames, unchanged fixed EC 4+2 snapshot/restart coexistence, and no repair or authority mutation; parameterized rebalance/retirement/cleanup remain disabled
+|✅ Accepted — implementation-informed for bounded `REQ-CLUSTER-036` (prior 8 scenarios / 118 steps through real three-JVM WebTestClient and actual AWS CLI; not rerun for ADR 0044 because read code was unchanged); representative one-stripe EC 3+4 only, exactly `k=3` canonical survivors, complete-reference fencing, 48 × 64 KiB frames, unchanged fixed EC 4+2 snapshot/restart coexistence, and no repair or authority mutation; parameterized retirement/cleanup remain disabled
+
+|link:../../adr/0044-bounded-request-scoped-parameterized-ec-rebalance.md[0044]
+|Bounded request-scoped parameterized EC 3+4 rebalance
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-037` (5 source scenarios expanding to 10 scenarios / 88 steps); exact generation-21→22 A/B shard-0/shard-1 swap, seven durable acknowledgements, complete geometry/generation/epoch fencing, type 6/version 1 with unknown-v2 rejection, zero-I/O exact replay, unchanged fixed type-4 command/reference bytes, all-voter schema-4 restart, retained old sources, payload outside Ratis, and no retirement/tombstone/deletion/cleanup authority
 |===

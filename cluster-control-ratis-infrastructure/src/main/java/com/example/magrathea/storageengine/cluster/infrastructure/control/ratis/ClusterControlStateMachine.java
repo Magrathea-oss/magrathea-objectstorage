@@ -229,6 +229,69 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     rebalance.metadata().createdAt());
             return "OK\tR\t" + ControlPlaneCodec.encode(next);
         }
+        if (command instanceof ControlPlaneCodec.RebalanceEcParameterized rebalance) {
+            ObjectReferenceGeneration observed = rebalance.observedReference();
+            String key = observed.namespaceKey();
+            ObjectReferenceGeneration current = references.get(key);
+            boolean exactTransition = ClusterEcRebalanceCoordinator
+                    .exactParameterizedEc34Transition(observed, rebalance.targetShards());
+            if (current != null && exactTransition
+                    && current.generation() == observed.generation() + 1
+                    && current.operationId().equals(rebalance.operationId())
+                    && current.length() == observed.length()
+                    && current.sha256().equals(observed.sha256())
+                    && current.topologyEpoch().equals(observed.topologyEpoch())
+                    && current.policyEpoch().equals(observed.policyEpoch())
+                    && current.metadata().equals(observed.metadata())
+                    && current.ecShards().equals(rebalance.targetShards())) {
+                return "OK\tR\t" + ControlPlaneCodec.encode(current);
+            }
+            long actual = current == null ? 0 : current.generation();
+            if (observed.generation() != actual) {
+                return error(ControlPlaneException.Code.STALE_GENERATION,
+                        "expected " + actual);
+            }
+            if (!membership.topologyEpoch().equals(observed.topologyEpoch())) {
+                return error(ControlPlaneException.Code.STALE_TOPOLOGY_EPOCH,
+                        "topology epoch changed");
+            }
+            if (!membership.policyEpoch().equals(observed.policyEpoch())) {
+                return error(ControlPlaneException.Code.STALE_POLICY_EPOCH,
+                        "policy epoch changed");
+            }
+            if (current == null || !current.equals(observed)
+                    || !membership.voterIdentities().equals(Set.copyOf(observed.replicas()))) {
+                return error(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
+                        "complete observed parameterized reference differs from authority");
+            }
+            if (!exactTransition) {
+                return error(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
+                        "parameterized rebalance requires the exact EC 3+4 A/B swap");
+            }
+            if (rebalance.targetShards().stream().anyMatch(this::isRetiredPair)) {
+                return error(ControlPlaneException.Code.REACHABLE_ARTIFACT,
+                        "parameterized rebalance targets a retired artifact location");
+            }
+            try {
+                EcReferencePublicationService.validateLayout(new EcPublicationProposal(
+                        observed.bucket(), observed.objectKey(), observed.generation(),
+                        rebalance.operationId(), observed.length(), observed.sha256(),
+                        observed.topologyEpoch(), observed.policyEpoch(),
+                        rebalance.targetShards(), List.of(), observed.metadata()));
+            } catch (ControlPlaneException invalid) {
+                return error(invalid.code(), invalid.getMessage());
+            }
+            ObjectReferenceGeneration next = ObjectReferenceGeneration.ec(
+                    observed.bucket(), observed.objectKey(), observed.generation() + 1,
+                    rebalance.operationId(), observed.length(), observed.sha256(),
+                    observed.topologyEpoch(), observed.policyEpoch(),
+                    rebalance.targetShards(), observed.metadata());
+            references.put(key, next);
+            obsoleteSupersededJobs(next,
+                    "rebalance-ec-parameterized:" + rebalance.operationId(),
+                    observed.metadata().createdAt());
+            return "OK\tR\t" + ControlPlaneCodec.encode(next);
+        }
         if (command instanceof ControlPlaneCodec.CleanupWrite cleanup) {
             try {
                 return "OK\tC\t" + ControlPlaneCodec.encode(applyCleanup(cleanup.command()));

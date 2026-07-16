@@ -2,7 +2,7 @@ package com.example.magrathea.storageengine.cluster.application;
 
 import reactor.core.publisher.Mono;
 
-/** Validates six exact target obligations before one consensus placement transition. */
+/** Validates every exact target obligation before one bounded consensus transition. */
 public final class EcRebalancePublicationService {
     private final ClusterControlPlanePort controlPlane;
 
@@ -16,10 +16,27 @@ public final class EcRebalancePublicationService {
 
     public static EcRebalanceProposal validate(EcRebalanceProposal proposal) {
         java.util.Objects.requireNonNull(proposal, "proposal");
-        if (proposal.targetShards().stream().anyMatch(shard -> !shard.fixedEc42())) {
+        boolean fixed = proposal.targetShards().stream()
+                .allMatch(EcShardReference::fixedEc42);
+        if (!fixed && !ClusterEcRebalanceCoordinator.exactParameterizedEc34Transition(
+                proposal.observedReference(), proposal.targetShards())) {
             throw new ControlPlaneException(
                     ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
-                    "current rebalance lifecycle accepts only EC_4_2");
+                    "rebalance accepts fixed EC 4+2 or the exact bounded EC 3+4 swap");
+        }
+        if (!fixed && (proposal.observedReference().generation()
+                        != proposal.priorGeneration()
+                || !proposal.observedReference().bucket().equals(proposal.bucket())
+                || !proposal.observedReference().objectKey().equals(proposal.objectKey())
+                || proposal.observedReference().length() != proposal.objectLength()
+                || !proposal.observedReference().sha256().equals(proposal.objectSha256())
+                || !proposal.observedReference().topologyEpoch()
+                        .equals(proposal.topologyEpoch())
+                || !proposal.observedReference().policyEpoch().equals(proposal.policyEpoch())
+                || !proposal.observedReference().metadata().equals(proposal.metadata()))) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
+                    "parameterized rebalance proposal contradicts its complete observed reference");
         }
         EcPublicationProposal validated = EcReferencePublicationService.validate(
                 new EcPublicationProposal(proposal.bucket(), proposal.objectKey(),
@@ -31,7 +48,8 @@ public final class EcRebalancePublicationService {
         return new EcRebalanceProposal(validated.bucket(), validated.objectKey(),
                 validated.priorGeneration(), validated.operationId(),
                 validated.objectLength(), validated.objectSha256(),
-                validated.topologyEpoch(), validated.policyEpoch(), validated.shards(),
+                validated.topologyEpoch(), validated.policyEpoch(),
+                proposal.observedReference(), validated.shards(),
                 validated.acknowledgements(), validated.metadata());
     }
 }

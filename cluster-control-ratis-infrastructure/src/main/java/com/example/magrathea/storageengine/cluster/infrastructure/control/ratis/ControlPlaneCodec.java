@@ -16,6 +16,7 @@ final class ControlPlaneCodec {
     private static final int REPAIR_COMMAND_VERSION = 1;
     private static final int CLEANUP_COMMAND_VERSION = 1;
     private static final int PARAMETERIZED_EC_COMMAND_VERSION = 1;
+    private static final int PARAMETERIZED_EC_REBALANCE_COMMAND_VERSION = 1;
     private static final int PARAMETERIZED_EC_REFERENCE_VERSION = 1;
 
     private ControlPlaneCodec() {}
@@ -57,14 +58,29 @@ final class ControlPlaneCodec {
     }
     static byte[] rebalanceEc(EcRebalanceProposal proposal) {
         EcRebalanceProposal p = EcRebalancePublicationService.validate(proposal);
+        boolean fixed = p.targetShards().stream().allMatch(EcShardReference::fixedEc42);
+        if (fixed) {
+            return write(out -> {
+                out.writeByte(4); out.writeUTF(p.bucket()); out.writeUTF(p.objectKey());
+                out.writeLong(p.priorGeneration()); out.writeUTF(p.operationId());
+                out.writeLong(p.objectLength()); out.writeUTF(p.objectSha256());
+                out.writeUTF(p.topologyEpoch()); out.writeUTF(p.policyEpoch());
+                out.writeInt(p.targetShards().size());
+                for (EcShardReference shard : p.targetShards()) writeEcShard(out, shard);
+                writeMetadata(out, p.metadata());
+            });
+        }
         return write(out -> {
-            out.writeByte(4); out.writeUTF(p.bucket()); out.writeUTF(p.objectKey());
-            out.writeLong(p.priorGeneration()); out.writeUTF(p.operationId());
-            out.writeLong(p.objectLength()); out.writeUTF(p.objectSha256());
-            out.writeUTF(p.topologyEpoch()); out.writeUTF(p.policyEpoch());
+            out.writeByte(6);
+            out.writeInt(PARAMETERIZED_EC_REBALANCE_COMMAND_VERSION);
+            out.writeUTF(p.operationId());
+            out.writeUTF(encode(p.observedReference()));
+            ClusterEcGeometry geometry = p.observedReference().ecGeometry();
+            out.writeInt(geometry.dataShards()); out.writeInt(geometry.parityShards());
             out.writeInt(p.targetShards().size());
-            for (EcShardReference shard : p.targetShards()) writeEcShard(out, shard);
-            writeMetadata(out, p.metadata());
+            for (EcShardReference shard : p.targetShards()) {
+                writeParameterizedEcShard(out, shard, geometry);
+            }
         });
     }
     static byte[] queryMembership() { return new byte[]{11}; }
@@ -212,6 +228,23 @@ final class ControlPlaneCodec {
                         ? ClusterObjectMetadata.EMPTY : readMetadata(in);
                 return new Publish(bucket, key, prior, operation, artifact, length, sha,
                         topology, policy, replicas, metadata);
+            }
+            if (type == 6) {
+                requireParameterizedEcRebalanceCommandVersion(in);
+                String operation = in.readUTF();
+                ObjectReferenceGeneration observed = decodeReference(in.readUTF());
+                ClusterEcGeometry geometry = ClusterEcGeometry.of(
+                        in.readInt(), in.readInt());
+                if (!observed.ecGeometry().equals(geometry)) {
+                    throw new IOException(
+                            "parameterized rebalance geometry contradicts observed reference");
+                }
+                int count = readCount(in, "parameterized rebalance target");
+                List<EcShardReference> targets = new ArrayList<>();
+                for (int index = 0; index < count; index++) {
+                    targets.add(readParameterizedEcShard(in, geometry));
+                }
+                return new RebalanceEcParameterized(operation, observed, targets);
             }
             if (type == 3 || type == 4 || type == 5) {
                 if (type == 5) requireParameterizedEcCommandVersion(in);
@@ -727,6 +760,14 @@ final class ControlPlaneCodec {
                     "unsupported parameterized EC command version " + version);
         }
     }
+    private static void requireParameterizedEcRebalanceCommandVersion(
+            DataInputStream in) throws IOException {
+        int version = in.readInt();
+        if (version != PARAMETERIZED_EC_REBALANCE_COMMAND_VERSION) {
+            throw new IOException(
+                    "unsupported parameterized EC rebalance command version " + version);
+        }
+    }
 
     private static String encodeBinary(IoWriter writer) { return Base64.getUrlEncoder().withoutPadding().encodeToString(write(writer)); }
     private static <T> T decodeBinary(String encoded, IoReader<T> reader) {
@@ -742,7 +783,8 @@ final class ControlPlaneCodec {
     @FunctionalInterface private interface IoWriter { void write(DataOutputStream out) throws IOException; }
     @FunctionalInterface private interface IoReader<T> { T read(DataInputStream in) throws IOException; }
     sealed interface Command permits CreateBucket, Publish, EcPublish, RebalanceEc,
-            QueryMembership, QueryBucket, QueryReference, QueryBuckets, QueryReferences,
+            RebalanceEcParameterized, QueryMembership, QueryBucket, QueryReference,
+            QueryBuckets, QueryReferences,
             RepairWrite, QueryRepair, QueryRepairs, CleanupWrite, QueryCleanup,
             QueryCleanups {}
     record CreateBucket(String bucket) implements Command {}
@@ -780,6 +822,18 @@ final class ControlPlaneCodec {
             long objectLength, String objectSha256, String topologyEpoch, String policyEpoch,
             List<EcShardReference> targetShards, ClusterObjectMetadata metadata) implements Command {
         RebalanceEc { targetShards = targetShards.stream().sorted().toList(); }
+    }
+    record RebalanceEcParameterized(
+            String operationId,
+            ObjectReferenceGeneration observedReference,
+            List<EcShardReference> targetShards) implements Command {
+        RebalanceEcParameterized {
+            if (operationId == null || operationId.isBlank()) {
+                throw new IllegalArgumentException("rebalance operation ID is required");
+            }
+            java.util.Objects.requireNonNull(observedReference, "observedReference");
+            targetShards = targetShards.stream().sorted().toList();
+        }
     }
     record QueryMembership() implements Command {}
     record QueryBucket(String bucket) implements Command {}

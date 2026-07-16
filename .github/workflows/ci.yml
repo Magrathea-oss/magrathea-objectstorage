@@ -365,12 +365,14 @@ jobs:
           fi
 
           set +e
+          # Selected parameterized EC mechanism runners: REQ-CLUSTER-034 (5 scenarios, 25 steps),
+          # REQ-CLUSTER-035 (5 scenarios, 28 steps), and REQ-CLUSTER-037 (10 scenarios, 88 steps): 20 scenarios, 141 steps total.
           timeout --signal=TERM --kill-after=30s 15m \
             mvn -B --no-transfer-progress -Pep10-cluster-tests \
               -pl cluster-control-ratis-infrastructure,cluster-data-grpc-infrastructure,s3-reactive-api-adapter -am \
               -Dsurefire.failIfNoSpecifiedTests=false \
-              -Dtest=PhaseEp10ControlPlaneCucumberTest,PhaseEp10ControlPlaneTlsCucumberTest,PhaseEp10RepairControlCucumberTest,ReqCluster015DistributedEcCucumberTest,ReqCluster024CucumberTest,ReqCluster027CucumberTest,ReqCluster028CommittedEcFaultCucumberTest,ReqCluster029EcShardHealingCucumberTest,ReqCluster031EcRebalanceCucumberTest,ReqCluster032EcCleanupCucumberTest,ReqCluster033EcGeometryCucumberTest,ReqCluster034ParameterizedEcPublicationCucumberTest,ReqCluster035ParameterizedEcHealingCucumberTest,PhaseEp10DataPlaneCucumberTest,ReqCluster014ArchitectureContractCucumberTest,PhaseEp10ClusterCoordinationCucumberTest test \
-            2>&1 | tee target/ci-ep10/req-cluster-008-015-021-035-focused-mechanisms.log
+              -Dtest=PhaseEp10ControlPlaneCucumberTest,PhaseEp10ControlPlaneTlsCucumberTest,PhaseEp10RepairControlCucumberTest,ReqCluster015DistributedEcCucumberTest,ReqCluster024CucumberTest,ReqCluster027CucumberTest,ReqCluster028CommittedEcFaultCucumberTest,ReqCluster029EcShardHealingCucumberTest,ReqCluster031EcRebalanceCucumberTest,ReqCluster032EcCleanupCucumberTest,ReqCluster033EcGeometryCucumberTest,ReqCluster034ParameterizedEcPublicationCucumberTest,ReqCluster035ParameterizedEcHealingCucumberTest,ReqCluster037ParameterizedEcRebalanceCucumberTest,PhaseEp10DataPlaneCucumberTest,ReqCluster014ArchitectureContractCucumberTest,PhaseEp10ClusterCoordinationCucumberTest test \
+            2>&1 | tee target/ci-ep10/req-cluster-008-015-021-037-focused-mechanisms.log
           focused_status=${PIPESTATUS[0]}
           set -e
           cleanup_ep10_jvms
@@ -430,6 +432,8 @@ jobs:
             cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster034ParameterizedEcPublicationCucumberTest*
             cluster-control-ratis-infrastructure/target/cucumber-json/req-cluster-035-parameterized-ec-healing.json
             cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster035ParameterizedEcHealingCucumberTest*
+            cluster-control-ratis-infrastructure/target/cucumber-json/req-cluster-037-parameterized-ec-rebalance.json
+            cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster037ParameterizedEcRebalanceCucumberTest*
             cluster-control-ratis-infrastructure/target/ep10/three-node/
             cluster-data-grpc-infrastructure/target/cucumber-json/ep10-*.json
             cluster-data-grpc-infrastructure/target/surefire-reports/*PhaseEp10DataPlaneCucumberTest*

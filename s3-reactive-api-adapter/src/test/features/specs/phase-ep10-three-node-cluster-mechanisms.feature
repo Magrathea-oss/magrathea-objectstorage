@@ -10,8 +10,12 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   covered by REQ-CLUSTER-008 through REQ-CLUSTER-013, the repository-rooted architecture contract covered by
   REQ-CLUSTER-014, the bounded repair scopes covered by REQ-CLUSTER-021 through REQ-CLUSTER-026, and bounded
   periodic current-reference anti-entropy covered by REQ-CLUSTER-027, fixed EC publication/healing covered by
-  REQ-CLUSTER-015 and REQ-CLUSTER-029, one bounded two-shard rebalance covered by REQ-CLUSTER-031,
-  and consensus-fenced cleanup of its exact old sources covered by REQ-CLUSTER-032. For
+  REQ-CLUSTER-015 and REQ-CLUSTER-029, one bounded fixed-EC two-shard rebalance covered by
+  REQ-CLUSTER-031, consensus-fenced cleanup of its exact old sources covered by REQ-CLUSTER-032,
+  and parameterized geometry, publication, and representative EC 3+4 healing covered by
+  REQ-CLUSTER-033 through REQ-CLUSTER-035. Representative clustered S3 EC 3+4 reads are covered by
+  shared Business Need REQ-CLUSTER-036, and REQ-CLUSTER-037 below provides implemented-and-validated
+  mechanism evidence for one bounded request-scoped one-stripe EC 3+4 exact two-shard swap. For
   REQ-CLUSTER-014 only, the focused internal Ability gate parses Maven dependencies, tracked production Java
   through JDK ASTs, and the versioned proto3 contract; executes "scripts/check-module-layering.sh"; and fails
   closed for missing, unreadable, empty, or malformed inputs with exact paths and protected-input hash
@@ -24,10 +28,11 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   publication, and filesystem inspection, snapshot-write interruption, withheld completion replies,
   exact-target no-recopy reconciliation, stale-token fencing, and live A-to-C leader transfer. That internal
   Ability validation mode is the requirement's only agreed mode; REQ-CLUSTER-024 is not S3 behavior and does
-  not require WebTestClient or AWS CLI validation. These bounded repair and discovery gates do not mark the
-  whole EP-10 mechanism backlog complete and exclude broad or legacy garbage collection, scheduled or capacity-driven broad rebalance,
+  not require WebTestClient or AWS CLI validation. These bounded mechanism gates do not mark the whole EP-10
+  backlog complete and exclude broad or legacy garbage collection, scheduled or capacity-driven broad rebalance,
   anti-entropy beyond fixed A/B/C current-reference obligations, dynamic membership, multi-stripe EC behavior,
-  and parameterized erasure coding.
+  parameterized healing or reads beyond representative EC 3+4, and every parameterized retirement,
+  tombstone, deletion, or cleanup capability, which remains disabled and separately later.
 
   Fixed node configuration:
     | node | stable UUID                          | Ratis address   | replica address | identity root                              | Ratis root                           | object root                            | temporary root                          | runtime root                          |
@@ -627,7 +632,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When the publication service evaluates those obligations without durable acknowledgements
       Then it rejects them before invoking the consensus publication port
       And fixed EC 4+2 publication remains backward compatible with its six exact acknowledgements
-      But parameterized publication authority belongs to REQ-CLUSTER-034, representative EC 3+4 healing belongs to REQ-CLUSTER-035, and representative clustered S3 reads belong to REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled
+      But parameterized publication authority belongs to REQ-CLUSTER-034, representative EC 3+4 healing belongs to REQ-CLUSTER-035, representative clustered S3 reads belong to REQ-CLUSTER-036, and the representative exact two-shard rebalance belongs to REQ-CLUSTER-037, while parameterized retirement, tombstone, deletion, and cleanup remain disabled and separately later
 
     @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @consensus @durability @implemented-and-validated
     Scenario: Every cluster-safe geometry requires all exact shard acknowledgements
@@ -664,9 +669,10 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @lifecycle-boundary @failure-handling @implemented-and-validated
     Scenario: Parameterized publication does not silently enable unvalidated lifecycle operations
       Given one current authoritative "EC_3_4" generation is available after restart
-      When parameterized rebalance, retirement, or cleanup evaluates that reference
-      Then each operation fails closed before placement transition, tombstone, or deletion authorization
-      But parameterized healing is separately governed by REQ-CLUSTER-035 and representative clustered S3 reads by REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled
+      When parameterized retirement, tombstone, deletion, or cleanup evaluates that reference
+      Then each destructive lifecycle operation fails closed before retirement, tombstone, deletion authorization, deletion, or cleanup side effects
+      But parameterized healing is separately governed by REQ-CLUSTER-035 and representative clustered S3 reads by REQ-CLUSTER-036
+      And REQ-CLUSTER-037 implements and validates only one request-scoped one-stripe EC 3+4 exact two-shard swap, while broader rebalance and every parameterized retirement, tombstone, deletion, and cleanup capability remain disabled and separately later
 
     @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @monitoring @consistency @implemented-and-validated
     Scenario: A parameterized shard observation creates one geometry-bound consensus job
@@ -708,15 +714,103 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And the restored worker completes only the exact current parameterized target
       And mixed geometry, changed generation, location, artifact, length, or checksum cannot publish replacement or success
       But the historical fixed EC 4+2 identity retains its version-1 encoding and existing REQ-CLUSTER-029 behavior
-      And representative parameterized clustered S3 reads are separately governed by REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled
+      And representative parameterized clustered S3 reads are separately governed by REQ-CLUSTER-036
+      And REQ-CLUSTER-037 implements and validates only one request-scoped one-stripe EC 3+4 exact two-shard swap, while broader rebalance and every parameterized retirement, tombstone, deletion, and cleanup capability remain disabled and separately later
+
+  Rule: One request-scoped parameterized EC 3+4 swap copies before versioned authority without destructive lifecycle rights
+
+    @REQ-CLUSTER-037 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @rebalance @integrity @durability @consistency @grpc @mtls @filesystem @ratis @implemented-and-validated
+    Scenario: Seven exact durable obligations precede one atomic EC 3+4 placement transition
+      Given validation mode "bounded request-scoped parameterized EC 3+4 rebalance with real three-voter Ratis, filesystem artifacts, grpc-java UUID-bound mTLS, codec bytes, all-voter snapshot/restart, and filesystem inspection" is selected for requirement "REQ-CLUSTER-037"
+      And generated fixture "target/test-fixtures/ep10/ec-rebalance-parameterized-one-stripe-3m.bin" contains exactly 3145728 bytes defined by byte formula "(absoluteOffset * 31 + 17) & 0xff", SHA-256 "54b6f4536052513c9a4f6aee7b74bfeb9d86c302b4770bc715b87fa96d9f61c3", and ETag "2b3b5747f773869f340a72bf78648286"
+      And current generation g=21 for bucket "ep10-ec-rebalance-archive" and key "evidence/2026/ec/rebalance-parameterized-3-plus-4.bin" is one authoritative schema-3 layout "EC_PARAMETERIZED", reference encoding version 1, geometry "EC_3_4" with k=3 and m=4, stripe 0, topology epoch "topology-34", policy epoch "policy-34", and fixed sorted membership A, B, C
+      And its complete current placement is A="0,3,6", B="1,4", and C="2,5", with exactly seven canonical 1048576-byte shard facts that preserve their index, data or parity role, logical lengths, artifact, and lowercase SHA-256
+      And request-scoped operation "rebalance-parameterized-ec34-g21-swap-0-1" carries that complete observed reference and the only permitted complete target A="1,3,6", B="0,4", and C="2,5"
+      And the exact resulting durable acknowledgement set is:
+        | shard | operation                                           | artifact                           | target node and UUID                               | target filesystem path                                                                                  | stored length | lowercase SHA-256                                                 | topology epoch | policy epoch |
+        | 0     | rebalance-parameterized-ec34-g21-swap-0-1           | ec34-rebalance-g21-s0-shard-0      | B / 22222222-2222-4222-8222-222222222222           | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-0.artifact                             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc | topology-34    | policy-34   |
+        | 1     | rebalance-parameterized-ec34-g21-swap-0-1           | ec34-rebalance-g21-s0-shard-1      | A / 11111111-1111-4111-8111-111111111111           | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-1.artifact                             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc | topology-34    | policy-34   |
+        | 2     | rebalance-parameterized-ec34-g21-swap-0-1           | ec34-rebalance-g21-s0-shard-2      | C / 33333333-3333-4333-8333-333333333333           | target/ep10/three-node/node-c/objects/ec34-rebalance-g21-s0-shard-2.artifact                             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc | topology-34    | policy-34   |
+        | 3     | rebalance-parameterized-ec34-g21-swap-0-1           | ec34-rebalance-g21-s0-shard-3      | A / 11111111-1111-4111-8111-111111111111           | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-3.artifact                             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc | topology-34    | policy-34   |
+        | 4     | rebalance-parameterized-ec34-g21-swap-0-1           | ec34-rebalance-g21-s0-shard-4      | B / 22222222-2222-4222-8222-222222222222           | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-4.artifact                             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc | topology-34    | policy-34   |
+        | 5     | rebalance-parameterized-ec34-g21-swap-0-1           | ec34-rebalance-g21-s0-shard-5      | C / 33333333-3333-4333-8333-333333333333           | target/ep10/three-node/node-c/objects/ec34-rebalance-g21-s0-shard-5.artifact                             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc | topology-34    | policy-34   |
+        | 6     | rebalance-parameterized-ec34-g21-swap-0-1           | ec34-rebalance-g21-s0-shard-6      | A / 11111111-1111-4111-8111-111111111111           | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-6.artifact                             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc | topology-34    | policy-34   |
+      When coordinator A revalidates the complete current and target references and executes the request
+      Then B copies only shard 0 from A at "127.0.0.1:19901" and A copies only shard 1 from B at "127.0.0.1:19902" through bounded readiness-gated grpc-java streams with frames no larger than 65536 bytes
+      And both copy RPCs mutually authenticate the exact A and B stable UUIDs with certificates under "target/ep10/pki/nodes/A" and "target/ep10/pki/nodes/B" before a shard byte is accepted
+      And source reads and target staging use the named real filesystem artifacts, while target publication requires complete length and SHA-256 verification, file fsync, atomic move, and parent-directory fsync
+      And the five unchanged obligations are reverified at their authoritative filesystem locations and no shard is added, omitted, substituted, or reordered
+      And exactly the seven listed unique durable acknowledgements, with no missing, extra, duplicate, conflicting, non-durable, or differently bound evidence, pass the application barrier
+      And after complete reference, generation, geometry, membership, topology, policy, placement, and acknowledgement revalidation, Ratis command type 6 version 1 atomically changes authority from g=21 to exactly g+1=22
+      And generation 22 retains layout "EC_PARAMETERIZED", reference encoding version 1, geometry "EC_3_4", the object length, SHA-256, ETag, every shard identity, and exactly A="1,3,6", B="0,4", and C="2,5"
+      And generation 21 remains current until the single type-6 transition commits, with every object and shard payload byte absent from the Ratis command, log, result, and snapshot
+      And old source shard 0 at "target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact" and old source shard 1 at "target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact" remain byte-exact and reachable through their original internal artifact stores after publication
+      But this transition creates no retirement, tombstone, deletion authorization, deletion, cleanup job, cleanup worker, or cleanup side effect
+
+    @REQ-CLUSTER-037 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @rebalance @failure-handling @durability @consistency @implemented-and-validated
+    Scenario: A destination failure leaves the complete old generation current and readable
+      Given validation mode "bounded request-scoped parameterized EC 3+4 rebalance with real three-voter Ratis, filesystem artifacts, grpc-java UUID-bound mTLS, codec bytes, all-voter snapshot/restart, and filesystem inspection" is selected for requirement "REQ-CLUSTER-037"
+      And generation 21 has the complete authoritative EC 3+4 placement A="0,3,6", B="1,4", and C="2,5"
+      And destination B fails atomic publication of shard 0 at "target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-0.artifact" before its durable acknowledgement
+      When operation "rebalance-parameterized-ec34-g21-swap-0-1" evaluates all seven resulting obligations
+      Then no type-6 command or generation 22 is committed and complete generation 21 remains current and readable from A="0,3,6", B="1,4", and C="2,5"
+      And missing, short, corrupt, wrong-node, wrong-operation, wrong-artifact, wrong-length, wrong-checksum, stale-epoch, or non-durable evidence cannot satisfy the seven-acknowledgement barrier
+      And every original shard including shard 0 on A and shard 1 on B remains byte-exact, authoritative, and reachable
+      And any copied or staged target bytes remain non-authoritative and cannot be reused by another operation without complete reverification
+      But failure performs no retirement, tombstone, deletion authorization, deletion, cleanup, fallback placement, reduced durability, or successful response
+
+    @REQ-CLUSTER-037 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @rebalance @fencing @failure-handling @consistency @implemented-and-validated
+    Scenario Outline: Stale generation geometry epoch or placement evidence cannot publish a parameterized swap
+      Given validation mode "bounded request-scoped parameterized EC 3+4 rebalance with real three-voter Ratis, filesystem artifacts, grpc-java UUID-bound mTLS, codec bytes, all-voter snapshot/restart, and filesystem inspection" is selected for requirement "REQ-CLUSTER-037"
+      And an otherwise complete request for operation "rebalance-parameterized-ec34-g21-swap-0-1" differs from current authority by "<difference>"
+      When the application barrier or Ratis state machine independently revalidates the complete observed generation 21 and exact target generation 22
+      Then the proposal receives a typed stale or contradictory failure without committing type 6 or changing current authority
+      And no copied byte, durable acknowledgement, operation ID, planner output, or process-local memory can override the failed generation, geometry, epoch, membership, or placement fence
+      And generation 21 and its complete original seven-shard placement remain current and readable
+      But no fallback geometry, inferred location, retirement, tombstone, deletion authorization, deletion, or cleanup is permitted
+
+      Examples: Required complete-reference fences
+        | difference |
+        | observed generation is 20 rather than current generation 21 |
+        | geometry is EC 4+3 rather than committed EC 3+4 |
+        | topology epoch is topology-33 rather than topology-34 |
+        | policy epoch is policy-33 rather than policy-34 |
+        | sorted membership omits stable node C |
+        | current or target placement changes any location other than shard 0 A to B and shard 1 B to A |
+
+    @REQ-CLUSTER-037 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @rebalance @restart-safety @idempotency @observability @implemented-and-validated
+    Scenario: Lost-response replay returns the committed generation without another copy or generation
+      Given validation mode "bounded request-scoped parameterized EC 3+4 rebalance with real three-voter Ratis, filesystem artifacts, grpc-java UUID-bound mTLS, codec bytes, all-voter snapshot/restart, and filesystem inspection" is selected for requirement "REQ-CLUSTER-037"
+      And Ratis committed generation 22 for operation "rebalance-parameterized-ec34-g21-swap-0-1", observed generation 21, and the exact target A="1,3,6", B="0,4", and C="2,5", but its success response was lost
+      When coordinator A restarts and replays that exact operation against observed generation 21 and the same complete target
+      Then the committed deduplication result returns generation 22 without a generation 23 or another Ratis transition
+      And replay performs zero filesystem shard reads, verifications, staging writes, fsyncs, grpc-java RPCs, shard copies, durable acknowledgements, or target replacements
+      And counters retain exactly two moved copies, five unchanged-obligation verifications, seven accepted acknowledgements, one committed publication, and one response-loss replay for the original request
+      But reusing that operation ID with any different observed or target fact fails closed without another generation, retirement, tombstone, deletion, or cleanup
+
+    @REQ-CLUSTER-037 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @rebalance @compatibility @restart-safety @lifecycle-boundary @ratis @implemented-and-validated
+    Scenario: Versioned rebalance authority survives all-voter restart without changing historical bytes or enabling cleanup
+      Given validation mode "bounded request-scoped parameterized EC 3+4 rebalance with real three-voter Ratis, filesystem artifacts, grpc-java UUID-bound mTLS, codec bytes, all-voter snapshot/restart, and filesystem inspection" is selected for requirement "REQ-CLUSTER-037"
+      And committed generation 22 records operation "rebalance-parameterized-ec34-g21-swap-0-1", layout "EC_PARAMETERIZED", reference encoding version 1, geometry "EC_3_4", snapshot schema 4, and A="1,3,6", B="0,4", and C="2,5"
+      And historical fixed EC 4+2 command type 4 bytes and committed-reference bytes are captured with SHA-256 manifests beneath "target/test-fixtures/ep10/control-codec/fixed-rebalance-type-4" before the parameterized command codec is exercised
+      When the codec encodes and decodes the parameterized rebalance as command type 6 and command version 1
+      Then its complete observed and target references round-trip without reinterpreting the historical unversioned type-4 command family
+      And every type-6 command version other than 1, represented by unknown version 2, is rejected before state-machine application without a generation or deduplication result
+      And the historical type-4 command bytes and historical fixed committed-reference bytes remain byte-for-byte equal to their captured fixtures and SHA-256 manifests
+      And parameterized committed-reference encoding remains version 1, snapshot writes remain schema 4, and historical snapshot schemas 1 through 3 remain readable without translation
+      When all voters A, B, and C snapshot, stop, discard process memory, and restart from their original non-empty identity, Ratis, and object roots with seed order "C,A,B"
+      Then every voter restores generation 22, its exact operation result, EC 3+4 geometry, epochs, metadata, seven shard facts, and resulting locations without another copy or generation
+      And old source shard 0 on A and shard 1 on B remain byte-for-byte equal to their committed 1048576-byte SHA-256 facts and reachable by exact internal artifact lookup after publication and restart
+      And neither restart nor restored non-authoritative source bytes create retirement, tombstone, deletion authorization, deletion, cleanup job, cleanup worker, or cleanup side effect
+      But this representative one-stripe EC 3+4 slice grants no scheduler, capacity policy, other geometry, multi-stripe or multi-object rebalance, dynamic membership, scale, broad REQ-CLUSTER-017, generalized chaos, or production-readiness claim
 
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
       Given PA-6 can model healing and rebalance plans without executing their data side effects
-      And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, exact cleanup REQ-CLUSTER-032, and parameterized placement REQ-CLUSTER-033 are "implemented-and-validated" within their declared scopes
+      And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, exact cleanup REQ-CLUSTER-032, parameterized placement and publication REQ-CLUSTER-033/034, representative EC 3+4 healing and S3 reads REQ-CLUSTER-035/036, and the exact one-stripe EC 3+4 two-shard swap REQ-CLUSTER-037 are "implemented-and-validated" within their declared scopes
       When cluster execution status is reported against production behavior and semantic validation
-      Then bounded repair/discovery, one request-scoped two-shard swap, cleanup of its exact superseded sources, and fixed-three-node parameterized placement are "implemented-and-validated" only within those narrower requirement scopes
-      But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery/collection, scheduled or capacity-driven broad rebalance, and wider healing or topology coverage remain "absent"
+      Then bounded repair/discovery, the fixed-EC request-scoped swap and exact cleanup, fixed-three-node parameterized placement and publication, representative EC 3+4 healing and S3 reads, and the exact one-stripe EC 3+4 two-shard swap are "implemented-and-validated" only within those narrower requirement scopes
+      But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery/collection, scheduled or capacity-driven broad rebalance, and wider healing or topology coverage remain "absent", while parameterized retirement, tombstone, deletion, and cleanup remain disabled and separately later
       And no planner result, dry run, job schema, route, or in-memory scheduler is reported as copied, repaired, rebalanced, or reclaimed data
 
     @REQ-CLUSTER-018 @functional-requirement @non-functional-requirement @partition @fault-injection @later-slice @not-implemented

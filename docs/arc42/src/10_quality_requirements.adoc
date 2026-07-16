@@ -52,17 +52,17 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Integrity / Reliability / Consistency / Restart safety
 |Versioned parameterized Ratis EC publication
 |Require exact durable acknowledgement for every `k+m` obligation, retain exact geometry through command/reference/snapshot replay, and preserve historical EC 4+2 bytes without payload in consensus
-|`REQ-CLUSTER-034` implemented and validated by 5 scenarios / 24 steps: all 34 safe geometries pass the barrier, EC 3+4 replay/restart is exact, legacy 4+2 coexists, and later lifecycle remains separately gated
+|`REQ-CLUSTER-034` implemented and validated; the latest regression passes 5 scenarios / 25 steps: all 34 safe geometries pass the barrier, EC 3+4 replay/restart is exact, legacy 4+2 coexists, and later lifecycle remains separately gated
 
 |Integrity / Reliability / Consistency / Restart safety / Observability
 |Consensus-owned parameterized EC 3+4 healing
 |Bind exact geometry into canonical repair authority, select exactly committed `k`, atomically replace verified data or parity, and block visibly below `k` without payload in Ratis
-|`REQ-CLUSTER-035` implemented and validated by 5 scenarios / 27 steps: V2 EC 3+4 jobs, exactly three survivors, data/parity replacement, blocked counters, restart fencing, contradictory-fact rejection, and legacy V1 compatibility
+|`REQ-CLUSTER-035` implemented and validated; the latest regression passes 5 scenarios / 28 steps: V2 EC 3+4 jobs, exactly three survivors, data/parity replacement, blocked counters, restart fencing, contradictory-fact rejection, and legacy V1 compatibility
 
 |Integrity / Reliability / Consistency
 |Fixed distributed EC 4+2 publication
 |Assign six schema-3 shards across fixed A/B/C, require six exact durable acknowledgements through bounded mTLS transfer, then publish one fenced Ratis reference without payload
-|`REQ-CLUSTER-015` implemented and validated by 5 scenarios / 40 steps; clustered S3 EC reads, repair, rebalance, and cleanup are excluded from this publication gate; ADRs 0041/0042/0043 separately add parameterized publication, representative healing, and representative reads, while parameterized rebalance/retirement/cleanup and wider-geometry reads/healing remain excluded
+|`REQ-CLUSTER-015` implemented and validated by 5 scenarios / 40 steps; clustered S3 EC reads, repair, rebalance, and cleanup are excluded from this publication gate; ADRs 0041–0044 separately add parameterized publication, representative healing/reads, and one exact rebalance, while parameterized retirement/cleanup and wider-geometry reads/healing remain excluded
 
 |Integrity / Reliability / Consistency / Observability
 |Bounded fixed EC shard healing
@@ -77,12 +77,17 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Integrity / Reliability / Availability / Streaming / Compatibility
 |Authoritative clustered S3 parameterized-EC reads
 |For one current EC 3+4 generation on fixed A/B/C, derive the threshold from committed `k`, accept exactly `k` canonical distinct checksum-valid named survivors, reject stale/duplicate/corrupt/wrong-location/mixed-geometry evidence, and verify complete logical bytes before any successful body
-|`REQ-CLUSTER-036` is `@implemented-and-validated` by 4 Scenario Outlines expanding to 8 scenarios / 118 steps through real three-JVM WebTestClient and actual AWS CLI. The one-stripe 3,145,728-byte EC 3+4 fixture reconstructs from exactly `k=3` canonical survivors and emits 48 × 64 KiB frames after complete verification; legal complete-reference fencing, all-voter snapshot/restart, real Ratis/filesystem/grpc-java UUID-bound mTLS, unchanged fixed EC 4+2 coexistence, and absence of repair/authority mutation are observed. This does not validate all 34 safe geometries, multi-stripe, wider membership, parameterized rebalance/retirement/cleanup, scale, or readiness
+|`REQ-CLUSTER-036` is `@implemented-and-validated` by its prior 4 Scenario Outlines expanding to 8 scenarios / 118 steps through real three-JVM WebTestClient and actual AWS CLI. That read evidence was not rerun for ADR 0044 because read code was unchanged. The one-stripe 3,145,728-byte EC 3+4 fixture reconstructs from exactly `k=3` canonical survivors and emits 48 × 64 KiB frames after complete verification; legal complete-reference fencing, all-voter snapshot/restart, real Ratis/filesystem/grpc-java UUID-bound mTLS, unchanged fixed EC 4+2 coexistence, and absence of repair/authority mutation are observed. This does not validate all 34 safe geometries, multi-stripe, wider membership, parameterized retirement/cleanup, scale, or readiness
 
 |Integrity / Reliability / Consistency / Capacity safety
 |Bounded fixed-EC two-shard placement rebalance
 |Verify all six current sources, durably stage exactly two moved shards, require six exact target acknowledgements, and atomically advance one reference without deleting originals
 |`REQ-CLUSTER-031` implemented and validated by 4 scenarios / 24 steps; destination failure, stale publication, and response-loss replay are covered, while cleanup is separately governed by `032` and broad balancing remains excluded
+
+|Integrity / Reliability / Consistency / Compatibility
+|Bounded parameterized EC 3+4 placement rebalance
+|For one exact current EC 3+4 stripe, preserve geometry and immutable shard facts, copy the A/B shard-0/shard-1 swap before publication, require seven durable target acknowledgements, and replay exactly without deleting old sources or changing fixed EC 4+2 bytes
+|`REQ-CLUSTER-037` / accepted ADR 0044 is `@implemented-and-validated` by 5 source scenarios expanding to 10 scenarios / 88 steps in focused real Ratis/filesystem/grpc-java UUID-bound-mTLS/codec/all-voter-restart mode. Exactly seven acknowledgements precede atomic generation 21→22; type 6/version 1 rejects unknown v2; exact replay performs no I/O or generation; fixed type-4 command/reference bytes remain unchanged; old sources remain; no retirement/tombstone/deletion/cleanup occurs
 
 |Integrity / Durability / Restart safety / Auditability
 |Consensus-fenced exact rebalance cleanup
@@ -120,7 +125,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Static boundary and extension-removal tests; 86/86 Vitest across 14 files; 57/57 Playwright Chromium (19 per 360/768/1440), including axe 3/3 with zero violations and visual regression 12/12
 |===
 
-`REQ-CLUSTER-036` completion evidence is bounded to the focused runs above. Fixed regressions `REQ-CLUSTER-030` 4 / 44, `REQ-CLUSTER-034` 5 / 24, and `REQ-CLUSTER-035` 5 / 27 passed, and the selected 18-project compile completed successfully. RefactorKit remains a known non-gating baseline of 218 errors / 24 warnings. The newly expanded combined CI selection has not run remotely or as one final combined command.
+`REQ-CLUSTER-037` completion evidence is bounded to the focused run above. Focused regressions `REQ-CLUSTER-031` 4 / 24, `REQ-CLUSTER-034` 5 / 25, and `REQ-CLUSTER-035` 5 / 28 passed; compile, module-layering, and intended-diff checks passed. `REQ-CLUSTER-036` was not rerun because read code was unchanged, so its prior 8 / 118 remains prior evidence only. RefactorKit reported the focused application module clean; this is not a repository-wide clean result, and the separately recorded repository baseline remains the historical non-gating 218 errors / 24 warnings. The tracked production inventory remains 538 Java sources. Broad `REQ-CLUSTER-017` and EP-10 remain partial.
 
 [[quality-reactive-pipeline]]
 === Reactive Pipeline and Deterministic-chaos Quality Contract
@@ -331,6 +336,15 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 - **Response:** Ratis owns one typed job and all lifecycle fences without payload. Exactly four distinct checksum-valid 1 MiB survivors produce a verified token-fenced atomic replacement and `SUCCEEDED`; fewer than four produce `BLOCKED`; stale evidence cannot publish or report success; an exact target is idempotent.
 - **Metric (2026-07-15):** `ReqCluster029EcShardHealingCucumberTest` passes **4 scenarios / 28 steps** against real three-node Ratis and filesystem stores. GF(256) work uses one worker with queue capacity four; survivor reads stop at four; all six interruption boundaries converge; payload-free counters expose the declared activity surface.
 - **Limitations:** One stripe and fixed 4+2 only. No clustered S3 EC read, multi-stripe healing, rebalance, cleanup, dynamic membership, parameterized reads/rebalance/retirement/cleanup and wider-geometry healing, generalized chaos, scale, or production-readiness result is implied.
+
+==== Scenario 18f — Bounded Parameterized EC 3+4 Rebalance (`REQ-CLUSTER-037`)
+
+- **Status:** `implementation-informed`, `@implemented-and-validated` for the exact accepted ADR 0044 scope.
+- **Context:** Fixed sorted A/B/C has complete current generation 21 for one one-stripe `EC_PARAMETERIZED` EC 3+4 reference at A=`0,3,6`, B=`1,4`, C=`2,5` with current topology/policy epochs.
+- **Stimulus:** Submit one immutable request for the exact generation-22 target A=`1,3,6`, B=`0,4`, C=`2,5`; exercise destination failure, complete-reference fence differences, a lost success response, codec compatibility, unknown version 2, and all-voter restart.
+- **Response:** All seven current identities are verified; shard 0 copies A→B and shard 1 B→A through filesystem/grpc-java UUID-bound mTLS before publication; exactly seven durable target acknowledgements precede a type-6/version-1 Ratis transition. Stale or incomplete evidence leaves generation 21 authoritative. Exact replay returns generation 22 with zero shard I/O and no generation 23. Historical fixed type-4 command/reference bytes remain unchanged; payload remains outside Ratis; old sources remain byte-exact; no retirement/tombstone/deletion/cleanup occurs.
+- **Metric (2026-07-16):** Five source scenarios expand to **10 scenarios / 88 steps**, all passing in focused real Ratis/filesystem/grpc-java UUID-bound-mTLS/codec/all-voter-schema-4-restart mode. Regressions pass `REQ-CLUSTER-031` 4 / 24, `034` 5 / 25, and `035` 5 / 28. `036` was not rerun; its prior 8 / 118 evidence is retained separately. Compile, layering, and intended-diff checks pass.
+- **Limitations:** One representative stripe and exact swap only; no retirement, tombstone, deletion, cleanup, scheduler/capacity policy, dynamic membership, all-geometry or multi-stripe rebalance, scale/readiness, broad `REQ-CLUSTER-017`, or generalized chaos.
 
 ==== Scenario 19 — Pooled-buffer Ownership Under Every Terminal Path
 

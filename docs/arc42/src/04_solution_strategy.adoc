@@ -112,16 +112,16 @@ Placement alone is intentionally pre-authority. ADR 0041 subsequently adds versi
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-034` passes 5 scenarios / 24 steps through the application acknowledgement contract and real three-voter Ratis replay/restart mode.
+Status: *implementation-informed / implemented-and-validated*. The latest `REQ-CLUSTER-034` regression passes 5 scenarios / 25 steps through the application acknowledgement contract and real three-voter Ratis replay/restart mode.
 ====
 
-All 34 safe geometries require exact durable evidence for every `k+m` obligation before consensus invocation. Parameterized command type 5 and reference encoding version 1 retain exact geometry; snapshot schema 4 restores it after all-voter restart. Exact response-loss replay returns the existing generation. Historical EC 4+2 command type 3 and reference bytes remain unchanged, schemas 1–3 remain readable, and payload bytes stay outside Ratis. Parameterized healing is separately bounded by ADR 0042 and representative EC 3+4 S3 reads by ADR 0043; parameterized rebalance, retirement, cleanup, and wider-geometry reads remain fail closed. See link:../../adr/0041-versioned-parameterized-ratis-ec-publication.md[ADR 0041].
+All 34 safe geometries require exact durable evidence for every `k+m` obligation before consensus invocation. Parameterized command type 5 and reference encoding version 1 retain exact geometry; snapshot schema 4 restores it after all-voter restart. Exact response-loss replay returns the existing generation. Historical EC 4+2 command type 3 and reference bytes remain unchanged, schemas 1–3 remain readable, and payload bytes stay outside Ratis. Parameterized healing is separately bounded by ADR 0042, representative EC 3+4 S3 reads by ADR 0043, and one exact rebalance by ADR 0044; parameterized retirement, cleanup, and wider-geometry reads remain fail closed. See link:../../adr/0041-versioned-parameterized-ratis-ec-publication.md[ADR 0041].
 
 === Consensus-owned Parameterized EC Shard Healing (accepted ADR 0042)
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-035` passes 5 scenarios / 27 steps for representative EC 3+4 against real Ratis, filesystem shards, and grpc-java/mTLS reads.
+Status: *implementation-informed / implemented-and-validated*. The latest `REQ-CLUSTER-035` regression passes 5 scenarios / 28 steps for representative EC 3+4 against real Ratis, filesystem shards, and grpc-java/mTLS reads.
 ====
 
 A V2 canonical repair target carries exact `k,m` while fixed EC 4+2 retains V1 bytes. The monitor only discovers exact current obligations; Ratis owns work, claims, fencing, recovery, and outcomes. The worker selects exactly committed `k`, validates every survivor, and invokes `BoundedClusterShardReconstructionAdapter` on the existing one-worker/four-queue scheduler. Data and parity replacement are claim-token fenced and atomic; below `k` becomes `BLOCKED`. Payload remains outside Ratis. Reads, rebalance, retirement, cleanup, multi-stripe behavior, and healing beyond EC 3+4 remain later. See link:../../adr/0042-consensus-owned-parameterized-ec-shard-healing.md[ADR 0042].
@@ -135,7 +135,20 @@ Status: *implementation-informed / implemented-and-validated*. Shared Business N
 
 The implemented read strategy consumes only the complete authoritative current Ratis `EC_PARAMETERIZED` generation. It derives the survivor threshold from committed `k`, visits committed shard identities in canonical order, and stops at exactly `k=3` distinct checksum-valid survivors read only from their named locations. Complete-reference equality is revalidated around candidate reads and reconstruction; stale, duplicate, corrupt, wrong-location, mixed-generation, or mixed-geometry evidence fails closed. Legal fencing commits a changed generation/reference while immutable topology/policy epochs, EC 3+4 geometry, and named locations remain unchanged; no authority fact is fabricated or mutated by the read.
 
-The bounded geometry-aware GF(256) adapter and one-worker/four-queue scheduler reconstruct and verify the complete 3,145,728-byte fixture (3 × 1 MiB data shards) before the S3 boundary emits exactly 48 × 64 KiB response frames. Fewer than `k` survivors, a complete-reference change, or object-integrity failure produces no partial successful body. Reads never repair, publish replacement bytes, rewrite authority, or use whole-object fallback. Real Ratis/filesystem/grpc-java with UUID-bound mTLS and all-voter snapshot/restart preserve coexistence with unchanged historical fixed EC 4+2 command/reference/read behavior. Parameterized rebalance, retirement, and cleanup remain disabled, while broad `REQ-CLUSTER-017` and EP-10 remain partial. See link:../../adr/0043-authoritative-current-generation-parameterized-clustered-s3-ec-reads.md[ADR 0043].
+The bounded geometry-aware GF(256) adapter and one-worker/four-queue scheduler reconstruct and verify the complete 3,145,728-byte fixture (3 × 1 MiB data shards) before the S3 boundary emits exactly 48 × 64 KiB response frames. Fewer than `k` survivors, a complete-reference change, or object-integrity failure produces no partial successful body. Reads never repair, publish replacement bytes, rewrite authority, or use whole-object fallback. Real Ratis/filesystem/grpc-java with UUID-bound mTLS and all-voter snapshot/restart preserve coexistence with unchanged historical fixed EC 4+2 command/reference/read behavior. This prior 8-scenario / 118-step read evidence was not rerun for ADR 0044 because read code was unchanged. Parameterized retirement and cleanup remain disabled; one exact parameterized rebalance is separately validated by ADR 0044. Broad `REQ-CLUSTER-017` and EP-10 remain partial. See link:../../adr/0043-authoritative-current-generation-parameterized-clustered-s3-ec-reads.md[ADR 0043].
+
+=== Bounded Request-scoped Parameterized EC 3+4 Rebalance (accepted ADR 0044)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-037` has five source scenarios expanding to 10 scenarios / 88 steps in its focused real Ratis/filesystem/grpc-java UUID-bound-mTLS/codec/all-voter-restart mode.
+====
+
+The implemented transition preserves one complete current `EC_PARAMETERIZED` EC 3+4 stripe and swaps only shard 0 A→B with shard 1 B→A. Generation 21 at A=`0,3,6`, B=`1,4`, C=`2,5` becomes generation 22 at A=`1,3,6`, B=`0,4`, C=`2,5`; both layouts retain `3/2/2` obligations and at least three survivors after any one-node loss.
+
+The application revalidates the complete observed reference, generation, exact `k=3,m=4` geometry, fixed membership, epochs, immutable shard facts, and exact target before and after real filesystem/grpc-java UUID-bound-mTLS copying. All seven resulting obligations require unique operation/artifact/location/length/SHA-256/epoch-bound durable acknowledgements. Ratis repeats complete fencing through command type 6/version 1 and atomically publishes generation 22; unknown version 2 fails closed. Exact lost-response replay returns generation 22 without shard I/O or another generation. Payload remains outside consensus.
+
+Historical fixed EC 4+2 rebalance command type 4 and reference bytes remain byte-compatible. The transition retains parameterized reference encoding version 1 and snapshot schema 4 across all-voter restart; schemas 1–3 remain readable. Old shard-0 bytes on A and shard-1 bytes on B remain after publication. No retirement, tombstone, deletion authorization, deletion, or cleanup occurs. Parameterized retirement and exact cleanup are separate next transitions, followed by generalized chaos. All-geometry, multi-stripe, scheduler, capacity, dynamic-membership, scale, and readiness claims remain excluded. See link:../../adr/0044-bounded-request-scoped-parameterized-ec-rebalance.md[ADR 0044].
 
 === Fixed Distributed EC 4+2 Placement and Transfer (accepted ADR 0033)
 
@@ -228,7 +241,7 @@ The cursor advances only after every record and required durable ensure in the p
 
 This strategy makes no PA-6 `AntiEntropyPlanner` execution claim and does not implement rebalance, automated orphan cleanup, wider healing/topologies, dynamic membership, production scale/readiness, or ADR 0030 generalized chaos. See link:../../adr/0031-bounded-periodic-current-reference-anti-entropy.md[accepted ADR 0031].
 
-EC monitoring/self-healing, bounded clustered reads, one two-shard rebalance, and exact cleanup of its old locations are complete for one fixed stripe. Bounded local parameterization, fixed-three-node geometry/placement, versioned publication, representative EC 3+4 healing, and representative EC 3+4 clustered S3 reads are complete under ADRs 0039–0043; parameterized rebalance/retirement/cleanup, multi-stripe and wider geometry/membership remain absent, and generalized chaos remains final. Whole-object `N=3/W=2` replication remains valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
+EC monitoring/self-healing, bounded clustered reads, one two-shard rebalance, and exact cleanup of its old locations are complete for one fixed stripe. Bounded local parameterization, fixed-three-node geometry/placement, versioned publication, representative EC 3+4 healing/reads, and one exact request-scoped EC 3+4 rebalance are complete under ADRs 0039–0044. Parameterized retirement/cleanup, multi-stripe and wider geometry/membership remain absent, and generalized chaos remains final. Whole-object `N=3/W=2` replication remains valid below the arranged EC minimum. Inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 === Quality Strategy
 

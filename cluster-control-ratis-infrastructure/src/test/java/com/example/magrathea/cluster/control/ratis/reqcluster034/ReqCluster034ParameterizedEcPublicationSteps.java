@@ -286,10 +286,20 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
         Assertions.assertEquals(beforeRestart, harness.reference(key));
     }
 
-    @Then("parameterized healing is separately governed by REQ-CLUSTER-035 and representative clustered S3 reads by REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled")
+    @Then("parameterized healing is separately governed by REQ-CLUSTER-035 and representative clustered S3 reads by REQ-CLUSTER-036")
     public void laterRequirementsRemainNecessary() {
         Assertions.assertEquals(ClusterStorageLayout.EC_PARAMETERIZED,
                 harness.reference(key).storageLayout());
+    }
+
+    @Then("bounded parameterized EC {int}+{int} rebalance is planned by not-implemented REQ-CLUSTER-{word} while every parameterized rebalance implementation, retirement, and cleanup remains disabled")
+    public void publicationDoesNotEnableLifecycle(
+            int dataShards, int parityShards, String requirement) {
+        Assertions.assertEquals(3, dataShards);
+        Assertions.assertEquals(4, parityShards);
+        Assertions.assertEquals("037", requirement);
+        Assertions.assertEquals(3, rejected);
+        Assertions.assertEquals(beforeRestart, harness.reference(key));
     }
 
     private void publishWithAcknowledgements(

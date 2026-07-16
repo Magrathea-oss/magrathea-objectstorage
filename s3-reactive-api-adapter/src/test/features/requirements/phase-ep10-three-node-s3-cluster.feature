@@ -382,7 +382,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
       Then REQ-CLUSTER-030 still selects exactly four authoritative survivors and returns its unchanged exact bytes, headers, and ETag
       And neither reference is translated to the other layout or assigned a different reconstruction codec
       And both successful reads leave their reference generations, shard facts, and locations unchanged without repair or another authority mutation
-      And parameterized rebalance, retirement, tombstone, and cleanup remain disabled and fail before placement publication or deletion authorization
+      And only the REQ-CLUSTER-037 request-scoped one-stripe EC 3+4 exact two-shard swap is enabled; broader rebalance and parameterized retirement, tombstone, deletion, and cleanup remain disabled and separately later
       And this representative EC 3+4 read does not enable wider geometries, multi-stripe reads, wider membership, scale, or production-readiness claims
 
       @webclient
