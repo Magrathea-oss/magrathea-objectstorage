@@ -58,7 +58,7 @@ This decision does not parameterize clustered S3 reads, rebalance, retirement, o
 
 ## Evidence
 
-`ReqCluster035ParameterizedEcHealingCucumberTest` passes 5 scenarios / 26 steps against real three-voter Ratis, filesystem-backed shard stores, grpc-java/mTLS survivor reads, and the bounded GF(256) scheduler. It validates geometry-bound V2 job deduplication, exact three-survivor EC 3+4 data and parity reconstruction, atomic replacement, visible `BLOCKED` with only two survivors, bounded counters, all-voter snapshot/restart before claim, contradictory-fact rejection, and legacy V1 identity compatibility.
+`ReqCluster035ParameterizedEcHealingCucumberTest` passes 5 scenarios / 27 steps against real three-voter Ratis, filesystem-backed shard stores, grpc-java/mTLS survivor reads, and the bounded GF(256) scheduler. It validates geometry-bound V2 job deduplication, exact three-survivor EC 3+4 data and parity reconstruction, atomic replacement, visible `BLOCKED` with only two survivors, bounded counters, all-voter snapshot/restart before claim, contradictory-fact rejection, and legacy V1 identity compatibility.
 
 `ReqCluster029EcShardHealingCucumberTest` remains green at 4 scenarios / 28 steps, including its six interruption boundaries and fixed EC 4+2 fault-tooling scope. `REQ-CLUSTER-034` remains green after its lifecycle boundary is refreshed to point parameterized healing to this requirement.
 

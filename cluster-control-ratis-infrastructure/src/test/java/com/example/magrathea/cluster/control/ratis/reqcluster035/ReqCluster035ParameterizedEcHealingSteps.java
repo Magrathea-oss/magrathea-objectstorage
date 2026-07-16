@@ -286,6 +286,23 @@ public final class ReqCluster035ParameterizedEcHealingSteps {
                 "legacy fixed repair identity compatibility changed");
     }
 
+    @Then("representative parameterized clustered S3 reads are separately governed by REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled")
+    public void parameterizedReadAndLifecycleBoundary() {
+        require(context.reference.storageLayout() == ClusterStorageLayout.EC_PARAMETERIZED,
+                "healing reference lost its parameterized identity");
+        EcShardReference target = context.reference.ecShards().getFirst();
+        try {
+            new EcArtifactRetirement(context.reference.bucket(),
+                    context.reference.objectKey(), context.reference.generation() + 1,
+                    "forbidden-parameterized-retirement", target,
+                    context.reference.topologyEpoch(), context.reference.policyEpoch());
+            throw new AssertionError("parameterized retirement became enabled");
+        } catch (ControlPlaneException expected) {
+            require(expected.code() == ControlPlaneException.Code.UNSUPPORTED_EC_GEOMETRY,
+                    "parameterized lifecycle rejected with an unexpected boundary");
+        }
+    }
+
     private Set<Integer> indices(NodeIdentity node) {
         Set<Integer> result = new TreeSet<>();
         for (EcShardReference shard : context.shards) {

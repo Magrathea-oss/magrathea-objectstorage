@@ -57,22 +57,27 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Integrity / Reliability / Consistency / Restart safety / Observability
 |Consensus-owned parameterized EC 3+4 healing
 |Bind exact geometry into canonical repair authority, select exactly committed `k`, atomically replace verified data or parity, and block visibly below `k` without payload in Ratis
-|`REQ-CLUSTER-035` implemented and validated by 5 scenarios / 26 steps: V2 EC 3+4 jobs, exactly three survivors, data/parity replacement, blocked counters, restart fencing, contradictory-fact rejection, and legacy V1 compatibility
+|`REQ-CLUSTER-035` implemented and validated by 5 scenarios / 27 steps: V2 EC 3+4 jobs, exactly three survivors, data/parity replacement, blocked counters, restart fencing, contradictory-fact rejection, and legacy V1 compatibility
 
 |Integrity / Reliability / Consistency
 |Fixed distributed EC 4+2 publication
 |Assign six schema-3 shards across fixed A/B/C, require six exact durable acknowledgements through bounded mTLS transfer, then publish one fenced Ratis reference without payload
-|`REQ-CLUSTER-015` implemented and validated by 5 scenarios / 40 steps; clustered S3 EC reads, repair, rebalance, cleanup, and parameterized reads/rebalance/retirement/cleanup and wider-geometry healing excluded; ADRs 0041/0042 separately add publication and representative healing
+|`REQ-CLUSTER-015` implemented and validated by 5 scenarios / 40 steps; clustered S3 EC reads, repair, rebalance, and cleanup are excluded from this publication gate; ADRs 0041/0042/0043 separately add parameterized publication, representative healing, and representative reads, while parameterized rebalance/retirement/cleanup and wider-geometry reads/healing remain excluded
 
 |Integrity / Reliability / Consistency / Observability
 |Bounded fixed EC shard healing
 |Detect one exact unhealthy current shard, let Ratis own canonical lifecycle state, reconstruct from exactly four committed valid survivors, and atomically publish only a verified fenced replacement
-|`REQ-CLUSTER-029` implemented and validated by 4 scenarios / 28 steps, including six interruption boundaries and explicit `BLOCKED`; clustered S3 reads are separate ADR 0036 evidence, while multi-stripe healing, rebalance, cleanup, parameterized reads/rebalance/retirement/cleanup and wider-geometry healing, scale, and readiness are excluded
+|`REQ-CLUSTER-029` implemented and validated by 4 scenarios / 28 steps, including six interruption boundaries and explicit `BLOCKED`; fixed clustered S3 reads are separate ADR 0036 evidence and representative parameterized reads separate ADR 0043 evidence, while multi-stripe healing/reads, rebalance, parameterized retirement/cleanup, wider-geometry reads/healing, scale, and readiness are excluded
 
 |Integrity / Reliability / Availability / Streaming
 |Authoritative clustered S3 fixed-EC reads
 |Resolve only the current Ratis generation, collect exactly four distinct committed checksum-valid named survivors, reconstruct and verify exact logical bytes, and fail without a successful body below four
 |`REQ-CLUSTER-030` implemented and validated by 4 scenarios / 44 steps through WebTestClient and AWS CLI; one fixed stripe only, with multi-stripe reads, read-path repair, cleanup, parameterized read/lifecycle authority, scale, and readiness excluded
+
+|Integrity / Reliability / Availability / Streaming / Compatibility
+|Authoritative clustered S3 parameterized-EC reads
+|For one current EC 3+4 generation on fixed A/B/C, derive the threshold from committed `k`, accept exactly `k` canonical distinct checksum-valid named survivors, reject stale/duplicate/corrupt/wrong-location/mixed-geometry evidence, and verify complete logical bytes before any successful body
+|`REQ-CLUSTER-036` is `@implemented-and-validated` by 4 Scenario Outlines expanding to 8 scenarios / 118 steps through real three-JVM WebTestClient and actual AWS CLI. The one-stripe 3,145,728-byte EC 3+4 fixture reconstructs from exactly `k=3` canonical survivors and emits 48 × 64 KiB frames after complete verification; legal complete-reference fencing, all-voter snapshot/restart, real Ratis/filesystem/grpc-java UUID-bound mTLS, unchanged fixed EC 4+2 coexistence, and absence of repair/authority mutation are observed. This does not validate all 34 safe geometries, multi-stripe, wider membership, parameterized rebalance/retirement/cleanup, scale, or readiness
 
 |Integrity / Reliability / Consistency / Capacity safety
 |Bounded fixed-EC two-shard placement rebalance
@@ -114,6 +119,8 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Product-neutral shell remains free of Object Storage knowledge; product extension composes deterministically and remains keyboard/responsive accessible
 |Static boundary and extension-removal tests; 86/86 Vitest across 14 files; 57/57 Playwright Chromium (19 per 360/768/1440), including axe 3/3 with zero violations and visual regression 12/12
 |===
+
+`REQ-CLUSTER-036` completion evidence is bounded to the focused runs above. Fixed regressions `REQ-CLUSTER-030` 4 / 44, `REQ-CLUSTER-034` 5 / 24, and `REQ-CLUSTER-035` 5 / 27 passed, and the selected 18-project compile completed successfully. RefactorKit remains a known non-gating baseline of 218 errors / 24 warnings. The newly expanded combined CI selection has not run remotely or as one final combined command.
 
 [[quality-reactive-pipeline]]
 === Reactive Pipeline and Deterministic-chaos Quality Contract
@@ -234,7 +241,7 @@ P1 must freeze numeric frame, queue, concurrency, scheduler, and memory-budget v
 - **Stimulus:** Start/restart fixed voters, transfer a multi-frame object under slow demand, cancel or expire transfer, attempt an invalid peer, evaluate publication ordering across modules, or inspect every declared source/build boundary while probing missing, unreadable, empty, and malformed inputs.
 - **Response:** Persisted fixed state recovers; flow control remains finite; cancellation/deadline releases resources without durable acknowledgement; both internal transports reject unauthenticated or identity-mismatched peers; S3 remains the only external object API. Architecture validation parses dependencies and Java/protobuf structure, executes the layering guard, and fails closed with exact paths while preserving protected-input hashes.
 - **Historical metric (2026-07-13):** Focused real Ratis, gRPC, TLS, and cross-module Cucumber reports for `REQ-CLUSTER-008..013` pass. At that evidence point, clustered multipart, conditional/versioned or chunked writes, erasure coding, dynamic membership/PKI lifecycle, healing/rebalance/orphan cleanup, rolling upgrades, and broader partitions remained not implemented or unvalidated (`006/007`, `015..018`). Bounded periodic discovery is separately validated later under `027`, and fixed internal EC 4+2 placement/transfer is separately validated later under `015`; the remaining listed gaps stay open.
-- **Focused architecture metric (2026-07-15):** `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps. It parsed 18 reactor modules, 90 direct non-test Maven dependencies plus 2 profile declarations, 512 tracked production Java sources with JDK AST parsing, and one versioned proto3 contract; executed `scripts/check-module-layering.sh`; and passed 12 missing/empty/malformed plus 4 supported POSIX unreadable probes. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed.
+- **Focused architecture metric (2026-07-15):** `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps. It parsed 18 reactor modules, 90 direct non-test Maven dependencies plus 2 profile declarations and one versioned proto3 contract. The current tracked inventory is 538 production Java sources. The gate executed `scripts/check-module-layering.sh` and passed 12 missing/empty/malformed plus 4 supported POSIX unreadable probes. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed.
 - **Limitation:** `REQ-CLUSTER-014` is not S3 behavior and provides no runtime-side-effect, broad-healing, or production-readiness evidence. Broad `017` remains partial; `015` is separately bounded to fixed internal EC 4+2 placement/transfer, while `006/007/016/018` remain not implemented.
 
 ==== Scenario 14 — Supply-chain and Runtime Hardening Evidence (`REQ-SUPPLY-001..006`)

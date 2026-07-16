@@ -224,6 +224,7 @@ public final class S3ResponseBuilder {
         applyChecksumHeaders(builder, obj);
         applyUserMetadataHeaders(builder, obj);
         applyContentLength(builder, obj);
+        applyContentType(builder, obj, null);
         return builder.build();
     }
 
@@ -242,6 +243,7 @@ public final class S3ResponseBuilder {
         applyChecksumHeaders(builder, obj);
         applyUserMetadataHeaders(builder, obj);
         applyContentLength(builder, obj);
+        applyContentType(builder, obj, null);
         return builder.body(BodyInserters.fromDataBuffers(body));
     }
 

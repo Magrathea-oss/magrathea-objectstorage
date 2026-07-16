@@ -61,4 +61,4 @@ Existing `REQ-CLUSTER-015`, `029`, `031`, `032`, and `033` remain separate fixed
 
 ## Next decision
 
-ADR 0042 now supplies representative geometry-aware healing. Clustered S3 reads remain the next requirement-first slice over current-generation `EC_PARAMETERIZED` references. Rebalance, retirement, and cleanup remain later separate consensus transitions. Generalized ADR 0030 chaos remains final.
+ADR 0042 subsequently supplied representative EC 3+4 healing, and ADR 0043 now supplies representative parameterized clustered S3 reads under `REQ-CLUSTER-036`. Bounded parameterized rebalance is the next requirement-first slice. Retirement and cleanup remain separate later consensus transitions. Generalized ADR 0030 chaos remains final.

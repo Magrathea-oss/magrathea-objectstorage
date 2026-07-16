@@ -310,7 +310,7 @@ public final class ClusterReactiveS3ObjectRepository
                         }))
                 .onErrorMap(ClusterEcReadException.class, failure ->
                         new StorageObjectIntegrityException(
-                                "current fixed EC object has fewer than four valid survivors",
+                                "current EC object has fewer than committed k valid survivors",
                                 failure));
     }
 

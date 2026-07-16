@@ -16,15 +16,20 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Resolves and reconstructs one exact current fixed EC 4+2 stripe for S3 reads. */
+/**
+ * Resolves and reconstructs one exact current bounded EC stripe for S3 reads.
+ * Implements application orchestration for REQ-CLUSTER-030 and REQ-CLUSTER-036.
+ */
 public final class ClusterEcObjectReader {
     private final NodeIdentity localNode;
     private final ClusterControlPlanePort controlPlane;
     private final LocalArtifactPort localArtifacts;
     private final ReplicaReadPort replicaReads;
-    private final ClusterEcShardReconstructionPort reconstruction;
+    private final ClusterEcShardReconstructionPort fixedReconstruction;
+    private final ClusterEcShardReconstructionPort parameterizedReconstruction;
     private final Duration readDeadline;
     private final ClusterEcReadMetrics metrics;
+    private final ClusterEcReadCheckpoint checkpoint;
 
     public ClusterEcObjectReader(
             NodeIdentity localNode,
@@ -34,42 +39,71 @@ public final class ClusterEcObjectReader {
             ClusterEcShardReconstructionPort reconstruction,
             Duration readDeadline,
             ClusterEcReadMetrics metrics) {
+        this(localNode, controlPlane, localArtifacts, replicaReads, reconstruction,
+                reconstruction, readDeadline, metrics, ClusterEcReadCheckpoint.none());
+    }
+
+    public ClusterEcObjectReader(
+            NodeIdentity localNode,
+            ClusterControlPlanePort controlPlane,
+            LocalArtifactPort localArtifacts,
+            ReplicaReadPort replicaReads,
+            ClusterEcShardReconstructionPort fixedReconstruction,
+            ClusterEcShardReconstructionPort parameterizedReconstruction,
+            Duration readDeadline,
+            ClusterEcReadMetrics metrics,
+            ClusterEcReadCheckpoint checkpoint) {
         this.localNode = Objects.requireNonNull(localNode, "localNode");
         this.controlPlane = Objects.requireNonNull(controlPlane, "controlPlane");
         this.localArtifacts = Objects.requireNonNull(localArtifacts, "localArtifacts");
         this.replicaReads = Objects.requireNonNull(replicaReads, "replicaReads");
-        this.reconstruction = Objects.requireNonNull(reconstruction, "reconstruction");
+        this.fixedReconstruction = Objects.requireNonNull(
+                fixedReconstruction, "fixedReconstruction");
+        this.parameterizedReconstruction = Objects.requireNonNull(
+                parameterizedReconstruction, "parameterizedReconstruction");
         if (readDeadline == null || readDeadline.isZero() || readDeadline.isNegative()) {
             throw new IllegalArgumentException("read deadline must be positive");
         }
         this.readDeadline = readDeadline;
         this.metrics = Objects.requireNonNull(metrics, "metrics");
+        this.checkpoint = Objects.requireNonNull(checkpoint, "checkpoint");
     }
 
     public Mono<ReadResult> read(ObjectReferenceGeneration observed) {
         Objects.requireNonNull(observed, "observed");
-        if (!observed.fixedEc42()
-                || observed.ecShards().size() != EcShardReference.TOTAL_SHARDS
-                || observed.length() < 1
-                || observed.length() > EcShardReference.STRIPE_BYTES) {
+        if (!supportedReadShape(observed)) {
             return Mono.error(new IllegalArgumentException(
-                    "clustered EC reads require one fixed schema-3 EC 4+2 stripe"));
+                    "clustered EC reads require one bounded schema-3 EC 4+2 or EC 3+4 stripe"));
         }
         metrics.read();
-        List<ClusterEcShardReconstructionPort.Survivor> accepted = new ArrayList<>(4);
+        int required = observed.ecGeometry().dataShards();
+        List<ClusterEcShardReconstructionPort.Survivor> accepted =
+                new ArrayList<>(required);
         return exactCurrent(observed)
+                .then(checkpoint.await(
+                        ClusterEcReadCheckpoint.Point.BEFORE_SURVIVOR_COLLECTION,
+                        observed, null))
+                .then(exactCurrent(observed))
                 .then(collect(observed, 0, accepted))
-                .flatMap(survivors -> exactCurrent(observed)
-                        .then(reconstruction.reconstructLogicalStripe(observed, survivors))
+                .flatMap(survivors -> checkpoint.await(
+                                ClusterEcReadCheckpoint.Point.BEFORE_RECONSTRUCTION,
+                                observed, null)
+                        .then(exactCurrent(observed))
+                        .then(reconstruction(observed)
+                                .reconstructLogicalStripe(observed, survivors))
                         .doOnNext(ignored -> metrics.reconstruction())
-                        .flatMap(bytes -> exactCurrent(observed)
-                                .thenReturn(new ReadResult(observed, survivors, bytes))))
+                        .flatMap(bytes -> checkpoint.await(
+                                        ClusterEcReadCheckpoint.Point.BEFORE_RESULT_RELEASE,
+                                        observed, null)
+                                .then(exactCurrent(observed))
+                                .thenReturn(new ReadResult(
+                                        observed, survivors, bytes))))
                 .onErrorMap(failure -> {
                     if (failure instanceof ClusterEcReadException) return failure;
                     metrics.failure();
                     return new ClusterEcReadException(
                             ClusterEcReadException.Reason.RECONSTRUCTION_FAILED,
-                            "fixed EC 4+2 reconstruction failed closed", failure);
+                            "bounded authoritative EC reconstruction failed closed", failure);
                 });
     }
 
@@ -77,7 +111,8 @@ public final class ClusterEcObjectReader {
             ObjectReferenceGeneration reference,
             int index,
             List<ClusterEcShardReconstructionPort.Survivor> accepted) {
-        if (accepted.size() == EcShardReference.DATA_SHARDS) {
+        int required = reference.ecGeometry().dataShards();
+        if (accepted.size() == required) {
             return Mono.just(List.copyOf(accepted));
         }
         List<EcShardReference> candidates = reference.ecShards().stream().sorted().toList();
@@ -85,14 +120,27 @@ public final class ClusterEcObjectReader {
             metrics.insufficient();
             return Mono.error(new ClusterEcReadException(
                     ClusterEcReadException.Reason.INSUFFICIENT_SURVIVORS,
-                    "fewer than four committed checksum-valid EC survivors"));
+                    "fewer than committed k checksum-valid EC survivors"));
         }
         EcShardReference candidate = candidates.get(index);
         Mono<ClusterEcShardReconstructionPort.Survivor> currentCandidate =
                 exactCurrent(reference)
+                        .then(checkpoint.await(
+                                ClusterEcReadCheckpoint.Point.BEFORE_CANDIDATE_READ,
+                                reference, candidate))
                         .then(readSurvivor(reference, candidate))
-                        .flatMap(bytes -> exactCurrent(reference).thenReturn(
-                                new ClusterEcShardReconstructionPort.Survivor(candidate, bytes)))
+                        .flatMap(bytes -> checkpoint.await(
+                                        ClusterEcReadCheckpoint.Point.AFTER_CANDIDATE_READ,
+                                        reference, candidate)
+                                .then(exactCurrent(reference))
+                                .then(checkpoint.evidence(reference, candidate))
+                                .flatMap(evidence -> exactCurrent(reference)
+                                        .then(validEvidence(candidate, evidence, accepted)
+                                                ? Mono.fromRunnable(() -> recordAccepted(candidate))
+                                                        .thenReturn(new ClusterEcShardReconstructionPort.Survivor(
+                                                                evidence, bytes))
+                                                : Mono.error(new IllegalArgumentException(
+                                                        "candidate evidence differs from committed identity")))))
                         .doOnNext(accepted::add)
                         .onErrorResume(failure -> failure instanceof ClusterEcReadException ec
                                         && ec.reason() == ClusterEcReadException.Reason
@@ -107,16 +155,14 @@ public final class ClusterEcObjectReader {
             EcShardReference shard) {
         if (shard.location().equals(localNode)) {
             return Mono.fromCallable(() -> readLocal(shard))
-                    .subscribeOn(Schedulers.boundedElastic())
-                    .doOnNext(ignored -> metrics.localSurvivor());
+                    .subscribeOn(Schedulers.boundedElastic());
         }
         return controlPlane.membership().flatMap(membership -> {
             ClusterMember source = membership.member(shard.location());
             TransferRequest request = request(reference, shard);
             InMemoryRepairSink sink = new InMemoryRepairSink(request, localNode);
             return Mono.fromCompletionStage(replicaReads.fetch(source, request, sink))
-                    .then(Mono.fromCallable(sink::bytes))
-                    .doOnNext(ignored -> metrics.remoteSurvivor());
+                    .then(Mono.fromCallable(sink::bytes));
         });
     }
 
@@ -164,8 +210,9 @@ public final class ClusterEcObjectReader {
             Objects.requireNonNull(reference, "reference");
             survivors = List.copyOf(survivors);
             logicalBytes = Arrays.copyOf(logicalBytes, logicalBytes.length);
-            if (survivors.size() != EcShardReference.DATA_SHARDS) {
-                throw new IllegalArgumentException("exactly four survivors are required");
+            if (survivors.size() != reference.ecGeometry().dataShards()) {
+                throw new IllegalArgumentException(
+                        "exactly committed k survivors are required");
             }
         }
         @Override public byte[] logicalBytes() {
@@ -178,6 +225,47 @@ public final class ClusterEcObjectReader {
             }
             return Arrays.copyOfRange(logicalBytes, offset, offset + length);
         }
+    }
+
+    private void recordAccepted(EcShardReference candidate) {
+        if (candidate.location().equals(localNode)) metrics.localSurvivor();
+        else metrics.remoteSurvivor();
+    }
+
+    private static boolean validEvidence(
+            EcShardReference candidate,
+            EcShardReference evidence,
+            List<ClusterEcShardReconstructionPort.Survivor> accepted) {
+        return candidate.equals(evidence)
+                && accepted.stream().noneMatch(survivor ->
+                        survivor.reference().stripeIndex() == evidence.stripeIndex()
+                                && survivor.reference().shardIndex()
+                                        == evidence.shardIndex());
+    }
+
+    private ClusterEcShardReconstructionPort reconstruction(
+            ObjectReferenceGeneration reference) {
+        return reference.fixedEc42()
+                ? fixedReconstruction : parameterizedReconstruction;
+    }
+
+    private static boolean supportedReadShape(ObjectReferenceGeneration reference) {
+        if (!reference.erasureCoded() || reference.length() < 1) return false;
+        ClusterEcGeometry geometry = reference.ecGeometry();
+        boolean supported = reference.fixedEc42()
+                ? geometry.fixedEc42()
+                : reference.storageLayout() == ClusterStorageLayout.EC_PARAMETERIZED
+                        && geometry.dataShards() == 3
+                        && geometry.parityShards() == 4;
+        if (!supported || reference.length() > geometry.stripeBytes()
+                || reference.ecShards().size() != geometry.totalShards()) return false;
+        List<EcShardReference> ordered = reference.ecShards().stream().sorted().toList();
+        for (int index = 0; index < ordered.size(); index++) {
+            EcShardReference shard = ordered.get(index);
+            if (shard.stripeIndex() != 0 || shard.shardIndex() != index
+                    || !shard.geometry().equals(geometry)) return false;
+        }
+        return true;
     }
 
     private static String sha256(byte[] bytes) {

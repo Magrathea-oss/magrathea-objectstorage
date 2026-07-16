@@ -27,6 +27,7 @@ import com.example.magrathea.storageengine.cluster.application.ClusterControlPla
 import com.example.magrathea.storageengine.cluster.application.ClusterEcCleanupScheduler;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcCleanupWorker;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcObjectReader;
+import com.example.magrathea.storageengine.cluster.application.ClusterEcReadCheckpoint;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcReadMetrics;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcRebalanceCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcShardHealingMetrics;
@@ -111,6 +112,16 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
             ReplicaTransferFaultPlan transferFaultPlan,
             ReferencePublicationBarrier publicationBarrier,
             RepairExecutionGate repairExecutionGate) throws IOException {
+        this(properties, transferFaultPlan, publicationBarrier, repairExecutionGate,
+                ClusterEcReadCheckpoint.none());
+    }
+
+    public ClusterNodeRuntime(
+            ClusterProfileProperties properties,
+            ReplicaTransferFaultPlan transferFaultPlan,
+            ReferencePublicationBarrier publicationBarrier,
+            RepairExecutionGate repairExecutionGate,
+            ClusterEcReadCheckpoint ecReadCheckpoint) throws IOException {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.transferFaultPlan = Objects.requireNonNull(transferFaultPlan, "transferFaultPlan");
         this.membership = membership(properties);
@@ -214,7 +225,9 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
         this.ecObjectReader = new ClusterEcObjectReader(
                 localIdentity, controlPlane, artifacts, reads,
                 new FixedEc42ClusterShardReconstructionAdapter(ecReconstructionScheduler),
-                readDeadline, ecReadMetrics);
+                new BoundedClusterShardReconstructionAdapter(ecReconstructionScheduler),
+                readDeadline, ecReadMetrics,
+                Objects.requireNonNull(ecReadCheckpoint, "ecReadCheckpoint"));
         this.ecRebalanceMetrics = new EcRebalanceMetrics();
         this.ecRebalanceCoordinator = new ClusterEcRebalanceCoordinator(
                 localIdentity, controlPlane, artifacts, reads, transfers,

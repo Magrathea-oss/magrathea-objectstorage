@@ -137,7 +137,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |ADR 0040 bounded `EC_k_m` identity satisfying `ceil((k+m)/3)<=m` for balanced fixed A/B/C placement. Exactly 34 of ADR 0039's 46 local geometries are cluster-safe; the other 12 remain local-only and fail before placement output
 
 |Parameterized Three-node EC Placement
-|Accepted ADR 0040 mechanism that retains exact schema-3 `k,m` and maps canonical shard index modulo three sorted stable identities. It is deterministic planning evidence only; ADR 0041 separately governs acknowledgement/publication, while ADR 0042 separately governs representative healing and reads/rebalance/retirement/cleanup remain fixed-only
+|Accepted ADR 0040 mechanism that retains exact schema-3 `k,m` and maps canonical shard index modulo three sorted stable identities. It is deterministic planning evidence only; ADR 0041 separately governs acknowledgement/publication, ADR 0042 representative healing, and ADR 0043 representative reads, while parameterized rebalance/retirement/cleanup remain fixed-only
 
 |Versioned Parameterized EC Publication
 |Accepted ADR 0041 authority transition requiring exact durable acknowledgement of all `k+m` obligations for one cluster-safe stripe. Command type 5, `EC_PARAMETERIZED`, reference version 1, and snapshot schema 4 retain exact geometry through replay/restart while historical EC 4+2 command type 3/reference bytes remain unchanged. Payload remains outside Ratis
@@ -146,10 +146,13 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Accepted ADR 0042 bounded mechanism using V2 `k,m,stripe,shard,artifact` repair identity, exactly committed `k` survivors, GF(256) data/parity regeneration, claim-token atomic replacement, and finite `BLOCKED` below `k`. Executable distributed evidence covers representative EC 3+4; fixed EC 4+2 retains V1 identity
 
 |Fixed Distributed EC 4+2
-|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Healing, S3 reads, one fixed placement swap, and exact cleanup have separate ADR 0035–0038 evidence; parameterized reads/rebalance/retirement/cleanup, wider-geometry healing, and broad rebalance remain absent
+|Accepted ADR 0033 internal mechanism that maps six schema-3 shards across fixed A/B/C as A=`0,3`, B=`1,4`, C=`2,5`, requires all six exact durable acknowledgements, and publishes one fenced `EC_4_2` Ratis reference without payload bytes. Fixed healing/reads/swap/cleanup have separate ADR 0035–0038 evidence and representative parameterized reads ADR 0043 evidence; parameterized rebalance/retirement/cleanup, wider-geometry reads/healing, and broad rebalance remain absent
 
 |Authoritative Clustered S3 Fixed-EC Read
 |Accepted ADR 0036 path that revalidates one current Ratis schema-3 EC 4+2 reference, collects exactly four distinct committed checksum-valid local or grpc-java/mTLS survivors, reconstructs and verifies exact logical bytes on the bounded EC scheduler, and emits bounded S3 response frames. Fewer than four survivors fails without whole-object fallback, reference rewrite, or read-path repair
+
+|Authoritative Clustered S3 Parameterized-EC Read
+|Accepted ADR 0043 implementation-informed path for one current `EC_PARAMETERIZED` generation, validated by `REQ-CLUSTER-036` at 8 scenarios / 118 steps and bounded to representative one-stripe EC 3+4 on fixed A/B/C. It derives the threshold from committed `k`, accepts exactly `k=3` canonical distinct checksum-valid survivors from named locations, rejects stale/duplicate/corrupt/wrong-location/mixed-geometry evidence, and verifies all 3,145,728 logical bytes before emitting 48 × 64 KiB S3 frames. It has no repair, replacement, reference-rewrite, fallback, rebalance, retirement, cleanup, or other authority-mutation capability; fixed EC 4+2 compatibility remains unchanged
 
 |Bounded Fixed-EC Rebalance
 |Accepted ADR 0037 request-scoped placement transition that preserves one current stripe's shard identities, swaps exactly two locations, retains two shards per fixed failure domain, requires six exact target acknowledgements, and atomically advances the Ratis reference. It is not automated, multi-stripe, capacity-driven, or dynamic-membership balancing
@@ -257,7 +260,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Minimum number of selected targets that must durably acknowledge checksum-valid immutable data before reference publication; the implemented fixed whole-object slice uses `W=2` of `N=3`
 
 |Valid-data read quorum
-|Number of checksum/length-valid sources required after committed generation resolution. Fixed failover and ADR 0029 repair validate exact whole-object replicas. ADR 0032 EC 4+2 reconstruction requires exactly four checksum-valid committed survivor snapshots; ADR 0033 publication nevertheless requires all six durable shard acknowledgements. ADR 0035 validates bounded one-stripe healing and ADR 0036 validates bounded one-stripe S3 reads; fewer than four survivors fails closed. Multi-stripe reads and broader healing remain future work
+|Number of checksum/length-valid sources required after committed generation resolution. Fixed failover and ADR 0029 repair validate exact whole-object replicas. Fixed EC 4+2 reconstruction/read requires exactly four checksum-valid committed survivors, while publication requires all six durable acknowledgements. Accepted ADR 0043 derives the parameterized read quorum from exact committed `k` and stops at exactly `k`; representative validated EC 3+4 therefore requires exactly three. Fewer than the applicable threshold fails closed. Multi-stripe and wider-geometry reads remain future work
 
 |Degraded write
 |A write acknowledged below its declared placement/durability threshold. The fixed EP-10 slice rejects publication below `W=2` or without control quorum

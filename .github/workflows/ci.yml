@@ -350,13 +350,13 @@ jobs:
 
           overall_status=0
           set +e
-          # Shared real-process runner: REQ-CLUSTER-001..005, 019/020, and fixed EC reads 030 (18 scenarios, 232 steps).
+          # Shared real-process runners: REQ-CLUSTER-001..005, 019/020, fixed EC reads 030, and parameterized EC reads 036 (26 scenarios, 350 steps).
           timeout --signal=TERM --kill-after=30s 35m \
             mvn -B --no-transfer-progress -Pep10-cluster-tests \
               -pl bootstrap-application -am \
               -Dsurefire.failIfNoSpecifiedTests=false \
-              -Dtest=PhaseEp10CreateBucketRealProcessCucumberTest test \
-            2>&1 | tee target/ci-ep10/req-cluster-001-005-019-020-030-real-process.log
+              -Dtest=PhaseEp10CreateBucketRealProcessCucumberTest,ReqCluster036RealProcessCucumberTest test \
+            2>&1 | tee target/ci-ep10/req-cluster-001-005-019-020-030-036-real-process.log
           real_process_status=${PIPESTATUS[0]}
           set -e
           cleanup_ep10_jvms
@@ -401,7 +401,9 @@ jobs:
             target/ci-ep10/*.log
             target/ep10/req-cluster-014/
             bootstrap-application/target/cucumber-json/ep10-*.json
+            bootstrap-application/target/cucumber-json/req-cluster-036-real-process.json
             bootstrap-application/target/surefire-reports/*PhaseEp10CreateBucketRealProcessCucumberTest*
+            bootstrap-application/target/surefire-reports/*ReqCluster036RealProcessCucumberTest*
             bootstrap-application/target/ep10/evidence/
             bootstrap-application/target/ep10/three-node/*.log
             cluster-control-ratis-infrastructure/target/cucumber-json/ep10-*.json

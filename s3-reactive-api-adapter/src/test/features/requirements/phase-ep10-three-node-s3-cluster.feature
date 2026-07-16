@@ -277,6 +277,124 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
         | validation_mode     |
         | multi-node-aws-cli  |
 
+  Rule: Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
+
+    @REQ-CLUSTER-036 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @parameterized-geometry @read-availability @integrity @streaming @consistency @webclient-required @awscli-required @implemented-and-validated
+    Scenario Outline: GET returns the exact current EC 3+4 object from exactly three canonical survivors
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-036"
+      And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
+      And generated fixture "target/test-fixtures/ep10/ec-read-parameterized-one-stripe-3m.bin" contains exactly 3145728 bytes defined by byte formula "(absoluteOffset * 31 + 17) & 0xff", SHA-256 "54b6f4536052513c9a4f6aee7b74bfeb9d86c302b4770bc715b87fa96d9f61c3", and MD5/ETag "2b3b5747f773869f340a72bf78648286"
+      And the authoritative current reference for bucket "ep10-ec-read-archive" and key "evidence/2026/ec/read-parameterized-3-plus-4.bin" is generation 16, operation "publish-ec-3-4-read-g16", layout "EC_PARAMETERIZED", geometry "EC_3_4" with k=3 and m=4, logical length 3145728, that object SHA-256 and ETag, topology epoch "topology-34", and policy epoch "policy-34"
+      And its seven committed schema-3 shard identities belong only to stripe 0, each has stored length 1048576, and the three data shards cover inclusive logical byte range 0-3145727
+      And those identities retain exact shard index, data or parity role, artifact, logical data length, SHA-256, and transport-neutral named location with A="0,3,6", B="1,4", and C="2,5"
+      But committed shard 0 on A is unavailable before survivor collection
+      When the S3 client sends GetObject for that bucket and key to node B without a Range header
+      Then B validates the complete authoritative current reference without inferring geometry from the seven candidates
+      And B visits candidates in committed stripe and shard order, accepts exactly the three distinct checksum-valid named survivors 1, 2, and 3, and does not read a fourth survivor
+      And local filesystem and bounded grpc-java/mTLS reads accept only each survivor's committed artifact, location, length, checksum, stripe, shard index, role, and EC 3+4 geometry
+      And the existing dedicated one-worker and four-queue GF(256) scheduler reconstructs exactly 3145728 logical bytes outside Ratis
+      And B revalidates the complete unchanged generation 16 reference before survivor collection, around every candidate read, before reconstruction, and before releasing the verified result
+      And complete logical SHA-256 verification finishes before any successful S3 body is released
+      And the response has Content-Length 3145728, ETag "2b3b5747f773869f340a72bf78648286", Content-Type "application/octet-stream", and no Content-Range header
+      And the response body is byte-for-byte equal to the fixture in exactly 48 ordered output frames of 65536 bytes
+      And no payload byte enters Ratis and no whole-object fallback or alternate internal object API is used
+      And the read creates no repair job, staged or published replacement, reference rewrite, retirement, tombstone, deletion authorization, or other authority mutation
+      And generation 16, its EC 3+4 geometry, seven shard facts, and named locations remain unchanged
+
+      @webclient
+      Examples: Parameterized EC WebTestClient read validation
+        | validation_mode          |
+        | multi-node-webtestclient |
+
+      @awscli
+      Examples: Parameterized EC AWS CLI read validation
+        | validation_mode     |
+        | multi-node-aws-cli  |
+
+    @REQ-CLUSTER-036 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @parameterized-geometry @integrity @consistency @failure-handling @webclient-required @awscli-required @implemented-and-validated
+    Scenario Outline: GET fails closed when canonical candidate evidence leaves fewer than k valid survivors
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-036"
+      And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
+      And current generation 17 for bucket "ep10-ec-read-archive" and key "evidence/2026/ec/reject-parameterized-evidence.bin" has the same complete EC_PARAMETERIZED EC 3+4 object, epoch, metadata, and seven-shard authority facts as generation 16
+      And a deterministic candidate plan makes shard 0 unavailable, accepts checksum-valid committed shard 1 from B, presents shard 2 from stale generation 16, corrupts shard 3 while preserving its length, presents shard 1 again for shard 4, presents shard 5 from A instead of its named location C, and labels shard 6 as EC 4+3 instead of EC 3+4
+      When the S3 client sends GetObject for that bucket and key to node C
+      Then unavailable, stale, corrupt, duplicate, wrong-location, and mixed-geometry evidence is rejected independently and never counted as authoritative
+      And exactly one distinct canonical survivor is accepted, which is fewer than committed k=3
+      And reconstruction is not invoked and the threshold is not lowered or supplemented with uncommitted evidence
+      And the request fails with an S3-compatible integrity or availability outcome without a successful object body, response file, padded bytes, or partial success
+      And neither validation mode retains any emitted bytes as a successful 3145728-byte download
+      And no mixed generation, mixed geometry, whole-object fallback, alternate object API, or locally inferred location enters the result
+      And fault evidence contains no payload, key, filesystem path, credential, certificate, or free-form exception
+      And no repair, replacement, reference change, retirement, tombstone, deletion, or other authority mutation occurs
+      And generation 17 and every committed reference fact remain unchanged
+
+      @webclient
+      Examples: Rejected parameterized evidence through WebTestClient
+        | validation_mode          |
+        | multi-node-webtestclient |
+
+      @awscli
+      Examples: Rejected parameterized evidence through AWS CLI
+        | validation_mode     |
+        | multi-node-aws-cli  |
+
+    @REQ-CLUSTER-036 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @parameterized-geometry @consistency @fencing @integrity @failure-handling @webclient-required @awscli-required @implemented-and-validated
+    Scenario Outline: A complete current-reference change fences every in-progress parameterized GET
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-036"
+      And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
+      And each independent attempt begins with authoritative generation 18 for bucket "ep10-ec-read-archive" and key "evidence/2026/ec/fenced-parameterized-read.bin" using the exact EC 3+4 fixture and complete reference facts
+      And for each independent attempt a deterministic reference-change plan legally consensus-commits one complete generation 19 reference whose generation and operation change and whose artifact and checksum identities change only where supported by the prepared reference, while geometry "EC_3_4", named locations A="0,3,6", B="1,4", and C="2,5", topology epoch "topology-34", and policy epoch "policy-34" remain unchanged at the required fence:
+        | independent attempt | reference-change point                              |
+        | 1                   | before survivor collection                          |
+        | 2                   | around a candidate read                             |
+        | 3                   | after three survivors and before reconstruction     |
+        | 4                   | after logical verification and before S3 body release |
+      When the S3 client executes each independent GetObject through node B
+      Then complete equality with the generation 18 snapshot is revalidated at every listed fence by comparing every reference field, including generation, operation, artifacts, checksums, the unchanged EC 3+4 geometry, all seven unchanged named locations, unchanged topology epoch "topology-34", and unchanged policy epoch "policy-34", rather than comparing only generation
+      And each changed reference fences its attempt without combining generation 18 evidence with generation 19 authority
+      And none of the four attempts returns or retains a successful or partial 3145728-byte body
+      And no attempt retries with a locally cached reference, whole-object fallback, alternate geometry, or uncommitted location
+      And no read attempt repairs, replaces, republishes, retires, tombstones, deletes, or otherwise mutates authority
+      And generation 19 remains the sole authoritative current reference after each failed attempt
+
+      @webclient
+      Examples: Reference-change fencing through WebTestClient
+        | validation_mode          |
+        | multi-node-webtestclient |
+
+      @awscli
+      Examples: Reference-change fencing through AWS CLI
+        | validation_mode     |
+        | multi-node-aws-cli  |
+
+    @REQ-CLUSTER-036 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @parameterized-geometry @restart-safety @compatibility @integrity @lifecycle-boundary @webclient-required @awscli-required @implemented-and-validated
+    Scenario Outline: Restart restores parameterized reads without changing historical fixed EC 4+2 behavior or lifecycle gates
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-036"
+      And current generation 20 stores the exact 3145728-byte fixture as one authoritative schema-3 stripe with layout "EC_PARAMETERIZED", geometry "EC_3_4", k=3, m=4, seven 1048576-byte shard facts, logical byte range 0-3145727, topology epoch "topology-34", and policy epoch "policy-34"
+      And historical fixed EC 4+2 generation 11 from REQ-CLUSTER-030 coexists without translation, reference rewrite, or changed shard bytes
+      When nodes A, B, and C stop, discard process memory, and restart from their original non-empty identity, Ratis, and object roots with seed order "C,A,B"
+      Then Ratis restores generation 20 with the exact operation, artifact, logical length, object checksum, metadata, geometry, epochs, seven shard identities, and named locations
+      And Ratis separately restores historical generation 11 with its original "EC_4_2" command and reference encoding
+      When the S3 client sends GetObject for the EC 3+4 key through node C
+      Then exactly three canonical distinct checksum-valid committed survivors reconstruct the byte-exact 3145728-byte fixture
+      And the full-object response has Content-Length 3145728, ETag "2b3b5747f773869f340a72bf78648286", Content-Type "application/octet-stream", no Content-Range header, SHA-256 "54b6f4536052513c9a4f6aee7b74bfeb9d86c302b4770bc715b87fa96d9f61c3", and exactly 48 ordered output frames of 65536 bytes
+      When the S3 client sends GetObject for the historical fixed EC 4+2 key through node B
+      Then REQ-CLUSTER-030 still selects exactly four authoritative survivors and returns its unchanged exact bytes, headers, and ETag
+      And neither reference is translated to the other layout or assigned a different reconstruction codec
+      And both successful reads leave their reference generations, shard facts, and locations unchanged without repair or another authority mutation
+      And parameterized rebalance, retirement, tombstone, and cleanup remain disabled and fail before placement publication or deletion authorization
+      And this representative EC 3+4 read does not enable wider geometries, multi-stripe reads, wider membership, scale, or production-readiness claims
+
+      @webclient
+      Examples: Parameterized and fixed EC restart validation through WebTestClient
+        | validation_mode                  |
+        | multi-node-webtestclient-restart |
+
+      @awscli
+      Examples: Parameterized and fixed EC restart validation through AWS CLI
+        | validation_mode             |
+        | multi-node-aws-cli-restart  |
+
   Rule: Broader S3 transfer semantics remain explicit backlog
 
     @REQ-CLUSTER-006 @functional-requirement @multipart @later-slice @not-implemented

@@ -5,13 +5,8 @@ import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.
 import io.cucumber.java.AfterAll;
 import io.cucumber.java.BeforeAll;
 import io.cucumber.java.en.*;
-import reactor.core.publisher.Mono;
-
-import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 
 /** Executable evidence for versioned parameterized publication and fixed-only lifecycle fencing. */
 public final class ReqCluster034ParameterizedEcPublicationSteps {
@@ -269,9 +264,8 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
         Assertions.assertEquals(identity, outcome.ecGeometry().identity());
     }
 
-    @When("fixed-only S3 reconstruction, rebalance, retirement, or cleanup evaluates that reference")
+    @When("parameterized rebalance, retirement, or cleanup evaluates that reference")
     public void fixedOnlyLifecyclesEvaluate() {
-        expectFailure(() -> reader().read(outcome).block());
         expectFailure(() -> new EcRebalancePublicationService(harness.rawControl)
                 .publish(new EcRebalanceProposal(outcome.bucket(), outcome.objectKey(),
                         outcome.generation(), "forbidden-rebalance", outcome.length(),
@@ -286,13 +280,13 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
                 outcome.ecShards().get(1), outcome.topologyEpoch(), outcome.policyEpoch()));
     }
 
-    @Then("each operation fails closed before placement transition, tombstone, deletion authorization, or successful S3 body")
+    @Then("each operation fails closed before placement transition, tombstone, or deletion authorization")
     public void lifecycleFailuresAreClosed() {
-        Assertions.assertEquals(4, rejected);
+        Assertions.assertEquals(3, rejected);
         Assertions.assertEquals(beforeRestart, harness.reference(key));
     }
 
-    @Then("parameterized healing is separately governed by REQ-CLUSTER-035 while reads, rebalance, retirement, and cleanup require later shared requirements")
+    @Then("parameterized healing is separately governed by REQ-CLUSTER-035 and representative clustered S3 reads by REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled")
     public void laterRequirementsRemainNecessary() {
         Assertions.assertEquals(ClusterStorageLayout.EC_PARAMETERIZED,
                 harness.reference(key).storageLayout());
@@ -395,24 +389,6 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
         }
     }
 
-    private ClusterEcObjectReader reader() {
-        ClusterEcShardReconstructionPort reconstruction = new ClusterEcShardReconstructionPort() {
-            @Override public Mono<byte[]> reconstruct(ObjectReferenceGeneration reference,
-                    EcShardReference target, List<Survivor> survivors) {
-                return Mono.error(new AssertionError("reconstruction must not run"));
-            }
-            @Override public Mono<byte[]> reconstructLogicalStripe(
-                    ObjectReferenceGeneration reference, List<Survivor> survivors) {
-                return Mono.error(new AssertionError("reconstruction must not run"));
-            }
-        };
-        ReplicaReadPort reads = (source, request, sink) ->
-                CompletableFuture.failedFuture(new AssertionError("read must not run"));
-        return new ClusterEcObjectReader(ReqCluster034Harness.A, harness.rawControl,
-                unusedArtifacts(), reads, reconstruction, Duration.ofSeconds(1),
-                new ClusterEcReadMetrics());
-    }
-
     private static final class Assertions {
         private Assertions() { }
         static void assertEquals(Object expected, Object actual) {
@@ -444,17 +420,5 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
             if (value == null) throw new AssertionError("expected a non-null value");
         }
         static void fail(String message) { throw new AssertionError(message); }
-    }
-
-    private static LocalArtifactPort unusedArtifacts() {
-        return new LocalArtifactPort() {
-            private AssertionError unused() { return new AssertionError("artifact port must not run"); }
-            @Override public Source openPublished(String artifactId) { throw unused(); }
-            @Override public boolean publishedExists(String artifactId) { throw unused(); }
-            @Override public ArtifactProbe probePublished(String artifactId, long length, String sha) { throw unused(); }
-            @Override public Sink beginUnpublished(TransferRequest request) { throw unused(); }
-            @Override public RepairSink beginRepair(TransferRequest request, RepairToken token) { throw unused(); }
-            @Override public IncomingSink beginIncoming(String operationId, String artifactId) { throw unused(); }
-        };
     }
 }

@@ -191,7 +191,7 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated for internal `REQ-CLUSTER-035`*. The focused gate passes 5 scenarios / 26 steps.
+Status: *implementation-informed / implemented-and-validated for internal `REQ-CLUSTER-035`*. The focused gate passes 5 scenarios / 27 steps.
 ====
 
 1. A process-local monitor revalidates one current EC 3+4 shard before and after an exact artifact probe, then proposes a V2 geometry-bound repair target.
@@ -200,7 +200,23 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 4. `BoundedClusterShardReconstructionAdapter` regenerates the exact data or parity shard on the one-worker/four-queue scheduler.
 5. Claim-token staging verifies length/SHA-256 and atomically publishes before success; payload remains outside Ratis and the object reference is unchanged.
 6. Fewer than three survivors commits finite `BLOCKED`. Snapshot/restart preserves the ready job; contradictory facts cannot publish replacement or success. Fixed 4+2 V1 identity remains compatible.
-7. Evidence is representative EC 3+4 only. Parameterized S3 reads, rebalance, retirement, cleanup, multi-stripe behavior, and wider-geometry healing remain later.
+7. Healing evidence is representative EC 3+4 only. Representative parameterized S3 reads are separately validated by ADR 0043; parameterized rebalance, retirement, cleanup, multi-stripe behavior, and wider-geometry healing remain later.
+
+=== Scenario 6c.1e — Authoritative Parameterized Clustered S3 Read (accepted ADR 0043)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated*. Shared Business Need `REQ-CLUSTER-036` passes 4 Scenario Outlines expanding to 8 scenarios / 118 steps through real three-JVM WebTestClient and actual AWS CLI modes. Scope is one representative current EC 3+4 stripe on fixed A/B/C, not all 34 safe geometries.
+====
+
+1. The existing S3 repository resolves one complete current Ratis generation whose layout is `EC_PARAMETERIZED` and whose committed geometry is exactly EC 3+4.
+2. The reader validates and repeatedly revalidates complete-reference equality—generation, operation/artifact identities, epochs, logical facts, exact `k,m`, and every canonical shard fact—before, around, and after survivor collection. The fencing scenarios legally commit changed generation/reference identity while topology/policy epochs and named locations remain unchanged and legal.
+3. Canonically ordered candidates are read only from their committed local or grpc-java/mTLS locations. Stale, duplicate, corrupt, wrong-location, mixed-generation, and mixed-geometry evidence is rejected rather than used as authority.
+4. Collection stops after exactly `k=3` distinct committed checksum-valid survivors. Fewer than three fails before reconstruction and cannot produce a partial successful S3 body.
+5. The geometry-aware adapter reconstructs the complete 3,145,728-byte logical fixture from three 1 MiB data shards on the existing one-worker/four-queue scheduler, truncates to committed logical length, and verifies the object SHA-256.
+6. After final complete-reference revalidation, the S3 boundary emits exactly 48 bounded 64 KiB frames. Reference change, reconstruction failure, or integrity mismatch fails without a successful body.
+7. The read performs no repair, replacement staging/publication, repair-job transition, reference rewrite, retirement, deletion, or whole-object fallback. Fixed EC 4+2 command/reference/read compatibility is unchanged.
+8. Real Ratis/filesystem/grpc-java with UUID-bound mTLS and all-voter snapshot/restart preserve coexistence with unchanged fixed EC 4+2 behavior. Parameterized rebalance, retirement, and cleanup remain disabled. Wider geometries, multi-stripe reads, dynamic membership, scale, and production readiness remain outside the validated flow; broad `REQ-CLUSTER-017` and EP-10 remain partial.
 
 === Scenario 6c.2 — Fixed Distributed EC 4+2 Publication (accepted ADR 0033)
 
@@ -215,7 +231,7 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 4. `EcReferencePublicationService` accepts exactly one matching durable acknowledgement for every shard; missing, conflicting, or stale evidence fails without a command.
 5. Membership and epochs are revalidated. Ratis independently validates the complete fixed layout and commits one `EC_4_2` reference containing object facts and six transport-neutral shard locations.
 6. Payload remains outside the Ratis command/log/snapshot. Complete voter restart recovers the same generation and locations.
-7. Bounded one-stripe monitoring/replacement is implemented separately by ADR 0035. Clustered S3 read selection, multi-stripe healing, rebalance, cleanup, dynamic membership, and parameterized reads/rebalance/retirement/cleanup and wider-geometry healing remain later flows.
+7. Bounded one-stripe monitoring/replacement is implemented separately by ADR 0035, fixed clustered S3 reads by ADR 0036, and representative parameterized EC 3+4 reads by ADR 0043. Multi-stripe healing/reads/rebalance, dynamic membership, parameterized rebalance/retirement/cleanup, and wider-geometry reads/healing remain later flows.
 
 === Scenario 6c.3 — Bounded Committed EC Shard Fault and Restoration (accepted ADR 0034)
 

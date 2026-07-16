@@ -627,7 +627,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When the publication service evaluates those obligations without durable acknowledgements
       Then it rejects them before invoking the consensus publication port
       And fixed EC 4+2 publication remains backward compatible with its six exact acknowledgements
-      But parameterized publication authority belongs to REQ-CLUSTER-034 while healing, S3 reads, rebalance, retirement, and cleanup remain fixed EC 4+2
+      But parameterized publication authority belongs to REQ-CLUSTER-034, representative EC 3+4 healing belongs to REQ-CLUSTER-035, and representative clustered S3 reads belong to REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled
 
     @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @consensus @durability @implemented-and-validated
     Scenario: Every cluster-safe geometry requires all exact shard acknowledgements
@@ -664,9 +664,9 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @lifecycle-boundary @failure-handling @implemented-and-validated
     Scenario: Parameterized publication does not silently enable unvalidated lifecycle operations
       Given one current authoritative "EC_3_4" generation is available after restart
-      When fixed-only S3 reconstruction, rebalance, retirement, or cleanup evaluates that reference
-      Then each operation fails closed before placement transition, tombstone, deletion authorization, or successful S3 body
-      But parameterized healing is separately governed by REQ-CLUSTER-035 while reads, rebalance, retirement, and cleanup require later shared requirements
+      When parameterized rebalance, retirement, or cleanup evaluates that reference
+      Then each operation fails closed before placement transition, tombstone, or deletion authorization
+      But parameterized healing is separately governed by REQ-CLUSTER-035 and representative clustered S3 reads by REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled
 
     @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @monitoring @consistency @implemented-and-validated
     Scenario: A parameterized shard observation creates one geometry-bound consensus job
@@ -708,6 +708,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And the restored worker completes only the exact current parameterized target
       And mixed geometry, changed generation, location, artifact, length, or checksum cannot publish replacement or success
       But the historical fixed EC 4+2 identity retains its version-1 encoding and existing REQ-CLUSTER-029 behavior
+      And representative parameterized clustered S3 reads are separately governed by REQ-CLUSTER-036 while parameterized rebalance, retirement, and cleanup remain disabled
 
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
