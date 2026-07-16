@@ -272,6 +272,21 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
                         outcome.sha256(), outcome.topologyEpoch(), outcome.policyEpoch(),
                         outcome.ecShards(), acknowledgements(outcome, "forbidden-rebalance"),
                         outcome.metadata())).block());
+        rejectUnboundedRetirementAndCleanup();
+    }
+
+    @When("parameterized retirement, tombstone, deletion, or cleanup evaluates that reference")
+    public void unboundedDestructiveLifecyclesEvaluate() {
+        rejectUnboundedRetirementAndCleanup();
+        expectFailure(() -> harness.rawControl.claimEcCleanup(new EcCleanupCommands.Claim(
+                "forbidden-parameterized-claim",
+                EcArtifactRetirementId.canonicalParameterized(outcome.bucket(),
+                        outcome.objectKey(), outcome.generation(), outcome.ecShards().get(0)),
+                ReqCluster034Harness.A, "forbidden-session", java.time.Instant.EPOCH,
+                java.time.Instant.EPOCH.plusSeconds(1))).block());
+    }
+
+    private void rejectUnboundedRetirementAndCleanup() {
         expectFailure(() -> new EcArtifactRetirement(outcome.bucket(), outcome.objectKey(),
                 outcome.generation() + 1, "forbidden-retirement",
                 outcome.ecShards().get(0), outcome.topologyEpoch(), outcome.policyEpoch()));
@@ -281,6 +296,7 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
     }
 
     @Then("each operation fails closed before placement transition, tombstone, or deletion authorization")
+    @Then("each destructive lifecycle operation fails closed before retirement, tombstone, deletion authorization, deletion, or cleanup side effects")
     public void lifecycleFailuresAreClosed() {
         Assertions.assertEquals(3, rejected);
         Assertions.assertEquals(beforeRestart, harness.reference(key));
@@ -299,6 +315,22 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
         Assertions.assertEquals(4, parityShards);
         Assertions.assertEquals("037", requirement);
         Assertions.assertEquals(3, rejected);
+        Assertions.assertEquals(beforeRestart, harness.reference(key));
+    }
+
+    @Then("REQ-CLUSTER-{word} implements and validates only one request-scoped one-stripe EC {int}+{int} exact two-shard swap")
+    public void boundedRebalanceCrossReference(String requirement, int data, int parity) {
+        Assertions.assertEquals("037", requirement);
+        Assertions.assertEquals(3, data);
+        Assertions.assertEquals(4, parity);
+        Assertions.assertEquals(beforeRestart, harness.reference(key));
+    }
+
+    @Then("retirement of its exact old shard-{int}\\/A and shard-{int}\\/B pairs is governed by not-implemented REQ-CLUSTER-{word}, while broader rebalance and exact parameterized cleanup remain disabled and later")
+    public void boundedRetirementCrossReference(int shard0, int shard1, String requirement) {
+        Assertions.assertEquals(0, shard0);
+        Assertions.assertEquals(1, shard1);
+        Assertions.assertEquals("038", requirement);
         Assertions.assertEquals(beforeRestart, harness.reference(key));
     }
 

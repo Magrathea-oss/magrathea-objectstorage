@@ -15,8 +15,10 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   and parameterized geometry, publication, and representative EC 3+4 healing covered by
   REQ-CLUSTER-033 through REQ-CLUSTER-035. Representative clustered S3 EC 3+4 reads are covered by
   shared Business Need REQ-CLUSTER-036, and REQ-CLUSTER-037 below provides implemented-and-validated
-  mechanism evidence for one bounded request-scoped one-stripe EC 3+4 exact two-shard swap. For
-  REQ-CLUSTER-014 only, the focused internal Ability gate parses Maven dependencies, tracked production Java
+  mechanism evidence for one bounded request-scoped one-stripe EC 3+4 exact two-shard swap.
+  Implemented-and-validated REQ-CLUSTER-038 below provides non-destructive retirement of exactly that
+  swap's old shard-0/A and shard-1/B artifact-location pairs; exact parameterized cleanup remains disabled and next.
+  For REQ-CLUSTER-014 only, the focused internal Ability gate parses Maven dependencies, tracked production Java
   through JDK ASTs, and the versioned proto3 contract; executes "scripts/check-module-layering.sh"; and fails
   closed for missing, unreadable, empty, or malformed inputs with exact paths and protected-input hash
   preservation. This internal architecture validation mode is the requirement's only agreed mode;
@@ -31,8 +33,10 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   not require WebTestClient or AWS CLI validation. These bounded mechanism gates do not mark the whole EP-10
   backlog complete and exclude broad or legacy garbage collection, scheduled or capacity-driven broad rebalance,
   anti-entropy beyond fixed A/B/C current-reference obligations, dynamic membership, multi-stripe EC behavior,
-  parameterized healing or reads beyond representative EC 3+4, and every parameterized retirement,
-  tombstone, deletion, or cleanup capability, which remains disabled and separately later.
+  parameterized healing or reads beyond representative EC 3+4, retirement beyond the exact
+  REQ-CLUSTER-038 pair boundary, and every parameterized claim, authorization, token, deletion, or worker
+  cleanup capability. REQ-CLUSTER-038 is implemented-and-validated only within that exact two-pair
+  non-destructive boundary, while exact parameterized cleanup remains disabled and next.
 
   Fixed node configuration:
     | node | stable UUID                          | Ratis address   | replica address | identity root                              | Ratis root                           | object root                            | temporary root                          | runtime root                          |
@@ -632,7 +636,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When the publication service evaluates those obligations without durable acknowledgements
       Then it rejects them before invoking the consensus publication port
       And fixed EC 4+2 publication remains backward compatible with its six exact acknowledgements
-      But parameterized publication authority belongs to REQ-CLUSTER-034, representative EC 3+4 healing belongs to REQ-CLUSTER-035, representative clustered S3 reads belong to REQ-CLUSTER-036, and the representative exact two-shard rebalance belongs to REQ-CLUSTER-037, while parameterized retirement, tombstone, deletion, and cleanup remain disabled and separately later
+      But parameterized publication authority belongs to REQ-CLUSTER-034, representative EC 3+4 healing belongs to REQ-CLUSTER-035, representative clustered S3 reads belong to REQ-CLUSTER-036, and the representative exact two-shard rebalance belongs to REQ-CLUSTER-037
+      And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of that swap's exact old shard-0/A and shard-1/B pairs, while exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
 
     @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @consensus @durability @implemented-and-validated
     Scenario: Every cluster-safe geometry requires all exact shard acknowledgements
@@ -672,7 +677,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When parameterized retirement, tombstone, deletion, or cleanup evaluates that reference
       Then each destructive lifecycle operation fails closed before retirement, tombstone, deletion authorization, deletion, or cleanup side effects
       But parameterized healing is separately governed by REQ-CLUSTER-035 and representative clustered S3 reads by REQ-CLUSTER-036
-      And REQ-CLUSTER-037 implements and validates only one request-scoped one-stripe EC 3+4 exact two-shard swap, while broader rebalance and every parameterized retirement, tombstone, deletion, and cleanup capability remain disabled and separately later
+      And REQ-CLUSTER-037 implements and validates only one request-scoped one-stripe EC 3+4 exact two-shard swap
+      And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of its exact old shard-0/A and shard-1/B pairs, while broader rebalance and exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
 
     @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @monitoring @consistency @implemented-and-validated
     Scenario: A parameterized shard observation creates one geometry-bound consensus job
@@ -715,7 +721,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And mixed geometry, changed generation, location, artifact, length, or checksum cannot publish replacement or success
       But the historical fixed EC 4+2 identity retains its version-1 encoding and existing REQ-CLUSTER-029 behavior
       And representative parameterized clustered S3 reads are separately governed by REQ-CLUSTER-036
-      And REQ-CLUSTER-037 implements and validates only one request-scoped one-stripe EC 3+4 exact two-shard swap, while broader rebalance and every parameterized retirement, tombstone, deletion, and cleanup capability remain disabled and separately later
+      And REQ-CLUSTER-037 implements and validates only one request-scoped one-stripe EC 3+4 exact two-shard swap
+      And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of its exact old shard-0/A and shard-1/B pairs, while broader rebalance and exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
 
   Rule: One request-scoped parameterized EC 3+4 swap copies before versioned authority without destructive lifecycle rights
 
@@ -745,7 +752,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And generation 22 retains layout "EC_PARAMETERIZED", reference encoding version 1, geometry "EC_3_4", the object length, SHA-256, ETag, every shard identity, and exactly A="1,3,6", B="0,4", and C="2,5"
       And generation 21 remains current until the single type-6 transition commits, with every object and shard payload byte absent from the Ratis command, log, result, and snapshot
       And old source shard 0 at "target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact" and old source shard 1 at "target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact" remain byte-exact and reachable through their original internal artifact stores after publication
-      But this transition creates no retirement, tombstone, deletion authorization, deletion, cleanup job, cleanup worker, or cleanup side effect
+      But REQ-CLUSTER-037 itself creates no retirement, publication fence, deletion authorization, deletion, cleanup job, cleanup worker, or cleanup side effect
+      And non-destructive retirement of only those two old artifact-location pairs is separately implemented-and-validated by REQ-CLUSTER-038, while exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
 
     @REQ-CLUSTER-037 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @rebalance @failure-handling @durability @consistency @implemented-and-validated
     Scenario: A destination failure leaves the complete old generation current and readable
@@ -803,14 +811,119 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And old source shard 0 on A and shard 1 on B remain byte-for-byte equal to their committed 1048576-byte SHA-256 facts and reachable by exact internal artifact lookup after publication and restart
       And neither restart nor restored non-authoritative source bytes create retirement, tombstone, deletion authorization, deletion, cleanup job, cleanup worker, or cleanup side effect
       But this representative one-stripe EC 3+4 slice grants no scheduler, capacity policy, other geometry, multi-stripe or multi-object rebalance, dynamic membership, scale, broad REQ-CLUSTER-017, generalized chaos, or production-readiness claim
+      And non-destructive retirement of its exact old shard-0/A and shard-1/B pairs is implemented-and-validated by REQ-CLUSTER-038, while exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
+
+  Rule: Consensus may retire only the two exact superseded EC 3+4 source pairs without executing cleanup
+
+    @REQ-CLUSTER-038 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @retirement @consensus @fencing @durability @integrity @filesystem-inspection-required @implemented-and-validated
+    Scenario: Two independent retained and globally unreachable source pairs become exact fenced READY retirements
+      Given validation mode "bounded parameterized EC 3+4 retirement with real three-voter Ratis, codec bytes, all-voter snapshot/restart, global current-reference inspection, and filesystem inspection" is selected for requirement "REQ-CLUSTER-038"
+      And current generation 22 for bucket "ep10-ec-rebalance-archive" and key "evidence/2026/ec/rebalance-parameterized-3-plus-4.bin" was committed from generation 21 by operation "rebalance-parameterized-ec34-g21-swap-0-1" at "2026-07-16T12:00:00Z"
+      And the complete current reference has layout "EC_PARAMETERIZED", reference encoding version 1, one schema-3 stripe, geometry "EC_3_4" with k=3 and m=4, logical length 3145728, object SHA-256 "54b6f4536052513c9a4f6aee7b74bfeb9d86c302b4770bc715b87fa96d9f61c3", ETag "2b3b5747f773869f340a72bf78648286", topology epoch "topology-34", policy epoch "policy-34", and fixed sorted membership A, B, C
+      And its seven current immutable shard facts in canonical index order are:
+        | shard | role   | artifact                      | current node and UUID                             | current filesystem path                                                                               | stripe logical length | data logical length | stored length | lowercase SHA-256                                                 |
+        | 0     | data   | ec34-rebalance-g21-s0-shard-0 | B / 22222222-2222-4222-8222-222222222222         | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-0.artifact                           | 3145728               | 1048576             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc |
+        | 1     | data   | ec34-rebalance-g21-s0-shard-1 | A / 11111111-1111-4111-8111-111111111111         | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-1.artifact                           | 3145728               | 1048576             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc |
+        | 2     | data   | ec34-rebalance-g21-s0-shard-2 | C / 33333333-3333-4333-8333-333333333333         | target/ep10/three-node/node-c/objects/ec34-rebalance-g21-s0-shard-2.artifact                           | 3145728               | 1048576             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc |
+        | 3     | parity | ec34-rebalance-g21-s0-shard-3 | A / 11111111-1111-4111-8111-111111111111         | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-3.artifact                           | 3145728               | 1048576             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc |
+        | 4     | parity | ec34-rebalance-g21-s0-shard-4 | B / 22222222-2222-4222-8222-222222222222         | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-4.artifact                           | 3145728               | 1048576             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc |
+        | 5     | parity | ec34-rebalance-g21-s0-shard-5 | C / 33333333-3333-4333-8333-333333333333         | target/ep10/three-node/node-c/objects/ec34-rebalance-g21-s0-shard-5.artifact                           | 3145728               | 1048576             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc |
+        | 6     | parity | ec34-rebalance-g21-s0-shard-6 | A / 11111111-1111-4111-8111-111111111111         | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-6.artifact                           | 3145728               | 1048576             | 1048576       | 042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc |
+      And exactly these generation-21 superseded artifact-location pairs remain as 1048576-byte files with lowercase SHA-256 "042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc":
+        | shard | role | retired node and UUID                             | retired filesystem path                                                                               | exact current replacement node and UUID                    |
+        | 0     | data | A / 11111111-1111-4111-8111-111111111111         | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact                           | B / 22222222-2222-4222-8222-222222222222                  |
+        | 1     | data | B / 22222222-2222-4222-8222-222222222222         | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact                           | A / 11111111-1111-4111-8111-111111111111                  |
+      And at "2026-07-16T12:05:00Z" each exact old pair is unreachable across every current whole-object, historical fixed-EC, and parameterized-EC reference in every bucket and object-key namespace
+      When independent command IDs "6e04b7d0-2ea2-4f1f-8c33-d5576225386b" and "9fa2e461-a5bb-4f07-922e-f99fe3ac24c2" commit one cleanup-family type-41 version-2 "RETIRE" transition for shard 0 on A and shard 1 on B respectively
+      Then consensus atomically creates exactly one immutable geometry-aware identity-V2 retirement record per supplied pair in state "READY"
+      And each record retains generation 22, k=3, m=4, stripe 0, its exact shard role, artifact, old UUID and location, current replacement UUID and location, stored length, lowercase SHA-256, operation, and current topology and policy epochs
+      And exactly two permanent global publication fences reject those old artifact-location pairs from every present and future whole-object, fixed-EC, parameterized-EC, initial-publication, and rebalance authority path without fencing either current replacement pair
+      And object and shard payload bytes are absent from the Ratis command, log, result, retirement record, and snapshot
+      And the old shard-0/A and shard-1/B files remain present and byte-for-byte equal to their exact 1048576-byte SHA-256 facts
+      But neither accepted retirement creates a claim, deletion authorization, deletion token, byte inspection, deletion, fsync, cleanup dispatch, or state beyond "READY"
+
+    @REQ-CLUSTER-038 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @retirement @consistency @fencing @failure-handling @implemented-and-validated
+    Scenario Outline: Stale contradictory reachable or early retirement evidence fails closed
+      Given validation mode "bounded parameterized EC 3+4 retirement with real three-voter Ratis, codec bytes, all-voter snapshot/restart, global current-reference inspection, and filesystem inspection" is selected for requirement "REQ-CLUSTER-038"
+      And current generation 22 is the exact one-stripe EC_PARAMETERIZED EC 3+4 replacement committed by operation "rebalance-parameterized-ec34-g21-swap-0-1" under topology epoch "topology-34" and policy epoch "policy-34"
+      And a type-41 version-2 retirement candidate starts with exact shard 0 artifact "ec34-rebalance-g21-s0-shard-0" at old A UUID "11111111-1111-4111-8111-111111111111", replacement B UUID "22222222-2222-4222-8222-222222222222", data role, stripe logical length 3145728, data logical length 1048576, stored length 1048576, and lowercase SHA-256 "042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc"
+      But that candidate or replicated current state has difference "<difference>"
+      When the application boundary and Ratis state machine independently evaluate command ID "16d7dd62-7682-4139-bb04-28b7acdd301e" at the stated deterministic time
+      Then retirement fails with a typed stale, contradictory, reachable, or retention-not-elapsed result
+      And no identity-V2 retirement record, "READY" state, permanent publication fence, claim, deletion authority, or cleanup side effect is created
+      And both old source files remain present and byte-exact without a Ratis payload
+
+      Examples: Complete reference geometry fact location reachability and retention fences
+        | difference |
+        | observed replacement generation is 21 rather than current generation 22 |
+        | replacement operation is rebalance-parameterized-ec34-g20-swap-0-1 rather than rebalance-parameterized-ec34-g21-swap-0-1 |
+        | geometry is k=4,m=3 rather than k=3,m=4 |
+        | topology epoch is topology-33 rather than topology-34 |
+        | policy epoch is policy-33 rather than policy-34 |
+        | shard 0 role is parity rather than data |
+        | shard stripe index is 1 rather than 0 |
+        | artifact is ec34-rebalance-g21-s0-shard-9 rather than ec34-rebalance-g21-s0-shard-0 |
+        | stored length is 1048575 rather than 1048576 |
+        | lowercase SHA-256 is 142d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc rather than the committed value |
+        | retired location is B rather than A |
+        | current replacement location is C rather than B |
+        | the current generation-22 reference still reaches shard 0 at A |
+        | current whole-object reference ep10-cross-object/evidence/2026/reachable/whole.bin reaches the exact artifact and A location |
+        | current historical fixed-EC reference ep10-cross-object/evidence/2026/reachable/fixed-ec.bin reaches the exact artifact and A location |
+        | current parameterized-EC reference ep10-cross-object/evidence/2026/reachable/parameterized-ec.bin reaches the exact artifact and A location |
+        | command time is 2026-07-16T12:04:59.999999999Z before the 2026-07-16T12:05:00Z retention boundary |
+
+    @REQ-CLUSTER-038 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @retirement @idempotency @deduplication @consensus @failure-handling @implemented-and-validated
+    Scenario: Exact replay deduplicates while command and canonical identity conflicts fail closed
+      Given validation mode "bounded parameterized EC 3+4 retirement with real three-voter Ratis, codec bytes, all-voter snapshot/restart, global current-reference inspection, and filesystem inspection" is selected for requirement "REQ-CLUSTER-038"
+      And command ID "6e04b7d0-2ea2-4f1f-8c33-d5576225386b" committed one "READY" identity-V2 record for generation-22 EC 3+4 shard 0 artifact "ec34-rebalance-g21-s0-shard-0" at old A after retention and global unreachability, but its response was lost
+      When that exact command ID, complete replacement reference, operation, geometry, epochs, immutable shard facts, old A location, current B replacement, and deterministic timestamp are replayed
+      Then the committed command result returns the same canonical retirement ID and same "READY" record without another record, fence, event sequence, state transition, or timestamp
+      When independent retry command ID "d467e1e2-4afe-42b4-8a31-17b50089058f" proposes the same complete immutable retirement facts
+      Then canonical identity deduplication returns that same record and fence without another logical retirement
+      But reusing command ID "6e04b7d0-2ea2-4f1f-8c33-d5576225386b" with policy epoch "policy-35" fails as a command-ID conflict
+      And proposing the same canonical identity with operation "rebalance-parameterized-ec34-g20-swap-0-1", topology epoch "topology-35", or policy epoch "policy-35" fails as conflicting immutable facts rather than an idempotent replay or alternate job
+      And every conflict leaves the accepted record, permanent fence, current generation 22, old file bytes, and zero cleanup authority unchanged
+      And no replay or conflict places object or shard payload bytes in Ratis
+
+    @REQ-CLUSTER-038 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @retirement @lifecycle-boundary @fencing @scheduler @filesystem @implemented-and-validated
+    Scenario: READY parameterized retirement records cannot enter the destructive cleanup lifecycle
+      Given validation mode "bounded parameterized EC 3+4 retirement with real three-voter Ratis, codec bytes, all-voter snapshot/restart, global current-reference inspection, and filesystem inspection" is selected for requirement "REQ-CLUSTER-038"
+      And the exact shard-0/A and shard-1/B identity-V2 retirement records coexist in "READY" with historical fixed EC 4+2 version-1 cleanup jobs
+      When query types 51 and 52 version 1, the existing cleanup scheduler, and target-local workers poll for executable cleanup
+      Then neither parameterized record is returned, selected, claimed, dispatched, inspected, deleted, fsynced, completed, or blocked
+      When type 42 "CLAIM", type 43 "AUTHORIZE_DELETE", type 44 "COMPLETE", or type 45 "BLOCK" version 1 targets either identity-V2 record
+      Then each command rejects the incompatible parameterized record without a claim generation, deletion authorization, deletion token, audit transition, or state change
+      And version 2 for types 42 through 45 and query types 51 and 52 is rejected as an unsupported type-version pairing before state-machine application
+      And cleanup worker counters retain zero parameterized selections, claims, authorizations, tokens, local probes, deletions, fsyncs, completions, and blocks
+      And both old filesystem paths remain present with exact length 1048576 and lowercase SHA-256 "042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc"
+      But exact claim, authorization, token, deletion, and worker cleanup for these two records is the next separate requirement
+
+    @REQ-CLUSTER-038 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @retirement @compatibility @restart-safety @ratis @snapshot @implemented-and-validated
+    Scenario: Geometry-aware retirement versioning survives restart without changing fixed cleanup bytes
+      Given validation mode "bounded parameterized EC 3+4 retirement with real three-voter Ratis, codec bytes, all-voter snapshot/restart, global current-reference inspection, and filesystem inspection" is selected for requirement "REQ-CLUSTER-038"
+      And identity V2 for shard 0 binds the length-delimited domain "EC_ARTIFACT_RETIREMENT", identity version 2, bucket "ep10-ec-rebalance-archive", key "evidence/2026/ec/rebalance-parameterized-3-plus-4.bin", replacement generation 22, k=3, m=4, stripe 0, shard 0, artifact "ec34-rebalance-g21-s0-shard-0", and retired A UUID "11111111-1111-4111-8111-111111111111" in that canonical order
+      And type 41 version 2 carries the complete observed generation-22 replacement reference and exact geometry-bearing retirement facts for only that parameterized "RETIRE" transition
+      And historical fixed EC 4+2 identity-V1 bytes, type-41 version-1 "RETIRE" command bytes, and fixed-only snapshot bytes are captured with SHA-256 manifests beneath "target/test-fixtures/ep10/control-codec/fixed-cleanup-version-1"
+      And readable historical snapshot schemas 1, 2, 3, and 4 are captured beneath "target/test-fixtures/ep10/control-codec/historical-snapshots"
+      And mixed state contains the two parameterized identity-V2 "READY" records plus one historical fixed EC 4+2 identity-V1 cleanup record
+      When the codec round-trips identity V2 and type 41 version 2 and every voter writes snapshot schema 5
+      Then schema 5 stores an explicit retirement representation version per record, exact k=3 and m=4 for each parameterized record, all immutable retirement facts, command deduplication results, and both permanent fences without payload bytes
+      And type 41 version 1 retains its historical fixed meaning, while type 41 unknown version 3, unknown identity version 3, trailing or contradictory geometry data, unknown embedded retirement version 3, unknown snapshot schema 6, and mixed duplicate identities with different facts fail closed
+      When all voters A, B, and C stop, discard process memory, and restart from their original non-empty identity and Ratis roots with seed order "C,A,B"
+      Then every voter restores exactly two parameterized identity-V2 records in "READY", their command results and permanent fences, and the historical fixed identity-V1 record without enabling parameterized cleanup
+      And the fixed EC 4+2 identity-V1 bytes, type-41 version-1 command bytes, and fixed-only snapshot bytes remain byte-for-byte equal to their captured fixtures and SHA-256 manifests
+      And snapshot schemas 1 through 4 remain readable with their existing meanings, fixed-only state retains its historical snapshot selection and bytes, and parameterized committed-reference encoding remains version 1
+      And the two old source files remain present and byte-exact after every restart
+      But exact parameterized cleanup is next, while broad or all-geometry retirement, multi-stripe or multi-object retirement, parameterized scheduler execution, discovery or garbage collection, dynamic membership, scale, readiness, broad REQ-CLUSTER-017, generalized chaos, and production claims remain absent
 
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
       Given PA-6 can model healing and rebalance plans without executing their data side effects
-      And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, exact cleanup REQ-CLUSTER-032, parameterized placement and publication REQ-CLUSTER-033/034, representative EC 3+4 healing and S3 reads REQ-CLUSTER-035/036, and the exact one-stripe EC 3+4 two-shard swap REQ-CLUSTER-037 are "implemented-and-validated" within their declared scopes
+      And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, exact cleanup REQ-CLUSTER-032, parameterized placement and publication REQ-CLUSTER-033/034, representative EC 3+4 healing and S3 reads REQ-CLUSTER-035/036, the exact one-stripe EC 3+4 two-shard swap REQ-CLUSTER-037, and exact non-destructive retirement of its old shard-0/A and shard-1/B pairs under REQ-CLUSTER-038 are "implemented-and-validated" within their declared scopes
       When cluster execution status is reported against production behavior and semantic validation
-      Then bounded repair/discovery, the fixed-EC request-scoped swap and exact cleanup, fixed-three-node parameterized placement and publication, representative EC 3+4 healing and S3 reads, and the exact one-stripe EC 3+4 two-shard swap are "implemented-and-validated" only within those narrower requirement scopes
-      But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery/collection, scheduled or capacity-driven broad rebalance, and wider healing or topology coverage remain "absent", while parameterized retirement, tombstone, deletion, and cleanup remain disabled and separately later
+      Then bounded repair/discovery, the fixed-EC request-scoped swap and exact cleanup, fixed-three-node parameterized placement and publication, representative EC 3+4 healing and S3 reads, the exact one-stripe EC 3+4 two-shard swap, and its exact two-pair non-destructive retirement are "implemented-and-validated" only within those narrower requirement scopes
+      But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery/collection, scheduled or capacity-driven broad rebalance, wider healing or topology coverage, and broader parameterized retirement remain "absent", while exact parameterized claim, authorization, token, deletion, and worker cleanup stay disabled and next
       And no planner result, dry run, job schema, route, or in-memory scheduler is reported as copied, repaired, rebalanced, or reclaimed data
 
     @REQ-CLUSTER-018 @functional-requirement @non-functional-requirement @partition @fault-injection @later-slice @not-implemented

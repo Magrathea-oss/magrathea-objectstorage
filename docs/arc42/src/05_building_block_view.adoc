@@ -176,13 +176,13 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-033` passes 5 scenario
 |Separate transport-neutral placement strategy from publication and preserve the historical fixed implementation beside parameterized planning.
 |===
 
-No authority follows from placement alone. ADR 0041 adds the separate acknowledgement and consensus boundary, ADR 0042 representative repair, ADR 0043 representative reads, and ADR 0044 one exact rebalance; parameterized retirement, cleanup, wider-geometry reads/healing, and multi-stripe behavior remain absent.
+No authority follows from placement alone. ADRs 0041–0045 separately govern acknowledgement/publication, representative repair/reads, one exact rebalance, and non-destructive retirement of its two old pairs; destructive parameterized cleanup, wider-geometry reads/healing, and multi-stripe behavior remain absent.
 
 ==== Versioned parameterized Ratis publication components (accepted ADR 0041)
 
 [NOTE]
 ====
-Status: *implementation-informed / bounded*. The latest `REQ-CLUSTER-034` regression passes 5 scenarios / 25 steps against the application acknowledgement contract and real three-voter Ratis replay/restart.
+Status: *implementation-informed / bounded*. The latest `REQ-CLUSTER-034` regression passes 5 scenarios / 26 steps against the application acknowledgement contract and real three-voter Ratis replay/restart.
 ====
 
 [cols="3,5",options="header"]
@@ -208,7 +208,7 @@ Payload bytes remain outside consensus. ADR 0042 separately enables representati
 
 [NOTE]
 ====
-Status: *implementation-informed / bounded*. The latest `REQ-CLUSTER-035` regression passes 5 scenarios / 28 steps for one EC 3+4 stripe.
+Status: *implementation-informed / bounded*. The latest `REQ-CLUSTER-035` regression passes 5 scenarios / 29 steps for one EC 3+4 stripe.
 ====
 
 [cols="3,5",options="header"]
@@ -228,7 +228,7 @@ Status: *implementation-informed / bounded*. The latest `REQ-CLUSTER-035` regres
 |Matches repair identity geometry, generation, location, artifact, length, checksum, and epochs before lifecycle transitions and snapshot recovery.
 |===
 
-Payload remains outside Ratis. Healing evidence is representative EC 3+4 only; representative parameterized reads and one exact rebalance are separately validated by ADR 0043/0044, while parameterized retirement, cleanup, multi-stripe behavior, and wider-geometry healing remain later.
+Payload remains outside Ratis. Healing evidence is representative EC 3+4 only; representative reads, one exact rebalance, and its bounded non-destructive retirement are separately validated by ADRs 0043–0045, while destructive parameterized cleanup, multi-stripe behavior, and wider-geometry healing remain later.
 
 ==== Parameterized clustered S3 read responsibilities (accepted ADR 0043)
 
@@ -254,13 +254,13 @@ Status: *implementation-informed / implemented-and-validated*. Shared Business N
 |Retains historical command/reference/read and snapshot/restart compatibility unchanged; no implicit migration to `EC_PARAMETERIZED`.
 |===
 
-The runtime reuses real Ratis, filesystem artifacts, local/grpc-java reads, and UUID-bound mTLS. Legal complete-reference fencing changes supported generation/reference identity while topology/policy epochs and named placements remain immutable and legal. This read path retains no placement or deletion authority; one exact parameterized rebalance is separately implemented by ADR 0044, while parameterized retirement and cleanup remain disabled. Wider geometries, multi-stripe reads, dynamic membership, scale, and production readiness remain outside this validated refinement. Broad `REQ-CLUSTER-017` and EP-10 remain partial.
+The runtime reuses real Ratis, filesystem artifacts, local/grpc-java reads, and UUID-bound mTLS. Legal complete-reference fencing changes supported generation/reference identity while topology/policy epochs and named placements remain immutable and legal. This read path retains no placement or deletion authority; one exact parameterized rebalance and its bounded non-destructive retirement are separately implemented by ADRs 0044/0045, while destructive parameterized cleanup remains disabled. Wider geometries, multi-stripe reads, dynamic membership, scale, and production readiness remain outside this validated refinement. Broad `REQ-CLUSTER-017` and EP-10 remain partial.
 
 ==== Parameterized EC 3+4 rebalance responsibilities (accepted ADR 0044)
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-037` has five source scenarios expanding to 10 scenarios / 88 steps in focused real Ratis/filesystem/grpc-java UUID-bound-mTLS/codec/all-voter-restart mode. No new stable architecture element or C4 relationship was introduced.
+Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-037` has five source scenarios expanding to 10 scenarios / 90 steps in focused real Ratis/filesystem/grpc-java UUID-bound-mTLS/codec/all-voter-restart mode. No new stable architecture element or C4 relationship was introduced.
 ====
 
 [cols="3,5",options="header"]
@@ -280,7 +280,33 @@ Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-037`
 |Independently fences complete current reference/generation, `EC_PARAMETERIZED` EC 3+4 geometry, fixed A/B/C membership, topology/policy epochs, immutable shard identity, and exact target; atomically commits generation 22 or returns its exact deduplicated replay. Snapshot schema 4 restores all voters and schemas 1–3 remain readable.
 |===
 
-This refinement adds no C2 container, listener, scheduler, capacity planner, retirement job, tombstone, deletion worker, or cleanup authority. Parameterized retirement and exact cleanup remain separate next transitions, followed by generalized chaos.
+This refinement adds no C2 container, listener, scheduler, capacity planner, retirement job, tombstone, deletion worker, or cleanup authority. ADR 0045 separately implements bounded non-destructive retirement; exact parameterized cleanup remains next, followed by generalized chaos.
+
+==== Parameterized EC 3+4 retirement responsibilities (accepted ADR 0045)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated* for `REQ-CLUSTER-038` (5 source scenarios expanding to 21 scenarios / 184 steps). The refinement introduces no C2 container or C4 relationship.
+====
+
+[cols="3,5",options="header"]
+|===
+|Existing boundary |Observed bounded responsibility
+
+|`EcArtifactRetirement`, `EcArtifactRetirementId`, `ParameterizedEcArtifactRetirementService`
+|Represent and validate only the two exact generation-21 superseded source pairs from ADR 0044. Preserve fixed identity V1 and add fixture-neutral geometry- and full-shard-fact-bound V2; scan global current whole-object, fixed-EC, and parameterized-EC references before proposing retirement.
+
+|`ClusterControlPlanePort`, `RatisControlPlaneAdapter`, `ControlPlaneCodec`
+|Encode only parameterized type-41 `RETIRE` as version 2 with the complete observed replacement and geometry-bearing facts. Preserve fixed version-1 types 41–45 and queries 51–52; reject version 2 for every claim/execution/query operation plus unknown versions, incompatible pairings, and trailing data.
+
+|`ClusterControlStateMachine`
+|Revalidate complete current generation 22, replacement operation, EC 3+4 geometry and immutable shard identity, current epochs, exact changed location, global current-reference unreachability, and five-minute retention. Atomically install one permanent publication fence plus one idempotent `READY` record per pair without payload or byte inspection in Ratis.
+
+|Snapshot persistence
+|Schema 5 explicitly stores mixed fixed V1 and parameterized V2 records, command results, and fences and restores them across all voters. Fixed-only snapshot bytes and schemas 1–4 remain compatible; unknown or contradictory versions fail closed.
+|===
+
+The existing cleanup scheduler and worker cannot select V2 records. Old shard-0/A and shard-1/B bytes remain physically present and exact under real filesystem inspection. Claiming, query selection, deletion authorization/tokens, local deletion probes, deletion/fsync, completion/blocking, broad discovery/GC, all-geometry or multi-stripe retirement, dynamic membership, scale/readiness, and chaos remain absent; exact parameterized cleanup is next. See link:../../adr/0045-bounded-parameterized-ec-artifact-retirement.md[ADR 0045].
 
 ==== Fixed distributed EC 4+2 components (accepted ADR 0033)
 
@@ -309,7 +335,7 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-015` passes 5 scenario
 |Persist object facts and six schema-3 shard locations without payload bytes; retain snapshot-v2 backward compatibility and restart recovery.
 |===
 
-These fixed publication components do not themselves implement reads or repair. ADR 0035 adds bounded one-stripe shard healing, ADR 0036 bounded fixed current-generation S3 reads, ADR 0037 one fixed request-scoped two-shard placement swap, ADR 0043 representative parameterized EC 3+4 reads, and ADR 0044 one exact parameterized swap; dynamic membership, multi-stripe behavior, parameterized retirement/cleanup authority, and reads/healing beyond representative EC 3+4 remain absent.
+These fixed publication components do not themselves implement reads or repair. ADR 0035 adds bounded one-stripe shard healing, ADR 0036 fixed current-generation reads, ADR 0037 one fixed swap, ADR 0043 representative parameterized reads, ADR 0044 one exact parameterized swap, and ADR 0045 non-destructive retirement of its old pairs; dynamic membership, multi-stripe behavior, exact parameterized cleanup authority, and reads/healing beyond representative EC 3+4 remain absent.
 
 ==== Bounded committed EC shard fault-test components (accepted ADR 0034)
 
@@ -324,7 +350,7 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-028` passes 10 execute
 
 [NOTE]
 ====
-Status: *implementation-informed / bounded*. `REQ-CLUSTER-029` passes 4 scenarios / 28 steps with real Ratis, filesystem stores, grpc-java/mTLS reads, deterministic interruption, and bounded counters.
+Status: *implementation-informed / bounded*. The latest fixed-healing regression passes `REQ-CLUSTER-029` at 4 scenarios / 29 steps with real Ratis, filesystem stores, grpc-java/mTLS reads, deterministic interruption, and bounded counters.
 ====
 
 [cols="3,5",options="header"]
@@ -347,7 +373,7 @@ Status: *implementation-informed / bounded*. `REQ-CLUSTER-029` passes 4 scenario
 |Write 64 KiB frames, verify full committed length/SHA-256, revalidate current reference and claim fences, atomically publish, and recover idempotently at six interruption boundaries.
 |===
 
-The fixed healing implementation is one schema-3 stripe only. Fixed clustered S3 reads are implemented separately by ADR 0036, one fixed placement swap by ADR 0037, representative parameterized EC 3+4 reads by ADR 0043, and one exact parameterized swap by ADR 0044; multi-stripe healing/reads/rebalance, dynamic membership, parameterized retirement/cleanup, reads/healing beyond representative EC 3+4, generalized chaos, scale, and production readiness remain absent.
+The fixed healing implementation is one schema-3 stripe only. Fixed reads, one fixed placement swap, representative parameterized reads, one exact parameterized swap, and its bounded non-destructive retirement are separately validated by ADRs 0036/0037/0043–0045; multi-stripe healing/reads/rebalance, dynamic membership, exact parameterized cleanup, reads/healing beyond representative EC 3+4, generalized chaos, scale, and production readiness remain absent.
 
 ==== Authoritative clustered S3 fixed-EC read components (accepted ADR 0036)
 
@@ -471,7 +497,7 @@ The implemented behavior is restricted to unconditional `CreateBucket`, single-p
 
 The PA-6 `DistributedPlacementPlanner`, `QuorumPolicy`, `AntiEntropyPlanner`, `RebalancePlanner`, and `DistributedReadinessReporter` remain pure components inside `storage-engine-domain`; they do not acquire Ratis, gRPC, protobuf, Spring, filesystem, certificate, retry, or lifecycle dependencies. `REQ-CLUSTER-014` is now implemented and validated for its sole internal repository-rooted architecture mode: the gate parses every reactor module and direct non-test/profile dependency, tracked production Java boundary through JDK ASTs, and versioned cluster proto3 contract; executes the layering guard; and fails closed on missing, unreadable, empty, or malformed inputs.
 
-On 2026-07-15, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 90 direct non-test dependencies plus 2 profile declarations and one proto3 contract. The current tracked inventory is 538 production Java sources. The gate also exercised 12 missing/empty/malformed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
+On 2026-07-15, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 90 direct non-test dependencies plus 2 profile declarations and one proto3 contract. The current tracked inventory is 539 production Java sources. The gate also exercised 12 missing/empty/malformed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The current refresh has not run remotely; the prior `6532f9b6` combined EP-10 CI job ran and failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
 
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 
@@ -518,9 +544,9 @@ The cursor is absent from consensus/log/snapshot state, page sequences are not c
 .Deferred cluster capabilities — deliberately outside bounded repair and discovery
 image::../../c4/images/FutureClusterCapabilities.png[Deferred Cluster Capabilities, width=600]
 
-`REQ-CLUSTER-024` is implemented and validated for bounded whole-object interruption/recovery, and `REQ-CLUSTER-027` for periodic current-reference discovery. `REQ-CLUSTER-029` separately validates one fixed schema-3 EC 4+2 stripe through exact monitoring, consensus lifecycle ownership, four-survivor reconstruction, and atomic replacement. None broadens repair beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, broad/legacy orphan discovery and collection, scheduled/capacity-driven broad rebalance, and wider healing/topology coverage are absent; `REQ-CLUSTER-031/032` separately validate one fixed swap and its exact old-source cleanup, while `037` validates one parameterized swap without cleanup. Clustered multipart, conditional/versioned and chunked writes, multi-stripe healing/reads/rebalance, parameterized retirement/cleanup, reads/healing beyond representative EC 3+4, dynamic membership/certificate lifecycle, rolling upgrades, generalized chaos, and broader partitions remain unimplemented or unvalidated.
+`REQ-CLUSTER-024` is implemented and validated for bounded whole-object interruption/recovery, and `REQ-CLUSTER-027` for periodic current-reference discovery. `REQ-CLUSTER-029` separately validates one fixed schema-3 EC 4+2 stripe through exact monitoring, consensus lifecycle ownership, four-survivor reconstruction, and atomic replacement. None broadens repair beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, broad/legacy orphan discovery and collection, scheduled/capacity-driven broad rebalance, and wider healing/topology coverage are absent; `REQ-CLUSTER-031/032` separately validate one fixed swap and its exact old-source cleanup, while `037/038` validate one parameterized swap and non-destructive retirement of its old pairs. Clustered multipart, conditional/versioned and chunked writes, multi-stripe healing/reads/rebalance, exact parameterized cleanup, reads/healing beyond representative EC 3+4, dynamic membership/certificate lifecycle, rolling upgrades, generalized chaos, and broader partitions remain unimplemented or unvalidated.
 
-Fixed EC monitoring/healing, clustered reads, one bounded placement swap, exact cleanup of its old sources, bounded local parameterization, fixed-three-node parameterized placement, versioned parameterized Ratis publication, representative EC 3+4 healing/reads, and one exact request-scoped parameterized EC 3+4 swap are implemented. Parameterized retirement/cleanup, multi-stripe and wider geometry/membership remain absent, while generalized chaos remains last. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
+Fixed EC monitoring/healing, clustered reads, one bounded placement swap and cleanup, bounded local parameterization, fixed-three-node parameterized placement/publication, representative EC 3+4 healing/reads, one exact parameterized swap, and non-destructive retirement of its old pairs are implemented. Exact parameterized cleanup, multi-stripe and wider geometry/membership remain absent, while generalized chaos remains last. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 === Level 2 — Component Diagram (s3-reactive-api-adapter)
 

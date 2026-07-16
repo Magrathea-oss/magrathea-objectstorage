@@ -15,6 +15,8 @@ import com.example.magrathea.storageengine.cluster.application.*;
 final class ControlPlaneCodec {
     private static final int REPAIR_COMMAND_VERSION = 1;
     private static final int CLEANUP_COMMAND_VERSION = 1;
+    private static final int PARAMETERIZED_CLEANUP_COMMAND_VERSION = 2;
+    private static final int PARAMETERIZED_CLEANUP_JOB_MAGIC = 0x45524332;
     private static final int PARAMETERIZED_EC_COMMAND_VERSION = 1;
     private static final int PARAMETERIZED_EC_REBALANCE_COMMAND_VERSION = 1;
     private static final int PARAMETERIZED_EC_REFERENCE_VERSION = 1;
@@ -167,12 +169,21 @@ final class ControlPlaneCodec {
                 case EcCleanupCommands.Complete ignored -> 44;
                 case EcCleanupCommands.Block ignored -> 45;
             });
-            out.writeInt(CLEANUP_COMMAND_VERSION);
+            int version = command instanceof EcCleanupCommands.Retire retire
+                    && retire.retirement().parameterized()
+                    ? PARAMETERIZED_CLEANUP_COMMAND_VERSION : CLEANUP_COMMAND_VERSION;
+            out.writeInt(version);
             out.writeUTF(command.commandId());
             out.writeUTF(command.jobId().value());
             writeInstant(out, command.occurredAt());
             switch (command) {
-                case EcCleanupCommands.Retire retire -> writeRetirement(out, retire.retirement());
+                case EcCleanupCommands.Retire retire -> {
+                    if (retire.retirement().parameterized()) {
+                        writeParameterizedRetirement(out, retire.retirement());
+                    } else {
+                        writeRetirement(out, retire.retirement());
+                    }
+                }
                 case EcCleanupCommands.Claim claim -> {
                     out.writeUTF(claim.owner().toString());
                     out.writeUTF(claim.processSession());
@@ -311,13 +322,16 @@ final class ControlPlaneCodec {
                 return new QueryRepairs(new RepairJobQuery(states, readNullableInstant(in)));
             }
             if (type >= 41 && type <= 45) {
-                requireCleanupVersion(in);
+                int cleanupVersion = readCleanupVersion(in, type);
                 String commandId = in.readUTF();
                 EcArtifactRetirementId jobId = new EcArtifactRetirementId(in.readUTF());
                 Instant at = readInstant(in);
                 EcCleanupCommands.Command cleanup = switch (type) {
                     case 41 -> {
-                        EcArtifactRetirement retirement = readRetirement(in);
+                        EcArtifactRetirement retirement = cleanupVersion
+                                == PARAMETERIZED_CLEANUP_COMMAND_VERSION
+                                ? readParameterizedRetirement(in)
+                                : readRetirement(in);
                         if (!retirement.retirementId().equals(jobId)) throw new IOException("cleanup retirement ID mismatch");
                         yield new EcCleanupCommands.Retire(commandId, retirement, at);
                     }
@@ -537,10 +551,18 @@ final class ControlPlaneCodec {
     }
 
     static String encode(EcCleanupJob job) {
-        return encodeBinary(out -> writeCleanupJob(out, job));
+        return encodeBinary(out -> {
+            if (job.retirement().parameterized()) {
+                out.writeInt(PARAMETERIZED_CLEANUP_JOB_MAGIC);
+                out.writeInt(EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION);
+                writeParameterizedCleanupJob(out, job);
+            } else {
+                writeCleanupJob(out, job);
+            }
+        });
     }
     static EcCleanupJob decodeCleanupJob(String encoded) {
-        return decodeBinary(encoded, ControlPlaneCodec::readCleanupJob);
+        return decodeBinary(encoded, ControlPlaneCodec::readCleanupJobEnvelope);
     }
     static String encodeCleanupJobs(List<EcCleanupJob> jobs) {
         return jobs.stream().map(ControlPlaneCodec::encode)
@@ -553,7 +575,24 @@ final class ControlPlaneCodec {
     }
 
     static void writeCleanupJob(DataOutputStream out, EcCleanupJob job) throws IOException {
+        if (!job.retirement().fixed()) {
+            throw new IOException("historical cleanup encoding accepts only fixed retirement");
+        }
         writeRetirement(out, job.retirement());
+        writeCleanupJobState(out, job);
+    }
+
+    static void writeParameterizedCleanupJob(
+            DataOutputStream out, EcCleanupJob job) throws IOException {
+        if (!job.retirement().parameterized()) {
+            throw new IOException("parameterized cleanup encoding requires version 2");
+        }
+        writeParameterizedRetirement(out, job.retirement());
+        writeCleanupJobState(out, job);
+    }
+
+    private static void writeCleanupJobState(
+            DataOutputStream out, EcCleanupJob job) throws IOException {
         out.writeUTF(job.state().name()); out.writeLong(job.attemptNumber());
         out.writeLong(job.claimGeneration()); out.writeBoolean(job.claim() != null);
         if (job.claim() != null) {
@@ -575,7 +614,32 @@ final class ControlPlaneCodec {
     }
 
     static EcCleanupJob readCleanupJob(DataInputStream in) throws IOException {
-        EcArtifactRetirement retirement = readRetirement(in);
+        return readCleanupJobState(in, readRetirement(in));
+    }
+
+    static EcCleanupJob readParameterizedCleanupJob(DataInputStream in) throws IOException {
+        return readCleanupJobState(in, readParameterizedRetirement(in));
+    }
+
+    private static EcCleanupJob readCleanupJobEnvelope(DataInputStream in) throws IOException {
+        if (!in.markSupported()) {
+            throw new IOException("versioned cleanup envelope requires mark support");
+        }
+        in.mark(8);
+        int marker = in.readInt();
+        if (marker == PARAMETERIZED_CLEANUP_JOB_MAGIC) {
+            int version = in.readInt();
+            if (version != EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION) {
+                throw new IOException("unsupported embedded retirement version " + version);
+            }
+            return readParameterizedCleanupJob(in);
+        }
+        in.reset();
+        return readCleanupJob(in);
+    }
+
+    private static EcCleanupJob readCleanupJobState(
+            DataInputStream in, EcArtifactRetirement retirement) throws IOException {
         EcCleanupState state = EcCleanupState.valueOf(in.readUTF());
         long attempt = in.readLong(), generation = in.readLong();
         EcCleanupClaim claim = null;
@@ -599,6 +663,9 @@ final class ControlPlaneCodec {
 
     private static void writeRetirement(
             DataOutputStream out, EcArtifactRetirement retirement) throws IOException {
+        if (!retirement.fixed()) {
+            throw new IOException("historical retirement encoding accepts only version 1");
+        }
         out.writeUTF(retirement.retirementId().value()); out.writeUTF(retirement.bucket());
         out.writeUTF(retirement.objectKey()); out.writeLong(retirement.replacementGeneration());
         out.writeUTF(retirement.replacementOperationId());
@@ -610,6 +677,42 @@ final class ControlPlaneCodec {
         return new EcArtifactRetirement(new EcArtifactRetirementId(in.readUTF()),
                 in.readUTF(), in.readUTF(), in.readLong(), in.readUTF(),
                 readEcShard(in), in.readUTF(), in.readUTF());
+    }
+
+    private static void writeParameterizedRetirement(
+            DataOutputStream out, EcArtifactRetirement retirement) throws IOException {
+        if (!retirement.parameterized()) {
+            throw new IOException("parameterized retirement encoding requires version 2");
+        }
+        out.writeInt(EcArtifactRetirementId.PARAMETERIZED_IDENTITY_VERSION);
+        out.writeUTF(retirement.retirementId().value());
+        out.writeUTF(ControlPlaneCodec.encode(retirement.replacementReference()));
+        out.writeUTF(retirement.bucket()); out.writeUTF(retirement.objectKey());
+        out.writeLong(retirement.replacementGeneration());
+        out.writeUTF(retirement.replacementOperationId());
+        ClusterEcGeometry geometry = retirement.retiredShard().geometry();
+        out.writeInt(geometry.dataShards()); out.writeInt(geometry.parityShards());
+        writeParameterizedEcShard(out, retirement.retiredShard(), geometry);
+        out.writeUTF(retirement.topologyEpoch()); out.writeUTF(retirement.policyEpoch());
+    }
+
+    private static EcArtifactRetirement readParameterizedRetirement(
+            DataInputStream in) throws IOException {
+        int identityVersion = in.readInt();
+        if (identityVersion != EcArtifactRetirementId.PARAMETERIZED_IDENTITY_VERSION) {
+            throw new IOException("unsupported EC retirement identity version "
+                    + identityVersion);
+        }
+        EcArtifactRetirementId id = new EcArtifactRetirementId(in.readUTF());
+        ObjectReferenceGeneration replacement = decodeReference(in.readUTF());
+        String bucket = in.readUTF(); String key = in.readUTF();
+        long generation = in.readLong(); String operation = in.readUTF();
+        ClusterEcGeometry geometry = ClusterEcGeometry.of(in.readInt(), in.readInt());
+        EcShardReference retired = readParameterizedEcShard(in, geometry);
+        return new EcArtifactRetirement(id, bucket, key, generation, operation,
+                retired, in.readUTF(), in.readUTF(),
+                EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION,
+                replacement);
     }
 
     static void writeRepairResult(DataOutputStream out, RepairCommandResult result) throws IOException {
@@ -751,6 +854,16 @@ final class ControlPlaneCodec {
         if (version != CLEANUP_COMMAND_VERSION) {
             throw new IOException("unsupported cleanup command version " + version);
         }
+    }
+
+    private static int readCleanupVersion(
+            DataInputStream in, int type) throws IOException {
+        int version = in.readInt();
+        if (version == CLEANUP_COMMAND_VERSION) return version;
+        if (type == 41 && version == PARAMETERIZED_CLEANUP_COMMAND_VERSION) {
+            return version;
+        }
+        throw new IOException("unsupported cleanup type/version " + type + "/" + version);
     }
     private static void requireParameterizedEcCommandVersion(
             DataInputStream in) throws IOException {

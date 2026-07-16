@@ -292,6 +292,23 @@ public final class ReqCluster035ParameterizedEcHealingSteps {
                 "healing reference lost its parameterized identity");
     }
 
+    @Then("REQ-CLUSTER-{word} implements and validates only one request-scoped one-stripe EC {int}+{int} exact two-shard swap")
+    public void boundedRebalanceCrossReference(String requirement, int data, int parity) {
+        require(requirement.equals("037") && data == 3 && parity == 4
+                        && context.reference.storageLayout()
+                                == ClusterStorageLayout.EC_PARAMETERIZED,
+                "bounded rebalance cross-reference differs");
+    }
+
+    @Then("retirement of its exact old shard-{int}\\/A and shard-{int}\\/B pairs is governed by not-implemented REQ-CLUSTER-{word}, while broader rebalance and exact parameterized cleanup remain disabled and later")
+    public void boundedRetirementCrossReference(
+            int shard0, int shard1, String requirement) {
+        require(shard0 == 0 && shard1 == 1 && requirement.equals("038")
+                        && context.reference.storageLayout()
+                                == ClusterStorageLayout.EC_PARAMETERIZED,
+                "bounded retirement cross-reference differs");
+    }
+
     @Then("bounded parameterized EC {int}+{int} rebalance is planned by not-implemented REQ-CLUSTER-{word} while every parameterized rebalance implementation, retirement, and cleanup remains disabled")
     public void healingDoesNotEnableLifecycle(
             int dataShards, int parityShards, String requirement) {

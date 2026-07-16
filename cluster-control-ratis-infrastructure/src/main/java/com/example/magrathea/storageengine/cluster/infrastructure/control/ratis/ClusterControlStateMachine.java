@@ -24,6 +24,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private static final int SNAPSHOT_VERSION_2 = 2;
     private static final int SNAPSHOT_VERSION_3 = 3;
     private static final int SNAPSHOT_VERSION_4 = 4;
+    private static final int SNAPSHOT_VERSION_5 = 5;
     private final MembershipSnapshot membership;
     private final ControlSnapshotCheckpoint snapshotCheckpoint;
     private final SimpleStateMachineStorage storage = new SimpleStateMachineStorage();
@@ -33,6 +34,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private final NavigableMap<String, RepairCommandResult> commandResults = new TreeMap<>();
     private final NavigableMap<EcArtifactRetirementId, MutableEcCleanupJob> cleanupJobs =
             new TreeMap<>();
+    private final NavigableMap<String, EcArtifactRetirementId>
+            parameterizedCleanupCommandResults = new TreeMap<>();
 
     ClusterControlStateMachine(MembershipSnapshot membership) {
         this(membership, ControlSnapshotCheckpoint.open());
@@ -340,8 +343,9 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         }
         if (command instanceof ControlPlaneCodec.QueryCleanup query) {
             MutableEcCleanupJob job = cleanupJobs.get(query.jobId());
-            return job == null ? error(ControlPlaneException.Code.NOT_FOUND,
-                    "EC cleanup job not found")
+            return job == null || job.retirement.parameterized()
+                    ? error(ControlPlaneException.Code.NOT_FOUND,
+                            "fixed EC cleanup job not found")
                     : "OK\tC\t" + ControlPlaneCodec.encode(view(job));
         }
         if (command instanceof ControlPlaneCodec.QueryCleanups query) {
@@ -376,7 +380,10 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         File temporary = new File(target.getParentFile(), target.getName() + ".tmp");
         boolean parameterizedEc = references.values().stream().anyMatch(reference ->
                 reference.storageLayout() == ClusterStorageLayout.EC_PARAMETERIZED);
-        int snapshotVersion = parameterizedEc ? SNAPSHOT_VERSION_4
+        boolean parameterizedRetirement = cleanupJobs.values().stream()
+                .anyMatch(job -> job.retirement.parameterized());
+        int snapshotVersion = parameterizedRetirement ? SNAPSHOT_VERSION_5
+                : parameterizedEc ? SNAPSHOT_VERSION_4
                 : cleanupJobs.isEmpty() ? SNAPSHOT_VERSION_2 : SNAPSHOT_VERSION_3;
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(temporary)))) {
             out.writeInt(snapshotVersion); out.writeUTF(membership.topologyEpoch()); out.writeUTF(membership.policyEpoch());
@@ -387,7 +394,24 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             if (snapshotVersion >= SNAPSHOT_VERSION_3) {
                 out.writeInt(cleanupJobs.size());
                 for (MutableEcCleanupJob job : cleanupJobs.values()) {
-                    ControlPlaneCodec.writeCleanupJob(out, view(job));
+                    if (snapshotVersion == SNAPSHOT_VERSION_5) {
+                        out.writeInt(job.retirement.representationVersion());
+                        if (job.retirement.parameterized()) {
+                            ControlPlaneCodec.writeParameterizedCleanupJob(out, view(job));
+                        } else {
+                            ControlPlaneCodec.writeCleanupJob(out, view(job));
+                        }
+                    } else {
+                        ControlPlaneCodec.writeCleanupJob(out, view(job));
+                    }
+                }
+                if (snapshotVersion == SNAPSHOT_VERSION_5) {
+                    out.writeInt(parameterizedCleanupCommandResults.size());
+                    for (Map.Entry<String, EcArtifactRetirementId> result
+                            : parameterizedCleanupCommandResults.entrySet()) {
+                        out.writeUTF(result.getKey());
+                        out.writeUTF(result.getValue().value());
+                    }
                 }
             }
         }
@@ -403,13 +427,15 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(snapshot.getFile().getPath().toFile())))) {
             int version = in.readInt();
             if (version != SNAPSHOT_VERSION_1 && version != SNAPSHOT_VERSION_2
-                    && version != SNAPSHOT_VERSION_3 && version != SNAPSHOT_VERSION_4) {
+                    && version != SNAPSHOT_VERSION_3 && version != SNAPSHOT_VERSION_4
+                    && version != SNAPSHOT_VERSION_5) {
                 throw new IOException("unsupported control snapshot version " + version);
             }
             if (!membership.topologyEpoch().equals(in.readUTF()) || !membership.policyEpoch().equals(in.readUTF())) throw new IOException("bootstrap epochs cannot rewrite persisted state");
             buckets.clear(); int bucketCount = readCount(in, "bucket"); for (int i=0;i<bucketCount;i++) { BucketNamespace b = new BucketNamespace(in.readUTF(), in.readLong()); buckets.put(b.bucket(), b); }
             references.clear(); int referenceCount = readCount(in, "reference"); for (int i=0;i<referenceCount;i++) { ObjectReferenceGeneration r = ControlPlaneCodec.decodeReference(in.readUTF()); references.put(r.namespaceKey(), r); }
             repairJobs.clear(); commandResults.clear(); cleanupJobs.clear();
+            parameterizedCleanupCommandResults.clear();
             if (version >= SNAPSHOT_VERSION_2) {
                 int repairCount = readCount(in, "repair");
                 for (int i = 0; i < repairCount; i++) {
@@ -423,10 +449,40 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             if (version >= SNAPSHOT_VERSION_3) {
                 int cleanupCount = readCount(in, "EC cleanup job");
                 for (int i = 0; i < cleanupCount; i++) {
-                    EcCleanupJob restored = ControlPlaneCodec.readCleanupJob(in);
+                    EcCleanupJob restored;
+                    if (version == SNAPSHOT_VERSION_5) {
+                        int retirementVersion = in.readInt();
+                        restored = switch (retirementVersion) {
+                            case EcArtifactRetirement.FIXED_REPRESENTATION_VERSION ->
+                                    ControlPlaneCodec.readCleanupJob(in);
+                            case EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION ->
+                                    ControlPlaneCodec.readParameterizedCleanupJob(in);
+                            default -> throw new IOException(
+                                    "unsupported embedded retirement version "
+                                            + retirementVersion);
+                        };
+                    } else {
+                        restored = ControlPlaneCodec.readCleanupJob(in);
+                    }
                     MutableEcCleanupJob job = new MutableEcCleanupJob(restored);
                     if (cleanupJobs.put(job.retirement.retirementId(), job) != null) {
                         throw new IOException("duplicate EC cleanup job in snapshot");
+                    }
+                }
+                if (version == SNAPSHOT_VERSION_5) {
+                    int resultCount = readCount(in,
+                            "parameterized cleanup command result");
+                    for (int i = 0; i < resultCount; i++) {
+                        String commandId = in.readUTF();
+                        EcArtifactRetirementId jobId =
+                                new EcArtifactRetirementId(in.readUTF());
+                        MutableEcCleanupJob job = cleanupJobs.get(jobId);
+                        if (job == null || !job.retirement.parameterized()
+                                || parameterizedCleanupCommandResults.put(
+                                        commandId, jobId) != null) {
+                            throw new IOException(
+                                    "invalid parameterized cleanup command result");
+                        }
                     }
                 }
             }
@@ -438,14 +494,29 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     }
 
     private EcCleanupJob applyCleanup(EcCleanupCommands.Command command) {
+        EcArtifactRetirementId parameterizedResult =
+                parameterizedCleanupCommandResults.get(command.commandId());
+        if (parameterizedResult != null) {
+            MutableEcCleanupJob job = cleanupJobs.get(parameterizedResult);
+            boolean exact = job != null && command instanceof EcCleanupCommands.Retire retire
+                    && job.retirement.equals(retire.retirement());
+            if (!exact || !parameterizedResult.equals(command.jobId())) {
+                throw cleanupError(ControlPlaneException.Code.ARTIFACT_CONFLICT,
+                        "parameterized cleanup command ID has different immutable facts");
+            }
+            return view(job);
+        }
         MutableEcCleanupJob duplicate = cleanupJobs.values().stream()
                 .filter(job -> job.events.stream().anyMatch(event ->
                         event.commandId().equals(command.commandId())))
                 .findFirst().orElse(null);
         if (duplicate != null) {
-            if (!duplicate.retirement.retirementId().equals(command.jobId())) {
+            boolean exactRetire = command instanceof EcCleanupCommands.Retire retire
+                    && duplicate.retirement.equals(retire.retirement());
+            if (!duplicate.retirement.retirementId().equals(command.jobId())
+                    || command instanceof EcCleanupCommands.Retire && !exactRetire) {
                 throw cleanupError(ControlPlaneException.Code.ARTIFACT_CONFLICT,
-                        "cleanup command ID is already bound to another job");
+                        "cleanup command ID is already bound to different immutable facts");
             }
             return view(duplicate);
         }
@@ -455,6 +526,10 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         MutableEcCleanupJob job = cleanupJobs.get(command.jobId());
         if (job == null) throw cleanupError(ControlPlaneException.Code.NOT_FOUND,
                 "EC cleanup job not found");
+        if (job.retirement.parameterized()) {
+            throw cleanupError(ControlPlaneException.Code.ILLEGAL_TRANSITION,
+                    "parameterized retirement grants no cleanup execution authority");
+        }
         if (command instanceof EcCleanupCommands.Claim claim) return claim(job, claim);
         if (command instanceof EcCleanupCommands.AuthorizeDeletion authorize) {
             return authorize(job, authorize);
@@ -475,6 +550,10 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 throw cleanupError(ControlPlaneException.Code.ARTIFACT_CONFLICT,
                         "canonical retirement identity has different immutable facts");
             }
+            if (retirement.parameterized()) {
+                parameterizedCleanupCommandResults.put(
+                        command.commandId(), retirement.retirementId());
+            }
             return view(existing);
         }
         ObjectReferenceGeneration current = references.get(retirement.namespaceKey());
@@ -482,6 +561,11 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 || !current.operationId().equals(retirement.replacementOperationId())) {
             throw cleanupError(ControlPlaneException.Code.STALE_GENERATION,
                     "replacement reference is not current");
+        }
+        if (retirement.parameterized()
+                && !current.equals(retirement.replacementReference())) {
+            throw cleanupError(ControlPlaneException.Code.STALE_GENERATION,
+                    "complete parameterized replacement reference differs from authority");
         }
         if (!membership.topologyEpoch().equals(retirement.topologyEpoch())) {
             throw cleanupError(ControlPlaneException.Code.STALE_TOPOLOGY_EPOCH,
@@ -491,11 +575,16 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             throw cleanupError(ControlPlaneException.Code.STALE_POLICY_EPOCH,
                     "policy epoch changed before retirement");
         }
-        if (!current.fixedEc42()
+        boolean supportedGeometry = retirement.fixed() && current.fixedEc42()
+                || retirement.parameterized()
+                && current.storageLayout() == ClusterStorageLayout.EC_PARAMETERIZED
+                && current.ecGeometry().equals(ClusterEcGeometry.of(3, 4));
+        if (!supportedGeometry
+                || !membership.voterIdentities().equals(Set.copyOf(current.replicas()))
                 || !membership.voterIdentities().contains(
                         retirement.retiredShard().location())) {
             throw cleanupError(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
-                    "retirement requires one fixed-cluster EC shard");
+                    "retirement requires the exact fixed-voter EC authority");
         }
         EcShardReference replacement = current.ecShards().stream()
                 .filter(shard -> shard.shardIndex()
@@ -524,6 +613,10 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         job.event(command, "RETIRE", null, EcCleanupState.READY,
                 "exact unreachable superseded EC location permanently retired");
         cleanupJobs.put(retirement.retirementId(), job);
+        if (retirement.parameterized()) {
+            parameterizedCleanupCommandResults.put(
+                    command.commandId(), retirement.retirementId());
+        }
         return view(job);
     }
 
@@ -644,6 +737,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
 
     private static boolean matches(
             MutableEcCleanupJob job, EcCleanupJobQuery query) {
+        if (job.retirement.parameterized()) return false;
         if (!job.retirement.retiredShard().location().equals(query.target())) return false;
         if (!query.states().isEmpty() && !query.states().contains(job.state)) return false;
         return job.state != EcCleanupState.CLAIMED

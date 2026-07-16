@@ -237,6 +237,19 @@ public final class ReqCluster037ParameterizedEcRebalanceSteps {
                 "rebalance performed a destructive lifecycle side effect");
     }
 
+    @Then("REQ-CLUSTER-{word} itself creates no retirement, publication fence, deletion authorization, deletion, cleanup job, cleanup worker, or cleanup side effect")
+    public void rebalanceRequirementHasNoRetirementSideEffect(String requirement) {
+        require(requirement.equals("037") && harness.outcome != null
+                        && harness.metrics.status().publications() == 1,
+                "REQ-CLUSTER-037 created retirement authority");
+    }
+
+    @Then("retirement of only those two old artifact-location pairs is separately governed by not-implemented REQ-CLUSTER-{word}, while exact parameterized cleanup remains disabled and next")
+    public void exactPairRetirementCrossReference(String requirement) {
+        require(requirement.equals("038") && harness.originalSourcesExact(harness.success),
+                "bounded retirement cross-reference differs");
+    }
+
     @Given("generation {int} has the complete authoritative EC {int}+{int} placement A={string}, B={string}, and C={string}")
     public void failedGeneration(int generation, int k, int m,
                                  String a, String b, String c) {
@@ -469,6 +482,14 @@ public final class ReqCluster037ParameterizedEcRebalanceSteps {
         require(k == 3 && m == 4 && broadRequirement.equals("017")
                         && oneStripe && harness.membership.voters().size() == 3,
                 "bounded parameterized rebalance scope widened");
+    }
+
+    @Then("retirement of its exact old shard-{int}\\/A and shard-{int}\\/B pairs is governed by not-implemented REQ-CLUSTER-{word}, while exact parameterized cleanup remains disabled and next")
+    public void restartRetirementCrossReference(
+            int shard0, int shard1, String requirement) {
+        require(shard0 == 0 && shard1 == 1 && requirement.equals("038")
+                        && harness.originalSourcesExact(harness.success),
+                "restart retirement cross-reference differs");
     }
 
     private static void assertPlacement(
