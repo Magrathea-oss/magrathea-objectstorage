@@ -918,18 +918,27 @@ final class ReqPipeline019Harness implements AutoCloseable {
     }
 
     void assertPlanClosed() {
-        require(Arrays.stream(LocalFaultActionV1.values()).toList().size() == 2
-                        && Arrays.stream(LocalFaultRepresentationV1.values()).toList().size() == 2,
-                "schema-1 vocabulary is not closed");
+        require(plan != null && plan.rules().stream().allMatch(rule ->
+                        rule.action() == LocalFaultActionV1.FLIP_SOURCE_BIT
+                                || rule.action() == LocalFaultActionV1.CORRUPT_UNPUBLISHED_TEMP_BYTE)
+                        && plan.rules().stream().noneMatch(rule ->
+                        rule.representation() == LocalFaultRepresentationV1.REPLICA_FRAME_BYTES),
+                "REQ-PIPELINE-019 local plan enabled a non-local schema-1 action");
     }
 
     void assertSupportBoundary() {
         require(Arrays.stream(LocalFaultActionV1.values()).map(Enum::name).toList()
-                        .equals(List.of("FLIP_SOURCE_BIT", "CORRUPT_UNPUBLISHED_TEMP_BYTE")),
-                "schema-1 support boundary expanded");
-        require(Arrays.stream(LocalFaultPointV1.values()).noneMatch(point ->
-                        point.name().contains("REPLICA")),
-                "replica-frame point was implemented prematurely");
+                        .equals(List.of("FLIP_SOURCE_BIT", "CORRUPT_UNPUBLISHED_TEMP_BYTE",
+                                "MUTATE_REPLICA_FRAME_BYTE")),
+                "additive schema-1 vocabulary differs");
+        require(Arrays.stream(LocalFaultPointV1.values()).filter(point ->
+                        point.name().contains("REPLICA")).count() == 1,
+                "subsequent replica-frame point is not singular");
+        if (plan != null) {
+            require(plan.rules().stream().noneMatch(rule ->
+                            rule.action() == LocalFaultActionV1.MUTATE_REPLICA_FRAME_BYTE),
+                    "REQ-PIPELINE-019 local plan inherited replica-frame behavior");
+        }
     }
 
     private FileSystemStorePort activeStore(String operation, String sourceEvent,

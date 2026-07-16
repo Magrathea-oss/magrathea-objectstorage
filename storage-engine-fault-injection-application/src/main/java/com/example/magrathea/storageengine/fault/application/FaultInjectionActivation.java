@@ -63,6 +63,29 @@ public final class FaultInjectionActivation {
         return new DeterministicLocalFaultInjectionPortV1(requestedPlan);
     }
 
+    /** Schema-1 fixed-three-node replica activation with an exact pre-payload hash fence. */
+    public static StorageFaultInjectionPort composeReplica(
+            Set<String> activeProfiles,
+            boolean enabled,
+            LocalFaultPlanV1 requestedPlan,
+            Map<String, String> participantPlanHashes) {
+        Set<String> profiles = activeProfiles == null ? Set.of() : Set.copyOf(activeProfiles);
+        boolean dedicatedProfile = profiles.contains(PROFILE);
+        boolean production = profiles.stream().anyMatch(profile ->
+                profile.equalsIgnoreCase("production") || profile.equalsIgnoreCase("prod"));
+        if (!dedicatedProfile || !enabled || requestedPlan == null || production) {
+            throw rejected("active replica fault injection requires both non-production guards and one plan");
+        }
+        if (participantPlanHashes == null || participantPlanHashes.size() != 3
+                || participantPlanHashes.values().stream()
+                .anyMatch(hash -> !requestedPlan.canonicalHash().equals(hash))) {
+            throw new FaultInjectionException(
+                    FaultInjectionException.Code.REJECTED_PLAN_HASH_MISMATCH,
+                    "REJECTED_PLAN_HASH_MISMATCH");
+        }
+        return new DeterministicLocalFaultInjectionPortV1(requestedPlan);
+    }
+
     private static FaultInjectionException rejected(String message) {
         return new FaultInjectionException(FaultInjectionException.Code.ACTIVATION_REJECTED,
                 message);

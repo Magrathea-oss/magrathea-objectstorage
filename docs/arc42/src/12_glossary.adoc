@@ -173,10 +173,10 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Committed canonical token issued only after exact retirement and target-local verification. Fixed V1 and accepted ADR 0046 representation-V2 forms survive process/voter restart and authorize deletion plus directory fsync of only the retired length/SHA-256 identity; V2 uses canonical `<id>-delete-v2-<generation>` and is isolated from historical V1 bytes and jobs
 
 |StorageFaultInjectionPort
-|ADR 0030 transport-neutral application contract for deterministic storage-pipeline fault decisions and sanitized outcomes. Production uses a no-op default. Schema-2 committed-shard `REQ-CLUSTER-028` and local schema-1 source/temp `REQ-PIPELINE-019` are implemented in bounded internal modes; replica-frame `REQ-CLUSTER-040` remains planned and required for generalized completion
+|ADR 0030 transport-neutral application contract for deterministic storage-pipeline fault decisions and sanitized outcomes. Production uses a no-op default. Schema-2 committed-shard `REQ-CLUSTER-028`, local schema-1 source/temp `REQ-PIPELINE-019`, and replica-frame schema-1 `REQ-CLUSTER-040` are implemented and validated in bounded internal modes; the latter two complete ADR 0030's reviewed deterministic target
 
 |Fault plan
-|Immutable, canonical, versioned ADR 0030 rule set with stable plan/hash/rule identity, operation and semantic-point selectors, finite coordinates and occurrence/evaluation/fire/evidence budgets, and one permitted typed action per rule. Each schema has a closed point/action matrix: schema 1 does not inherit schema-2 actions. Implemented local schema-1 rules select only a source or unpublished-temp byte; implemented schema-2 EC rules bind exact schema-3 manifest/generation, stripe/shard/artifact, location, length, and SHA-256 facts rather than paths or wildcards
+|Immutable, canonical, versioned ADR 0030 rule set with stable plan/hash/rule identity, operation and semantic-point selectors, finite coordinates and occurrence/evaluation/fire/evidence budgets, and one permitted typed action per rule. Each schema has a closed point/action matrix: schema 1 does not inherit schema-2 actions. Implemented schema-1 rules select only a local source/unpublished-temp byte or exact target/operation/retry/frame/absolute/in-frame/bit replica coordinate; schema-2 EC rules bind exact schema-3 manifest/generation, stripe/shard/artifact, location, length, and SHA-256 facts rather than paths or wildcards
 
 |Semantic injection point
 |Versioned typed before/after boundary whose name states exactly which checksum, transform, write, verification, fsync, publication, transfer, acknowledgement, health probe, or Ratis effect has or has not completed
@@ -187,8 +187,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |LocalPipelineFaultAdapter
 |ADR 0030 / `REQ-PIPELINE-019` non-production adapter inside production filesystem persistence that applies only schema-1 source-bit or unpublished-temp-byte mutation. It preserves one source subscription, exact pooled-buffer ownership, ordinary checksum rejection before final publication, typed out-of-range skip, canonical replay/parallel isolation, one-worker/four-queue saturation, and bounded redacted evidence
 
+|ReplicaFrameFaultAdapter
+|ADR 0030 / `REQ-CLUSTER-040` non-production adapter in the existing grpc data component. It applies only `MUTATE_REPLICA_FRAME_BYTE` after receive/map and before sink verification to an exclusive copy of at most 65,536 bytes, advances manual demand after acceptance, and preserves ordinary checksum, acknowledgement, quorum, and cleanup behavior
+
 |Deterministic decision trace
-|Bounded payload/secret-free sequence of evaluated/fired/skipped decisions plus action and pipeline outcomes, keyed by canonical plan hash, stable operation/event identity, point, logical coordinate, and fire ordinal. Local `REQ-PIPELINE-019` validates canonical replay and parallel isolation; future replica traces additionally bind attempt/frame/absolute and in-frame offsets under `REQ-CLUSTER-040`. Wall-clock order and process-global random draws are not replay oracles
+|Bounded payload/secret-free sequence of evaluated/fired/skipped decisions plus action and pipeline outcomes, keyed by canonical plan hash, stable operation/event identity, point, logical coordinate, and fire ordinal. Local `REQ-PIPELINE-019` validates canonical replay/parallel isolation; replica `REQ-CLUSTER-040` additionally validates target, attempt, frame, absolute/in-frame and bit coordinates, retry/re-evaluation, event conflicts, and parallel isolation. Wall-clock order and process-global random draws are not replay oracles
 
 |Cluster Node Runtime
 |Implementation-informed fixed-slice runtime instantiated as nodes A, B, and C. Each JVM co-locates one Ratis metadata voter and one replica/shard server with separate stable-identity, Ratis, object, temporary, and runtime roots; node A also composes the bounded EC coordinator for the validated internal mechanism (ADRs 0028/0033)

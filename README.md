@@ -6,7 +6,7 @@
 
 **Magrathea ObjectStore** is an AWS S3-compatible object store built with Spring Boot 4 WebFlux and Java 21. The public object API is the S3 REST API exposed by the pluggable `s3-reactive-api-adapter` module. In addition, `admin-api-adapter` exposes `/admin/**` endpoints for storage policy, device, and configuration management — these are internal/administrative APIs, separate from the S3 object API.
 
-> **Current architecture status:** EP-10 remains **partial**. Local ADR 0030 Slice A (`REQ-PIPELINE-019`) is implemented and validated: 11 source scenarios expand to **26 scenarios / 303 steps** through production `FileSystemStorePort` and a real filesystem. The refreshed repository architecture contract passes over **18 reactor modules**, **91 direct non-test dependencies** plus **2 profile declarations**, **554 tracked production Java sources**, **one versioned proto3 contract**, **12 mandatory missing/empty/malformed fail-closed probes**, and **4 supported POSIX unreadable probes**. Replica-frame Slice B (`REQ-CLUSTER-040`) is next and remains required before generalized deterministic fault injection can be called complete; no S3, cluster, Ratis, acknowledgement, or production-readiness claim follows from Slice A, and no remote CI result exists for `REQ-PIPELINE-019`.
+> **Current architecture status:** EP-10 remains **partial**. ADR 0030's reviewed deterministic target is implemented and validated in its declared internal modes: local `REQ-PIPELINE-019` passes **26 scenarios / 303 steps**, and fixed A/B/C replica-frame `REQ-CLUSTER-040` passes **27 / 234** with real grpc-java UUID-bound mTLS, filesystem, `N=3/W=2` coordination, and Ratis publication observation. The architecture contract covers **18 modules**, **91 direct dependencies + 2 profile declarations**, and **556 production Java sources**. Final local reconciliation ran the exact configured EP-10 focused selector through `REQ-CLUSTER-040`: all **20 runners passed as one Maven command in 10:44**, with complete output at `target/ci-ep10/req-cluster-008-015-021-040-focused-mechanisms-local.log`. No remote GitHub Actions result exists for this selector, and remote CI is not claimed green. This is not broad chaos, S3, dynamic-membership, scale, readiness, or production evidence; EP-10 and broad `REQ-CLUSTER-017` remain partial.
 
 **Architecture:** [ARC42 entry point](docs/arc42/arc42-template.adoc) · [C4 model](docs/c4/README.md) · [Executable requirements appendix](docs/arc42/generated/gherkin-requirements.adoc) · [Focused evidence](docs/test-report.md)
 
@@ -32,7 +32,7 @@
 - **Pure domain** — no Spring, no JPA, no reactive types in `object-store-domain`
 - **In-memory infrastructure** — reactive in-memory bucket, object, and multipart repositories
 - **Local bounded EC reconstruction** — schema-3 manifests bind explicit stripe/shard/k/m/parity/length/SHA-256/location facts; a transport-neutral output-only decoder supports ADR 0039's finite parameterized envelope on a dedicated one-worker/16-queue scheduler, has exhaustive MDS survivor evidence, and fails closed without publishing artifacts
-- **Deterministic local pipeline faults** — schema-1 source-bit and unpublished-temp-byte actions execute only behind dual non-production guards, preserve single subscription and pooled-buffer ownership, reject checksum mismatch before publication, and emit bounded redacted replay evidence; replica-frame injection remains planned under `REQ-CLUSTER-040`
+- **Deterministic pipeline faults** — guarded schema-1 local source/temp and fixed A/B/C replica-frame actions preserve ownership, integrity, acknowledgement/quorum, replay, bounded evidence, and fail-closed activation; legacy random chaos remains exploratory only
 - **Testing** — JUnit, Cucumber, targeted AWS CLI compatibility; focused local pipeline gates pass `REQ-PIPELINE-017` at **5 / 46**, `018` at **10 / 53**, and `019` at **26 / 303**. Bounded cluster gates remain separately documented in the [test report](docs/test-report.md); full S3/cluster parity and production readiness are not claimed. **JaCoCo is the current coverage baseline** (Clover/OpenClover is optional/legacy)
 
 ---
@@ -84,7 +84,7 @@ independent of the S3 API domain. It defines:
 - **StepPlan / StepExecutionTrace** — fixed 6-step pipeline with EXECUTED/SKIPPED/BYPASSED
 - **ObjectManifest** — persisted chunk layout, separate from StoredObject aggregate
 - **CompleteUpload** — common phase for PutObject and MultipartUpload
-- **Deterministic fault-injection architecture** — ADR 0030 defines a no-op-default bounded plan/evidence kernel; exact schema-2 committed-shard tooling and the two local schema-1 source/temp actions are implemented and validated in bounded internal modes, while replica-frame `REQ-CLUSTER-040` remains required before generalized completion
+- **Deterministic fault-injection architecture** — ADR 0030's no-op-default bounded plan/evidence kernel is implemented and validated for exact schema-2 committed-shard tooling plus schema-1 local source/temp and fixed A/B/C replica-frame actions in declared internal modes
 
 The pipeline order is fixed: DEDUP → COMPRESS → CRYPT → ERASURE_CODING → REPLICATION → STORE.
 EC differentiates DedupDevice; replication does not.

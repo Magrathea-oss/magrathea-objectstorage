@@ -299,7 +299,7 @@ Status: *implementation-informed / implemented-and-validated for internal test-t
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated for internal `REQ-PIPELINE-019`*. Eleven source scenarios expand to 26 scenarios / 303 steps. This is a local Storage Engine flow only; replica-frame `REQ-CLUSTER-040` remains planned.
+Status: *implementation-informed / implemented-and-validated for internal `REQ-PIPELINE-019`*. Eleven source scenarios expand to 26 scenarios / 303 steps. This is a local Storage Engine flow only; the replica flow is documented separately below.
 ====
 
 1. Production composition selects the allocation-free no-op port. Active execution requires both non-production guards and one canonical schema-1 local plan; malformed, cross-schema, or production-active plans fail closed.
@@ -309,7 +309,23 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-P
 5. If the selected coordinate is outside the finite representation, the action records `SKIPPED`; the pipeline records `COMMITTED` and persists the exact ordinary bytes without choosing another coordinate.
 6. Originals and selected pooled Netty `DataBuffer` copies are transferred or released exactly once across success, error, cancellation, discard, fired, and skipped outcomes. One worker with queue capacity four isolates blocking mutation/evidence work; a fifth queued task fails explicitly.
 7. Canonical replay and parallel operations preserve operation/event/coordinate/budget isolation. Mandatory evidence is finite and redacted, and production sources contain no `block*` or `subscribe`.
-8. Existing schema-2 `REQ-CLUSTER-028` hashes and behavior remain unchanged at 10 / 60. This flow provides no S3, cluster, grpc-java replica, Ratis, durable-acknowledgement, self-healing, or readiness evidence. Generalized deterministic completion still requires `REQ-CLUSTER-040`.
+8. Existing schema-2 `REQ-CLUSTER-028` hashes and behavior remain unchanged at 10 / 60. This local flow provides no S3, cluster, grpc-java replica, Ratis, durable-acknowledgement, self-healing, or readiness evidence.
+
+=== Scenario 6c.3b — Replica-frame Corruption Before Sink Verification (accepted ADR 0030)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated for internal `REQ-CLUSTER-040`*. Nine source scenarios expand to 27 scenarios / 234 steps in real grpc-java UUID-bound-mTLS, filesystem, fixed A/B/C coordination, and Ratis-observation modes.
+====
+
+1. Production remains inert. An active canonical schema-1 plan binds the exact target UUID, operation, retry, frame occurrence/index, absolute offset, in-frame offset, and bit coordinate; invalid plan/hash/UUID/mTLS/operation/frame/oversize/cross-version state fails closed.
+2. After grpc-java receive/map and before the ordinary sink updates length/SHA-256 or writes the frame, `MUTATE_REPLICA_FRAME_BYTE` copies at most one 65,536-byte frame into exclusive ownership and flips the selected bit. Manual inbound demand advances only after sink acceptance.
+3. The ordinary sink verifies the mutated stream against the original expected facts, deletes its unpublished temporary artifact, and emits no durable acknowledgement. A valid out-of-range coordinate is `SKIPPED`, consumes no fire, and transfers the exact ordinary bytes.
+4. With one corrupted remote, the byte-exact local artifact and other exact remote satisfy unchanged `W=2`; the coordinator proposes once and real Ratis observation records one reference. With both remotes corrupted, only local remains and no proposal, reference, generation, fallback, degraded write, or success occurs.
+5. Replay/retry/re-evaluation and parallel/reversed callback order preserve operation, target, attempt, event, frame, coordinate, evaluation, evidence, and fire-budget isolation. Conflicting event reuse fails before mutation.
+6. Success, sink error, cancellation, discard, fired, skipped, saturation, and cluster close transfer/release frames and copies exactly once and close sinks, temporary files, calls, timers, queues, executors, and evidence resources. A same-operation temporary collision cannot delete or replace an active prefix.
+7. Mandatory payload-free evidence uses one lifecycle-owned worker and queue capacity four; a fifth queued task and sticky evidence failure fail visibly and cannot become an acknowledgement or proposal. Evidence and Ratis contain no payload, and inspected paths contain no `block*` or `subscribe`.
+8. Together with local `REQ-PIPELINE-019` at 26 / 303, this completes ADR 0030's reviewed deterministic semantic target in declared internal modes. Broad partitions, dynamic membership, wider topology/scale/readiness, broad garbage collection, `REQ-CLUSTER-017`, EP-10, and production chaos remain partial or absent.
 
 === Scenario 6c.4 — Consensus-Owned Fixed EC Shard Healing (accepted ADR 0035)
 

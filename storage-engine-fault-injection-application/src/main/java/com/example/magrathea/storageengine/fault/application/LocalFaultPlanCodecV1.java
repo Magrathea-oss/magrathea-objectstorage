@@ -95,7 +95,6 @@ public final class LocalFaultPlanCodecV1 {
     private static LocalFaultActionV1 action(String value) {
         if (value.equals("MAKE_COMMITTED_EC_SHARD_UNAVAILABLE")
                 || value.equals("CORRUPT_COMMITTED_EC_SHARD_BYTE")
-                || value.equals("MUTATE_REPLICA_FRAME_BYTE")
                 || value.equals("SCHEMA2_FLIP_SOURCE_BIT")) {
             throw rejected(FaultInjectionException.Code.REJECTED_POINT_ACTION_COMBINATION,
                     "cross-version action is not a schema-1 local combination");

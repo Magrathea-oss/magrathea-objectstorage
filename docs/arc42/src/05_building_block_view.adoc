@@ -130,7 +130,7 @@ The current static distribution is generated and handed to `bootstrap-applicatio
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated for bounded internal `REQ-PIPELINE-019`*. Eleven source scenarios expand to 26 scenarios / 303 steps through production `FileSystemStorePort` and a real filesystem. Replica-frame `REQ-CLUSTER-040` remains planned.
+Status: *implementation-informed / implemented-and-validated for bounded internal `REQ-PIPELINE-019`*. Eleven source scenarios expand to 26 scenarios / 303 steps through production `FileSystemStorePort` and a real filesystem.
 ====
 
 [cols="3,5",options="header"]
@@ -151,6 +151,29 @@ Status: *implementation-informed / implemented-and-validated for bounded interna
 |===
 
 Production uses the inert no-op default. Dual non-production guards are required, malformed and cross-schema plans fail closed, and production sources contain no `block*` or `subscribe`. Schema-2 `REQ-CLUSTER-028` hashes/behavior remain unchanged at 10 / 60. This building-block refinement adds no public API, C2 container, cluster path, Ratis path, durable-acknowledgement behavior, or production-readiness claim.
+
+==== Deterministic replica-frame fault components (accepted ADR 0030)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated for bounded internal `REQ-CLUSTER-040`*. Nine source scenarios expand to 27 scenarios / 234 steps with real grpc-java UUID-bound mTLS, filesystem persistence, fixed A/B/C coordination, and Ratis publication observation.
+====
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|`ReplicaFrameFaultAdapter`
+|Maps only `MUTATE_REPLICA_FRAME_BYTE` after receive/map and before sink verification. It binds target UUID, operation, retry, frame, absolute/in-frame and bit coordinates, copies at most one 65,536-byte frame into exclusive ownership, and advances manual demand only after sink acceptance.
+
+|`BoundedReplicaFaultEvidenceWriter`
+|Persists mandatory payload-free evidence on one lifecycle-owned worker with queue capacity four. A fifth queued task and sticky evidence failures fail visibly rather than becoming an acknowledgement or proposal.
+
+|Existing grpc-java replica sink and `ClusterWriteCoordinator`
+|Apply ordinary length/SHA-256 verification, temporary cleanup, durable-acknowledgement exclusion, and unchanged `N=3/W=2` publication. One corrupt remote can coexist with local plus one exact remote; two corrupt remotes produce no proposal/reference or degraded write.
+|===
+
+These components reuse the existing fault port and grpc data-plane component; they add no C2 container, listener, public API, or new stable interface. Invalid plan/hash/UUID/mTLS/operation/frame/oversize/cross-version inputs fail closed; replay/retry/parallel isolation, cancellation/cleanup, collision safety, redaction, and no payload in evidence/Ratis are validated.
 
 ==== Bounded local EC reconstruction components (accepted ADR 0032)
 
@@ -306,7 +329,7 @@ Status: *implementation-informed / implemented-and-validated*. `REQ-CLUSTER-037`
 |Independently fences complete current reference/generation, `EC_PARAMETERIZED` EC 3+4 geometry, fixed A/B/C membership, topology/policy epochs, immutable shard identity, and exact target; atomically commits generation 22 or returns its exact deduplicated replay. Snapshot schema 4 restores all voters and schemas 1–3 remain readable.
 |===
 
-This refinement adds no C2 container, listener, scheduler, capacity planner, retirement job, tombstone, deletion worker, or cleanup authority. ADRs 0045/0046 separately implement bounded non-destructive retirement and exact cleanup; local ADR 0030 Slice A `REQ-PIPELINE-019` is complete and distributed Slice B `REQ-CLUSTER-040` remains required for generalized deterministic completion.
+This refinement adds no C2 container, listener, scheduler, capacity planner, retirement job, tombstone, deletion worker, or cleanup authority. ADRs 0045/0046 separately implement bounded non-destructive retirement and exact cleanup; ADR 0030's local `REQ-PIPELINE-019` and distributed `REQ-CLUSTER-040` slices now complete its reviewed deterministic target in declared modes.
 
 ==== Parameterized EC 3+4 retirement responsibilities (accepted ADR 0045)
 
@@ -361,7 +384,7 @@ Status: *implementation-informed / implemented-and-validated* for internal Abili
 |Query only committed local V2 `READY`, expired `CLAIMED`, or `DELETION_AUTHORIZED` work; serially dispatch at most 16 jobs per non-overlapping scan; retain no durable authority in process memory.
 |===
 
-The jobs remain independent, so one old pair may become `BLOCKED` while the other reaches `SUCCEEDED`. Neither current references, replacements, nor the current object may be modified; all remain byte-exact and readable. Ratis stores metadata only, never payload or byte probes. Broad discovery/GC, another geometry/stripe/object cleanup, dynamic membership, scale/readiness, and EP-10 completion remain outside this refinement; completed local `REQ-PIPELINE-019` plus planned replica-frame `REQ-CLUSTER-040` form the ordered ADR 0030 sequence. See link:../../adr/0046-bounded-parameterized-ec-artifact-cleanup.md[ADR 0046].
+The jobs remain independent, so one old pair may become `BLOCKED` while the other reaches `SUCCEEDED`. Neither current references, replacements, nor the current object may be modified; all remain byte-exact and readable. Ratis stores metadata only, never payload or byte probes. Broad discovery/GC, another geometry/stripe/object cleanup, dynamic membership, scale/readiness, and EP-10 completion remain outside this refinement; completed local `REQ-PIPELINE-019` plus completed replica-frame `REQ-CLUSTER-040` form ADR 0030's ordered sequence. See link:../../adr/0046-bounded-parameterized-ec-artifact-cleanup.md[ADR 0046].
 
 ==== Fixed distributed EC 4+2 components (accepted ADR 0033)
 
@@ -531,7 +554,7 @@ The **Cluster Node Runtime** is one logical C2 container instantiated as fixed n
 |Module |Responsibility
 
 |`storage-engine-fault-injection-application`
-|Transport-neutral bounded fault plans, targets, decisions, outcomes, evidence, and activation guards. It owns both exact schema-2 committed-shard vocabulary and the validated schema-1 local source/temp vocabulary without filesystem, Reactor, Spring, Ratis, protobuf, grpc-java, or infrastructure dependencies. Replica-frame schema-1 vocabulary remains planned under `REQ-CLUSTER-040`.
+|Transport-neutral bounded fault plans, targets, decisions, outcomes, evidence, and activation guards. It owns exact schema-2 committed-shard and validated schema-1 local source/temp plus replica-frame vocabulary without filesystem, Reactor, Spring, Ratis, protobuf, grpc-java, or infrastructure dependencies.
 
 |`storage-engine-cluster-application`
 |Transport-neutral cluster use cases and ports for consensus-authoritative bucket/object-reference generations, bounded current-reference pages, local artifacts, fixed `N=3/W=2` whole-object writes, versioned bounded EC publication, committed-reference reads, consensus-owned whole-object and EC-shard repair, and process-local periodic discovery. It has no Ratis, protobuf, generated-stub, or gRPC dependencies.
@@ -543,7 +566,7 @@ The **Cluster Node Runtime** is one logical C2 container instantiated as fixed n
 |Apache Ratis 3.2.2 with `ratis-grpc`, the deterministic control state machine, canonical bounded read-only current-reference paging, exact whole-object/typed EC-shard repair validation, fixed A/B/C bootstrap, persisted version-2 log/snapshot repair state and version-1 migration, control-plane mTLS, and infrastructure mapping. Discovery cursors and payload bytes are never persisted; dynamic membership remains future scope.
 
 |`cluster-data-grpc-infrastructure`
-|Independent grpc-java 1.82.2 `grpc-netty-shaded` replica servers/clients using protobuf 3.25.8, checksum/length validation, durable acknowledgements, deadlines/cancellation, replica mTLS, and a bounded manual 64 KiB flow-control bridge.
+|Independent grpc-java 1.82.2 `grpc-netty-shaded` replica servers/clients using protobuf 3.25.8, checksum/length validation, durable acknowledgements, deadlines/cancellation, replica mTLS, and a bounded manual 64 KiB flow-control bridge. `REQ-CLUSTER-040` reuses this component for guarded receive-before-verification mutation and mandatory evidence; no new stable interface is introduced.
 |===
 
 `bootstrap-application` composes one runtime per JVM, and `object-store-reactive-repository-storage-engine-infrastructure` selects cluster bucket/object repositories for the cluster profile. That adapter remains the only S3-to-Storage Engine integration boundary; no Ratis or replica listener is a public object API. Each node owns separate stable-UUID identity, Ratis, object, temporary, and runtime roots.
@@ -552,7 +575,7 @@ The implemented behavior is restricted to unconditional `CreateBucket`, single-p
 
 The PA-6 `DistributedPlacementPlanner`, `QuorumPolicy`, `AntiEntropyPlanner`, `RebalancePlanner`, and `DistributedReadinessReporter` remain pure components inside `storage-engine-domain`; they do not acquire Ratis, gRPC, protobuf, Spring, filesystem, certificate, retry, or lifecycle dependencies. `REQ-CLUSTER-014` is now implemented and validated for its sole internal repository-rooted architecture mode: the gate parses every reactor module and direct non-test/profile dependency, tracked production Java boundary through JDK ASTs, and versioned cluster proto3 contract; executes the layering guard; and fails closed on missing, unreadable, empty, or malformed inputs.
 
-On 2026-07-16, after the `REQ-PIPELINE-019` sources were staged, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 91 direct non-test dependencies plus 2 profile declarations, 554 tracked production Java sources, and one proto3 contract. The gate also exercised 12 mandatory missing/empty/malformed fail-closed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. The architecture runner subsequently passed within the exact configured 19-runner local EP-10 focused selector through `REQ-CLUSTER-039`; that one-command selector completed in 10:38. No remote GitHub Actions result exists for this current selector, and the prior `6532f9b6` remote combined EP-10 CI job remains failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
+On 2026-07-16, after the `REQ-CLUSTER-040` sources were staged, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 91 direct non-test dependencies plus 2 profile declarations, 556 tracked production Java sources, and one proto3 contract. The gate also exercised 12 mandatory missing/empty/malformed fail-closed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. Final local reconciliation ran the exact configured 20-runner EP-10 focused selector through `REQ-CLUSTER-040` as one Maven command; all runners passed in 10:44, with complete output at `target/ci-ep10/req-cluster-008-015-021-040-focused-mechanisms-local.log`. No remote GitHub Actions result exists for this selector, remote CI is not claimed green, and the prior `6532f9b6` remote combined EP-10 CI job for an earlier selector remains failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
 
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 
@@ -601,7 +624,7 @@ image::../../c4/images/FutureClusterCapabilities.png[Deferred Cluster Capabiliti
 
 `REQ-CLUSTER-024` is implemented and validated for bounded whole-object interruption/recovery, and `REQ-CLUSTER-027` for periodic current-reference discovery. `REQ-CLUSTER-029` separately validates one fixed schema-3 EC 4+2 stripe through exact monitoring, consensus lifecycle ownership, four-survivor reconstruction, and atomic replacement. None broadens repair beyond the current committed generation. `REQ-CLUSTER-017` remains partial because prepared-artifact intents, broad/legacy orphan discovery and collection, scheduled/capacity-driven broad rebalance, and wider healing/topology coverage are absent; `REQ-CLUSTER-031/032` separately validate one fixed swap and its exact old-source cleanup, while `037..039` validate one parameterized swap, non-destructive retirement, and exact cleanup of its two old pairs. Clustered multipart, conditional/versioned and chunked writes, multi-stripe healing/reads/rebalance, other geometry/stripe/object cleanup, reads/healing beyond representative EC 3+4, dynamic membership/certificate lifecycle, rolling upgrades, generalized chaos, and broader partitions remain unimplemented or unvalidated.
 
-Fixed EC monitoring/healing, clustered reads, one bounded placement swap and cleanup, bounded local parameterization, fixed-three-node parameterized placement/publication, representative EC 3+4 healing/reads, one exact parameterized swap, non-destructive retirement of its old pairs, and exact cleanup of those two V2 jobs are implemented. `REQ-CLUSTER-039` uses the existing cleanup worker, Ratis state machine, target-local artifact port, and scheduler; it adds no C2 container or stable interface. Multi-stripe and wider geometry/membership/cleanup remain absent, while completed local `REQ-PIPELINE-019` plus planned replica-frame `REQ-CLUSTER-040` form the ordered ADR 0030 sequence. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
+Fixed EC monitoring/healing, clustered reads, one bounded placement swap and cleanup, bounded local parameterization, fixed-three-node parameterized placement/publication, representative EC 3+4 healing/reads, one exact parameterized swap, non-destructive retirement of its old pairs, and exact cleanup of those two V2 jobs are implemented. `REQ-CLUSTER-039` uses the existing cleanup worker, Ratis state machine, target-local artifact port, and scheduler; it adds no C2 container or stable interface. Multi-stripe and wider geometry/membership/cleanup remain absent. Completed local `REQ-PIPELINE-019` plus completed replica-frame `REQ-CLUSTER-040` form ADR 0030's ordered sequence and complete its reviewed deterministic target only in declared modes. Whole-object replication remains available below the arranged EC minimum, while inter-cluster/NAS-backed replication remains later and NAS-dependent.
 
 === Level 2 — Component Diagram (s3-reactive-api-adapter)
 

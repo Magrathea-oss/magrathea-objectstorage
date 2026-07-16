@@ -1062,6 +1062,161 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And recovery re-queries committed state, resumes only the exact target-local current claim or authorization under its consensus fence, and never trusts remembered work
       But this exact two-job slice performs no broad discovery or garbage collection, other geometry, stripe, object, or pair cleanup, dynamic membership, capacity-driven policy, scale, readiness, broad REQ-CLUSTER-017 completion, generalized chaos, EP-10 completion, or production-readiness claim
 
+  Rule: The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
+    ADR 0030 schema 1 adds only its final replica-frame action at the real receiving transport boundary.
+    This internal Ability reuses the application-owned plan vocabulary while the adapter alone owns
+    grpc-java frames, mutual TLS, filesystem sinks, durable acknowledgements, and Ratis observations.
+    Its declared semantic and resource modes are implemented and validated; no S3 runner is required.
+
+    @REQ-CLUSTER-040 @functional-requirement @non-functional-requirement @fault-injection @integrity @grpc @mtls @durability @compatibility @fault-codec-required @implemented-and-validated
+    Scenario: Schema 1 adds only the replica-frame combination without changing prior canonical bytes
+      Given validation mode "schema-1 plan, rule, event, decision, outcome, and evidence codec compatibility with REQ-PIPELINE-019 and schema-2 REQ-CLUSTER-028 fixtures" is selected for requirement "REQ-CLUSTER-040"
+      And the passing REQ-PIPELINE-019 canonical bytes and lowercase SHA-256 hashes are captured for every local plan, source-bit rule, temporary-byte rule, event, decision, outcome, and evidence fixture
+      And the passing REQ-CLUSTER-028 canonical bytes and lowercase SHA-256 hashes are captured for every schema-2 plan, rule, event, decision, outcome, and evidence fixture
+      When the additive schema-1 codec accepts its closed action matrix
+      Then the matrix contains exactly:
+        | representation            | semantic point                                         | action                         | exact coordinates                                                                                              |
+        | LOGICAL_SOURCE_BYTES      | AFTER_SOURCE_CHECKSUM_BEFORE_PERSISTENCE               | FLIP_SOURCE_BIT                | operation, target, one-based occurrence, absolute artifact offset, and bit index                               |
+        | UNPUBLISHED_TEMP_BYTES    | AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION    | CORRUPT_UNPUBLISHED_TEMP_BYTE  | operation, target, one-based occurrence, absolute artifact offset, and non-zero XOR mask                       |
+        | REPLICA_FRAME_BYTES       | AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION   | MUTATE_REPLICA_FRAME_BYTE      | operation, target UUID, one-based frame occurrence and index, absolute artifact offset, in-frame offset, bit index, and non-zero XOR mask |
+      And the replica combination fixes stable operation and target identities before evaluation and requires frame index and offsets to identify the same byte
+      And existing REQ-PIPELINE-019 local plans and rules decode and re-encode to their exact prior bytes and hashes without a new field, default, action, decision, outcome, or evidence record
+      And every schema-2 REQ-CLUSTER-028 constructor, serialized form, canonical hash, action matrix, default, decision, outcome, evidence ordering, and behavior remains byte-for-byte exact
+      And schema 1 never inherits either committed-shard action, while schema 2 never inherits any source, temporary-byte, or replica-frame action
+      And the dual non-production guards, production prohibition, one-plan limit, and allocation-free disabled port retain their REQ-PIPELINE-019 and REQ-CLUSTER-028 meanings
+
+    @REQ-CLUSTER-040 @functional-requirement @non-functional-requirement @fault-injection @integrity @grpc @mtls @durability @consensus @ratis @filesystem @observability @implemented-and-validated
+    Scenario Outline: One corrupted remote replica is rejected while two exact durable acknowledgements publish
+      Given validation mode "fixed A/B/C whole-object N=3/W=2 with real grpc-java UUID-bound mTLS, real filesystem, deterministic plan and evidence, Ratis publication observation, and finite resource inspection" is selected for requirement "REQ-CLUSTER-040"
+      And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e"
+      And coordinator A selects exactly A, B, and C for operation "put-replica-frame-fi-0001", artifact "whole-fi-040-7f351d76-50d8-4f48-9b86-040000000001", topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2
+      And active schema-1 plan "fi-plan-replica-frame-001" has the identical canonical hash on A, B, and C and binds rule "mutate-<corrupt_target>-frame-002" to target UUID "<corrupt_uuid>", one-based frame occurrence 2, one-based frame index 2, absolute artifact offset 65553, in-frame offset 17, bit index 3, XOR mask 8, and maximum fire count 1
+      And A retains one ordinary local target while real remote replica addresses "127.0.0.1:19902" and "127.0.0.1:19903" use the UUID-bound certificates beneath "target/ep10/pki/nodes/A", "target/ep10/pki/nodes/B", and "target/ep10/pki/nodes/C"
+      When A sends the fixture once in logical order using 16 complete 65536-byte frames and one final 17-byte frame to B and C
+      Then receiver <corrupt_target> accepts and maps frame 2 to operation "put-replica-frame-fi-0001" and absolute range 65536 through 131071 before sink length, checksum, or write consumes it
+      And only receiver <corrupt_target> copies that bounded frame into exclusive ownership, changes pristine byte 17 to 25 at in-frame offset 17, and passes the mutated copy to its ordinary sink
+      And the <corrupt_target> sink observes exact length 1048593 but lowercase SHA-256 "5308e7445471d49f24a3713043522a069a29e72af6f18171e204e2f1a4301701" instead of the original expected SHA-256
+      And <corrupt_target> rejects and removes only "target/ep10/three-node/node-<corrupt_node>/temporary/replica/put-replica-frame-fi-0001/payload.part", never publishes "target/ep10/three-node/node-<corrupt_node>/objects/whole-fi-040-7f351d76-50d8-4f48-9b86-040000000001.artifact", and emits no durable acknowledgement
+      And A and <valid_remote> each publish an independent byte-exact final artifact on their real filesystem and return distinct durable acknowledgements bound to the exact operation, artifact, node UUID, length, SHA-256, topology epoch, and policy epoch
+      When coordinator A revalidates those two exact acknowledgements and current fencing
+      Then W=2 is satisfied by "<valid_acknowledgers>" without counting or replacing <corrupt_target>
+      And real three-voter Ratis commits exactly generation 1 naming only those verified locations, while proposal, commit, and current-reference inspection each report one publication
+      And object payload bytes and byte excerpts are absent from every Ratis command, log entry, result, event, and snapshot
+
+      Examples: Either one remote target may be corrupted
+        | corrupt_target | corrupt_node | corrupt_uuid                         | valid_remote | valid_acknowledgers |
+        | B              | b            | 22222222-2222-4222-8222-222222222222 | C            | A,C                 |
+        | C              | c            | 33333333-3333-4333-8333-333333333333 | B            | A,B                 |
+
+    @REQ-CLUSTER-040 @functional-requirement @non-functional-requirement @fault-injection @integrity @grpc @mtls @durability @consensus @ratis @no-degraded-writes @failure-handling @implemented-and-validated
+    Scenario: Corruption of both remote targets leaves one acknowledgement and no authoritative generation
+      Given the fixed A/B/C validation mode and exact 1048593-byte fixture from this rule are clean
+      And operation "put-replica-frame-fi-0002" selects A, B, and C exactly once under whole-object policy N=3/W=2
+      And two finite schema-1 rules independently bind the exact B and C UUIDs to frame occurrence 2, frame index 2, absolute offset 65553, in-frame offset 17, bit index 3, and XOR mask 8
+      When real UUID-bound-mTLS grpc-java streams deliver the logical frames to B and C and both exact rules fire before their sinks verify or write frame 2
+      Then both remote sinks observe the deterministic checksum mismatch, remove their own temporary artifacts, publish no final artifact, and emit no durable acknowledgement
+      And only A has the original exact durable artifact and one operation-bound acknowledgement
+      When coordinator A evaluates preparation and publication with only that acknowledgement
+      Then preparation fails explicitly below W=2
+      And Ratis observation reports zero reference proposals, zero new references, and no generation for operation "put-replica-frame-fi-0002"
+      And no reduced-durability reference, alternate target, retry-as-ordinary transfer, degraded fallback, or success signal is permitted
+      And B and C temporary roots contain no artifact for that operation while all transport calls, file handles, frames, copies, and evidence resources are closed
+
+    @REQ-CLUSTER-040 @functional-requirement @non-functional-requirement @fault-injection @integrity @grpc @mtls @durability @safety @failure-handling @implemented-and-validated
+    Scenario Outline: Invalid cross-action or mismatched authority fails closed without retargeting
+      Given the fully guarded fixed A/B/C replica-frame experiment otherwise uses the exact plan, operation, target UUID, fixture, and coordinate from "put-replica-frame-fi-0001"
+      But activation, authentication, event mapping, or frame validation supplies "<invalid_fact>"
+      When the plan loader or receiving replica boundary validates that fact before applying a mutation
+      Then it fails closed with outcome "<closed_outcome>"
+      And no wildcard, modulo, lower, last, next, other node, other operation, other frame, or other byte is selected
+      And no mutation fire, replica durable acknowledgement, reference proposal, generation, or success claim follows from the rejected fact
+      And any independently accepted ordinary target remains unreachable unless the unchanged W=2 rule is separately satisfied
+
+      Examples: Closed schema and exact-authority failures
+        | invalid_fact                                                                                              | closed_outcome                    |
+        | schema-1 FLIP_SOURCE_BIT at AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION                          | REJECTED_POINT_ACTION_COMBINATION |
+        | schema-1 MUTATE_REPLICA_FRAME_BYTE at AFTER_SOURCE_CHECKSUM_BEFORE_PERSISTENCE                            | REJECTED_POINT_ACTION_COMBINATION |
+        | schema-1 MUTATE_REPLICA_FRAME_BYTE at AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION                 | REJECTED_POINT_ACTION_COMBINATION |
+        | schema-1 committed-shard action from schema 2                                                             | REJECTED_POINT_ACTION_COMBINATION |
+        | schema-2 MUTATE_REPLICA_FRAME_BYTE or schema-1 local action                                               | REJECTED_POINT_ACTION_COMBINATION |
+        | participant plan hash differs from the canonical hash                                                     | REJECTED_PLAN_HASH_MISMATCH        |
+        | event operation differs from put-replica-frame-fi-0001                                                    | REJECTED_EVENT_MISMATCH            |
+        | rule target UUID differs from the receiving node UUID                                                     | REJECTED_TARGET_MISMATCH           |
+        | sender claims A while its authenticated mTLS certificate is bound to C                                   | REJECTED_PEER_IDENTITY             |
+        | frame occurrence or one-based frame index differs from the mapped logical frame                          | REJECTED_COORDINATE_MISMATCH       |
+        | absolute artifact offset differs from frame start plus in-frame offset                                    | REJECTED_COORDINATE_MISMATCH       |
+        | bit index is outside 0..7, XOR mask is zero, or XOR mask differs from exactly 1 shifted by the bit index  | REJECTED_INVALID_BIT_MUTATION      |
+        | received frame length is 65537                                                                           | REJECTED_OVERSIZE_FRAME            |
+        | coordinate addition overflows or names a negative offset                                                  | REJECTED_INVALID_RANGE             |
+
+    @REQ-CLUSTER-040 @functional-requirement @non-functional-requirement @fault-injection @integrity @grpc @mtls @durability @observability @implemented-and-validated
+    Scenario: A valid coordinate absent from the finite stream is skipped and the ordinary transfer remains exact
+      Given operation "put-replica-frame-fi-skip-0001" sends the exact 1048593-byte fixture to target B UUID "22222222-2222-4222-8222-222222222222"
+      And its valid schema-1 rule selects one-based occurrence 17, one-based frame index 17, absolute artifact offset 1048593, and in-frame offset 17 for the final 17-byte frame
+      When B maps the complete finite stream and determines that the selected byte is absent
+      Then the decision is "SKIPPED" with closed reason "COORDINATE_OUT_OF_RANGE"
+      And no earlier, modulo, final, next, other-frame, or other-target byte is selected and no fire budget is consumed
+      And B's ordinary sink persists exactly 1048593 bytes with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e"
+      And B may emit only its ordinary exact durable acknowledgement, which remains subject to the unchanged W=2 publication rule
+      And bounded redacted evidence records the requested logical coordinate and "SKIPPED" outcome without payload, path, or secret data
+
+    @REQ-CLUSTER-040 @functional-requirement @non-functional-requirement @fault-injection @integrity @grpc @mtls @durability @deterministic @retry @backpressure @observability @implemented-and-validated
+    Scenario: Retry replay and parallel callbacks preserve logical frame and budget isolation
+      Given one canonical replica plan has at most 8 rules, 16 operations, 64 evaluations, 128 evidence records, and 4 fires per rule
+      And operations "put-replica-frame-fi-replay-0401" and "put-replica-frame-fi-replay-0402" each bind attempts 1 and 2, exact B or C target UUIDs, one-based frame occurrences and indices, absolute and in-frame offsets, event IDs, and finite fire budgets before transport hand-off
+      When the same logical frames are received from pristine state in forward, reverse, retry, and parallel callback order
+      Then decisions, action outcomes, sink outcomes, acknowledgement eligibility, and canonical evidence ordered by deterministic decision ID are byte-for-byte identical for the same logical event set
+      And operation, target UUID, retry attempt, event ID, occurrence, frame index, absolute offset, in-frame offset, evaluation budget, evidence budget, and fire budget remain isolated
+      And retries retain the stable logical operation while carrying an explicit attempt and do not infer identity from channel, callback, thread, process, or arrival order
+      And re-evaluating the same event ID with identical facts returns its original decision and evidence without another evaluation or fire
+      But reusing that event ID with a different operation, attempt, target, point, representation, action, frame, offset, bit, or XOR mask fails as "REJECTED_EVENT_ID_CONFLICT" before mutation
+      And no process-global random draw, shared seeded generator, timestamp, thread name, or callback order participates in matching or replay
+      And every evidence record is bounded and contains no payload or excerpt, bucket, object key, filesystem path, HTTP header, credential, token, certificate, secret, or free-form exception
+
+    @REQ-CLUSTER-040 @functional-requirement @non-functional-requirement @fault-injection @integrity @grpc @mtls @durability @streaming @backpressure @cancellation @resource-cleanup @implemented-and-validated
+    Scenario Outline: Every replica-frame terminal path closes original copy sink and demand ownership
+      Given a real grpc-java UUID-bound-mTLS receive stream uses manual inbound flow control and frames no larger than 65536 bytes
+      And automatic inbound demand is disabled and the receiver owns at most one accepted frame plus one bounded exclusive mutation copy
+      And the selected frame reaches terminal path "<terminal_path>" with expected temporary disposition "<temporary_disposition>"
+      When the receiver maps, evaluates, optionally copies, and offers that frame to the incremental filesystem sink
+      Then it requests exactly one additional message only after the sink accepts the prior frame
+      And each original transport frame and exclusive copy is transferred or closed exactly once on success, error, cancellation, discard, fired, and skipped paths
+      And no frame is double-closed, retained by the plan or evidence layer, aggregated into the whole payload, or requested through unbounded demand
+      And sink, temporary artifact, demand, RPC deadline, timer, counter, and file handle reach "<temporary_disposition>" within the finite call lifecycle
+      And cancellation aborts the sink and temporary artifact promptly, emits no durable acknowledgement, and cannot detach cleanup into another subscription
+      And terminal inspection reports zero retained frames, copies, file handles, active calls, demand permits, timers, or abandoned tasks
+
+      Examples: Required frame ownership dispositions
+        | terminal_path | temporary_disposition        |
+        | success       | NO_UNPUBLISHED_TEMP_REMAINS  |
+        | sink error    | DELETE_UNPUBLISHED_TEMP      |
+        | cancellation  | DELETE_UNPUBLISHED_TEMP      |
+        | discard       | DELETE_UNPUBLISHED_TEMP      |
+        | skipped       | NO_UNPUBLISHED_TEMP_REMAINS  |
+
+    @REQ-CLUSTER-040 @functional-requirement @non-functional-requirement @fault-injection @integrity @grpc @mtls @durability @backpressure @cancellation @observability @executor-inspection-required @resource-cleanup @implemented-and-validated
+    Scenario: Nonblocking mutation and finite evidence work fail visibly on saturation and close with the cluster
+      Given schema-1 frame evaluation and an exclusively owned at-most-65536-byte copy perform no blocking filesystem, network, sleep, or evidence I/O
+      And mandatory blocking evidence persistence uses one lifecycle-owned worker with queue capacity 4 and an evidence-record budget of 128
+      When one blocking evidence task occupies the worker and four more tasks fill the queue
+      Then those four queued tasks remain bounded and neither mutation nor evidence work blocks a grpc transport, Reactor event-loop, or Ratis state-machine thread
+      When a fifth evidence task would be queued
+      Then the experiment fails explicitly as "EXECUTION_SATURATED" and "REQUIRED_EVIDENCE_UNAVAILABLE" without silent evidence loss, another fire, another frame request, durable acknowledgement, or reference proposal
+      When an RPC is cancelled and the fixed A/B/C experiment closes
+      Then cancellable queued work is removed and every evidence writer, executor, queue, channel, server, timer, sink, temporary artifact, file handle, original frame, and copied frame is closed
+      And finite executor, filesystem, grpc call, frame-ownership, evidence, acknowledgement, and Ratis inspection reports no active or leaked resource
+
+    @REQ-CLUSTER-040 @functional-requirement @non-functional-requirement @fault-injection @integrity @grpc @mtls @durability @backpressure @cancellation @observability @boundary @implemented-and-validated
+    Scenario: Replica-frame completion closes only the generalized deterministic ADR 0030 boundary
+      Given REQ-PIPELINE-019 remains implemented-and-validated in its declared local semantic, codec, filesystem, pooled-buffer, cancellation, replay, evidence, and finite-executor modes
+      And REQ-CLUSTER-040 is "implemented-and-validated" in its fixed A/B/C real grpc-java, UUID-bound-mTLS, real-filesystem, deterministic-evidence, Ratis-observation, cancellation, and finite-resource modes
+      When support status is reported for ADR 0030
+      Then generalized deterministic ADR 0030 fault injection is "implemented-and-validated" across both declared requirements without changing their closed schema compatibility or production prohibition
+      And that completion is limited to the declared local Storage Engine and fixed three-node whole-object N=3/W=2 semantic and resource modes
+      And legacy random "ChaosStrategy" and "FaultInjectingStorageCluster" remain separately labelled exploratory and cannot provide deterministic replay evidence
+      But broad partitions, delayed or reordered transport, process chaos, dynamic membership or topology, wider scale, production readiness, broad REQ-CLUSTER-017, and EP-10 remain absent, unvalidated, or partial as already declared
+      And this requirement creates no public gRPC, storage-engine object, S3, Admin API, healing, rebalance, cleanup, or generalized network-chaos capability
+
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
       Given PA-6 can model healing and rebalance plans without executing their data side effects

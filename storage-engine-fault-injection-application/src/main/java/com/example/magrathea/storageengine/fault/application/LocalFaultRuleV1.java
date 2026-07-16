@@ -37,9 +37,13 @@ public record LocalFaultRuleV1(
                 == LocalFaultPointV1.AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION
                 && representation == LocalFaultRepresentationV1.UNPUBLISHED_TEMP_BYTES
                 && action == LocalFaultActionV1.CORRUPT_UNPUBLISHED_TEMP_BYTE;
-        if (!source && !temporary) {
+        boolean replica = semanticPoint
+                == LocalFaultPointV1.AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION
+                && representation == LocalFaultRepresentationV1.REPLICA_FRAME_BYTES
+                && action == LocalFaultActionV1.MUTATE_REPLICA_FRAME_BYTE;
+        if (!source && !temporary && !replica) {
             throw invalid(FaultInjectionException.Code.REJECTED_POINT_ACTION_COMBINATION,
-                    "schema 1 permits only its two exact local point/action combinations");
+                    "schema 1 permits only its three exact byte point/action combinations");
         }
         if (source && (bitIndex < 0 || bitIndex > 7 || xorMask != 0)) {
             throw invalid(FaultInjectionException.Code.REJECTED_POINT_ACTION_COMBINATION,
@@ -48,6 +52,22 @@ public record LocalFaultRuleV1(
         if (temporary && (bitIndex != -1 || xorMask < 1 || xorMask > 255)) {
             throw invalid(FaultInjectionException.Code.REJECTED_POINT_ACTION_COMBINATION,
                     "temporary-byte action requires non-zero one-byte XOR mask");
+        }
+        if (replica) {
+            try {
+                java.util.UUID parsed = java.util.UUID.fromString(targetId);
+                if (!parsed.toString().equals(targetId)) {
+                    throw new IllegalArgumentException("non-canonical UUID");
+                }
+            } catch (IllegalArgumentException invalidUuid) {
+                throw invalid(FaultInjectionException.Code.REJECTED_TARGET_MISMATCH,
+                        "replica-frame target must be one exact canonical UUID");
+            }
+            if (bitIndex < 0 || bitIndex > 7 || xorMask != (1 << bitIndex)) {
+                throw invalid(FaultInjectionException.Code.REJECTED_INVALID_BIT_MUTATION,
+                        "replica-frame XOR mask must equal exactly one shifted bit");
+            }
+            inFrameOffset(occurrence, absoluteOffset);
         }
     }
 
@@ -69,6 +89,33 @@ public record LocalFaultRuleV1(
                 LocalFaultRepresentationV1.UNPUBLISHED_TEMP_BYTES,
                 LocalFaultActionV1.CORRUPT_UNPUBLISHED_TEMP_BYTE, targetId, occurrence,
                 absoluteOffset, -1, xorMask, maximumFireCount);
+    }
+
+    /** Additive replica-frame rule using the unchanged schema-1 coordinate fields. */
+    public static LocalFaultRuleV1 replicaFrame(
+            String ruleId, String operationId, String targetUuid, long frameOccurrence,
+            long absoluteOffset, int bitIndex, int xorMask, int maximumFireCount) {
+        return new LocalFaultRuleV1(ruleId, operationId,
+                LocalFaultPointV1.AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION,
+                LocalFaultRepresentationV1.REPLICA_FRAME_BYTES,
+                LocalFaultActionV1.MUTATE_REPLICA_FRAME_BYTE, targetUuid, frameOccurrence,
+                absoluteOffset, bitIndex, xorMask, maximumFireCount);
+    }
+
+    /** Derives the zero-based offset in the selected at-most-65536-byte logical frame. */
+    public static int inFrameOffset(long frameOccurrence, long absoluteOffset) {
+        try {
+            long frameStart = Math.multiplyExact(frameOccurrence - 1, 65_536L);
+            long offset = Math.subtractExact(absoluteOffset, frameStart);
+            if (offset < 0 || offset >= 65_536L) {
+                throw invalid(FaultInjectionException.Code.REJECTED_COORDINATE_MISMATCH,
+                        "absolute offset and one-based frame occurrence name different frames");
+            }
+            return Math.toIntExact(offset);
+        } catch (ArithmeticException overflow) {
+            throw invalid(FaultInjectionException.Code.REJECTED_INVALID_RANGE,
+                    "replica-frame coordinate arithmetic overflowed");
+        }
     }
 
     public String canonicalForm() {

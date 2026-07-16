@@ -1,15 +1,19 @@
 package com.example.magrathea.storageengine.fault.application;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Thread-safe schedule-independent schema-1 evaluator with mandatory bounded evidence. */
 public final class DeterministicLocalFaultInjectionPortV1 implements StorageFaultInjectionPort {
     private final LocalFaultPlanV1 plan;
     private final RequiredEvidenceSink evidenceSink;
     private final Map<String, Evaluated> evaluatedByEvent = new HashMap<>();
+    private final Map<String, Completed> completedByEvent = new HashMap<>();
     private final Map<String, Integer> firesByRule = new HashMap<>();
     private final Map<String, LocalFaultOutcomeV1> outcomesByDecision = new HashMap<>();
     private final Map<String, LocalFaultEvidenceV1> evidenceByKey = new LinkedHashMap<>();
@@ -47,23 +51,14 @@ public final class DeterministicLocalFaultInjectionPortV1 implements StorageFaul
         Evaluated prior = evaluatedByEvent.get(event.eventId());
         if (prior != null) {
             if (!prior.event().equals(event)) {
-                throw new FaultInjectionException(FaultInjectionException.Code.EVENT_ID_CONFLICT,
-                        "REJECTED_EVENT_ID_CONFLICT");
+                throw eventIdConflict();
             }
             return prior.decision();
         }
-        if (evaluatedByEvent.size() >= plan.evaluationBudget()) {
-            throw new FaultInjectionException(FaultInjectionException.Code.BUDGET_EXHAUSTED,
-                    "schema-1 evaluation budget exhausted");
+        if (completedByEvent.containsKey(event.eventId())) {
+            throw eventIdConflict();
         }
-        long operationCount = evaluatedByEvent.values().stream()
-                .map(value -> value.event().operationId()).distinct().count();
-        boolean operationSeen = evaluatedByEvent.values().stream()
-                .anyMatch(value -> value.event().operationId().equals(event.operationId()));
-        if (!operationSeen && operationCount >= plan.operationBudget()) {
-            throw new FaultInjectionException(FaultInjectionException.Code.BUDGET_EXHAUSTED,
-                    "schema-1 operation budget exhausted");
-        }
+        requireEvaluationCapacity(event.operationId());
 
         LocalFaultRuleV1 rule = plan.ruleFor(event);
         String decisionId = LocalFaultPlanV1.hash(plan.canonicalHash() + '|'
@@ -89,7 +84,7 @@ public final class DeterministicLocalFaultInjectionPortV1 implements StorageFaul
 
         LocalFaultEvidenceV1 evidence = decisionEvidence(event, rule, decision);
         appendRequired(evidence);
-        evaluatedByEvent.put(event.eventId(), new Evaluated(event, decision));
+        evaluatedByEvent.put(event.eventId(), new Evaluated(event, rule, decision));
         if (decision instanceof LocalFaultDecisionV1.Fire) {
             firesByRule.merge(rule.ruleId(), 1, Integer::sum);
         }
@@ -97,13 +92,61 @@ public final class DeterministicLocalFaultInjectionPortV1 implements StorageFaul
     }
 
     @Override
+    public synchronized List<LocalFaultDecisionV1> complete(
+            StorageFaultInjectionPort.LocalFaultStreamCompletionV1 completion) {
+        java.util.Objects.requireNonNull(completion, "completion");
+        Completed prior = completedByEvent.get(completion.eventId());
+        if (prior != null) {
+            if (!prior.completion().equals(completion)) {
+                throw eventIdConflict();
+            }
+            return prior.decisions();
+        }
+        if (evaluatedByEvent.containsKey(completion.eventId())) {
+            throw eventIdConflict();
+        }
+        requireEvaluationCapacity(completion.operationId());
+
+        List<Evaluated> finalized = new ArrayList<>();
+        for (LocalFaultRuleV1 rule : plan.rules()) {
+            boolean sameStream = rule.operationId().equals(completion.operationId())
+                    && rule.semanticPoint() == completion.semanticPoint()
+                    && rule.representation() == completion.representation()
+                    && rule.targetId().equals(completion.targetId());
+            boolean absentCoordinate = rule.occurrence() > completion.completedOccurrences()
+                    || rule.absoluteOffset() >= completion.representationLength();
+            if (!sameStream || !absentCoordinate
+                    || alreadyEvaluated(rule, completion.retryAttempt())) {
+                continue;
+            }
+            LocalFaultEventV1 event = new LocalFaultEventV1(
+                    completion.eventId(), completion.operationId(), completion.retryAttempt(),
+                    rule.occurrence(), completion.semanticPoint(), completion.representation(),
+                    completion.targetId(), completion.representationLength());
+            String decisionId = LocalFaultPlanV1.hash(plan.canonicalHash() + '|'
+                    + rule.ruleId() + '|' + event.canonicalForm());
+            LocalFaultDecisionV1 decision = new LocalFaultDecisionV1.Skipped(
+                    decisionId, plan.planId(), plan.canonicalHash(), rule.ruleId(),
+                    rule.action(), rule.representation(), rule.absoluteOffset(),
+                    LocalFaultDecisionV1.SkipReason.COORDINATE_OUT_OF_RANGE);
+            appendRequired(decisionEvidence(event, rule, decision));
+            finalized.add(new Evaluated(event, rule, decision));
+        }
+        List<LocalFaultDecisionV1> decisions = finalized.stream()
+                .map(Evaluated::decision).toList();
+        completedByEvent.put(completion.eventId(),
+                new Completed(completion, List.copyOf(finalized), decisions));
+        return decisions;
+    }
+
+    @Override
     public synchronized void recordOutcome(LocalFaultOutcomeV1 outcome) {
         java.util.Objects.requireNonNull(outcome, "outcome");
-        Evaluated evaluated = evaluatedByEvent.values().stream()
-                .filter(value -> value.decision().decisionId().equals(outcome.decisionId()))
-                .findFirst().orElseThrow(() -> new FaultInjectionException(
-                        FaultInjectionException.Code.EVIDENCE_CONFLICT,
-                        "outcome does not reference an evaluated schema-1 decision"));
+        Evaluated evaluated = evaluationFor(outcome.decisionId());
+        if (evaluated == null) {
+            throw new FaultInjectionException(FaultInjectionException.Code.EVIDENCE_CONFLICT,
+                    "outcome does not reference an evaluated schema-1 decision");
+        }
         LocalFaultOutcomeV1 prior = outcomesByDecision.get(outcome.decisionId());
         if (prior != null) {
             if (!prior.equals(outcome)) {
@@ -112,7 +155,7 @@ public final class DeterministicLocalFaultInjectionPortV1 implements StorageFaul
             }
             return;
         }
-        LocalFaultRuleV1 rule = plan.ruleFor(evaluated.event());
+        LocalFaultRuleV1 rule = evaluated.rule();
         appendRequired(outcomeEvidence(evaluated.event(), rule, evaluated.decision(), outcome));
         outcomesByDecision.put(outcome.decisionId(), outcome);
     }
@@ -122,9 +165,52 @@ public final class DeterministicLocalFaultInjectionPortV1 implements StorageFaul
         return evidenceByKey.values().stream().sorted().toList();
     }
 
-    public synchronized int localEvaluationCount() { return evaluatedByEvent.size(); }
+    public synchronized int localEvaluationCount() {
+        return evaluatedByEvent.size() + completedByEvent.size();
+    }
     public synchronized int localFireCount(String ruleId) {
         return firesByRule.getOrDefault(ruleId, 0);
+    }
+
+    private void requireEvaluationCapacity(String operationId) {
+        if (localEvaluationCount() >= plan.evaluationBudget()) {
+            throw new FaultInjectionException(FaultInjectionException.Code.BUDGET_EXHAUSTED,
+                    "schema-1 evaluation budget exhausted");
+        }
+        Set<String> operations = new HashSet<>();
+        evaluatedByEvent.values().forEach(value -> operations.add(value.event().operationId()));
+        completedByEvent.values().forEach(value ->
+                operations.add(value.completion().operationId()));
+        if (!operations.contains(operationId) && operations.size() >= plan.operationBudget()) {
+            throw new FaultInjectionException(FaultInjectionException.Code.BUDGET_EXHAUSTED,
+                    "schema-1 operation budget exhausted");
+        }
+    }
+
+    private boolean alreadyEvaluated(LocalFaultRuleV1 rule, long retryAttempt) {
+        boolean frameEvaluated = evaluatedByEvent.values().stream()
+                .anyMatch(value -> rule.equals(value.rule())
+                        && value.event().retryAttempt() == retryAttempt);
+        return frameEvaluated || completedByEvent.values().stream()
+                .flatMap(value -> value.finalized().stream())
+                .anyMatch(value -> rule.equals(value.rule())
+                        && value.event().retryAttempt() == retryAttempt);
+    }
+
+    private Evaluated evaluationFor(String decisionId) {
+        Evaluated evaluated = evaluatedByEvent.values().stream()
+                .filter(value -> value.decision().decisionId().equals(decisionId))
+                .findFirst().orElse(null);
+        if (evaluated != null) return evaluated;
+        return completedByEvent.values().stream()
+                .flatMap(value -> value.finalized().stream())
+                .filter(value -> value.decision().decisionId().equals(decisionId))
+                .findFirst().orElse(null);
+    }
+
+    private static FaultInjectionException eventIdConflict() {
+        return new FaultInjectionException(FaultInjectionException.Code.EVENT_ID_CONFLICT,
+                "REJECTED_EVENT_ID_CONFLICT");
     }
 
     private void appendRequired(LocalFaultEvidenceV1 evidence) {
@@ -149,7 +235,8 @@ public final class DeterministicLocalFaultInjectionPortV1 implements StorageFaul
     }
 
     private static FaultInjectionException unavailable(Throwable cause) {
-        String message = "REQUIRED_EVIDENCE_UNAVAILABLE";
+        String message = cause == null ? "REQUIRED_EVIDENCE_UNAVAILABLE"
+                : cause.getMessage() + ": REQUIRED_EVIDENCE_UNAVAILABLE";
         return cause == null
                 ? new FaultInjectionException(FaultInjectionException.Code.REQUIRED_EVIDENCE_UNAVAILABLE,
                         message)
@@ -194,5 +281,11 @@ public final class DeterministicLocalFaultInjectionPortV1 implements StorageFaul
         static RequiredEvidenceSink inMemory() { return evidence -> { }; }
     }
 
-    private record Evaluated(LocalFaultEventV1 event, LocalFaultDecisionV1 decision) { }
+    private record Evaluated(
+            LocalFaultEventV1 event, LocalFaultRuleV1 rule, LocalFaultDecisionV1 decision) { }
+
+    private record Completed(
+            StorageFaultInjectionPort.LocalFaultStreamCompletionV1 completion,
+            List<Evaluated> finalized,
+            List<LocalFaultDecisionV1> decisions) { }
 }

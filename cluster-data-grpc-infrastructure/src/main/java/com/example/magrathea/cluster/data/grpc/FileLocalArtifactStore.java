@@ -120,9 +120,12 @@ public final class FileLocalArtifactStore implements LocalArtifactPort {
             }
             throw new TransferException(TransferError.ARTIFACT_CONFLICT, "immutable artifact already differs");
         }
-        Path temporary = temporaryRoot.resolve(safe(request.operationId()) + "-" + UUID.randomUUID() + ".part");
-        FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-        return new StagingSink(request, node, destination, temporary, channel);
+        Path operationRoot = temporaryRoot.resolve("replica").resolve(safe(request.operationId()));
+        Files.createDirectories(operationRoot);
+        Path temporary = operationRoot.resolve("payload.part");
+        FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE);
+        return new StagingSink(request, node, destination, operationRoot, temporary, channel);
     }
 
     private static final class IncomingStagingSink implements IncomingSink {
@@ -304,11 +307,11 @@ public final class FileLocalArtifactStore implements LocalArtifactPort {
     }
 
     private static final class StagingSink implements Sink {
-        private final TransferRequest request; private final NodeIdentity node; private final Path destination; private final Path temporary;
+        private final TransferRequest request; private final NodeIdentity node; private final Path destination; private final Path operationRoot; private final Path temporary;
         private final FileChannel channel; private final MessageDigest digest = sha256(); private final AtomicBoolean terminal = new AtomicBoolean();
         private long accepted;
-        StagingSink(TransferRequest request, NodeIdentity node, Path destination, Path temporary, FileChannel channel) {
-            this.request=request; this.node=node; this.destination=destination; this.temporary=temporary; this.channel=channel;
+        StagingSink(TransferRequest request, NodeIdentity node, Path destination, Path operationRoot, Path temporary, FileChannel channel) {
+            this.request=request; this.node=node; this.destination=destination; this.operationRoot=operationRoot; this.temporary=temporary; this.channel=channel;
         }
         public synchronized void accept(long offset, ByteBuffer bytes) throws IOException {
             if (terminal.get()) throw new IOException("sink terminated");
@@ -333,12 +336,14 @@ public final class FileLocalArtifactStore implements LocalArtifactPort {
                     Files.deleteIfExists(temporary);
                 }
                 forceDirectory(destination.getParent());
+                cleanupDirectories();
                 return result(request, node, false);
             } catch (IOException | RuntimeException failure) { cleanup(); throw failure; }
         }
         public void abort() { if (terminal.compareAndSet(false, true)) cleanup(); }
         public void close() { if (!terminal.get()) abort(); }
-        private void cleanup() { try { channel.close(); } catch (IOException ignored) { } try { Files.deleteIfExists(temporary); } catch (IOException ignored) { } }
+        private void cleanup() { try { channel.close(); } catch (IOException ignored) { } try { Files.deleteIfExists(temporary); } catch (IOException ignored) { } cleanupDirectories(); }
+        private void cleanupDirectories() { try { Files.deleteIfExists(operationRoot); } catch (IOException ignored) { } try { Files.deleteIfExists(operationRoot.getParent()); } catch (IOException ignored) { } }
     }
 
     private static TransferResult result(TransferRequest r, NodeIdentity node, boolean retry) {

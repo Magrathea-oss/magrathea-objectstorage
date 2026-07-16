@@ -11,8 +11,13 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.*;
+import com.example.magrathea.storageengine.fault.application.FaultInjectionException;
+import com.example.magrathea.storageengine.fault.application.LocalFaultDecisionV1;
+import com.example.magrathea.storageengine.fault.application.LocalFaultOutcomeV1;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Internal Netty-shaded gRPC data server with mTLS and manual stream demand. */
@@ -22,50 +27,78 @@ public final class GrpcReplicaServer implements AutoCloseable {
     private final Server server;
     private final ExecutorService ioExecutor;
     private final ScheduledExecutorService timer;
+    private final ReplicaFrameFaultAdapter frameFaults;
 
     public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
                              ReplicaTransferMetrics metrics, Duration slowAcceptance) throws IOException {
         this(address, tls, artifacts, metrics, slowAcceptance,
-                ReplicaTransferLimits.defaults(), ReplicaTransferFaultPlan.none());
+                ReplicaTransferLimits.defaults(), ReplicaTransferFaultPlan.none(),
+                ReplicaFrameFaultAdapter.disabled());
     }
     public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
                              ReplicaTransferMetrics metrics, Duration slowAcceptance,
                              ReplicaTransferFaultPlan faultPlan) throws IOException {
         this(address, tls, artifacts, metrics, slowAcceptance,
-                ReplicaTransferLimits.defaults(), faultPlan);
+                ReplicaTransferLimits.defaults(), faultPlan, ReplicaFrameFaultAdapter.disabled());
     }
     public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
                              ReplicaTransferMetrics metrics, Duration slowAcceptance,
                              ReplicaTransferLimits limits) throws IOException {
-        this(address, tls, artifacts, metrics, slowAcceptance, limits, ReplicaTransferFaultPlan.none());
+        this(address, tls, artifacts, metrics, slowAcceptance, limits,
+                ReplicaTransferFaultPlan.none(), ReplicaFrameFaultAdapter.disabled());
     }
     public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
                              ReplicaTransferMetrics metrics, Duration slowAcceptance,
                              ReplicaTransferLimits limits, ReplicaTransferFaultPlan faultPlan) throws IOException {
+        this(address, tls, artifacts, metrics, slowAcceptance, limits, faultPlan,
+                ReplicaFrameFaultAdapter.disabled());
+    }
+
+    /** Non-production frame-fault composition; the server depends only on the adapter contract. */
+    public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
+                             ReplicaTransferMetrics metrics, Duration slowAcceptance,
+                             ReplicaTransferLimits limits, ReplicaFrameFaultAdapter frameFaults) throws IOException {
+        this(address, tls, artifacts, metrics, slowAcceptance, limits,
+                ReplicaTransferFaultPlan.none(), frameFaults);
+    }
+
+    private GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
+                              ReplicaTransferMetrics metrics, Duration slowAcceptance,
+                              ReplicaTransferLimits limits, ReplicaTransferFaultPlan faultPlan,
+                              ReplicaFrameFaultAdapter frameFaults) throws IOException {
         Objects.requireNonNull(tls, "cluster mode requires replica-data mTLS certificate, key, and trust paths");
+        this.frameFaults = Objects.requireNonNull(frameFaults, "frameFaults");
         ioExecutor = Executors.newFixedThreadPool(2, Thread.ofPlatform().name("replica-data-io-", 0).factory());
         timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("replica-data-timer-", 0).factory());
         var ssl = GrpcSslContexts.forServer(tls.certificateChain().toFile(), tls.privateKey().toFile())
                 .trustManager(tls.trustCertificate().toFile()).clientAuth(ClientAuth.REQUIRE).build();
         var service = ServerInterceptors.intercept(
                 new Service(tls.localIdentity(), artifacts, metrics, ioExecutor, timer,
-                        slowAcceptance, limits, Objects.requireNonNull(faultPlan, "faultPlan")),
+                        slowAcceptance, limits, Objects.requireNonNull(faultPlan, "faultPlan"),
+                        frameFaults),
                 new PeerIdentityInterceptor(tls.acceptedPeers()));
         server = NettyServerBuilder.forAddress(address).sslContext(ssl).executor(ioExecutor)
                 .maxInboundMessageSize(limits.maxInboundMessageBytes()).addService(service).build();
     }
     public GrpcReplicaServer start() throws IOException { server.start(); return this; }
     public int port() { return server.getPort(); }
-    @Override public void close() { server.shutdownNow(); try { server.awaitTermination(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } ioExecutor.shutdownNow(); timer.shutdownNow(); }
+    public int terminalEvidenceFailureCount() {
+        return frameFaults.terminalEvidenceFailureCount();
+    }
+    public String terminalEvidenceStatus() {
+        return frameFaults.terminalEvidenceStatus();
+    }
+    @Override public void close() { server.shutdownNow(); try { server.awaitTermination(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } ioExecutor.shutdownNow(); timer.shutdownNow(); frameFaults.close(); }
 
     private static final class Service extends ReplicaTransferServiceGrpc.ReplicaTransferServiceImplBase {
         private final NodeIdentity local; private final LocalArtifactPort artifacts; private final ReplicaTransferMetrics metrics;
         private final Executor executor; private final ScheduledExecutorService timer; private final Duration slowAcceptance; private final ReplicaTransferLimits limits;
         private final ReplicaTransferFaultPlan faultPlan;
+        private final ReplicaFrameFaultAdapter frameFaults;
         Service(NodeIdentity local, LocalArtifactPort artifacts, ReplicaTransferMetrics metrics, Executor executor,
                 ScheduledExecutorService timer, Duration slowAcceptance, ReplicaTransferLimits limits,
-                ReplicaTransferFaultPlan faultPlan) {
-            this.local=local; this.artifacts=artifacts; this.metrics=metrics; this.executor=executor; this.timer=timer; this.slowAcceptance=slowAcceptance; this.limits=limits; this.faultPlan=faultPlan;
+                ReplicaTransferFaultPlan faultPlan, ReplicaFrameFaultAdapter frameFaults) {
+            this.local=local; this.artifacts=artifacts; this.metrics=metrics; this.executor=executor; this.timer=timer; this.slowAcceptance=slowAcceptance; this.limits=limits; this.faultPlan=faultPlan;this.frameFaults=frameFaults;
         }
         @Override public StreamObserver<StageReplicaRequest> stage(StreamObserver<StageReplicaResponse> responseObserver) {
             ServerCallStreamObserver<StageReplicaResponse> response=(ServerCallStreamObserver<StageReplicaResponse>)responseObserver;
@@ -73,7 +106,10 @@ public final class GrpcReplicaServer implements AutoCloseable {
             AtomicBoolean terminal=new AtomicBoolean();
             class Receiver implements StreamObserver<StageReplicaRequest> {
                 LocalArtifactPort.Sink sink; TransferRequest request; boolean metadata; long frames; ScheduledFuture<?> idle;
-                void demand() { if (!terminal.get()) { metrics.requested(); idle=timer.schedule(()->fail(Status.DEADLINE_EXCEEDED.withDescription("replica stream idle timeout")),limits.idleTimeout().toNanos(),TimeUnit.NANOSECONDS); response.request(1); } }
+                final long retryAttempt = 1;
+                final List<LocalFaultDecisionV1> frameDecisions = new ArrayList<>();
+                boolean outcomesRecorded;
+                void demand() { if (!terminal.get()) { metrics.requested(); idle=timer.schedule(()->fail(Status.DEADLINE_EXCEEDED.withDescription("replica stream idle timeout"), LocalFaultOutcomeV1.PipelineOutcome.CANCELLED),limits.idleTimeout().toNanos(),TimeUnit.NANOSECONDS); response.request(1); } }
                 public void onNext(StageReplicaRequest part) {
                     if(idle!=null)idle.cancel(false); metrics.accepted();
                     try {
@@ -89,25 +125,63 @@ public final class GrpcReplicaServer implements AutoCloseable {
                             if (size > limits.maxFrameBytes()) throw new TransferException(TransferError.FRAME_TOO_LARGE, "payload frame exceeds 64KiB");
                             if (!slowAcceptance.isZero()) Thread.sleep(slowAcceptance.toMillis());
                             faultPlan.beforePayload(request, p.getOffset(), size);
-                            sink.accept(p.getOffset(), ByteBuffer.wrap(p.getPayload().toByteArray())); frames++; metrics.frame(size);
+                            long occurrence = ++frames;
+                            try (ReplicaFrameFaultAdapter.OwnedFrame owned = frameFaults.map(
+                                    request, retryAttempt, occurrence, p.getOffset(),
+                                    p.getPayload().asReadOnlyByteBuffer())) {
+                                frameDecisions.add(owned.decision());
+                                sink.accept(p.getOffset(), owned.bytes());
+                            }
+                            metrics.frame(size);
                         }
                         demand();
-                    } catch (InterruptedException e) { Thread.currentThread().interrupt(); fail(Status.CANCELLED.withCause(e)); }
-                    catch (Throwable failure) { fail(status(failure)); }
+                    } catch (InterruptedException e) { Thread.currentThread().interrupt(); fail(Status.CANCELLED.withCause(e), LocalFaultOutcomeV1.PipelineOutcome.CANCELLED); }
+                    catch (Throwable failure) { fail(status(failure),
+                            LocalFaultOutcomeV1.PipelineOutcome.FAILED); }
                 }
                 public void onError(Throwable failure) { if(idle!=null)idle.cancel(false); metrics.closed(); abort(); }
                 public void onCompleted() {
                     if(idle!=null)idle.cancel(false); metrics.closed();
                     try {
                         if (sink == null) throw new TransferException(TransferError.PROTOCOL_ERROR, "metadata missing");
-                        TransferResult r=sink.publish(); terminal.set(true);
+                        frameDecisions.addAll(frameFaults.complete(request, retryAttempt, frames,
+                                request.expectedLength()));
+                        TransferResult r=sink.publish();
+                        terminalEvidence(LocalFaultOutcomeV1.PipelineOutcome.COMMITTED);
+                        terminal.set(true);
                         response.onNext(StageReplicaResponse.newBuilder().setOperationId(r.operationId()).setArtifactId(r.artifactId())
                                 .setNodeId(r.node().toString()).setDurableLength(r.durableLength()).setDurableSha256(ByteString.copyFrom(r.durableSha256()))
                                 .setTopologyEpoch(r.topologyEpoch()).setPolicyEpoch(r.policyEpoch()).build()); response.onCompleted();
-                    } catch (Throwable failure) { fail(status(failure)); }
+                    } catch (Throwable failure) { fail(status(failure),
+                            LocalFaultOutcomeV1.PipelineOutcome.REJECTED); }
                 }
-                void fail(Status status) { if (terminal.compareAndSet(false,true)) { if(idle!=null)idle.cancel(false); metrics.closed(); if(sink!=null)sink.abort(); response.onError(status.asRuntimeException()); } }
-                void abort() { if(idle!=null)idle.cancel(false); if (terminal.compareAndSet(false,true) && sink!=null) sink.abort(); }
+                void terminalEvidence(LocalFaultOutcomeV1.PipelineOutcome outcome) {
+                    if (outcomesRecorded) return;
+                    for (LocalFaultDecisionV1 decision : frameDecisions) {
+                        frameFaults.recordTerminal(decision, outcome);
+                    }
+                    outcomesRecorded = true;
+                }
+                void fail(Status status, LocalFaultOutcomeV1.PipelineOutcome outcome) {
+                    if (terminal.compareAndSet(false,true)) {
+                        if(idle!=null)idle.cancel(false); metrics.closed();
+                        try { terminalEvidence(outcome); }
+                        catch (Throwable evidenceFailure) { status = status(evidenceFailure); }
+                        if(sink!=null)sink.abort(); response.onError(status.asRuntimeException());
+                    }
+                }
+                void abort() {
+                    if (idle != null) idle.cancel(false);
+                    if (terminal.compareAndSet(false, true)) {
+                        try {
+                            terminalEvidence(LocalFaultOutcomeV1.PipelineOutcome.CANCELLED);
+                        } catch (RuntimeException evidenceFailure) {
+                            // The peer may already be gone; frameFaults retains the terminal status.
+                        } finally {
+                            if (sink != null) sink.abort();
+                        }
+                    }
+                }
             }
             Receiver receiver=new Receiver();
             response.setOnCancelHandler(receiver::abort);
@@ -143,6 +217,10 @@ public final class GrpcReplicaServer implements AutoCloseable {
                 case IDENTITY_MISMATCH, UNTRUSTED_PEER -> Status.PERMISSION_DENIED;
                 case ARTIFACT_CONFLICT -> Status.ALREADY_EXISTS; default -> Status.INVALID_ARGUMENT;
             }).withDescription(failure.getMessage());
+            if (failure instanceof FaultInjectionException) {
+                return Status.FAILED_PRECONDITION.withDescription(failure.getMessage())
+                        .withCause(failure);
+            }
             return Status.INTERNAL.withDescription(failure.getMessage()).withCause(failure);
         }
     }

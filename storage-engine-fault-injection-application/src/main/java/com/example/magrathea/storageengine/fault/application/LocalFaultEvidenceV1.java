@@ -48,7 +48,10 @@ public record LocalFaultEvidenceV1(
         boolean temporary = semanticPoint
                 == LocalFaultPointV1.AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION
                 && representation == LocalFaultRepresentationV1.UNPUBLISHED_TEMP_BYTES;
-        if (!source && !temporary) {
+        boolean replica = semanticPoint
+                == LocalFaultPointV1.AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION
+                && representation == LocalFaultRepresentationV1.REPLICA_FRAME_BYTES;
+        if (!source && !temporary && !replica) {
             throw malformed("semantic point and representation contradict each other");
         }
 
@@ -63,8 +66,8 @@ public record LocalFaultEvidenceV1(
                 }
             }
             case SKIPPED -> {
-                requireRuleActionCoordinates(source, temporary, ruleId, action,
-                        absoluteOffset, bitIndex, xorMask, maximumFireCount);
+                requireRuleActionCoordinates(source, temporary, replica, ruleId, action,
+                        occurrence, absoluteOffset, bitIndex, xorMask, maximumFireCount);
                 if (skipReason != LocalFaultDecisionV1.SkipReason.COORDINATE_OUT_OF_RANGE
                         || fireOrdinal != 0) {
                     throw malformed("SKIPPED evidence requires its closed reason and no fire");
@@ -72,8 +75,8 @@ public record LocalFaultEvidenceV1(
                 requirePhaseOutcome(phase, actionOutcome, pipelineOutcome, false);
             }
             case FIRED -> {
-                requireRuleActionCoordinates(source, temporary, ruleId, action,
-                        absoluteOffset, bitIndex, xorMask, maximumFireCount);
+                requireRuleActionCoordinates(source, temporary, replica, ruleId, action,
+                        occurrence, absoluteOffset, bitIndex, xorMask, maximumFireCount);
                 if (skipReason != null || fireOrdinal < 1
                         || fireOrdinal > maximumFireCount) {
                     throw malformed("FIRED evidence cannot contain skipped or unbounded fire facts");
@@ -86,8 +89,10 @@ public record LocalFaultEvidenceV1(
     private static void requireRuleActionCoordinates(
             boolean source,
             boolean temporary,
+            boolean replica,
             String ruleId,
             LocalFaultActionV1 action,
+            long occurrence,
             long absoluteOffset,
             int bitIndex,
             int xorMask,
@@ -101,7 +106,17 @@ public record LocalFaultEvidenceV1(
         boolean validTemporary = temporary
                 && action == LocalFaultActionV1.CORRUPT_UNPUBLISHED_TEMP_BYTE
                 && bitIndex == -1 && xorMask >= 1 && xorMask <= 255;
-        if (!validSource && !validTemporary) {
+        boolean validReplica = replica
+                && action == LocalFaultActionV1.MUTATE_REPLICA_FRAME_BYTE
+                && bitIndex >= 0 && bitIndex <= 7 && xorMask == (1 << bitIndex);
+        if (validReplica) {
+            try {
+                LocalFaultRuleV1.inFrameOffset(occurrence, absoluteOffset);
+            } catch (FaultInjectionException invalidCoordinate) {
+                throw malformed("replica-frame coordinate is not within its selected frame");
+            }
+        }
+        if (!validSource && !validTemporary && !validReplica) {
             throw malformed("action coordinates contradict point or representation");
         }
     }

@@ -16,6 +16,15 @@ public interface StorageFaultInjectionPort {
                 "schema-1 local events are not configured on this port");
     }
 
+    /**
+     * Finalizes exact schema-1 replica-frame rules that cannot be evaluated because their
+     * coordinate is absent from a completed finite stream.
+     */
+    default List<LocalFaultDecisionV1> complete(LocalFaultStreamCompletionV1 completion) {
+        throw new FaultInjectionException(FaultInjectionException.Code.UNSUPPORTED_SCHEMA,
+                "schema-1 local stream completion is not configured on this port");
+    }
+
     /** Records one mandatory, closed schema-1 action/pipeline outcome. */
     default void recordOutcome(LocalFaultOutcomeV1 outcome) {
         throw new FaultInjectionException(FaultInjectionException.Code.UNSUPPORTED_SCHEMA,
@@ -29,6 +38,36 @@ public interface StorageFaultInjectionPort {
 
     default boolean active() {
         return true;
+    }
+
+    /** Payload-free terminal facts for one completed finite schema-1 replica-frame stream. */
+    record LocalFaultStreamCompletionV1(
+            String eventId,
+            String operationId,
+            long retryAttempt,
+            LocalFaultPointV1 semanticPoint,
+            LocalFaultRepresentationV1 representation,
+            String targetId,
+            long completedOccurrences,
+            long representationLength) {
+
+        public LocalFaultStreamCompletionV1 {
+            eventId = LocalFaultRuleV1.opaque(eventId, "event ID", 96);
+            operationId = LocalFaultRuleV1.opaque(operationId, "operation ID", 96);
+            targetId = LocalFaultRuleV1.opaque(targetId, "target ID", 96);
+            if (retryAttempt < 1 || completedOccurrences < 0 || representationLength < 0) {
+                throw new FaultInjectionException(
+                        FaultInjectionException.Code.REJECTED_UNBOUNDED_SELECTOR,
+                        "attempt, completed occurrences, and finite representation length are required");
+            }
+            if (semanticPoint
+                    != LocalFaultPointV1.AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION
+                    || representation != LocalFaultRepresentationV1.REPLICA_FRAME_BYTES) {
+                throw new FaultInjectionException(
+                        FaultInjectionException.Code.REJECTED_POINT_ACTION_COMBINATION,
+                        "stream completion is closed to schema-1 replica-frame evaluation");
+            }
+        }
     }
 
     static StorageFaultInjectionPort disabled() {
@@ -55,6 +94,11 @@ public interface StorageFaultInjectionPort {
         @Override
         public LocalFaultDecisionV1 evaluate(LocalFaultEventV1 event) {
             return LOCAL_NO_FAULT;
+        }
+
+        @Override
+        public List<LocalFaultDecisionV1> complete(LocalFaultStreamCompletionV1 completion) {
+            return List.of();
         }
 
         @Override
