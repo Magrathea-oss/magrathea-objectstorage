@@ -59,7 +59,7 @@ Every current and future initial-publication or rebalance path must reject the t
 - inspect for deletion, delete, or fsync payload bytes; or
 - perform any other cleanup side effect.
 
-Historical version-`1` worker queries and commands remain restricted to historical fixed EC 4+2 jobs and cannot select or mutate a parameterized version-`2` retirement record. The old files `target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact` and `target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact` therefore remain physically present and byte-exact after either or both retirements. Claim, deletion authorization, and exact cleanup of these records require the next separate requirement.
+Historical version-`1` worker queries and commands remain restricted to historical fixed EC 4+2 jobs and cannot select or mutate a parameterized version-`2` retirement record. The old files `target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact` and `target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact` therefore remain physically present and byte-exact after either or both retirements. Claim, deletion authorization, and exact cleanup of these records are outside `REQ-CLUSTER-038` and require separate authority and semantic validation.
 
 ### Versioned retirement identity
 
@@ -90,7 +90,7 @@ The cleanup command family remains family `40` with command types `41` through `
 - query types `51` and `52` retain their version-`1` historical fixed-lifecycle bytes and meaning and do not make parameterized records scheduler-eligible; and
 - every unsupported type/version pairing and every unknown cleanup version fails closed, including trailing or contradictory geometry data.
 
-Version `2` does not authorize work merely because the record state is `READY`. The next exact parameterized-cleanup requirement must explicitly version and fence query selection, claim, authorization, deletion-token issuance, deletion, completion, blocking, worker, and scheduler behavior for parameterized records.
+Version `2` does not authorize work merely because the record state is `READY`. A separate exact parameterized-cleanup requirement must explicitly version and fence query selection, claim, authorization, deletion-token issuance, deletion, completion, blocking, worker, and scheduler behavior for parameterized records.
 
 ### Snapshot compatibility
 
@@ -109,7 +109,7 @@ There is no committed-reference encoding change. Historical fixed references rem
 - The codec must retain parallel fixed version-`1` and parameterized retirement version-`2` representations. This adds branching and mixed-state snapshot complexity but preserves historical fixed command, identity, query, job, and fixed-only snapshot bytes.
 - Existing fixed EC 4+2 cleanup remains behaviorally unchanged. Parameterized records remain non-claimable and non-destructive, so operators gain no reclaimed capacity from this slice.
 - `REQ-CLUSTER-038` is implemented and validated only for this exact two-pair non-destructive retirement boundary.
-- Broad `REQ-CLUSTER-017` and EP-10 remain partial. Exact parameterized cleanup is the next separate slice, and generalized chaos remains final.
+- Broad `REQ-CLUSTER-017` and EP-10 remain partial. Exact parameterized cleanup is separately implemented and validated by `REQ-CLUSTER-039` under [ADR 0046](0046-bounded-parameterized-ec-artifact-cleanup.md), and generalized chaos remains the final EP-10 step.
 - Out of scope are parameterized query selection, claim, deletion authorization and tokens, deletion, completion, blocking, byte deletion or fsync, worker/scheduler cleanup execution, broad or multi-stripe retirement, geometries other than the exact EC 3+4 case, discovery or garbage collection, dynamic membership, scale, and readiness claims.
 
 ## Alternatives Considered
@@ -136,4 +136,4 @@ Evidence checked on 2026-07-16 in the current local working tree based on `ea5cb
 - Parameterized query selection, claim, authorization, deletion-token issuance, deletion, completion, blocking, scheduler dispatch, and worker cleanup remain disabled. The fixed lifecycle cannot select or mutate the V2 `READY` records.
 - Current focused regression evidence passed for `REQ-CLUSTER-032` (4 scenarios / 22 steps), `REQ-CLUSTER-037` (10 / 90), `REQ-CLUSTER-034` (5 / 26), and `REQ-CLUSTER-035` (5 / 29). Repository-observed fixed publication and healing compatibility also passed for `REQ-CLUSTER-015` (5 / 40) and `REQ-CLUSTER-029` (4 / 29).
 
-This evidence supports only the accepted bounded `REQ-CLUSTER-038` retirement decision. Broad `REQ-CLUSTER-017` and EP-10 remain partial; exact parameterized cleanup is next, and generalized chaos remains final.
+This evidence supports only the accepted bounded `REQ-CLUSTER-038` retirement decision and does not retroactively include the separately implemented-and-validated `REQ-CLUSTER-039` cleanup governed by [ADR 0046](0046-bounded-parameterized-ec-artifact-cleanup.md). Broad `REQ-CLUSTER-017` and EP-10 remain partial, and generalized chaos remains the final EP-10 step.

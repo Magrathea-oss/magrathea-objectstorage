@@ -169,10 +169,7 @@ final class ControlPlaneCodec {
                 case EcCleanupCommands.Complete ignored -> 44;
                 case EcCleanupCommands.Block ignored -> 45;
             });
-            int version = command instanceof EcCleanupCommands.Retire retire
-                    && retire.retirement().parameterized()
-                    ? PARAMETERIZED_CLEANUP_COMMAND_VERSION : CLEANUP_COMMAND_VERSION;
-            out.writeInt(version);
+            out.writeInt(command.representationVersion());
             out.writeUTF(command.commandId());
             out.writeUTF(command.jobId().value());
             writeInstant(out, command.occurredAt());
@@ -188,12 +185,20 @@ final class ControlPlaneCodec {
                     out.writeUTF(claim.owner().toString());
                     out.writeUTF(claim.processSession());
                     writeInstant(out, claim.deadline());
+                    if (claim.representationVersion()
+                            == PARAMETERIZED_CLEANUP_COMMAND_VERSION) {
+                        out.writeLong(claim.claimGeneration());
+                    }
                 }
                 case EcCleanupCommands.AuthorizeDeletion authorize -> {
                     out.writeLong(authorize.claimGeneration());
                     out.writeUTF(authorize.owner().toString());
                     out.writeUTF(authorize.processSession());
                     out.writeUTF(authorize.deletionToken());
+                    if (authorize.representationVersion()
+                            == PARAMETERIZED_CLEANUP_COMMAND_VERSION) {
+                        out.writeUTF(authorize.probeStatus().name());
+                    }
                 }
                 case EcCleanupCommands.Complete complete -> {
                     out.writeUTF(complete.deletionToken()); out.writeUTF(complete.reason());
@@ -209,12 +214,17 @@ final class ControlPlaneCodec {
     }
 
     static byte[] queryCleanup(EcArtifactRetirementId jobId) {
-        return write(out -> { out.writeByte(51); out.writeInt(CLEANUP_COMMAND_VERSION); out.writeUTF(jobId.value()); });
+        return queryCleanup(jobId, CLEANUP_COMMAND_VERSION);
+    }
+
+    static byte[] queryCleanup(EcArtifactRetirementId jobId, int representationVersion) {
+        requireSupportedCleanupVersion(representationVersion);
+        return write(out -> { out.writeByte(51); out.writeInt(representationVersion); out.writeUTF(jobId.value()); });
     }
 
     static byte[] queryCleanups(EcCleanupJobQuery query) {
         return write(out -> {
-            out.writeByte(52); out.writeInt(CLEANUP_COMMAND_VERSION);
+            out.writeByte(52); out.writeInt(query.representationVersion());
             out.writeUTF(query.target().toString());
             List<EcCleanupState> states = query.states().stream().sorted().toList();
             out.writeInt(states.size());
@@ -335,32 +345,49 @@ final class ControlPlaneCodec {
                         if (!retirement.retirementId().equals(jobId)) throw new IOException("cleanup retirement ID mismatch");
                         yield new EcCleanupCommands.Retire(commandId, retirement, at);
                     }
-                    case 42 -> new EcCleanupCommands.Claim(commandId, jobId,
-                            NodeIdentity.parse(in.readUTF()), in.readUTF(), at, readInstant(in));
-                    case 43 -> new EcCleanupCommands.AuthorizeDeletion(commandId, jobId,
-                            in.readLong(), NodeIdentity.parse(in.readUTF()), in.readUTF(), at,
-                            in.readUTF());
+                    case 42 -> {
+                        NodeIdentity owner = NodeIdentity.parse(in.readUTF());
+                        String session = in.readUTF(); Instant deadline = readInstant(in);
+                        long generation = cleanupVersion
+                                == PARAMETERIZED_CLEANUP_COMMAND_VERSION
+                                ? in.readLong() : 0;
+                        yield new EcCleanupCommands.Claim(commandId, jobId, owner,
+                                session, at, deadline, generation, cleanupVersion);
+                    }
+                    case 43 -> {
+                        long generation = in.readLong();
+                        NodeIdentity owner = NodeIdentity.parse(in.readUTF());
+                        String session = in.readUTF(); String token = in.readUTF();
+                        LocalArtifactPort.ArtifactProbe.Status probe = cleanupVersion
+                                == PARAMETERIZED_CLEANUP_COMMAND_VERSION
+                                ? LocalArtifactPort.ArtifactProbe.Status.valueOf(in.readUTF())
+                                : null;
+                        yield new EcCleanupCommands.AuthorizeDeletion(commandId, jobId,
+                                generation, owner, session, at, token, probe,
+                                cleanupVersion);
+                    }
                     case 44 -> new EcCleanupCommands.Complete(commandId, jobId,
-                            in.readUTF(), at, in.readUTF());
+                            in.readUTF(), at, in.readUTF(), cleanupVersion);
                     case 45 -> new EcCleanupCommands.Block(commandId, jobId,
                             in.readLong(), NodeIdentity.parse(in.readUTF()), in.readUTF(), at,
-                            in.readUTF());
+                            in.readUTF(), cleanupVersion);
                     default -> throw new IOException("unknown cleanup command " + type);
                 };
                 return new CleanupWrite(cleanup);
             }
             if (type == 51) {
-                requireCleanupVersion(in);
-                return new QueryCleanup(new EcArtifactRetirementId(in.readUTF()));
+                int cleanupVersion = readCleanupQueryVersion(in);
+                return new QueryCleanup(new EcArtifactRetirementId(in.readUTF()),
+                        cleanupVersion);
             }
             if (type == 52) {
-                requireCleanupVersion(in);
+                int cleanupVersion = readCleanupQueryVersion(in);
                 NodeIdentity target = NodeIdentity.parse(in.readUTF());
                 int count = readCount(in, "cleanup state");
                 java.util.Set<EcCleanupState> states = new java.util.HashSet<>();
                 for (int i = 0; i < count; i++) states.add(EcCleanupState.valueOf(in.readUTF()));
                 return new QueryCleanups(new EcCleanupJobQuery(target, states,
-                        readInstant(in), in.readInt()));
+                        readInstant(in), in.readInt(), cleanupVersion));
             }
                 throw new IOException("unknown command " + type);
             } finally {
@@ -849,21 +876,31 @@ final class ControlPlaneCodec {
     private static void requireRepairVersion(DataInputStream in) throws IOException {
         int version = in.readInt(); if (version != REPAIR_COMMAND_VERSION) throw new IOException("unsupported repair command version " + version);
     }
-    private static void requireCleanupVersion(DataInputStream in) throws IOException {
+    private static int readCleanupQueryVersion(DataInputStream in) throws IOException {
         int version = in.readInt();
-        if (version != CLEANUP_COMMAND_VERSION) {
-            throw new IOException("unsupported cleanup command version " + version);
+        if (version == CLEANUP_COMMAND_VERSION
+                || version == PARAMETERIZED_CLEANUP_COMMAND_VERSION) {
+            return version;
         }
+        throw new IOException("unsupported cleanup query version " + version);
     }
 
     private static int readCleanupVersion(
             DataInputStream in, int type) throws IOException {
         int version = in.readInt();
-        if (version == CLEANUP_COMMAND_VERSION) return version;
-        if (type == 41 && version == PARAMETERIZED_CLEANUP_COMMAND_VERSION) {
+        if (version == CLEANUP_COMMAND_VERSION
+                || version == PARAMETERIZED_CLEANUP_COMMAND_VERSION) {
             return version;
         }
         throw new IOException("unsupported cleanup type/version " + type + "/" + version);
+    }
+
+    private static void requireSupportedCleanupVersion(int version) {
+        if (version != CLEANUP_COMMAND_VERSION
+                && version != PARAMETERIZED_CLEANUP_COMMAND_VERSION) {
+            throw new IllegalArgumentException(
+                    "unsupported cleanup query version " + version);
+        }
     }
     private static void requireParameterizedEcCommandVersion(
             DataInputStream in) throws IOException {
@@ -957,6 +994,7 @@ final class ControlPlaneCodec {
     record QueryRepair(RepairJobId jobId) implements Command {}
     record QueryRepairs(RepairJobQuery query) implements Command {}
     record CleanupWrite(EcCleanupCommands.Command command) implements Command {}
-    record QueryCleanup(EcArtifactRetirementId jobId) implements Command {}
+    record QueryCleanup(EcArtifactRetirementId jobId,
+                        int representationVersion) implements Command {}
     record QueryCleanups(EcCleanupJobQuery query) implements Command {}
 }

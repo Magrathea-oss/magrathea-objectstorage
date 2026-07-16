@@ -21,15 +21,30 @@ public interface LocalArtifactPort {
     }
 
     record CleanupDeletionToken(
-            EcArtifactRetirementId jobId, long claimGeneration, String value) {
+            EcArtifactRetirementId jobId, long claimGeneration, String value,
+            int representationVersion) {
         public CleanupDeletionToken {
             if (jobId == null || claimGeneration < 1 || value == null || value.isBlank()) {
                 throw new IllegalArgumentException("complete cleanup deletion token is required");
             }
-            String expected = EcCleanupCommands.canonicalDeletionToken(jobId, claimGeneration);
+            String expected = EcCleanupCommands.canonicalDeletionToken(
+                    jobId, claimGeneration, representationVersion);
             if (!expected.equals(value)) {
                 throw new IllegalArgumentException("cleanup deletion token is not canonical");
             }
+        }
+
+        /** Historical fixed cleanup token. */
+        public CleanupDeletionToken(EcArtifactRetirementId jobId,
+                                    long claimGeneration, String value) {
+            this(jobId, claimGeneration, value,
+                    EcArtifactRetirement.FIXED_REPRESENTATION_VERSION);
+        }
+
+        public static CleanupDeletionToken parameterized(
+                EcArtifactRetirementId jobId, long claimGeneration, String value) {
+            return new CleanupDeletionToken(jobId, claimGeneration, value,
+                    EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION);
         }
     }
 

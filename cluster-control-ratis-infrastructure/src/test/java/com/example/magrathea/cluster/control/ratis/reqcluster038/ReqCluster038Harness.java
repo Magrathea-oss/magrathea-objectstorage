@@ -17,7 +17,7 @@ import java.util.*;
 import java.util.stream.Stream;
 
 /** Real three-voter Ratis and filesystem acceptance harness for REQ-CLUSTER-038. */
-final class ReqCluster038Harness implements AutoCloseable {
+public final class ReqCluster038Harness implements AutoCloseable {
     static final NodeIdentity A = NodeIdentity.parse("11111111-1111-4111-8111-111111111111");
     static final NodeIdentity B = NodeIdentity.parse("22222222-2222-4222-8222-222222222222");
     static final NodeIdentity C = NodeIdentity.parse("33333333-3333-4333-8333-333333333333");
@@ -73,7 +73,7 @@ final class ReqCluster038Harness implements AutoCloseable {
     boolean restarted;
     final Map<Path, String> fixtureHashes = new LinkedHashMap<>();
 
-    ReqCluster038Harness() throws Exception {
+    public ReqCluster038Harness() throws Exception {
         deleteRecursively(ROOT);
         deleteRecursively(OBJECT_ROOT);
         logicalObject = fixture();
@@ -105,6 +105,133 @@ final class ReqCluster038Harness implements AutoCloseable {
         retirement0 = EcArtifactRetirement.parameterized(current, oldShards.get(0));
         retirement1 = EcArtifactRetirement.parameterized(current, oldShards.get(1));
     }
+
+    public void prepareReq039ReadyJobs() {
+        retireBoth();
+    }
+
+    public ClusterControlPlanePort controlPlane() { return control; }
+
+    public EcArtifactRetirement retirement(int shard) {
+        return switch (shard) { case 0 -> retirement0; case 1 -> retirement1;
+            default -> throw new IllegalArgumentException("unsupported retired shard"); };
+    }
+
+    public EcCleanupJob cleanupJob(int shard) {
+        EcArtifactRetirement value = retirement(shard);
+        return control.ecCleanupJob(value.retirementId(),
+                        EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION)
+                .block(Duration.ofSeconds(10));
+    }
+
+    public EcShardReference oldShard(int shard) { return oldShards.get(shard); }
+
+    public List<EcShardReference> currentShards() { return currentShards; }
+
+    public ObjectReferenceGeneration currentReference() { return current; }
+
+    public byte[] logicalObjectBytes() { return logicalObject.clone(); }
+
+    public FileLocalArtifactStore artifactStore(NodeIdentity node) { return store(node); }
+
+    public void prepareHistoricalFixedJob() { ensureFixedJob(); }
+
+    public EcCleanupJob historicalFixedJob() { return fixedJob; }
+
+    public void snapshotAllForReq039(
+            EcCleanupJob expectedJob,
+            Map<String, EcCleanupJob> expectedLifecycleResults) {
+        Objects.requireNonNull(expectedJob, "expectedJob");
+        Map<String, EcCleanupJob> expectedResults = Map.copyOf(
+                Objects.requireNonNull(expectedLifecycleResults,
+                        "expectedLifecycleResults"));
+        require(expectedJob.retirement().parameterized()
+                        && expectedJob.state() != EcCleanupState.READY
+                        && !expectedResults.isEmpty(),
+                "schema-6 snapshot requires exact post-READY V2 lifecycle evidence");
+
+        Instant deadline = Instant.now().plusSeconds(20);
+        long committedIndex = -1;
+        Map<NodeIdentity, Long> applied = Map.of();
+        EcCleanupJob observed = null;
+        while (Instant.now().isBefore(deadline)) {
+            observed = control.ecCleanupJob(expectedJob.jobId(),
+                            EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION)
+                    .block(Duration.ofSeconds(10));
+            Optional<NodeIdentity> leader = cluster.leaderIdentity();
+            if (expectedJob.equals(observed) && leader.isPresent()) {
+                committedIndex = Math.max(committedIndex,
+                        cluster.lastAppliedIndex(leader.get()));
+            }
+            Map<NodeIdentity, Long> current = new LinkedHashMap<>();
+            for (NodeIdentity voter : List.of(A, B, C)) {
+                current.put(voter, cluster.lastAppliedIndex(voter));
+            }
+            applied = Map.copyOf(current);
+            long required = committedIndex;
+            if (required >= 0 && applied.values().stream()
+                    .allMatch(index -> index >= required)) break;
+            try { Thread.sleep(10); }
+            catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(
+                        "interrupted while polling all-voter lifecycle convergence",
+                        interrupted);
+            }
+        }
+        long requiredIndex = committedIndex;
+        require(expectedJob.equals(observed) && requiredIndex >= 0
+                        && applied.values().stream()
+                        .allMatch(index -> index >= requiredIndex),
+                "all voters did not apply exact V2 lifecycle state before snapshot; "
+                        + "requiredIndex=" + requiredIndex + ", applied=" + applied
+                        + ", expectedState=" + expectedJob.state()
+                        + ", expectedCommands=" + expectedResults.keySet()
+                        + ", observed=" + observed);
+
+        Map<NodeIdentity, ParameterizedEcCleanupCodecEvidence.LifecycleSnapshotEvidence>
+                snapshots = new LinkedHashMap<>();
+        for (NodeIdentity voter : List.of(A, B, C)) {
+            cluster.snapshot(voter);
+            snapshots.put(voter,
+                    ParameterizedEcCleanupCodecEvidence.inspectLatestLifecycleSnapshot(
+                            ratisRoots.get(voter), current, expectedJob, expectedResults));
+        }
+        require(snapshots.values().stream().allMatch(evidence ->
+                        evidence.matches(expectedResults.keySet())),
+                "all-voter schema-6 snapshot did not preserve exact V2 lifecycle state "
+                        + "and command results; requiredIndex=" + requiredIndex
+                        + ", applied=" + applied + ", snapshots=" + snapshots);
+    }
+
+    public boolean allSnapshotVersions(int version) { return allSnapshotsVersion(version); }
+
+    public void restartAllForReq039() {
+        cluster.close();
+        try { Thread.sleep(250); } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
+        startControl(List.of(C, A, B));
+        restarted = true;
+    }
+
+    public Set<NodeIdentity> runningVoters() { return cluster.runningVoters(); }
+
+    public boolean payloadAbsentForReq039() { return payloadAbsentFromRatis(); }
+
+    public boolean oldSourcesExactForReq039() { return oldSourcesExact(); }
+
+    public Path ratisRoot(NodeIdentity voter) { return ratisRoots.get(voter); }
+
+    public static NodeIdentity nodeA() { return A; }
+    public static NodeIdentity nodeB() { return B; }
+    public static NodeIdentity nodeC() { return C; }
+    public static Instant retirementTime() { return RETIRE_AT; }
+    public static long shardBytes() { return SHARD_BYTES; }
+    public static String shardSha256() { return SHARD_SHA; }
+    public static String objectSha256() { return OBJECT_SHA; }
+    public static String objectEtag() { return ETAG; }
 
     void execute(String step) throws Exception {
         if (step.startsWith("validation mode ")) {
@@ -185,23 +312,25 @@ final class ReqCluster038Harness implements AutoCloseable {
         } else if (step.startsWith("the exact shard-0/A and shard-1/B identity-V2")) {
             retireBoth(); ensureFixedJob();
             require(fixedJob.retirement().fixed(), "mixed fixed cleanup record is absent");
-        } else if (step.startsWith("query types 51 and 52 version 1")) {
-            pollFixedCleanupQueries();
-        } else if (step.startsWith("neither parameterized record is returned")) {
-            require(lifecyclePolled && readyOnly(), "parameterized job entered scheduler results");
+        } else if (step.startsWith("query type 51 version 1 reads either canonical")) {
+            pollHistoricalCleanupQueries();
+        } else if (step.startsWith("neither query returns or selects")) {
+            require(lifecyclePolled && readyOnly(),
+                    "historical query selected a parameterized retirement");
         } else if (step.startsWith("type 42 \"CLAIM\"")) {
-            rejectFixedLifecycleCommands();
-        } else if (step.startsWith("each command rejects the incompatible")) {
-            require(lifecycleRejected && readyOnly(), "fixed lifecycle mutated parameterized state");
-        } else if (step.startsWith("version 2 for types 42 through 45")) {
-            verifyUnsupportedTypeVersions();
-        } else if (step.startsWith("cleanup worker counters retain zero")) {
-            require(lifecyclePolled && lifecycleRejected && readyOnly(),
-                    "parameterized cleanup side-effect counter changed");
-        } else if (step.startsWith("both old filesystem paths remain present")) {
-            require(oldSourcesExact(), "cleanup polling changed old files");
-        } else if (step.startsWith("exact claim, authorization, token, deletion")) {
-            require(readyOnly(), "out-of-scope cleanup was enabled");
+            rejectHistoricalLifecycleCommands();
+        } else if (step.startsWith("each command rejects the representation mismatch")) {
+            require(lifecycleRejected && readyOnly(),
+                    "historical lifecycle mutated parameterized state");
+        } else if (step.startsWith("either REQ-CLUSTER-038 type-41")) {
+            assertRetirementOperationOnly();
+        } else if (step.startsWith("that retirement transition only creates")) {
+            require(readyOnly() && oldSourcesExact() && payloadAbsentFromRatis(),
+                    "retirement transition gained cleanup authority");
+        } else if (step.startsWith("immediately after the retirement transition")) {
+            require(oldSourcesExact(), "retirement transition changed old files");
+        } else if (step.startsWith("only REQ-CLUSTER-039 separately enables")) {
+            assertReq039LifecycleSeparation();
         } else if (step.startsWith("identity V2 for shard 0 binds")) {
             require(retirement0.retirementId().equals(EcArtifactRetirementId
                             .canonicalParameterized(BUCKET, KEY, 22, oldShards.get(0))),
@@ -236,8 +365,8 @@ final class ReqCluster038Harness implements AutoCloseable {
                     "snapshot or committed-reference compatibility changed");
         } else if (step.startsWith("the two old source files remain present")) {
             require(restarted && oldSourcesExact(), "restart changed old source files");
-        } else if (step.startsWith("exact parameterized cleanup is next")) {
-            require(readyOnly(), "scope expanded beyond retirement");
+        } else if (step.startsWith("version-2 cleanup for only these two records")) {
+            assertReq039LifecycleSeparation();
         } else {
             throw new AssertionError("REQ-CLUSTER-038 step has no semantic implementation: " + step);
         }
@@ -384,7 +513,7 @@ final class ReqCluster038Harness implements AutoCloseable {
         require(failure != null && oldSourcesExact(), "invalid evidence did not fail closed");
     }
 
-    private void pollFixedCleanupQueries() {
+    private void pollHistoricalCleanupQueries() {
         List<EcCleanupJob> a = control.ecCleanupJobs(new EcCleanupJobQuery(A,
                 Set.of(EcCleanupState.READY), RETIRE_AT, 16)).collectList()
                 .block(Duration.ofSeconds(10));
@@ -393,11 +522,16 @@ final class ReqCluster038Harness implements AutoCloseable {
                 .block(Duration.ofSeconds(10));
         require(a != null && b != null && Stream.concat(a.stream(), b.stream())
                         .noneMatch(job -> job.retirement().parameterized()),
-                "version-1 cleanup query returned parameterized retirement");
+                "version-1 list query returned parameterized retirement");
+        for (EcCleanupJob parameterized : List.of(job0, job1)) {
+            expectFailure(() -> control.ecCleanupJob(parameterized.jobId(),
+                    EcArtifactRetirement.FIXED_REPRESENTATION_VERSION)
+                    .block(Duration.ofSeconds(10)));
+        }
         lifecyclePolled = true;
     }
 
-    private void rejectFixedLifecycleCommands() {
+    private void rejectHistoricalLifecycleCommands() {
         List<EcCleanupCommands.Command> commands = List.of(
                 new EcCleanupCommands.Claim("p-claim", retirement0.retirementId(), A,
                         "session", RETIRE_AT, RETIRE_AT.plusSeconds(10)),
@@ -428,23 +562,32 @@ final class ReqCluster038Harness implements AutoCloseable {
         }
     }
 
-    private void verifyUnsupportedTypeVersions() {
-        EcCleanupCommands.Claim claim = new EcCleanupCommands.Claim("version-2-claim",
-                retirement0.retirementId(), A, "session", RETIRE_AT, RETIRE_AT.plusSeconds(1));
-        EcCleanupCommands.AuthorizeDeletion authorize = new EcCleanupCommands.AuthorizeDeletion(
-                "version-2-authorize", retirement0.retirementId(), 1, A, "session",
-                RETIRE_AT, "token");
-        EcCleanupCommands.Complete complete = new EcCleanupCommands.Complete(
-                "version-2-complete", retirement0.retirementId(), "token", RETIRE_AT, "reason");
-        EcCleanupCommands.Block block = new EcCleanupCommands.Block("version-2-block",
-                retirement0.retirementId(), 1, A, "session", RETIRE_AT, "reason");
-        require(ParameterizedEcRetirementCodecEvidence.rejectsVersion2Lifecycle(claim)
-                        && ParameterizedEcRetirementCodecEvidence.rejectsVersion2Lifecycle(authorize)
-                        && ParameterizedEcRetirementCodecEvidence.rejectsVersion2Lifecycle(complete)
-                        && ParameterizedEcRetirementCodecEvidence.rejectsVersion2Lifecycle(block)
-                        && ParameterizedEcRetirementCodecEvidence.rejectsVersion2Queries(
-                                retirement0.retirementId(), A),
-                "unsupported cleanup type-version pairing was decoded");
+    private void assertRetirementOperationOnly() {
+        retireBoth();
+        int shard0Events = job0.events().size();
+        int shard1Events = job1.events().size();
+        EcCleanupJob replay0 = retire(COMMAND_0, retirement0, RETIRE_AT);
+        EcCleanupJob replay1 = retire(COMMAND_1, retirement1, RETIRE_AT);
+        require(replay0.equals(job0) && replay1.equals(job1)
+                        && replay0.events().size() == shard0Events
+                        && replay1.events().size() == shard1Events
+                        && readyOnly() && oldSourcesExact(),
+                "RETIRE commit or replay performed a cleanup lifecycle action");
+    }
+
+    private void assertReq039LifecycleSeparation() {
+        retireBoth();
+        EcCleanupCommands.Claim separateClaim = EcCleanupCommands.Claim.parameterized(
+                "req039-separate-lifecycle", job0.jobId(), job0.target(),
+                "req039-process", RETIRE_AT, RETIRE_AT.plusSeconds(30));
+        EcCleanupJobQuery separateQuery = EcCleanupJobQuery.parameterized(job0.target(),
+                Set.of(EcCleanupState.READY), RETIRE_AT, 16);
+        require(separateClaim.representationVersion()
+                        == EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION
+                        && separateQuery.representationVersion()
+                        == EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION
+                        && readyOnly() && oldSourcesExact(),
+                "REQ-CLUSTER-039 lifecycle was conflated with REQ-CLUSTER-038 retirement");
     }
 
     private void verifyParameterizedIdentityBinding() {
@@ -1033,7 +1176,7 @@ final class ReqCluster038Harness implements AutoCloseable {
         return bytes;
     }
 
-    static String sha256(byte[] bytes) {
+    public static String sha256(byte[] bytes) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
         catch (Exception impossible) { throw new IllegalStateException(impossible); }
     }

@@ -163,7 +163,7 @@ Status: *implementation-informed / implemented-and-validated for local `REQ-PIPE
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated for internal `REQ-CLUSTER-033`*. The focused gate passes 5 scenarios / 24 steps. This flow ends before transfer or consensus.
+Status: *implementation-informed / implemented-and-validated for internal `REQ-CLUSTER-033`*. The refreshed focused gate passes 5 scenarios / 25 steps. This flow ends before transfer or consensus.
 ====
 
 1. One complete prepared stripe binds canonical `EC_k_m` identity and exact schema-3 shard facts.
@@ -200,7 +200,7 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 4. `BoundedClusterShardReconstructionAdapter` regenerates the exact data or parity shard on the one-worker/four-queue scheduler.
 5. Claim-token staging verifies length/SHA-256 and atomically publishes before success; payload remains outside Ratis and the object reference is unchanged.
 6. Fewer than three survivors commits finite `BLOCKED`. Snapshot/restart preserves the ready job; contradictory facts cannot publish replacement or success. Fixed 4+2 V1 identity remains compatible.
-7. Healing evidence is representative EC 3+4 only. Representative reads, one exact rebalance, and its bounded non-destructive retirement are separately validated by ADRs 0043–0045; destructive parameterized cleanup, multi-stripe behavior, and wider-geometry healing remain later.
+7. Healing evidence is representative EC 3+4 only. Representative reads, one exact rebalance, its bounded non-destructive retirement, and cleanup of its two exact V2 jobs are separately validated by ADRs 0043–0046; multi-stripe behavior, wider-geometry healing, and other cleanup remain later.
 
 === Scenario 6c.1e — Authoritative Parameterized Clustered S3 Read (accepted ADR 0043)
 
@@ -216,7 +216,7 @@ Status: *implementation-informed / implemented-and-validated*. Shared Business N
 5. The geometry-aware adapter reconstructs the complete 3,145,728-byte logical fixture from three 1 MiB data shards on the existing one-worker/four-queue scheduler, truncates to committed logical length, and verifies the object SHA-256.
 6. After final complete-reference revalidation, the S3 boundary emits exactly 48 bounded 64 KiB frames. Reference change, reconstruction failure, or integrity mismatch fails without a successful body.
 7. The read performs no repair, replacement staging/publication, repair-job transition, reference rewrite, retirement, deletion, or whole-object fallback. Fixed EC 4+2 command/reference/read compatibility is unchanged.
-8. Real Ratis/filesystem/grpc-java with UUID-bound mTLS and all-voter snapshot/restart preserve coexistence with unchanged fixed EC 4+2 behavior. This prior 8-scenario / 118-step read evidence was not rerun because read code was unchanged. One exact parameterized rebalance and its bounded non-destructive retirement are separately validated below; destructive parameterized cleanup remains disabled. Wider geometries, multi-stripe reads, dynamic membership, scale, and production readiness remain outside the validated flow; broad `REQ-CLUSTER-017` and EP-10 remain partial.
+8. Real Ratis/filesystem/grpc-java with UUID-bound mTLS and all-voter snapshot/restart preserve coexistence with unchanged fixed EC 4+2 behavior. This prior 8-scenario / 118-step read evidence was not rerun because read code was unchanged. One exact parameterized rebalance, its bounded non-destructive retirement, and exact cleanup are separately validated below. Wider geometries, multi-stripe reads, dynamic membership, scale, and production readiness remain outside the validated flow; broad `REQ-CLUSTER-017` and EP-10 remain partial.
 
 === Scenario 6c.1f — Bounded Parameterized EC 3+4 Rebalance (accepted ADR 0044)
 
@@ -248,7 +248,23 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 5. Acceptance creates one fixture-neutral geometry- and full-fact-bound V2 `READY` record and permanent global publication fence. Exact replay and canonical retry are idempotent; command-ID or immutable-fact conflicts fail closed.
 6. Version 2 is valid only for parameterized type-41 `RETIRE`; types 42–45 and queries 51–52 retain fixed V1 behavior and cannot select or mutate V2 records. Unknown versions, incompatible type/version pairings, contradictory geometry, and trailing data fail closed.
 7. Snapshot schema 5 restores mixed fixed V1 and parameterized V2 records, command results, and fences across all voters. Schemas 1–4 and fixed identity/type-41-version-1/snapshot bytes remain compatible.
-8. Nothing claims, dispatches, authorizes, tokenizes, completes, blocks, probes, deletes, or fsyncs parameterized records or bytes. Payload and byte inspection never enter Ratis, and both old files remain exact. Exact parameterized cleanup is next; broad/multi-stripe/all-geometry retirement, scheduling/GC, dynamic membership, scale/readiness, and chaos remain excluded.
+8. At the ADR 0045 committed baseline nothing claims, dispatches, authorizes, tokenizes, completes, blocks, probes, deletes, or fsyncs parameterized records or bytes. Payload and byte inspection never enter Ratis, and both old files remain exact. Accepted ADR 0046 separately validates the exact two-job cleanup transition; broad/multi-stripe/all-geometry retirement, broad scheduling/GC, dynamic membership, scale/readiness, and chaos remain excluded.
+
+=== Scenario 6c.1h — Bounded Parameterized EC Artifact Cleanup (accepted ADR 0046)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated* for internal specs Ability `REQ-CLUSTER-039`. Seven source scenarios expand to 18 scenarios / 211 steps against real three-voter Ratis, target-local filesystems, V1/V2 codecs, all-voter schema-6 restart, bounded scheduling, and filesystem inspection. No runtime diagram is added because no stable component or interface boundary changed.
+====
+
+1. On each retired target, the process-local scheduler issues query type 52/version 2 for that stable node UUID, obtains at most 16 committed V2 jobs in `READY`, expired `CLAIMED`, or `DELETION_AUTHORIZED`, suppresses overlapping scans, and dispatches serially. Version-1 queries cannot return V2 jobs, and query type 51/version 2 resolves only one exact V2 job.
+2. For `READY` or expired `CLAIMED`, the target-local worker submits command type 42/version 2 with its stable UUID, non-blank process session, deterministic command time, a deadline no more than 30 seconds later, and the next increasing claim generation. Live, stale, wrong-target, wrong-session, wrong-generation, or representation-mismatched claims fail closed.
+3. After commit, only that target-local worker probes the exact old file and computes actual length/SHA-256. A conflict submits a claim-fenced type-45/version-2 `BLOCK`; consensus reaches terminal `BLOCKED` without changing bytes. Ratis receives no probe stream or payload.
+4. Exact or already-missing evidence permits command type 43/version 2. Consensus verifies the current claim and commits canonical identifier `<id>-delete-v2-<generation>`, bound to representation version, exact job, target, and claim generation, then reaches `DELETION_AUTHORIZED`.
+5. Only the target-local adapter may use that committed token. It immediately revalidates the exact regular file's committed length/SHA-256, deletes only old shard-0/A or old shard-1/B, and fsyncs the parent directory. A delete-time conflict uses token-fenced type 45 and leaves bytes unchanged. If the authorized file is already missing, including after a delete-before-completion crash, absence is idempotent deletion success.
+6. After durable deletion or authorized missing recovery, command type 44/version 2 commits `SUCCEEDED` with the exact canonical token. Restarted scheduling reuses a durable `DELETION_AUTHORIZED` token; stale, cross-job, or cross-version tokens cannot delete, block, or complete.
+7. Every V2 transition binds command ID, representation version, complete canonical facts, and exact result. Exact replay emits no second event, generation, token, filesystem action, or state change; conflicting command-ID reuse fails closed across restart. Snapshot schema 6 restores post-`READY` V2 lifecycle and replay state, while schema 5 retains its mixed READY V1/V2 bytes/meaning and schemas 1–4 remain unchanged.
+8. The two jobs progress independently: one may become `BLOCKED` while the other succeeds. Replacements and the current object remain byte-exact and readable. Broad discovery/GC, another geometry/stripe, dynamic membership, scale/readiness, EP-10 completion, and generalized chaos remain excluded.
 
 === Scenario 6c.2 — Fixed Distributed EC 4+2 Publication (accepted ADR 0033)
 
@@ -263,7 +279,7 @@ Status: *implementation-informed / implemented-and-validated for internal `REQ-C
 4. `EcReferencePublicationService` accepts exactly one matching durable acknowledgement for every shard; missing, conflicting, or stale evidence fails without a command.
 5. Membership and epochs are revalidated. Ratis independently validates the complete fixed layout and commits one `EC_4_2` reference containing object facts and six transport-neutral shard locations.
 6. Payload remains outside the Ratis command/log/snapshot. Complete voter restart recovers the same generation and locations.
-7. Bounded one-stripe monitoring/replacement is implemented separately by ADR 0035, fixed clustered S3 reads by ADR 0036, representative parameterized reads by ADR 0043, one exact parameterized rebalance by ADR 0044, and its two-pair non-destructive retirement by ADR 0045. Multi-stripe healing/reads/rebalance, dynamic membership, destructive parameterized cleanup, and wider-geometry reads/healing remain later flows.
+7. Bounded one-stripe monitoring/replacement is implemented separately by ADR 0035, fixed clustered S3 reads by ADR 0036, representative parameterized reads by ADR 0043, one exact parameterized rebalance by ADR 0044, its two-pair non-destructive retirement by ADR 0045, and exact two-job cleanup by ADR 0046. Multi-stripe healing/reads/rebalance, dynamic membership, other parameterized cleanup, and wider-geometry reads/healing remain later flows.
 
 === Scenario 6c.3 — Bounded Committed EC Shard Fault and Restoration (accepted ADR 0034)
 

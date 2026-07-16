@@ -139,7 +139,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0033-fixed-distributed-ec-4-2-placement-and-transfer.md[0033]
 |Fixed distributed EC 4+2 placement and transfer
-|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded fixed healing/reads/swap/cleanup are separate ADR 0035–0038 evidence, while ADRs 0041–0045 separately add parameterized publication, representative healing/reads, one exact rebalance, and non-destructive retirement of its old pairs; destructive parameterized cleanup, wider-geometry reads/healing, and broad rebalance/garbage collection remain absent
+|✅ Accepted — implementation-informed for bounded internal `REQ-CLUSTER-015` (5 scenarios / 40 steps); bounded fixed healing/reads/swap/cleanup are separate ADR 0035–0038 evidence, while ADRs 0041–0046 separately add parameterized publication, representative healing/reads, one exact rebalance, non-destructive retirement, and exact cleanup of its two V2 jobs; other parameterized cleanup, wider-geometry reads/healing, and broad rebalance/garbage collection remain absent
 
 |link:../../adr/0034-bounded-committed-ec-shard-fault-test-tooling.md[0034]
 |Bounded committed EC shard fault test tooling
@@ -167,7 +167,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0040-bounded-parameterized-three-node-ec-geometry-and-placement.md[0040]
 |Bounded parameterized three-node EC geometry and placement
-|✅ Accepted — implementation-informed for `REQ-CLUSTER-033` (5 scenarios / 24 steps); 34 cluster-safe geometries have deterministic balanced A/B/C placement and 12 unsafe geometries fail before output; publication follows separately in ADR 0041
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-033` (5 scenarios / 25 steps after the cross-requirement boundary wording refresh); 34 cluster-safe geometries have deterministic balanced A/B/C placement and 12 unsafe geometries fail before output; publication follows separately in ADR 0041
 
 |link:../../adr/0041-versioned-parameterized-ratis-ec-publication.md[0041]
 |Versioned parameterized Ratis EC publication
@@ -179,7 +179,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0043-authoritative-current-generation-parameterized-clustered-s3-ec-reads.md[0043]
 |Authoritative current-generation parameterized clustered S3 EC reads
-|✅ Accepted — implementation-informed for bounded `REQ-CLUSTER-036` (prior 8 scenarios / 118 steps through real three-JVM WebTestClient and actual AWS CLI; not rerun because read code was unchanged); representative one-stripe EC 3+4 only, exactly `k=3` canonical survivors, complete-reference fencing, 48 × 64 KiB frames, unchanged fixed EC 4+2 snapshot/restart coexistence, and no read-path repair or authority mutation; rebalance and non-destructive retirement are separate ADR 0044/0045 evidence, while destructive parameterized cleanup remains disabled
+|✅ Accepted — implementation-informed for bounded `REQ-CLUSTER-036` (prior 8 scenarios / 118 steps through real three-JVM WebTestClient and actual AWS CLI; not rerun because read code was unchanged); representative one-stripe EC 3+4 only, exactly `k=3` canonical survivors, complete-reference fencing, 48 × 64 KiB frames, unchanged fixed EC 4+2 snapshot/restart coexistence, and no read-path repair or authority mutation; rebalance, retirement, and exact two-job cleanup are separate ADR 0044–0046 evidence
 
 |link:../../adr/0044-bounded-request-scoped-parameterized-ec-rebalance.md[0044]
 |Bounded request-scoped parameterized EC 3+4 rebalance
@@ -187,5 +187,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0045-bounded-parameterized-ec-artifact-retirement.md[0045]
 |Bounded parameterized EC artifact retirement
-|✅ Accepted — implementation-informed for `REQ-CLUSTER-038` (5 source scenarios expanding to 21 scenarios / 184 steps); independently retires exactly generation 21's shard-0/A and shard-1/B pairs after complete current-reference/replacement/geometry/epoch/global-unreachability/five-minute-retention fencing. Fixture-neutral full-fact-bound V2 identities, type-41/version-2 parameterized `RETIRE`, durable idempotent `READY` records, permanent publication fences, mixed-V1/V2 schema-5 all-voter restore, fixed V1/schemas 1–4 byte compatibility, fail-closed unknown versions/trailing data, and byte-exact old files are validated. Parameterized queries, claim, authorization/token, deletion, completion/blocking, and worker cleanup remain disabled
+|✅ Accepted — implementation-informed for `REQ-CLUSTER-038` (5 source scenarios expanding to 21 scenarios / 184 steps); independently retires exactly generation 21's shard-0/A and shard-1/B pairs after complete current-reference/replacement/geometry/epoch/global-unreachability/five-minute-retention fencing. Fixture-neutral full-fact-bound V2 identities, type-41/version-2 parameterized `RETIRE`, durable idempotent `READY` records, permanent publication fences, mixed-V1/V2 schema-5 all-voter restore, fixed V1/schemas 1–4 byte compatibility, fail-closed unknown versions/trailing data, and byte-exact old files are validated. Parameterized queries, claim, authorization/token, deletion, completion/blocking, and worker cleanup remain disabled at the committed baseline
+
+|link:../../adr/0046-bounded-parameterized-ec-artifact-cleanup.md[0046]
+|Bounded parameterized EC artifact cleanup
+|✅ Accepted — implementation-informed for internal `REQ-CLUSTER-039` (7 source scenarios expanding to 18 scenarios / 211 steps); exact cleanup of only the two ADR 0045 V2 `READY` records through version-isolated queries/commands 42–45 and 51–52, target-local fenced claims/probes, canonical `<id>-delete-v2-<generation>` tokens, exact replay/conflicting-ID rejection across restart, exact delete plus parent fsync, and snapshot schema 6. Historical V1 bytes/behavior, type-41 V2 retirement, schema-5 READY meaning, schemas 1–4, and replacement/current bytes remain unchanged. Broad `REQ-CLUSTER-017` and EP-10 remain partial; generalized ADR 0030 chaos is next and final in the reviewed sequence
 |===

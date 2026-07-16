@@ -19,6 +19,7 @@ public final class ClusterEcCleanupWorker {
     private final EcCleanupMetrics metrics;
     private final Clock clock;
     private final Duration claimDuration;
+    private final int representationVersion;
 
     public ClusterEcCleanupWorker(
             NodeIdentity localNode,
@@ -29,6 +30,22 @@ public final class ClusterEcCleanupWorker {
             EcCleanupMetrics metrics,
             Clock clock,
             Duration claimDuration) {
+        this(localNode, processSession, controlPlane, artifacts, executionGate,
+                metrics, clock, claimDuration,
+                EcArtifactRetirement.FIXED_REPRESENTATION_VERSION);
+    }
+
+    /** Creates an explicitly version-isolated cleanup worker. */
+    public ClusterEcCleanupWorker(
+            NodeIdentity localNode,
+            String processSession,
+            ClusterControlPlanePort controlPlane,
+            LocalArtifactPort artifacts,
+            EcCleanupExecutionGate executionGate,
+            EcCleanupMetrics metrics,
+            Clock clock,
+            Duration claimDuration,
+            int representationVersion) {
         this.localNode = Objects.requireNonNull(localNode, "localNode");
         if (processSession == null || processSession.isBlank()) {
             throw new IllegalArgumentException("process session is required");
@@ -42,7 +59,21 @@ public final class ClusterEcCleanupWorker {
         if (claimDuration == null || claimDuration.isZero() || claimDuration.isNegative()) {
             throw new IllegalArgumentException("claim duration must be positive");
         }
+        if (representationVersion != EcArtifactRetirement.FIXED_REPRESENTATION_VERSION
+                && representationVersion
+                != EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION) {
+            throw new IllegalArgumentException(
+                    "unsupported cleanup representation version "
+                            + representationVersion);
+        }
+        if (representationVersion
+                == EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION
+                && claimDuration.compareTo(Duration.ofSeconds(30)) > 0) {
+            throw new IllegalArgumentException(
+                    "version-2 claim duration must be at most 30 seconds");
+        }
         this.claimDuration = claimDuration;
+        this.representationVersion = representationVersion;
     }
 
     public Mono<EcCleanupJob> retire(EcArtifactRetirement retirement) {
@@ -59,6 +90,10 @@ public final class ClusterEcCleanupWorker {
             return Mono.error(new IllegalArgumentException(
                     "cleanup target differs from local node"));
         }
+        if (observed.retirement().representationVersion() != representationVersion) {
+            return Mono.error(new IllegalArgumentException(
+                    "cleanup job representation differs from worker mode"));
+        }
         return switch (observed.state()) {
             case READY, CLAIMED -> claimAndAuthorize(observed).flatMap(job ->
                     job.state() == EcCleanupState.BLOCKED
@@ -73,7 +108,8 @@ public final class ClusterEcCleanupWorker {
         EcCleanupCommands.Claim claim = new EcCleanupCommands.Claim(
                 command("claim", observed.jobId(), observed.claimGeneration() + 1),
                 observed.jobId(), localNode, processSession, now,
-                now.plus(claimDuration));
+                now.plus(claimDuration), observed.claimGeneration() + 1,
+                representationVersion);
         return controlPlane.claimEcCleanup(claim)
                 .doOnNext(ignored -> metrics.claim())
                 .flatMap(claimed -> Mono.fromCallable(() -> probe(claimed))
@@ -81,17 +117,22 @@ public final class ClusterEcCleanupWorker {
                         .flatMap(probe -> probe.status()
                                 == LocalArtifactPort.ArtifactProbe.Status.INVALID
                                 ? blockClaimedConflict(claimed)
-                                : authorize(claimed)));
+                                : authorize(claimed, probe.status())));
     }
 
-    private Mono<EcCleanupJob> authorize(EcCleanupJob claimed) {
+    private Mono<EcCleanupJob> authorize(
+            EcCleanupJob claimed, LocalArtifactPort.ArtifactProbe.Status probeStatus) {
         String token = EcCleanupCommands.canonicalDeletionToken(
-                claimed.jobId(), claimed.claimGeneration());
+                claimed.jobId(), claimed.claimGeneration(), representationVersion);
         EcCleanupCommands.AuthorizeDeletion authorize =
                 new EcCleanupCommands.AuthorizeDeletion(
                         command("authorize", claimed.jobId(), claimed.claimGeneration()),
                         claimed.jobId(), claimed.claimGeneration(), localNode,
-                        processSession, clock.instant(), token);
+                        processSession, clock.instant(), token,
+                        representationVersion == EcArtifactRetirement
+                                .PARAMETERIZED_REPRESENTATION_VERSION
+                                ? probeStatus : null,
+                        representationVersion);
         return controlPlane.authorizeEcCleanup(authorize)
                 .doOnNext(ignored -> metrics.authorization());
     }
@@ -107,7 +148,8 @@ public final class ClusterEcCleanupWorker {
         return controlPlane.blockEcCleanup(new EcCleanupCommands.Block(
                 command("block", claimed.jobId(), claimed.claimGeneration()),
                 claimed.jobId(), claimed.claimGeneration(), localNode, processSession,
-                clock.instant(), "retired artifact conflicts with committed identity"));
+                clock.instant(), "retired artifact conflicts with committed identity",
+                representationVersion));
     }
 
     private Mono<EcCleanupJob> deleteAuthorized(EcCleanupJob authorized) {
@@ -130,7 +172,8 @@ public final class ClusterEcCleanupWorker {
                                         authorized.jobId(), authorized.deletionToken(),
                                         clock.instant(), result.alreadyMissing()
                                                 ? "retired artifact already absent"
-                                                : "exact retired artifact durably deleted"))))
+                                                : "exact retired artifact durably deleted",
+                                        representationVersion))))
                 .doOnNext(ignored -> metrics.completion())
                 .onErrorMap(TransferException.class, failure ->
                         new ControlPlaneException(ControlPlaneException.Code.ARTIFACT_CONFLICT,
@@ -145,7 +188,8 @@ public final class ClusterEcCleanupWorker {
         LocalArtifactPort.CleanupDeleteResult result = artifacts.deleteRetired(
                 retired.artifactId(), retired.storedLength(), retired.sha256(),
                 new LocalArtifactPort.CleanupDeletionToken(job.jobId(),
-                        job.claimGeneration(), job.deletionToken()));
+                        job.claimGeneration(), job.deletionToken(),
+                        representationVersion));
         if (result.alreadyMissing()) metrics.missing(); else metrics.delete();
         return result;
     }

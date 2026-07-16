@@ -31,10 +31,33 @@ public record EcCleanupJob(
             throw new IllegalArgumentException(
                     "authorized and successful cleanup jobs require one deletion token");
         }
+        if (!deletionToken.isBlank()
+                && !EcCleanupCommands.canonicalDeletionToken(
+                        retirement.retirementId(), claimGeneration,
+                        retirement.representationVersion()).equals(deletionToken)) {
+            throw new IllegalArgumentException(
+                    "cleanup deletion token representation is invalid");
+        }
+        if (claim != null && (claim.claimGeneration() != claimGeneration
+                || !claim.owner().equals(retirement.retiredShard().location()))) {
+            throw new IllegalArgumentException("cleanup claim fence is inconsistent");
+        }
         reason = reason == null ? "" : reason;
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
         events = List.copyOf(events);
+        long priorGeneration = -1;
+        for (int index = 0; index < events.size(); index++) {
+            EcCleanupEvent event = Objects.requireNonNull(events.get(index),
+                    "cleanup event");
+            if (event.sequence() != index + 1L
+                    || event.claimGeneration() < priorGeneration
+                    || event.claimGeneration() > claimGeneration) {
+                throw new IllegalArgumentException(
+                        "cleanup event sequence or generation is invalid");
+            }
+            priorGeneration = event.claimGeneration();
+        }
     }
 
     public EcArtifactRetirementId jobId() { return retirement.retirementId(); }

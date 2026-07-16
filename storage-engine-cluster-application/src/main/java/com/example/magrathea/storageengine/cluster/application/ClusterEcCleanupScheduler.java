@@ -17,6 +17,7 @@ public final class ClusterEcCleanupScheduler implements AutoCloseable {
     private final ClusterEcCleanupWorker worker;
     private final Clock clock;
     private final Duration interval;
+    private final int representationVersion;
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicBoolean scanActive = new AtomicBoolean();
     private final AtomicLong scans = new AtomicLong();
@@ -30,6 +31,18 @@ public final class ClusterEcCleanupScheduler implements AutoCloseable {
             ClusterEcCleanupWorker worker,
             Clock clock,
             Duration interval) {
+        this(localNode, controlPlane, worker, clock, interval,
+                EcArtifactRetirement.FIXED_REPRESENTATION_VERSION);
+    }
+
+    /** Creates an explicitly version-isolated target-local scheduler. */
+    public ClusterEcCleanupScheduler(
+            NodeIdentity localNode,
+            ClusterControlPlanePort controlPlane,
+            ClusterEcCleanupWorker worker,
+            Clock clock,
+            Duration interval,
+            int representationVersion) {
         this.localNode = Objects.requireNonNull(localNode, "localNode");
         this.controlPlane = Objects.requireNonNull(controlPlane, "controlPlane");
         this.worker = Objects.requireNonNull(worker, "worker");
@@ -37,7 +50,15 @@ public final class ClusterEcCleanupScheduler implements AutoCloseable {
         if (interval == null || interval.isZero() || interval.isNegative()) {
             throw new IllegalArgumentException("cleanup scan interval must be positive");
         }
+        if (representationVersion != EcArtifactRetirement.FIXED_REPRESENTATION_VERSION
+                && representationVersion
+                != EcArtifactRetirement.PARAMETERIZED_REPRESENTATION_VERSION) {
+            throw new IllegalArgumentException(
+                    "unsupported cleanup representation version "
+                            + representationVersion);
+        }
         this.interval = interval;
+        this.representationVersion = representationVersion;
     }
 
     public synchronized void start() {
@@ -55,7 +76,8 @@ public final class ClusterEcCleanupScheduler implements AutoCloseable {
         scans.incrementAndGet();
         EcCleanupJobQuery query = new EcCleanupJobQuery(localNode,
                 Set.of(EcCleanupState.READY, EcCleanupState.CLAIMED,
-                        EcCleanupState.DELETION_AUTHORIZED), clock.instant(), 16);
+                        EcCleanupState.DELETION_AUTHORIZED), clock.instant(), 16,
+                representationVersion);
         return controlPlane.ecCleanupJobs(query).concatMap(worker::execute)
                 .then().doOnError(ignored -> failures.incrementAndGet())
                 .onErrorResume(ignored -> reactor.core.publisher.Mono.empty())

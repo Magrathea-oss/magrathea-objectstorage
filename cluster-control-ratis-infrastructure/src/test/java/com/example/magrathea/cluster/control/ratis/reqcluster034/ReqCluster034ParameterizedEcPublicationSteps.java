@@ -326,12 +326,16 @@ public final class ReqCluster034ParameterizedEcPublicationSteps {
         Assertions.assertEquals(beforeRestart, harness.reference(key));
     }
 
-    @Then("retirement of its exact old shard-{int}\\/A and shard-{int}\\/B pairs is governed by not-implemented REQ-CLUSTER-{word}, while broader rebalance and exact parameterized cleanup remain disabled and later")
-    public void boundedRetirementCrossReference(int shard0, int shard1, String requirement) {
+    @Then("implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of its exact old shard-{int}\\/A and shard-{int}\\/B pairs, while REQ-CLUSTER-039 separately implements and validates version-{int} cleanup for only those pairs and broader rebalance or cleanup remains absent")
+    public void exactRetirementAndCleanupBoundary(
+            int shard0, int shard1, int cleanupVersion) {
         Assertions.assertEquals(0, shard0);
         Assertions.assertEquals(1, shard1);
-        Assertions.assertEquals("038", requirement);
+        Assertions.assertEquals(2, cleanupVersion);
+        Assertions.assertEquals(3, rejected);
         Assertions.assertEquals(beforeRestart, harness.reference(key));
+        Assertions.assertEquals(ClusterStorageLayout.EC_PARAMETERIZED,
+                harness.reference(key).storageLayout());
     }
 
     private void publishWithAcknowledgements(

@@ -69,7 +69,12 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
         return cleanup(command);
     }
     @Override public Mono<EcCleanupJob> ecCleanupJob(EcArtifactRetirementId jobId) {
-        return query(ControlPlaneCodec.queryCleanup(jobId))
+        return ecCleanupJob(jobId,
+                EcArtifactRetirement.FIXED_REPRESENTATION_VERSION);
+    }
+    @Override public Mono<EcCleanupJob> ecCleanupJob(
+            EcArtifactRetirementId jobId, int representationVersion) {
+        return query(ControlPlaneCodec.queryCleanup(jobId, representationVersion))
                 .map(result -> ControlPlaneCodec.decodeCleanupJob(success(result, "C")));
     }
     @Override public Flux<EcCleanupJob> ecCleanupJobs(EcCleanupJobQuery filter) {

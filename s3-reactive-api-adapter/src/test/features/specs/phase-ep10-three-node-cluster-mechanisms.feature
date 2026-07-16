@@ -17,7 +17,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   shared Business Need REQ-CLUSTER-036, and REQ-CLUSTER-037 below provides implemented-and-validated
   mechanism evidence for one bounded request-scoped one-stripe EC 3+4 exact two-shard swap.
   Implemented-and-validated REQ-CLUSTER-038 below provides non-destructive retirement of exactly that
-  swap's old shard-0/A and shard-1/B artifact-location pairs; exact parameterized cleanup remains disabled and next.
+  swap's old shard-0/A and shard-1/B artifact-location pairs. Implemented-and-validated REQ-CLUSTER-039
+  separately provides version-isolated target-local cleanup for only those two identity-V2 records.
   For REQ-CLUSTER-014 only, the focused internal Ability gate parses Maven dependencies, tracked production Java
   through JDK ASTs, and the versioned proto3 contract; executes "scripts/check-module-layering.sh"; and fails
   closed for missing, unreadable, empty, or malformed inputs with exact paths and protected-input hash
@@ -34,9 +35,10 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
   backlog complete and exclude broad or legacy garbage collection, scheduled or capacity-driven broad rebalance,
   anti-entropy beyond fixed A/B/C current-reference obligations, dynamic membership, multi-stripe EC behavior,
   parameterized healing or reads beyond representative EC 3+4, retirement beyond the exact
-  REQ-CLUSTER-038 pair boundary, and every parameterized claim, authorization, token, deletion, or worker
-  cleanup capability. REQ-CLUSTER-038 is implemented-and-validated only within that exact two-pair
-  non-destructive boundary, while exact parameterized cleanup remains disabled and next.
+  REQ-CLUSTER-038 pair boundary, and cleanup beyond the exact REQ-CLUSTER-039 two-pair boundary.
+  REQ-CLUSTER-038 is implemented-and-validated only within its non-destructive retirement scope;
+  REQ-CLUSTER-039 separately implements and validates exact version-2 claim, authorization, token,
+  deletion, and target-local worker cleanup for those two records without implying broad garbage collection.
 
   Fixed node configuration:
     | node | stable UUID                          | Ratis address   | replica address | identity root                              | Ratis root                           | object root                            | temporary root                          | runtime root                          |
@@ -637,7 +639,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then it rejects them before invoking the consensus publication port
       And fixed EC 4+2 publication remains backward compatible with its six exact acknowledgements
       But parameterized publication authority belongs to REQ-CLUSTER-034, representative EC 3+4 healing belongs to REQ-CLUSTER-035, representative clustered S3 reads belong to REQ-CLUSTER-036, and the representative exact two-shard rebalance belongs to REQ-CLUSTER-037
-      And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of that swap's exact old shard-0/A and shard-1/B pairs, while exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
+      And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of that swap's exact old shard-0/A and shard-1/B pairs, while REQ-CLUSTER-039 separately implements and validates version-2 claim, authorization, token, deletion, and target-local worker cleanup for only those pairs and broader garbage collection remains absent
 
     @REQ-CLUSTER-034 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @consensus @durability @implemented-and-validated
     Scenario: Every cluster-safe geometry requires all exact shard acknowledgements
@@ -678,7 +680,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then each destructive lifecycle operation fails closed before retirement, tombstone, deletion authorization, deletion, or cleanup side effects
       But parameterized healing is separately governed by REQ-CLUSTER-035 and representative clustered S3 reads by REQ-CLUSTER-036
       And REQ-CLUSTER-037 implements and validates only one request-scoped one-stripe EC 3+4 exact two-shard swap
-      And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of its exact old shard-0/A and shard-1/B pairs, while broader rebalance and exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
+      And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of its exact old shard-0/A and shard-1/B pairs, while REQ-CLUSTER-039 separately implements and validates version-2 cleanup for only those pairs and broader rebalance or cleanup remains absent
 
     @REQ-CLUSTER-035 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @healing @monitoring @consistency @implemented-and-validated
     Scenario: A parameterized shard observation creates one geometry-bound consensus job
@@ -722,7 +724,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       But the historical fixed EC 4+2 identity retains its version-1 encoding and existing REQ-CLUSTER-029 behavior
       And representative parameterized clustered S3 reads are separately governed by REQ-CLUSTER-036
       And REQ-CLUSTER-037 implements and validates only one request-scoped one-stripe EC 3+4 exact two-shard swap
-      And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of its exact old shard-0/A and shard-1/B pairs, while broader rebalance and exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
+      And implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of its exact old shard-0/A and shard-1/B pairs, while REQ-CLUSTER-039 separately implements and validates version-2 cleanup for only those pairs and broader rebalance or cleanup remains absent
 
   Rule: One request-scoped parameterized EC 3+4 swap copies before versioned authority without destructive lifecycle rights
 
@@ -753,7 +755,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And generation 21 remains current until the single type-6 transition commits, with every object and shard payload byte absent from the Ratis command, log, result, and snapshot
       And old source shard 0 at "target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact" and old source shard 1 at "target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact" remain byte-exact and reachable through their original internal artifact stores after publication
       But REQ-CLUSTER-037 itself creates no retirement, publication fence, deletion authorization, deletion, cleanup job, cleanup worker, or cleanup side effect
-      And non-destructive retirement of only those two old artifact-location pairs is separately implemented-and-validated by REQ-CLUSTER-038, while exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
+      And non-destructive retirement of only those two old artifact-location pairs is separately implemented-and-validated by REQ-CLUSTER-038, while version-2 claim, authorization, token, deletion, and target-local worker cleanup for only those pairs is separately implemented-and-validated by REQ-CLUSTER-039 rather than by this rebalance requirement
 
     @REQ-CLUSTER-037 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @rebalance @failure-handling @durability @consistency @implemented-and-validated
     Scenario: A destination failure leaves the complete old generation current and readable
@@ -810,8 +812,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then every voter restores generation 22, its exact operation result, EC 3+4 geometry, epochs, metadata, seven shard facts, and resulting locations without another copy or generation
       And old source shard 0 on A and shard 1 on B remain byte-for-byte equal to their committed 1048576-byte SHA-256 facts and reachable by exact internal artifact lookup after publication and restart
       And neither restart nor restored non-authoritative source bytes create retirement, tombstone, deletion authorization, deletion, cleanup job, cleanup worker, or cleanup side effect
-      But this representative one-stripe EC 3+4 slice grants no scheduler, capacity policy, other geometry, multi-stripe or multi-object rebalance, dynamic membership, scale, broad REQ-CLUSTER-017, generalized chaos, or production-readiness claim
-      And non-destructive retirement of its exact old shard-0/A and shard-1/B pairs is implemented-and-validated by REQ-CLUSTER-038, while exact parameterized claim, authorization, token, deletion, and worker cleanup remain disabled and next
+      But this representative one-stripe EC 3+4 slice grants no scheduler, capacity policy, other geometry, multi-stripe or multi-object rebalance, dynamic membership, scale, broad garbage collection, broad REQ-CLUSTER-017, generalized chaos, or production-readiness claim
+      And non-destructive retirement of its exact old shard-0/A and shard-1/B pairs is separately implemented-and-validated by REQ-CLUSTER-038, while version-2 claim, authorization, token, deletion, and target-local worker cleanup for only those pairs is separately implemented-and-validated by REQ-CLUSTER-039 rather than by this rebalance requirement
 
   Rule: Consensus may retire only the two exact superseded EC 3+4 source pairs without executing cleanup
 
@@ -887,17 +889,17 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And no replay or conflict places object or shard payload bytes in Ratis
 
     @REQ-CLUSTER-038 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @retirement @lifecycle-boundary @fencing @scheduler @filesystem @implemented-and-validated
-    Scenario: READY parameterized retirement records cannot enter the destructive cleanup lifecycle
+    Scenario: Retirement-only evidence creates READY records without a cleanup lifecycle action
       Given validation mode "bounded parameterized EC 3+4 retirement with real three-voter Ratis, codec bytes, all-voter snapshot/restart, global current-reference inspection, and filesystem inspection" is selected for requirement "REQ-CLUSTER-038"
-      And the exact shard-0/A and shard-1/B identity-V2 retirement records coexist in "READY" with historical fixed EC 4+2 version-1 cleanup jobs
-      When query types 51 and 52 version 1, the existing cleanup scheduler, and target-local workers poll for executable cleanup
-      Then neither parameterized record is returned, selected, claimed, dispatched, inspected, deleted, fsynced, completed, or blocked
-      When type 42 "CLAIM", type 43 "AUTHORIZE_DELETE", type 44 "COMPLETE", or type 45 "BLOCK" version 1 targets either identity-V2 record
-      Then each command rejects the incompatible parameterized record without a claim generation, deletion authorization, deletion token, audit transition, or state change
-      And version 2 for types 42 through 45 and query types 51 and 52 is rejected as an unsupported type-version pairing before state-machine application
-      And cleanup worker counters retain zero parameterized selections, claims, authorizations, tokens, local probes, deletions, fsyncs, completions, and blocks
-      And both old filesystem paths remain present with exact length 1048576 and lowercase SHA-256 "042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc"
-      But exact claim, authorization, token, deletion, and worker cleanup for these two records is the next separate requirement
+      And the exact shard-0/A and shard-1/B identity-V2 retirement records coexist in "READY" with historical fixed EC 4+2 identity-V1 cleanup jobs
+      When query type 51 version 1 reads either canonical identity-V2 ID and query type 52 version 1 polls either retired target
+      Then neither query returns or selects an identity-V2 record for cleanup
+      When type 42 "CLAIM", type 43 "AUTHORIZE_DELETE", type 44 "COMPLETE", or type 45 "BLOCK" version 1 targets either identity-V2 READY record
+      Then each command rejects the representation mismatch without a claim generation, deletion authorization, deletion token, audit transition, or state change
+      When either REQ-CLUSTER-038 type-41 version-2 "RETIRE" command commits or its exact result replays
+      Then that retirement transition only creates or returns its READY record and permanent publication fence without a query selection, claim, authorization, token, local probe, deletion, fsync, completion, block, dispatch, or worker action
+      And immediately after the retirement transition and before separate REQ-CLUSTER-039 cleanup, both old filesystem paths remain present with exact length 1048576 and lowercase SHA-256 "042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc"
+      But only REQ-CLUSTER-039 separately enables and validates version-2 query, claim, authorization, token, deletion, completion, block, and target-local worker cleanup, none of which is evidence for REQ-CLUSTER-038
 
     @REQ-CLUSTER-038 @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @retirement @compatibility @restart-safety @ratis @snapshot @implemented-and-validated
     Scenario: Geometry-aware retirement versioning survives restart without changing fixed cleanup bytes
@@ -915,15 +917,158 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And the fixed EC 4+2 identity-V1 bytes, type-41 version-1 command bytes, and fixed-only snapshot bytes remain byte-for-byte equal to their captured fixtures and SHA-256 manifests
       And snapshot schemas 1 through 4 remain readable with their existing meanings, fixed-only state retains its historical snapshot selection and bytes, and parameterized committed-reference encoding remains version 1
       And the two old source files remain present and byte-exact after every restart
-      But exact parameterized cleanup is next, while broad or all-geometry retirement, multi-stripe or multi-object retirement, parameterized scheduler execution, discovery or garbage collection, dynamic membership, scale, readiness, broad REQ-CLUSTER-017, generalized chaos, and production claims remain absent
+      But version-2 cleanup for only these two records is separately enabled and validated by REQ-CLUSTER-039 rather than this retirement/restart requirement, while broad or all-geometry retirement, multi-stripe or multi-object retirement, cleanup beyond the exact two pairs, broad discovery or garbage collection, dynamic membership, scale, readiness, broad REQ-CLUSTER-017, generalized chaos, and production claims remain absent
+
+  Rule: Only the two retired EC 3+4 source pairs may enter version-isolated target-local cleanup
+
+    @REQ-CLUSTER-039 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @orphan-cleanup @consensus @scheduler @fencing @durability @implemented-and-validated
+    Scenario Outline: Version-2 queries select only eligible target-local version-2 cleanup authority
+      Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded scheduler counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
+      And REQ-CLUSTER-038 has already committed only these identity-V2 READY records and permanent fences:
+        | shard | canonical retirement ID                                                        | retired target and UUID                            | exact retired filesystem path                                                                            |
+        | 0     | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f | A / 11111111-1111-4111-8111-111111111111          | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact                            |
+        | 1     | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc | B / 22222222-2222-4222-8222-222222222222          | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact                            |
+      And the isolated query fixture places "<retirement_id>" in eligible state "<eligible_state>" for target <target> while the other exact identity-V2 record is ineligible
+      And mixed consensus state also contains historical fixed EC 4+2 identity-V1 jobs in READY, expired CLAIMED, and DELETION_AUTHORIZED states
+      When query type 52 version 2 requests target UUID "<target_uuid>" with limit 16
+      Then it returns "<retirement_id>" and no identity-V1 job in canonical retirement-ID order
+      And only version-2 READY, expired CLAIMED, and DELETION_AUTHORIZED records are eligible, while live CLAIMED, BLOCKED, and SUCCEEDED records are excluded
+      And the query hard limit is 16; zero, negative, above-16, contradictory-target, unknown-version, malformed, or trailing-data requests fail closed without a partial page
+      When query type 52 version 1 requests that same target and query type 51 versions 1 and 2 read each representation's canonical ID
+      Then version-1 query 52 returns only eligible fixed identity-V1 jobs
+      And query type 51 version 1 cannot resolve "<retirement_id>", while version 2 resolves only that exact identity-V2 job and cannot resolve an identity-V1 ID
+      And no query result creates a claim, authorization, token, filesystem probe, deletion, fsync, state transition, or payload in Ratis
+
+      Examples: Both exact targets in every version-2 scheduler-eligible state
+        | target | target_uuid                          | retirement_id                                                                | eligible_state       |
+        | A      | 11111111-1111-4111-8111-111111111111 | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f | READY                |
+        | A      | 11111111-1111-4111-8111-111111111111 | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f | expired CLAIMED      |
+        | A      | 11111111-1111-4111-8111-111111111111 | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f | DELETION_AUTHORIZED  |
+        | B      | 22222222-2222-4222-8222-222222222222 | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc | READY                |
+        | B      | 22222222-2222-4222-8222-222222222222 | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc | expired CLAIMED      |
+        | B      | 22222222-2222-4222-8222-222222222222 | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc | DELETION_AUTHORIZED  |
+
+    @REQ-CLUSTER-039 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @orphan-cleanup @consensus @filesystem @integrity @durability @implemented-and-validated
+    Scenario Outline: An exact target-local probe permits one canonical authorization and durable deletion
+      Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded scheduler counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
+      And identity-V2 job "<retirement_id>" is READY for generation 22, EC_PARAMETERIZED geometry EC 3+4, stripe 0, data shard <shard>, artifact "<artifact>", retired <target> UUID "<target_uuid>", current replacement <replacement>, stored length 1048576, and lowercase SHA-256 "042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc"
+      And retired path "<retired_path>" is a regular file with those exact bytes, while replacement path "<replacement_path>" is independently byte-exact and authoritative
+      When target-local process session "<session>" commits command type 42 version 2 "<claim_command>" at "2026-07-16T12:06:00Z" with owner "<target_uuid>", deadline "2026-07-16T12:06:30Z", and next claim generation 1
+      Then consensus records state CLAIMED, attempt 1, claim generation 1, that exact owner, session, and deadline without reading the filesystem
+      When that same target-local process probes only "<retired_path>"
+      Then the real filesystem probe reports exact regular-file identity, length 1048576, and lowercase SHA-256 "042d84d3772b8cc9080a8f388c428c11d88f8566e5a38fda322fc8ea33492cfc"
+      When command type 43 version 2 "<authorize_command>" carries that owner, session, claim generation, exact-probe result, and canonical token "<deletion_token>"
+      Then consensus derives and stores exactly that "<retirement_id>-delete-v2-1" token, enters DELETION_AUTHORIZED, and clears the transient claim
+      When the target-local artifact adapter presents that committed token, revalidates the exact length and SHA-256, deletes only "<retired_path>", and fsyncs its parent directory
+      And command type 44 version 2 "<complete_command>" commits completion with that same token after durable deletion
+      Then the job reaches SUCCEEDED exactly once and the retired path is absent
+      And "<replacement_path>", all other current shard paths, and the generation-22 object remain byte-exact, authoritative, and readable as the 3145728-byte fixture with SHA-256 "54b6f4536052513c9a4f6aee7b74bfeb9d86c302b4770bc715b87fa96d9f61c3" and ETag "2b3b5747f773869f340a72bf78648286"
+      And object bytes, shard bytes, byte excerpts, and probe streams are absent from Ratis commands, logs, results, events, and snapshots
+
+      Examples: The only two authorized cleanup pairs
+        | shard | target | target_uuid                          | replacement | retirement_id                                                                | artifact                           | retired_path                                                                                        | replacement_path                                                                                    | session          | claim_command                    | authorize_command                    | complete_command                    | deletion_token                                                                      |
+        | 0     | A      | 11111111-1111-4111-8111-111111111111 | B           | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f | ec34-rebalance-g21-s0-shard-0     | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact                        | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-0.artifact                          | a-cleanup-0061   | req039-claim-shard-0-a           | req039-authorize-shard-0-a           | req039-complete-shard-0-a           | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f-delete-v2-1 |
+        | 1     | B      | 22222222-2222-4222-8222-222222222222 | A           | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc | ec34-rebalance-g21-s0-shard-1     | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact                        | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-1.artifact                          | b-cleanup-0062   | req039-claim-shard-1-b           | req039-authorize-shard-1-b           | req039-complete-shard-1-b           | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc-delete-v2-1 |
+
+    @REQ-CLUSTER-039 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @orphan-cleanup @fencing @failure-handling @integrity @durability @implemented-and-validated
+    Scenario Outline: Conflicting local bytes block one pair without preventing the other exact cleanup
+      Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded scheduler counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
+      And both REQ-CLUSTER-038 identity-V2 records are READY with exact generation-22 retirement facts and independent permanent publication fences
+      But retired path "<conflicting_path>" for "<blocked_id>" contains the 134-byte fixture with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" instead of its committed 1048576-byte SHA-256 fact
+      When target <blocked_target> commits a current type-42 version-2 claim and probes that exact local path
+      Then the probe classifies conflicting length and SHA-256 without deleting, truncating, replacing, renaming, or fsyncing the conflicting file
+      When the same owner, process session, and claim generation commit type 45 version 2 with the exact conflict reason
+      Then "<blocked_id>" becomes terminal BLOCKED with a payload-free audit event and the 134 conflicting bytes remain unchanged
+      When target <successful_target> independently claims, exactly probes, authorizes, durably deletes, parent-fsyncs, and completes "<successful_id>" through command types 42, 43, and 44 version 2
+      Then "<successful_id>" becomes SUCCEEDED and only "<successful_path>" is absent
+      And the blocked file, both current replacement shards, the other five current shards, and the generation-22 object remain byte-exact and readable
+      And no batch result, scheduler memory, blocked pair, or current-object mutation can determine the other pair's outcome
+
+      Examples: Either exact pair may block independently
+        | blocked_target | blocked_id                                                                    | conflicting_path                                                                                     | successful_target | successful_id                                                                 | successful_path                                                                                      |
+        | A              | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact                          | B                 | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact                          |
+        | B              | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact                          | A                 | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact                          |
+
+    @REQ-CLUSTER-039 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @orphan-cleanup @fencing @durability @restart-safety @integrity @implemented-and-validated
+    Scenario Outline: Crash after durable deletion resumes the same authorization as already-missing completion
+      Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded scheduler counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
+      And "<retirement_id>" is DELETION_AUTHORIZED for target "<target_uuid>", process session "<session>", claim generation 1, and canonical token "<deletion_token>"
+      And every voter has durably written snapshot schema 6 containing that authorization, token, immutable retirement facts, permanent fence, ordered payload-free events, and exact type-42 and type-43 command results
+      When the target-local adapter revalidates and deletes only "<retired_path>" and fsyncs its parent directory
+      But all voters stop after durable deletion and before command type 44 version 2 is proposed
+      When A, B, and C discard scheduler memory and restart from their original non-empty identity and Ratis roots with seed order "C,A,B"
+      Then every voter restores the same DELETION_AUTHORIZED job, claim generation 1, and canonical token without a new claim, token, authorization, or filesystem deletion
+      And query type 52 version 2 reselects that authorized job only for target "<target_uuid>"
+      When its target-local worker presents the restored token and observes the exact retired path already missing
+      Then already-missing is idempotent deletion success and type 44 version 2 commits SUCCEEDED exactly once without recreating or deleting any file
+      When a version-1 lifecycle envelope, wrong target UUID, prior process session, claim generation 0, token from the other identity-V2 job, non-canonical token, or stale command is submitted after restart
+      Then each type-42, type-43, type-44, or type-45 mutation fails closed as applicable without changing the restored result, event sequence, timestamp, attempt, generation, authorization, or filesystem
+      And the other retired pair, both current replacement shards, all remaining current shards, and the generation-22 object stay byte-exact and readable throughout recovery
+
+      Examples: Either target may crash at the durable-delete boundary
+        | target | target_uuid                          | session          | retirement_id                                                                | retired_path                                                                                        | deletion_token                                                                      |
+        | A      | 11111111-1111-4111-8111-111111111111 | a-cleanup-0061   | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f | target/ep10/three-node/node-a/objects/ec34-rebalance-g21-s0-shard-0.artifact                        | retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f-delete-v2-1 |
+        | B      | 22222222-2222-4222-8222-222222222222 | b-cleanup-0062   | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc | target/ep10/three-node/node-b/objects/ec34-rebalance-g21-s0-shard-1.artifact                        | retired-ec-19309ffef43365836696907378453edc0f3efe543fe4e2ea839d39f704bbbcbc-delete-v2-1 |
+
+    @REQ-CLUSTER-039 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @orphan-cleanup @consensus @idempotency @deduplication @durability @restart-safety @implemented-and-validated
+    Scenario Outline: Every version-2 lifecycle transition replays its exact result across restart
+      Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded scheduler counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
+      And identity-V2 job "retired-ec-6eb83078c0d8b3129c2d8729b0653ac5a7f0862cecfe6c73612ce6ed77f5359f" has the exact prerequisites for "<transition>"
+      When command ID "<command_id>" commits type <command_type> version 2 with its complete job, representation, owner, session, generation, time, deadline, token, probe classification, and reason facts as applicable, but its response is lost
+      Then consensus records exact result "<result>" and binds that command ID to every canonical command fact without payload bytes
+      When all voters write snapshot schema 6, stop, discard process memory, and restart before that exact command is retried
+      And the identical type, version, job, fence, time, deadline, token, probe classification, and reason facts replay with command ID "<command_id>"
+      Then the recorded "<result>" is returned without another event, timestamp, attempt, claim generation, authorization, token, filesystem action, state transition, or completion
+      But reusing "<command_id>" with a different type, version, job, owner, session, generation, time, deadline, token, probe classification, or reason fails as a command-ID conflict after restart
+      And the accepted job, exact command result, current generation 22, permanent fences, replacement bytes, and filesystem outcome remain unchanged
+
+      Examples: Exact replay for every version-2 transition
+        | transition       | command_type | command_id                  | result                                  |
+        | CLAIM            | 42           | req039-replay-claim-42      | CLAIMED at attempt 1 and generation 1   |
+        | AUTHORIZE_DELETE | 43           | req039-replay-authorize-43  | DELETION_AUTHORIZED with canonical token |
+        | COMPLETE         | 44           | req039-replay-complete-44   | SUCCEEDED                               |
+        | BLOCK            | 45           | req039-replay-block-45      | BLOCKED                                 |
+
+    @REQ-CLUSTER-039 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @orphan-cleanup @compatibility @consensus @fencing @durability @restart-safety @integrity @implemented-and-validated
+    Scenario: Version-2 lifecycle codecs and schema 6 preserve every historical cleanup meaning
+      Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded scheduler counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
+      And historical fixed EC 4+2 type-41 through type-45 version-1 command bytes, query-type-51 and query-type-52 version-1 bytes, identity-V1 job bytes, deletion-token bytes, and snapshot bytes are captured with SHA-256 manifests beneath "target/test-fixtures/ep10/control-codec/fixed-cleanup-version-1"
+      And snapshot schemas 1 through 4 are captured beneath "target/test-fixtures/ep10/control-codec/historical-snapshots", while exact mixed identity-V1 and identity-V2 READY state has the existing schema-5 bytes
+      When cleanup command types 42, 43, 44, and 45 and query types 51 and 52 round-trip their explicit version-2 envelopes and type 41 version 2 round-trips its unchanged REQ-CLUSTER-038 RETIRE envelope
+      Then each version-2 command or query retains its complete representation-version, canonical job, target, fence, time, deadline, token, reason, limit, cursor, and result facts as applicable
+      And type 41 version 2 retains exactly its prior bytes and meaning without gaining cleanup execution authority
+      And version-1 commands and queries cannot select or mutate identity-V2 jobs, while version-2 commands and queries cannot select or mutate identity-V1 jobs
+      And unknown command or query versions, unsupported type-version pairs, trailing data, contradictory filters, and envelope-version, job-representation, or token-representation mismatch fail closed before replay lookup or state-machine mutation
+      When one identity-V2 job enters CLAIMED, DELETION_AUTHORIZED, SUCCEEDED, or BLOCKED and every voter snapshots
+      Then snapshot schema 6 stores every explicit retirement representation version, post-READY state, attempt, monotonic claim generation, current claim and deadline when applicable, canonical token, reason, timestamp, ordered payload-free event, permanent fence, immutable retirement fact, and exact version-2 command-result replay binding
+      And schema 6 carries forward the existing type-41 version-2 command result without changing its meaning
+      When all voters restore schema 6 plus later log entries
+      Then every post-READY lifecycle fact and exact command result is restored, and exact replay or conflicting command-ID rejection has the same outcome as before restart
+      And mixed fixed identity-V1 plus parameterized identity-V2 READY-only state still selects schema 5 with its existing byte-exact meaning and no post-READY version-2 fields
+      And schemas 1 through 4 remain readable, while all fixed identity-V1 command, query, job, token, and snapshot fixture bytes and SHA-256 manifests remain byte-for-byte unchanged
+      But unknown snapshot schema 7, unknown embedded retirement or command-result versions, duplicate IDs with conflicting facts, invalid lifecycle-token combinations, non-monotonic generations, and trailing snapshot data fail closed without partial restored authority
+
+    @REQ-CLUSTER-039 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @orphan-cleanup @scheduler @backpressure @durability @restart-safety @implemented-and-validated
+    Scenario: The bounded target-local scheduler suppresses overlap and never becomes cleanup authority
+      Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded scheduler counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
+      And only shard-0/A and shard-1/B identity-V2 jobs from REQ-CLUSTER-038 exist, each with its exact retired target UUID, immutable 1048576-byte SHA-256 fact, and permanent publication fence
+      And each process-local scheduler has query limit 16, serial concat-style job execution, and at most one active scan and one active target-local cleanup
+      When concurrent ticks reach A, B, and C while one version-2 query or worker action is delayed
+      Then overlapping scans are suppressed, A can dispatch only shard-0/A, B can dispatch only shard-1/B, and C dispatches no cleanup
+      And every accepted page is in canonical retirement-ID order, contains at most 16 target-local READY, expired CLAIMED, or DELETION_AUTHORIZED jobs, and is processed serially with active scan and worker counts never above one per scheduler
+      And the scheduler dispatches only committed query results and performs no retirement inference, claim generation, deletion authorization, token derivation, Ratis mutation, or filesystem I/O itself
+      When a scheduler closes or all voters restart while work is pending
+      Then process-local cursors, timers, queues, overlap guards, and counters disappear without changing consensus state or granting another worker authority
+      And recovery re-queries committed state, resumes only the exact target-local current claim or authorization under its consensus fence, and never trusts remembered work
+      But this exact two-job slice performs no broad discovery or garbage collection, other geometry, stripe, object, or pair cleanup, dynamic membership, capacity-driven policy, scale, readiness, broad REQ-CLUSTER-017 completion, generalized chaos, EP-10 completion, or production-readiness claim
 
     @REQ-CLUSTER-017 @functional-requirement @non-functional-requirement @healing @rebalance @orphan-cleanup @later-slice @partial
     Scenario: Bounded current-generation repair does not imply broad healing rebalance or cleanup
       Given PA-6 can model healing and rebalance plans without executing their data side effects
-      And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, exact cleanup REQ-CLUSTER-032, parameterized placement and publication REQ-CLUSTER-033/034, representative EC 3+4 healing and S3 reads REQ-CLUSTER-035/036, the exact one-stripe EC 3+4 two-shard swap REQ-CLUSTER-037, and exact non-destructive retirement of its old shard-0/A and shard-1/B pairs under REQ-CLUSTER-038 are "implemented-and-validated" within their declared scopes
+      And REQ-CLUSTER-019 through REQ-CLUSTER-027, bounded fixed-EC rebalance REQ-CLUSTER-031, exact cleanup REQ-CLUSTER-032, parameterized placement and publication REQ-CLUSTER-033/034, representative EC 3+4 healing and S3 reads REQ-CLUSTER-035/036, the exact one-stripe EC 3+4 two-shard swap REQ-CLUSTER-037, exact non-destructive retirement of its old shard-0/A and shard-1/B pairs under REQ-CLUSTER-038, and exact version-2 cleanup of only those two identity-V2 records under REQ-CLUSTER-039 are "implemented-and-validated" within their declared scopes
       When cluster execution status is reported against production behavior and semantic validation
-      Then bounded repair/discovery, the fixed-EC request-scoped swap and exact cleanup, fixed-three-node parameterized placement and publication, representative EC 3+4 healing and S3 reads, the exact one-stripe EC 3+4 two-shard swap, and its exact two-pair non-destructive retirement are "implemented-and-validated" only within those narrower requirement scopes
-      But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery/collection, scheduled or capacity-driven broad rebalance, wider healing or topology coverage, and broader parameterized retirement remain "absent", while exact parameterized claim, authorization, token, deletion, and worker cleanup stay disabled and next
+      Then bounded repair/discovery, the fixed-EC request-scoped swap and exact cleanup, fixed-three-node parameterized placement and publication, representative EC 3+4 healing and S3 reads, the exact one-stripe EC 3+4 two-shard swap, its exact two-pair non-destructive retirement, and its exact version-isolated target-local cleanup are "implemented-and-validated" only within those narrower requirement scopes
+      But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery and garbage collection, scheduled or capacity-driven broad rebalance, wider healing or topology coverage, broader parameterized retirement, and cleanup for any geometry, stripe, object, or pair beyond the exact REQ-CLUSTER-039 two-pair slice remain "absent"
       And no planner result, dry run, job schema, route, or in-memory scheduler is reported as copied, repaired, rebalanced, or reclaimed data
 
     @REQ-CLUSTER-018 @functional-requirement @non-functional-requirement @partition @fault-injection @later-slice @not-implemented

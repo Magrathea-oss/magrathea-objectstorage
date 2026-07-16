@@ -244,10 +244,11 @@ public final class ReqCluster037ParameterizedEcRebalanceSteps {
                 "REQ-CLUSTER-037 created retirement authority");
     }
 
-    @Then("retirement of only those two old artifact-location pairs is separately governed by not-implemented REQ-CLUSTER-{word}, while exact parameterized cleanup remains disabled and next")
-    public void exactPairRetirementCrossReference(String requirement) {
-        require(requirement.equals("038") && harness.originalSourcesExact(harness.success),
-                "bounded retirement cross-reference differs");
+    @Then("non-destructive retirement of only those two old artifact-location pairs is separately implemented-and-validated by REQ-CLUSTER-038, while version-2 claim, authorization, token, deletion, and target-local worker cleanup for only those pairs is separately implemented-and-validated by REQ-CLUSTER-039 rather than by this rebalance requirement")
+    public void exactPairRetirementCrossReference() {
+        require(harness.originalSourcesExact(harness.success)
+                        && harness.metrics.status().publications() == 1,
+                "bounded later-transition cross-reference differs");
     }
 
     @Given("generation {int} has the complete authoritative EC {int}+{int} placement A={string}, B={string}, and C={string}")
@@ -475,7 +476,7 @@ public final class ReqCluster037ParameterizedEcRebalanceSteps {
                 "restart created destructive lifecycle state");
     }
 
-    @Then("this representative one-stripe EC {int}+{int} slice grants no scheduler, capacity policy, other geometry, multi-stripe or multi-object rebalance, dynamic membership, scale, broad REQ-CLUSTER-{word}, generalized chaos, or production-readiness claim")
+    @Then("this representative one-stripe EC {int}+{int} slice grants no scheduler, capacity policy, other geometry, multi-stripe or multi-object rebalance, dynamic membership, scale, broad garbage collection, broad REQ-CLUSTER-{word}, generalized chaos, or production-readiness claim")
     public void boundedScope(int k, int m, String broadRequirement) {
         boolean oneStripe = harness.outcome.ecShards().stream()
                 .allMatch(shard -> shard.stripeIndex() == 0);
@@ -484,12 +485,12 @@ public final class ReqCluster037ParameterizedEcRebalanceSteps {
                 "bounded parameterized rebalance scope widened");
     }
 
-    @Then("retirement of its exact old shard-{int}\\/A and shard-{int}\\/B pairs is governed by not-implemented REQ-CLUSTER-{word}, while exact parameterized cleanup remains disabled and next")
-    public void restartRetirementCrossReference(
-            int shard0, int shard1, String requirement) {
-        require(shard0 == 0 && shard1 == 1 && requirement.equals("038")
-                        && harness.originalSourcesExact(harness.success),
-                "restart retirement cross-reference differs");
+    @Then("non-destructive retirement of its exact old shard-{int}\\/A and shard-{int}\\/B pairs is separately implemented-and-validated by REQ-CLUSTER-038, while version-2 claim, authorization, token, deletion, and target-local worker cleanup for only those pairs is separately implemented-and-validated by REQ-CLUSTER-039 rather than by this rebalance requirement")
+    public void restartRetirementCrossReference(int shard0, int shard1) {
+        require(shard0 == 0 && shard1 == 1
+                        && harness.originalSourcesExact(harness.success)
+                        && harness.outcome.equals(harness.beforeRestart),
+                "restart later-transition cross-reference differs");
     }
 
     private static void assertPlacement(

@@ -55,6 +55,13 @@ public interface ClusterControlPlanePort {
     }
 
     default Mono<EcCleanupJob> ecCleanupJob(EcArtifactRetirementId jobId) {
+        return ecCleanupJob(jobId,
+                EcArtifactRetirement.FIXED_REPRESENTATION_VERSION);
+    }
+
+    /** Version-isolated cleanup lookup; version 1 remains the historical default. */
+    default Mono<EcCleanupJob> ecCleanupJob(
+            EcArtifactRetirementId jobId, int representationVersion) {
         return Mono.error(new UnsupportedOperationException("EC cleanup is not implemented"));
     }
 

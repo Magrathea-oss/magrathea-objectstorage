@@ -300,13 +300,17 @@ public final class ReqCluster035ParameterizedEcHealingSteps {
                 "bounded rebalance cross-reference differs");
     }
 
-    @Then("retirement of its exact old shard-{int}\\/A and shard-{int}\\/B pairs is governed by not-implemented REQ-CLUSTER-{word}, while broader rebalance and exact parameterized cleanup remain disabled and later")
-    public void boundedRetirementCrossReference(
-            int shard0, int shard1, String requirement) {
-        require(shard0 == 0 && shard1 == 1 && requirement.equals("038")
+    @Then("implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of its exact old shard-{int}\\/A and shard-{int}\\/B pairs, while REQ-CLUSTER-039 separately implements and validates version-{int} cleanup for only those pairs and broader rebalance or cleanup remains absent")
+    public void exactRetirementAndCleanupBoundary(
+            int shard0, int shard1, int cleanupVersion) {
+        ObjectReferenceGeneration current = harness.control.objectReference(
+                ReqCluster035Harness.BUCKET, context.key).block(Duration.ofSeconds(10));
+        require(shard0 == 0 && shard1 == 1 && cleanupVersion == 2
+                        && context.reference.equals(current)
                         && context.reference.storageLayout()
-                                == ClusterStorageLayout.EC_PARAMETERIZED,
-                "bounded retirement cross-reference differs");
+                                == ClusterStorageLayout.EC_PARAMETERIZED
+                        && job.state() == RepairState.SUCCEEDED,
+                "exact retirement and cleanup boundary differs");
     }
 
     @Then("bounded parameterized EC {int}+{int} rebalance is planned by not-implemented REQ-CLUSTER-{word} while every parameterized rebalance implementation, retirement, and cleanup remains disabled")

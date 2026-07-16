@@ -54,7 +54,7 @@ At this decision point, publication remained fixed 4+2 and parameterized plans c
 
 ## Evidence
 
-`ReqCluster033EcGeometryCucumberTest` passes 5 scenarios / 24 steps. It classifies all 46 local geometries, plans every one of the 34 safe geometries, verifies independent A/B/C loss, rejects all 12 unsafe geometries, preserves `EC_3_4` through prepared and placed facts, rejects contradictory geometry, and proves that placement without durable acknowledgements cannot invoke the publication port. `REQ-CLUSTER-015`, `029`, `031`, and `032` remain green in their fixed scopes. ADR 0041 separately supplies parameterized publication authority.
+`ReqCluster033EcGeometryCucumberTest` passes 5 scenarios / 25 steps. It classifies all 46 local geometries, plans every one of the 34 safe geometries, verifies independent A/B/C loss, rejects all 12 unsafe geometries, preserves `EC_3_4` through prepared and placed facts, rejects contradictory geometry, and proves that placement without durable acknowledgements cannot invoke the publication port. `REQ-CLUSTER-015`, `029`, `031`, and `032` remain green in their fixed scopes. ADR 0041 separately supplies parameterized publication authority.
 
 ## Superseding publication decision
 

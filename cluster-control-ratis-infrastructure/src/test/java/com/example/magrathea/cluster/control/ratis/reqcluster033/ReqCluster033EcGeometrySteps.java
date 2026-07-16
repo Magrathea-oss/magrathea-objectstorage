@@ -5,6 +5,7 @@ import com.example.magrathea.storageengine.cluster.application.ClusterControlPla
 import com.example.magrathea.storageengine.cluster.application.ClusterEcGeometry;
 import com.example.magrathea.storageengine.cluster.application.ClusterMember;
 import com.example.magrathea.storageengine.cluster.application.ClusterObjectMetadata;
+import com.example.magrathea.storageengine.cluster.application.ClusterStorageLayout;
 import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
 import com.example.magrathea.storageengine.cluster.application.EcPublicationProposal;
 import com.example.magrathea.storageengine.cluster.application.EcReferencePublicationService;
@@ -296,9 +297,22 @@ public class ReqCluster033EcGeometrySteps {
         assertThat(controlPlane.ecPublications()).isEqualTo(1);
     }
 
-    @Then("parameterized publication authority belongs to REQ-CLUSTER-034 while healing, S3 reads, rebalance, retirement, and cleanup remain fixed EC 4+2")
-    public void laterLifecycleRemainsFixed() {
-        assertThat(fixedPublished.storageLayout().name()).isEqualTo("EC_4_2");
+    @Then("parameterized publication authority belongs to REQ-CLUSTER-034, representative EC {int}+{int} healing belongs to REQ-CLUSTER-035, representative clustered S3 reads belong to REQ-CLUSTER-036, and the representative exact two-shard rebalance belongs to REQ-CLUSTER-037")
+    public void exactParameterizedRequirementBoundaries(int data, int parity) {
+        assertThat(data).isEqualTo(3);
+        assertThat(parity).isEqualTo(4);
+        assertThat(fixedPublished.storageLayout()).isEqualTo(ClusterStorageLayout.EC_4_2);
+        assertThat(parameterizedPublicationFailure).isNotNull();
+        assertThat(controlPlane.ecPublications()).isEqualTo(1);
+    }
+
+    @Then("implemented-and-validated REQ-CLUSTER-038 governs non-destructive retirement of that swap's exact old shard-{int}\\/A and shard-{int}\\/B pairs, while REQ-CLUSTER-039 separately implements and validates version-{int} claim, authorization, token, deletion, and target-local worker cleanup for only those pairs and broader garbage collection remains absent")
+    public void exactRetirementAndCleanupBoundaries(
+            int firstShard, int secondShard, int cleanupVersion) {
+        assertThat(firstShard).isZero();
+        assertThat(secondShard).isEqualTo(1);
+        assertThat(cleanupVersion).isEqualTo(2);
+        assertThat(fixedPublished.storageLayout()).isEqualTo(ClusterStorageLayout.EC_4_2);
         assertThat(parameterizedPublicationFailure).isNotNull();
     }
 
