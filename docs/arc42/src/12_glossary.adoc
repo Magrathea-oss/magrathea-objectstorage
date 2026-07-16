@@ -214,6 +214,18 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Metadata voter
 |Apache Ratis consensus participant storing and voting on the authoritative control log. The fixed slice co-locates exactly one voter with one replica server in each A/B/C JVM
 
+|Independent role lifecycle
+|Accepted ADR 0047 bounded validation ability to stop/start one exact stable-UUID Ratis voter independently from that UUID's replica-data server, or vice versa, without changing fixed membership, roots, UUID-bound mTLS identity, topology/policy epochs, or `N=3/W=2`. Existing independent production lifecycles are orchestrated by harness handles; the controls are not dynamic membership, publication authority, or a public/generic partition API
+
+|No-proposal outcome
+|Publication refusal established before a Ratis reference command is constructed or submitted, for example when fewer than `W=2` exact durable acknowledgements exist. It is stronger than observing a timeout or zero commits after a possibly submitted command
+
+|Uncertain publication result
+|State after a Ratis command may have been submitted but the caller lacks a definitive result because of timeout, cancellation, response loss, or quorum loss. Neither commit nor non-commit may be inferred; restored-quorum committed-state query is authoritative
+
+|Non-authoritative artifact
+|Exact durable payload bytes that are not reachable through a consensus-committed current reference. Such bytes cannot satisfy namespace authority or success and remain subject to separately defined fenced cleanup ownership
+
 |Control log
 |Consensus-ordered history that contains bucket and object-reference generations in the fixed slice; whole-object payload bytes are excluded. The broader ADR 0027 authority remains a target, not an implemented-scope claim
 

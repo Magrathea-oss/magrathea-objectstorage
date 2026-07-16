@@ -201,6 +201,15 @@ public class PhaseEp8ArchitectureContractSteps {
                 "Mandatory payload-free evidence uses one lifecycle-owned worker and queue capacity four; a fifth queued task and sticky evidence failure fail visibly and cannot become an acknowledgement or proposal.",
                 "Together with local `REQ-PIPELINE-019` at 26 / 303, this completes ADR 0030's reviewed deterministic semantic target in declared internal modes.",
                 "Broad partitions, dynamic membership, wider topology/scale/readiness, broad garbage collection, `REQ-CLUSTER-017`, EP-10, and production chaos remain partial or absent.",
+                "=== Bounded Independent Control/Data Lifecycle Resilience (accepted ADR 0047)",
+                "`REQ-CLUSTER-041` passes 6 source scenarios / 107 expanded steps.",
+                "The strategy keeps the real fixed A/B/C topology and existing production coordination path while exercising each co-located Ratis voter and grpc-java replica-data server independently in validation.",
+                "Existing independent production lifecycles suffice; the role handles and publication barrier are harness orchestration, not authority.",
+                "Split-role lifecycle `REQ-CLUSTER-041` passes 6 source scenarios / 107 expanded steps using real fixed A/B/C Ratis, `FileLocalArtifactStore`, grpc-java UUID-bound mTLS, the production coordinator, and a validation-only publication barrier.",
+                "The architecture contract confirms 556 tracked production Java sources and 91 direct dependencies plus 2 profile declarations.",
+                "Packet-level asymmetric loss, delay/reorder, stale leaders/split brain, duplicate identity, repeated coordinator changes, two-node availability, dynamic membership, multi-stripe/wider topology, scale, readiness, broad garbage collection, and production chaos remain absent.",
+                "Broad `REQ-CLUSTER-017` and EP-10 remain partial; `006/007/016/018` remain not implemented.",
+                "Final local reconciliation ran the exact configured 21-runner EP-10 focused selector through `REQ-CLUSTER-041` as one Maven command; all runners passed in 11:11, with complete output at `target/ci-ep10/req-cluster-008-015-021-041-focused-mechanisms-local.log`. No remote GitHub Actions result exists for this selector, remote CI is not claimed green, and the prior `6532f9b6` remote combined EP-10 CI job for an earlier selector remains failed.",
                 "The latest `REQ-CLUSTER-029` regression passes 4 scenarios / 29 steps, including six interruption boundaries and explicit `BLOCKED`; fixed and representative parameterized reads are separate ADR 0036/0043 evidence, while multi-stripe healing/reads, wider-geometry healing, scale, and readiness are excluded",
                 "`REQ-CLUSTER-030` passes 4 scenarios / 44 steps through WebTestClient and AWS CLI against three independent JVMs.",
                 "All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; the focused gate passes 5 scenarios / 46 steps and all 15 four-of-six EC 4+2 survivor combinations.",
@@ -264,7 +273,14 @@ public class PhaseEp8ArchitectureContractSteps {
                 "`REQ-PIPELINE-019` plus `040` complete ADR 0030's reviewed deterministic target only in declared modes.",
                 "Broad partitions, dynamic membership, wider topology/scale/readiness, broad GC, broad `REQ-CLUSTER-017`, EP-10, S3, and production chaos/readiness remain partial or absent.",
                 "Legacy random `FaultInjectingStorageCluster`/`ChaosStrategy` remains exploratory and need not be productionized.",
-                "Source tags represent `REQ-CLUSTER-040` as implemented-and-validated in its declared fixed A/B/C replica-frame modes; broad `017` and EP-10 remain partial and `006/007/016/018` remain not implemented.");
+                "Focused `REQ-CLUSTER-041` split-role lifecycle evidence (2026-07-16; combined selector reconciled 2026-07-17)",
+                "all **6 source scenarios / 107 expanded steps** pass using real fixed A/B/C Apache Ratis, three `FileLocalArtifactStore` instances, grpc-java UUID-bound mTLS, `ClusterWriteCoordinator`, and a deterministic pre-submission publication barrier.",
+                "No production code changed because existing independent lifecycles suffice; harness role handles and the barrier are not authority.",
+                "Inventory remains **556 production Java sources**, **91 runtime dependencies + 2 test-only dependencies**.",
+                "Final local reconciliation ran the exact configured **21-runner** EP-10 focused selector through `REQ-CLUSTER-041`; all runners passed as one Maven command in **11:11**, with complete output at `target/ci-ep10/req-cluster-008-015-021-041-focused-mechanisms-local.log`. No remote GitHub Actions result exists for this selector, and remote CI is not claimed green.",
+                "Broad `REQ-CLUSTER-018` remains not implemented for asymmetric packet-level directions, delay/reorder, stale leaders/split brain, duplicate identity, repeated coordinator changes, two-node availability, dynamic membership, scale, and readiness.",
+                "EP-10 and `REQ-CLUSTER-017` remain partial.",
+                "Source tags represent `REQ-CLUSTER-041` as implemented-and-validated in its declared fixed A/B/C split-role modes; broad `017` and EP-10 remain partial and `006/007/016/018` remain not implemented.");
     }
 
     @Given("ADR 0027 defines the planned gRPC surface for membership, control coordination, artifact transfer, verification, health evidence, and durable recovery-job execution")

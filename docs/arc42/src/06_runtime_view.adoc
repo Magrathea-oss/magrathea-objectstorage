@@ -425,6 +425,21 @@ image::../../c4/images/ClusterWriteRuntime.png[Cluster Write Runtime, width=600]
 5. Fewer than `W=2` valid durable acknowledgements fails the operation. There is no degraded-write fallback, and staged bytes remain unreachable.
 6. After `W=2`, the control group commits an object-reference generation naming verified immutable replicas. Loss of control quorum still fails publication. S3 success follows the reference commit, not merely replica receipt.
 
+=== Scenario 6e.1 — Bounded Split Control/Data Failure Matrix (accepted ADR 0047)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated*. Internal `REQ-CLUSTER-041` passes 6 source scenarios / 107 expanded steps. This is not a public S3 flow or a broad partition claim.
+====
+
+1. **Normal A/B/C:** coordinator A persists locally and streams through real grpc-java UUID-bound mTLS to B/C `FileLocalArtifactStore` instances. Three distinct exact durable acknowledgements precede one Ratis-committed generation and readback.
+2. **B data unavailable, control intact:** close only B's replica-data server while all A/B/C voters remain active. A+C provide exact `W=2`; B provides no acknowledgement or artifact. `ClusterWriteCoordinator` commits one reference naming A+C while control membership and epochs remain unchanged.
+3. **B/C data unavailable, control intact:** close only B/C data servers. A supplies the sole acknowledgement, so coordination refuses before reference construction, Ratis proposal, or submission. No generation, fallback, degraded write, or success exists.
+4. **Data exact, control quorum removed before publication:** the deterministic barrier observes exact A/B/C copies and acknowledgements, then closes only B/C voter handles before reference construction. A lacks quorum, so no proposal, uncertain submission, commit, reference, or success exists. Copies remain non-authoritative. B/C restart from the same Ratis roots; one committed-state query proves absence.
+5. **Restore and retry:** restart the selected roles with stable UUIDs, roots, addresses, membership, and epochs. One exact retry reuses operation/artifact identity, deduplicates existing evidence, and commits at most one generation. Five-second deadlines, 65,536-byte frames, at most one retry, bounded counters, and zero leaked operation resources remain enforced.
+
+The ordinary path and focused `REQ-CLUSTER-040/027/023/024`, coordination, and data regressions pass. Payload stays outside Ratis. Harness controls and the publication barrier are orchestration, not authority. Packet-level asymmetric directions, delay/reorder, stale leaders/split brain, duplicate identity, repeated coordinator changes, two-node availability, dynamic membership, scale/readiness, and the remaining `REQ-CLUSTER-018` matrix are excluded.
+
 === Scenario 6f — Coordinator-Loss Exact-Byte GET (ADR 0028)
 
 [NOTE]

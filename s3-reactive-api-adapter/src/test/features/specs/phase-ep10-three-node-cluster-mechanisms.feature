@@ -1226,9 +1226,102 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       But REQ-CLUSTER-017 remains "partial" because broad or legacy orphan discovery and garbage collection, scheduled or capacity-driven broad rebalance, wider healing or topology coverage, broader parameterized retirement, and cleanup for any geometry, stripe, object, or pair beyond the exact REQ-CLUSTER-039 two-pair slice remain "absent"
       And no planner result, dry run, job schema, route, or in-memory scheduler is reported as copied, repaired, rebalanced, or reclaimed data
 
+  Rule: Independent control-voter and replica-data lifecycles preserve quorum publication authority
+    This bounded slice covers only independently closeable roles in the real fixed A/B/C process topology.
+    A live Ratis voter cannot replace a durable data acknowledgement, and complete replica bytes cannot
+    replace a consensus-committed reference. The controls are bounded validation mechanisms, not a
+    partition engine, membership authority, or alternate object API.
+
+    Background:
+      Given validation mode "real fixed A/B/C Ratis, real filesystem, grpc-java UUID-bound mTLS, independent control-voter and replica-data-server lifecycles, a pre-submission publication barrier, payload-free counters, and committed-state inspection" is selected for requirement "REQ-CLUSTER-041"
+      And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+      And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+      And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 forbid degraded writes and fallback targets
+      And every role transition, readiness wait, replica RPC, publication-barrier wait, committed-state query, and teardown has a finite 5-second deadline, each replica payload frame is no larger than 65536 bytes, and no operation retries more than once
+      And each stable UUID owns independently closeable control-voter and replica-data-server role handles that preserve its configured address, UUID-bound certificate, and role-specific roots across restart
+      And the deterministic publication barrier observes terminal transfer outcomes and accepted durable acknowledgements after exact copies but before a reference command is constructed or submitted to Ratis
+      And payload-free lifecycle, active-role, transfer, acknowledgement, preparation, proposal, uncertain-submission, commit, query, non-authoritative-artifact, and leaked-resource counters begin at zero
+
+    @REQ-CLUSTER-041 @functional-requirement @non-functional-requirement @resilience @quorum @grpc @mtls @ratis @failure-handling @durability @filesystem @lifecycle @implemented-and-validated
+    Scenario: All available roles publish and read back one generation from one local and two remote acknowledgements
+      Given operation "put-split-role-normal-041-0001" writes bucket "ep10-lifecycle-resilience", key "whole-object/normal-041.bin", and artifact "whole-split-role-041-0001"
+      When coordinator A writes the fixture locally and streams it once to B and C through their authenticated replica-data servers
+      Then exactly three distinct current-epoch durable acknowledgements are accepted: one local acknowledgement from A and one remote RPC acknowledgement from each of B and C
+      And the exact final artifacts at "target/ep10/three-node/node-a/objects/whole-split-role-041-0001.artifact", "target/ep10/three-node/node-b/objects/whole-split-role-041-0001.artifact", and "target/ep10/three-node/node-c/objects/whole-split-role-041-0001.artifact" each have length 134 and the fixture SHA-256
+      When the publication barrier releases with all three control voters and all three replica-data servers active
+      Then Ratis proposal, submission, commit, and current-reference readback each report exactly one publication of generation 1 naming A, B, and C
+      And counters report 2 attempted and 2 successful remote transfers, 3 accepted and 0 rejected durable acknowledgements, 1 Ratis submission, 0 uncertain submissions, 1 committed publication, and 1 committed-state query
+      And no duplicate generation, duplicate acknowledgement, unpublished temporary artifact, success-before-commit signal, or operation-owned resource remains
+
+    @REQ-CLUSTER-041 @functional-requirement @non-functional-requirement @resilience @quorum @grpc @mtls @ratis @failure-handling @durability @filesystem @lifecycle @implemented-and-validated
+    Scenario: An unavailable B data server leaves all voters healthy while A and C publish at exact W2
+      Given operation "put-split-role-b-data-down-041-0001" uses artifact "whole-split-role-041-0002" for bucket "ep10-lifecycle-resilience" and key "whole-object/b-data-down-041.bin"
+      And only B's replica-data-server handle is closed and becomes unavailable within 5 seconds while B's control voter remains active
+      When coordinator A writes locally and makes one bounded remote transfer attempt to B and C
+      Then A and C alone return exactly two distinct exact durable acknowledgements and B returns no RPC acknowledgement
+      And B has neither "target/ep10/three-node/node-b/temporary/replica/put-split-role-b-data-down-041-0001/payload.part" nor "target/ep10/three-node/node-b/objects/whole-split-role-041-0002.artifact"
+      And A and C each retain one exact 134-byte final artifact with the fixture SHA-256
+      When the publication barrier releases
+      Then exactly one generation 1 reference naming only A and C is proposed, committed, and read back without a degraded target substitution
+      And Ratis membership remains exactly the unchanged A/B/C UUID set with 3 active voters, topology epoch "topology-1", and policy epoch "policy-1"
+      And counters report 2 remote transfer attempts, 1 success, 1 failure, 2 accepted durable acknowledgements, 1 completed B-data stop, 1 committed publication, 0 uncertain submissions, 3 active control voters, and 2 active replica-data servers
+
+    @REQ-CLUSTER-041 @functional-requirement @non-functional-requirement @resilience @quorum @grpc @mtls @ratis @failure-handling @durability @filesystem @lifecycle @no-degraded-writes @implemented-and-validated
+    Scenario: Healthy control quorum refuses below W2 before any Ratis reference proposal
+      Given operation "put-split-role-bc-data-down-041-0001" uses artifact "whole-split-role-041-0003" for bucket "ep10-lifecycle-resilience" and key "whole-object/bc-data-down-041.bin"
+      And only the B and C replica-data-server handles are closed within 5 seconds while all three A/B/C control voters remain active members
+      When coordinator A writes its exact local artifact and one permitted remote attempt to each of B and C terminates without durable acknowledgement
+      Then only A contributes one accepted current-epoch durable acknowledgement
+      And publication preparation refuses explicitly below W=2 before constructing, proposing, or submitting a Ratis reference command
+      And no generation, object reference, success signal, reduced-durability mode, fallback target, or retry is created
+      And B and C contain no final or temporary artifact for the operation while every operation-owned stream, timer, sink, temporary file handle, and RPC handle closes within 5 seconds
+      And counters report 2 failed remote transfer attempts, 1 accepted durable acknowledgement, 1 below-W2 preparation refusal, 0 reference commands, 0 Ratis proposals, 0 submissions, 0 uncertain submissions, and 0 committed publications
+      And finite teardown inspection reports 0 unpublished temporary artifacts, 0 active operation handles, and 0 leaked resources
+
+    @REQ-CLUSTER-041 @functional-requirement @non-functional-requirement @resilience @quorum @grpc @mtls @ratis @failure-handling @durability @filesystem @lifecycle @restart-safety @implemented-and-validated
+    Scenario: Exact copied bytes remain non-authoritative when the publication barrier removes control quorum
+      Given operation "put-split-role-control-loss-041-0001" uses artifact "whole-split-role-041-0004" for bucket "ep10-lifecycle-resilience" and key "whole-object/control-loss-041.bin"
+      When A, B, and C finish exact durable copies and the publication barrier observes exactly three accepted acknowledgements
+      Then all three final artifact paths have length 134 and the fixture SHA-256 while no reference command has been constructed or submitted
+      When the barrier closes only the B and C control-voter handles and waits at most 5 seconds while their replica-data servers remain alive at "127.0.0.1:19902" and "127.0.0.1:19903"
+      Then A has only one active Ratis voter and loses control quorum before reference proposal or commit
+      When the barrier releases and coordinator A evaluates publication
+      Then it reports failure without a Ratis proposal, uncertain submission, committed reference, generation, or success signal
+      And the three copied artifacts are retained as complete but non-authoritative bytes and cannot be resolved through the object-reference query
+      When only B and C control voters restart from "target/ep10/three-node/node-b/ratis" and "target/ep10/three-node/node-c/ratis" and restored quorum performs one committed-state query
+      Then the query proves that the operation and generation are absent without fabricating a commit or another durable acknowledgement
+      And the fixed membership, stable UUIDs, role addresses, topology epoch, policy epoch, and still-running B and C data-server instances are unchanged
+      And counters report 3 accepted acknowledgements, 0 reference commands, 0 Ratis proposals, 0 submissions, 0 uncertain submissions, 0 committed publications, 1 committed-state query, 3 retained non-authoritative artifacts, and exactly 4 completed control-role transitions
+
+    @REQ-CLUSTER-041 @functional-requirement @non-functional-requirement @resilience @quorum @grpc @mtls @ratis @failure-handling @durability @filesystem @lifecycle @retry @idempotence @implemented-and-validated
+    Scenario: One exact retry after role restoration deduplicates artifacts acknowledgements and generation
+      Given operation "put-split-role-retry-041-0001" uses artifact "whole-split-role-041-0005" for bucket "ep10-lifecycle-resilience" and key "whole-object/retry-041.bin"
+      And the B and C replica-data-server handles are closed while every A/B/C control voter stays active
+      When attempt 1 writes A's exact local artifact and its single remote calls to B and C fail
+      Then publication refuses below W=2 with one accepted A acknowledgement and zero Ratis submissions
+      When only B's stopped replica-data-server role restarts at "127.0.0.1:19902" from its original object and temporary roots with the same UUID-bound certificate
+      Then B's continuously running control voter, all stable UUID files, fixed membership, topology epoch "topology-1", and policy epoch "policy-1" are byte-for-byte unchanged
+      When the same operation and artifact execute attempt 2 as the only permitted retry while C's data server remains unavailable
+      Then A's existing exact artifact and acknowledgement are replayed without rewrite, B writes exactly one final artifact and contributes exactly one new acknowledgement, and C contributes no artifact or acknowledgement
+      And the accepted acknowledgement set is exactly A and B with no duplicate accepted acknowledgement or duplicate final artifact
+      And compare-and-publish commits and reads back exactly one generation 1, while proposal, submission, and committed-publication counters never exceed one
+      And counters report 4 bounded remote transfer attempts, 1 success, 3 failures, 2 accepted durable acknowledgements, 0 duplicate acknowledgements accepted, 1 below-W2 refusal, 3 completed data-role transitions, 1 Ratis submission, 0 uncertain submissions, and 1 committed publication
+      But restarting or closing a process-local role handle alone creates no acknowledgement, generation, membership change, epoch change, retry authority, or publication authority
+
+    @REQ-CLUSTER-041 @functional-requirement @non-functional-requirement @resilience @quorum @grpc @mtls @ratis @failure-handling @durability @compatibility @boundary @implemented-and-validated
+    Scenario: The bounded split-role slice preserves established behavior and leaves broad partition resilience absent
+      Given the ordinary fixed A/B/C EP-10 N=3/W=2 path and ADR 0030 REQ-CLUSTER-040 validation modes remain selected without a lifecycle action
+      When REQ-CLUSTER-041 independent role controls and publication observations are available but unused
+      Then normal whole-object writes still require exact durable acknowledgements before one Ratis-committed reference and still read back only the committed generation
+      And REQ-CLUSTER-040 retains its closed schema-1 replica-frame action, canonical compatibility, deterministic evidence, 65536-byte maximum frame, UUID-bound mTLS, filesystem, cancellation, and finite-resource behavior
+      And the 134 payload bytes and every payload excerpt remain on the direct replica-data path and are absent from lifecycle evidence, counters, Ratis commands, logs, results, events, and snapshots
+      And role controls remain internal validation mechanisms and expose no S3, Admin, public gRPC, storage-engine object, membership, or generic network-fault API
+      But REQ-CLUSTER-018 remains "not implemented" for asymmetric packet direction, packet delay or reorder, stale leaders, split brain, duplicate live identity, repeated coordinator changes, two-node-loss availability, dynamic membership, broader scale, and production readiness
+      And this bounded fixed-role slice does not upgrade broad REQ-CLUSTER-017, complete EP-10, or claim generalized partition tolerance
+
     @REQ-CLUSTER-018 @functional-requirement @non-functional-requirement @partition @fault-injection @later-slice @not-implemented
     Scenario: Partition behavior beyond the exercised one-node stop remains unproven
       Given the first acceptance fault stops coordinator A while B and C remain mutually reachable
       When cluster resilience status is reported
-      Then asymmetric partitions, delayed and reordered messages, split control and data paths, stale leaders, duplicate identities, and repeated coordinator changes are "not implemented" or "not validated"
+      Then asymmetric partitions, delayed and reordered messages, network-level control/data path partitioning, stale leaders, duplicate identities, and repeated coordinator changes are "not implemented" or "not validated"
       And the one-node-stop proof is not described as general partition tolerance, two-node-loss tolerance, or distributed production readiness
