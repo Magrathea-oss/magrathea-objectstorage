@@ -2,13 +2,13 @@
 
 Date: 2026-07-14
 
-Amended: 2026-07-14
+Amended: 2026-07-16
 
 ## Status
 
-Accepted — the requesting user explicitly selected this target architecture and amended its sequencing on 2026-07-14.
+Accepted — the requesting user explicitly selected this target architecture, amended its initial sequencing on 2026-07-14, and refined the remaining sequence into two bounded slices on 2026-07-16.
 
-Acceptance records the target architecture. ADR 0034 subsequently implements and validates only the early schema-2 committed-EC-shard subset under `REQ-CLUSTER-028`: a no-op-default plan/evidence kernel, exact unavailable/corruption actions, finite scheduling, and lifecycle restoration. Version-1 pipeline actions, self-healing, generalized pipeline/cluster chaos, and production activation remain planned and need validation. Generalized chaos remains final after normal-path closure and its semantic/load/leak/cancellation gates. No self-healing or production-readiness claim follows from the bounded test-tooling result.
+Acceptance records the decision lifecycle and target architecture, not generalized implementation completion. ADR 0034 implements and validates the existing schema-2 committed-EC-shard subset under `REQ-CLUSTER-028`. Slice A is now implementation-informed and `@implemented-and-validated` under `REQ-PIPELINE-019` only for the two local schema-1 actions. The schema-1 replica-frame action remains planned as the strictly subsequent Slice B under `REQ-CLUSTER-040`, so generalized deterministic fault injection remains incomplete. Production activation remains forbidden. No S3, cluster, Ratis, durable-acknowledgement, self-healing, EP-10 completion, or production-readiness claim follows from the local result.
 
 ## Context
 
@@ -34,6 +34,46 @@ The target must preserve the established storage contracts:
 Fault injection must also preserve single-pass streaming, explicit reactive-buffer ownership, cancellation cleanup, and finite scheduler, queue, frame, rule, evidence, target, and blast-radius budgets.
 
 ## Decision
+
+### 2026-07-16 implementation-informed status of the two ordered bounded slices
+
+No new ADR is needed for this update. It preserves the accepted port, plan vocabulary, closed point/action model, integrity gates, quorum rules, and production prohibition. The requirement-first Slice A is now implemented and validated in its declared internal modes; Slice B remains the next planned requirement. Accepted status continues to describe the decision lifecycle rather than generalized deterministic-fault completion.
+
+#### Slice A — local schema-1 pipeline actions (`REQ-PIPELINE-019`)
+
+The implemented-and-validated Slice A is limited to the local Storage Engine portion of schema version 1:
+
+- `FLIP_SOURCE_BIT` at `AFTER_SOURCE_CHECKSUM_BEFORE_PERSISTENCE` and `CORRUPT_UNPUBLISHED_TEMP_BYTE` at `AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION`, with the exact semantics already defined by this ADR;
+- the allocation-free no-op default, dual non-production activation, fail-closed plan loading, canonical plan representation and SHA-256 hash, stable operation/event coordinates, and finite occurrence, fire, evaluation, operation, and evidence budgets;
+- deterministic fired, skipped, action-outcome, and pipeline-outcome evidence whose replay oracle excludes callback timing;
+- rejection of source or temporary-byte integrity mismatch before atomic publication, without exposing a partial final artifact or manufacturing a durable acknowledgement;
+- exactly one source subscription, with pooled `DataBuffer` ownership transferred or released exactly once on success, error, cancellation, discard, fired, and skipped paths;
+- one finite adapter-owned worker queue for blocking filesystem mutation/evidence work, with fixed capacity and explicit saturation failure rather than event-loop blocking, unbounded buffering, or silent evidence loss; and
+- bounded, redacted evidence containing no payload, object key, path, header, credential, certificate, secret, or free-form exception text.
+
+Validation runs through the production Storage Engine `FileSystemStorePort` on a real filesystem in internal pipeline-unit modes, with deterministic codec, pooled-buffer, cancellation/discard, filesystem, and finite-executor inspection. This slice provides no S3 mode, public route, external Storage Engine object API, cluster path, Ratis path, or acknowledgement evidence.
+
+#### Slice B — replica-frame schema-1 action (`REQ-CLUSTER-040`)
+
+Slice A's declared local semantic and resource gates now pass. Slice B remains planned next: write or refresh one internal `Ability` requirement for `REQ-CLUSTER-040`, then implement and validate `MUTATE_REPLICA_FRAME_BYTE` at `AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION` through the real grpc-java replica path with UUID-bound mutual TLS. Slice B must prove:
+
+- one stable operation identity, attempt, frame index, absolute stream offset, and in-frame offset select the exact target across retries and replay;
+- the receiver mutates only an exclusively owned bounded frame or bounded copy, and closes/releases transport, buffer, executor, and evidence resources on success, mismatch, error, cancellation, discard, skipped action, and saturation;
+- the sink computes its ordinary expected length/checksum over the mutated bytes, observes the exact mismatch against the original expected facts, rejects that replica, and emits no false durable acknowledgement;
+- the existing fixed `N=3/W=2` protocol may still publish only when two distinct valid replicas supply matching durable acknowledgements, while fewer than `W=2` valid acknowledgements require refusal of reference publication;
+- payload bytes remain outside Ratis, while plan identity and other bounded non-payload correlation facts may cross application/adapter boundaries;
+- retry, deterministic replay, and parallel-operation tests preserve operation/frame/offset/fire-budget isolation; and
+- replica work and evidence use finite executors/queues with explicit saturation and bounded redacted records.
+
+Slice B reuses the pure application-owned plan, event, decision, outcome, evidence, identity, point, coordinate, and budget vocabulary. That vocabulary must not acquire grpc-java, protobuf, Ratis, Reactor, Spring, filesystem, `Path`, or pooled-buffer types.
+
+#### Compatibility and completion boundary
+
+The already committed schema-2 `REQ-CLUSTER-028` plan, rule, event, decision, outcome, and evidence constructors, serialized forms, canonical hashes, and behavior pass unchanged. The implemented local schema-1 slice does not alter schema-2 defaults, validation, identity derivation, action semantics, or evidence ordering. Conversely, schema version 1 never silently inherits schema-2 committed-shard actions: each schema has a closed point/action matrix, and an action or point not explicitly permitted by that schema fails closed. Malformed plans and attempted production activation fail closed rather than falling back to active, exploratory, or no-op behavior.
+
+The existing random `ChaosStrategy` and `FaultInjectingStorageCluster` remain separately labelled exploratory scaffolding. They cannot satisfy either deterministic requirement or supply replay evidence, but migration or removal of those legacy classes is not a prerequisite automatically included in Slice A or B.
+
+Generalized deterministic fault injection may be described as implemented and validated only after `REQ-CLUSTER-040` also passes its declared semantic and resource modes while the bounded `REQ-PIPELINE-019` evidence remains current. Even then, broad `REQ-CLUSTER-017` and EP-10 remain partial for wider topology, scale, broad partition behavior, readiness, and other excluded scope; deterministic fault injection is not production readiness.
 
 ### Application-owned fault-injection port
 
@@ -74,13 +114,13 @@ No regression decision uses process-global randomness, an unseeded percentage, o
 
 ### Initial version-1 actions
 
-Version 1 enables only these three point/action combinations:
+Version 1 defines only these three point/action combinations. The two local actions are implementation-informed and validated under `REQ-PIPELINE-019`; the replica-frame action remains planned under `REQ-CLUSTER-040`.
 
-| Action | Allowed semantic point | Exact semantics |
-|---|---|---|
-| `FLIP_SOURCE_BIT` | `AFTER_SOURCE_CHECKSUM_BEFORE_PERSISTENCE` | After the selected source byte has contributed exactly once to the named source checksum and length, but before that selected byte is consumed by a transform, temporary writer, or replica persistence path, flip one selected bit at one bounded absolute offset. Do not recompute the source checksum. The adapter mutates only exclusively owned bytes or an explicit copy. |
-| `CORRUPT_UNPUBLISHED_TEMP_BYTE` | `AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION` | After the complete intended representation has been written to its unpublished temporary artifact, but before the persisted-byte verifier reads any byte, apply one bounded non-zero XOR mutation at one absolute file offset. Await completion of the mutation before verification starts. The temporary artifact remains unpublished. |
-| `MUTATE_REPLICA_FRAME_BYTE` | `AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION` | After the receiver has accepted and mapped the selected frame and fixed its operation ID, frame index, and byte offset, but before the sink updates length/checksum state or writes that frame, mutate one selected bit in an exclusively owned frame or copy. The sink must verify the mutated stream against the original expected facts. |
+| Action | Allowed semantic point | Current status | Exact semantics |
+|---|---|---|---|
+| `FLIP_SOURCE_BIT` | `AFTER_SOURCE_CHECKSUM_BEFORE_PERSISTENCE` | Implemented and validated locally | After the selected source byte has contributed exactly once to the named source checksum and length, but before that selected byte is consumed by a transform, temporary writer, or replica persistence path, flip one selected bit at one bounded absolute offset. Do not recompute the source checksum. The adapter mutates only exclusively owned bytes or an explicit copy. |
+| `CORRUPT_UNPUBLISHED_TEMP_BYTE` | `AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION` | Implemented and validated locally | After the complete intended representation has been written to its unpublished temporary artifact, but before the persisted-byte verifier reads any byte, apply one bounded non-zero XOR mutation at one absolute file offset. Await completion of the mutation before verification starts. The temporary artifact remains unpublished. |
+| `MUTATE_REPLICA_FRAME_BYTE` | `AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION` | Planned next | After the receiver has accepted and mapped the selected frame and fixed its operation ID, frame index, and byte offset, but before the sink updates length/checksum state or writes that frame, mutate one selected bit in an exclusively owned frame or copy. The sink must verify the mutated stream against the original expected facts. |
 
 Offsets, frame indexes, in-frame offsets, bit indexes, XOR masks, occurrences, rule counts, operation budgets, evaluation budgets, and maximum fire counts are finite and validated. A runtime coordinate that is valid in the plan but absent from the actual finite representation produces a typed skipped outcome; it does not choose another byte. A rule cannot silently broaden itself to a different operation, frame, offset, target, stage, or action.
 
@@ -180,14 +220,13 @@ Evidence contains no payload bytes or byte excerpts, bucket/object keys, filesys
 
 ### Consolidation of existing seams
 
-Implementation will evolve the current mechanisms behind `StorageFaultInjectionPort`:
+Implementation may evolve the current mechanisms behind `StorageFaultInjectionPort` where a bounded requirement needs that seam:
 
-- filesystem adapters will map `FileSystemWriteFaultInjector` semantic contexts to the application contract, and `PropertyControlledFileSystemWriteFaultInjector` compatibility settings may translate only to equivalent finite typed rules;
-- `ReplicaTransferFaultPlan` will become an adapter at the replica boundary rather than an independent source of fault decisions;
-- `FaultInjectingStorageCluster` and `ChaosStrategy` will either delegate through an explicitly exploratory adapter or be retired; and
-- after migration, no legacy class may independently select, randomize, apply, or report a fault outside the application plan and evidence contract.
+- filesystem adapters may map `FileSystemWriteFaultInjector` semantic contexts to the application contract, and `PropertyControlledFileSystemWriteFaultInjector` compatibility settings may translate only to equivalent finite typed rules;
+- `ReplicaTransferFaultPlan` may become an adapter at the replica boundary rather than an independent source of deterministic fault decisions; and
+- if a legacy seam is later migrated, it must not independently select, randomize, apply, or report a fault while claiming the application plan/evidence contract.
 
-Broad unseeded probabilistic corruption, offline, and delay behavior is exploratory scaffolding. It may support separately labelled chaos exploration, but it cannot satisfy a deterministic requirement, replay gate, or regression-evidence claim. It is not automatically translated into a version-1 deterministic plan.
+`FaultInjectingStorageCluster` and `ChaosStrategy` may remain separately labelled exploratory scaffolding during Slices A and B; those slices do not automatically require their migration or removal. Broad unseeded probabilistic corruption, offline, and delay behavior may support chaos exploration, but it cannot satisfy a deterministic requirement, replay gate, or regression-evidence claim and is not translated implicitly into a version-1 plan.
 
 ### Safety, integrity, ownership, and scheduling invariants
 
@@ -214,7 +253,7 @@ A `DataBuffer`, Netty buffer, or replica frame may be mutated only while exclusi
 
 ### Actions deferred beyond the bounded schemas
 
-Version 1 does not enable generic delay, cancellation, exception, short-I/O, fsync-failure, atomic-publication-failure, acknowledgement-failure, or Ratis-publication actions. Planned version 2 adds only the two exact committed-EC-shard actions above; it does not inherit a generic mutation or failure callback.
+Version 1 does not enable generic delay, cancellation, exception, short-I/O, fsync-failure, atomic-publication-failure, acknowledgement-failure, or Ratis-publication actions. Schema version 2 adds only the two exact committed-EC-shard actions above; it does not inherit a generic mutation or failure callback.
 
 Each other future action requires separate bounded semantics and validation before a later contract version permits it. In particular:
 
@@ -239,7 +278,9 @@ No generic action is silently available merely because a semantic point is prese
 - The early committed-shard subset enables deterministic self-healing tests without making generalized chaos an implementation prerequisite for every normal cluster path.
 - Version-2 target identity, quarantine/restoration, blast-radius rules, redacted evidence, and finite executor saturation are implemented and validated only for `REQ-CLUSTER-028`'s bounded internal test-tooling mode.
 - The reserved point catalog creates no current authorization to inject delays, cancellation, exceptions, fsync failures, publication failures, or arbitrary at-rest mutations.
-- Until the planned fault requirements and gates pass, this amendment changes architectural authority and sequencing only and does not change any fault-injection or self-healing requirement implementation status.
+- The local `REQ-PIPELINE-019` slice now supplies bounded deterministic schema-1 source/temp evidence without extending that evidence to replica, cluster, Ratis, acknowledgement, S3, or production behavior.
+- The remaining deterministic target is the replica-frame `REQ-CLUSTER-040` slice; separating it prevents local buffer/filesystem evidence from being used to claim distributed gRPC/quorum behavior.
+- Until `REQ-CLUSTER-040` passes its semantic and resource gates, generalized deterministic fault injection remains incomplete; broad `REQ-CLUSTER-017` and EP-10 remain partial.
 
 ## Alternatives Considered
 
@@ -265,34 +306,32 @@ Not selected as the deterministic semantic mechanism. External chaos remains use
 
 ## Evidence
 
-Planning evidence only was reviewed on 2026-07-14 at repository HEAD `2fa762c79e561dfae288836ae2c91ed005956fe6`:
+The 2026-07-14 source audit at repository HEAD `2fa762c79e561dfae288836ae2c91ed005956fe6` remains historical planning evidence only. It located the fragmented legacy seams summarized in Context; static occurrences were not implementation or test evidence.
 
-- `git rev-parse HEAD` identified that revision;
-- static source inspection located `FileSystemWriteFaultInjector`, `PropertyControlledFileSystemWriteFaultInjector`, `FaultInjectingStorageCluster`, `ChaosStrategy`, and `ReplicaTransferFaultPlan` with the separate responsibilities summarized in Context; and
-- the existing ADRs establish the integrity, fixed-quorum, direct-transfer, Ratis-reference, single-pass, and bounded-execution constraints preserved here.
+Slice A evidence was checked on 2026-07-16 against the shared `REQ-PIPELINE-019` `Ability`, its focused runner, the affected-reactor results, and the CI selector:
 
-That historical source audit was not semantic implementation evidence. Subsequent ADR 0034 and `REQ-CLUSTER-028` now provide focused local evidence for the early schema-2 subset: **10 scenarios / 60 steps** with real Ratis authority, real filesystem shards, deterministic replay, exact quarantine/corruption/restoration, path safety, finite blast radius/evidence, and one-worker/four-queue saturation. Remote CI has not yet run. Version-1 actions, production activation, self-healing, buffer/leak integration, and generalized chaos remain planned.
+- **11 source scenarios expand to 26 scenarios / 303 expanded Gherkin steps (104 Background + 199 scenario)**. All pass through the production Storage Engine `FileSystemStorePort` on a real filesystem with deterministic plan/evidence codec, pooled Netty `DataBuffer` ownership, cancellation/discard probes, and finite executor inspection.
+- Schema 1 implements only `FLIP_SOURCE_BIT` after the original source checksum and before persistence, and `CORRUPT_UNPUBLISHED_TEMP_BYTE` after the complete temporary write and before the verifier. An exact checksum mismatch prevents final publication. An out-of-range coordinate is `SKIPPED` with `COMMITTED` pipeline outcome and the exact production write.
+- No second source subscription or whole-payload aggregation occurs. Original buffers and selected copies are released exactly once after their ownership transfer or consumption across success, error, cancellation, discard, fired, and skipped paths.
+- Blocking mutation/evidence work uses one worker with queue capacity **4**; the fifth would-be queued task fails explicitly with saturation. Canonical replay and parallel evaluation preserve operation, event, occurrence, coordinate, evaluation, evidence, and fire-budget isolation.
+- Mandatory evidence is bounded, canonical, and redacted. Production sources contain no `block*` or `subscribe` use. Dual guards select the allocation-free no-op default unless the non-production profile and enable property are both present; malformed or cross-version plans fail closed.
+- Existing schema-2 `REQ-CLUSTER-028` evidence remains **10 scenarios / 60 steps**; its constructors, serialized forms, canonical hashes, defaults, and behavior pass unchanged.
+- Regressions pass `Phase3PipelineUnitSpecsCucumberTest`, `REQ-PIPELINE-017` at **5 scenarios / 46 steps**, and `REQ-PIPELINE-018` at **10 scenarios / 53 steps**. The affected reactor passes **257 tests**. Compile, layering, source-hygiene, and intended-diff gates pass, and affected RefactorKit modules are clean.
+- The current repository architecture contract passes over **18 reactor modules**, **91 direct non-test Maven dependencies** plus **2 profile dependency declarations**, **554 tracked production Java sources**, **one versioned proto3 contract**, **12 mandatory missing/empty/malformed fail-closed probes**, and **4 supported POSIX unreadable probes**.
+- `.github/workflows/ci.yml` includes `ReqPipeline019LocalFaultInjectionCucumberTest` in the focused `REQ-PIPELINE-017/018/019` selector and records the 26/303 expansion, but no remote result exists and remote CI is not claimed green.
 
-The following wider fault-injection validation gates remain **planned / needs-validation** except where ADR 0034 explicitly covers the committed-shard subset:
+This is bounded internal local-pipeline evidence only. It makes no S3, WebTestClient, AWS CLI, cluster, grpc-java replica, Ratis, durable-acknowledgement, quorum, self-healing, or production-readiness claim. Legacy random `ChaosStrategy` and `FaultInjectingStorageCluster` remain exploratory and do not count as deterministic regression evidence.
 
-- fail-closed schema, selector, activation, profile, and cross-node plan-hash validation;
-- exact committed schema-3 target binding with no raw-path/wildcard selection, path escape, generation drift, or metadata mutation;
-- recoverable `m`-shard and explicit one-stripe `EXPECT_BLOCKED` blast-radius enforcement;
-- deterministic committed-shard quarantine, corruption, fsync, restoration, idempotence, teardown-failure, and redacted evidence outcomes;
-- identical decision traces for repeated plans and logical event sequences;
-- isolation of parallel operations, retries, occurrences, frames, offsets, targets, and fire budgets;
-- positive fired/skipped evidence for all three version-1 actions;
-- source-mutation and temporary-corruption rejection before local publication;
-- replica-frame corruption exclusion from durable acknowledgement and publication refusal below `W=2`;
-- preservation of exact `N=3/W=2` ordering, payload exclusion from Ratis, and no reachable partial artifact;
-- single-subscription behavior, representation-correct integrity, and pooled-buffer ownership on success, error, cancellation, discard, and skipped paths;
-- finite scheduler/queue behavior and explicit saturation outcomes;
-- no-op default equivalence and rejection of production activation; and
-- evidence completeness, boundedness, canonical plan hashing, and secret/payload redaction.
+Schema-1 `MUTATE_REPLICA_FRAME_BYTE` remains planned next under `REQ-CLUSTER-040` and is required before generalized deterministic fault injection can be described as complete. Its real grpc-java UUID-bound-mTLS frame ownership, checksum rejection, acknowledgement exclusion, quorum/publication, replay/isolation, cancellation, and finite-executor gates remain **planned / needs-validation**. Broad `REQ-CLUSTER-017` and EP-10 remain partial.
 
-Shared Cucumber requirements/specifications will be written or refreshed before implementation, following the repository's requirement-first policy. Externally observable S3 behavior will use shared `Business Need` scenarios and the agreed WebTestClient/AWS CLI modes where applicable; internal plan, point, buffer, filesystem, replica, consensus-boundary, committed-shard, and restoration mechanisms will use `Ability` specifications. Subsequent `REQ-CLUSTER-028` is implemented-and-validated only for ADR 0034's bounded committed-shard test-tooling mode.
+## Related Requirements
 
-ADR 0032 and `REQ-PIPELINE-017` provide validated prerequisite identity/decoder evidence—5 scenarios / 46 steps, including all 15 four-of-six combinations—but they do not execute this port or either committed-shard action; that separate evidence belongs to ADR 0034 and `REQ-CLUSTER-028`.
+- `REQ-PIPELINE-019` — implemented and validated only for Slice A's two local schema-1 actions and declared internal semantic/resource modes.
+- `REQ-CLUSTER-040` — planned internal `Ability` for Slice B's schema-1 real grpc-java replica-frame action; it remains required for generalized deterministic completion.
+- `REQ-CLUSTER-028` — implemented and validated only for the exact existing schema-2 committed-shard test-tooling subset governed by ADR 0034; compatibility passes unchanged.
+- `REQ-PIPELINE-017` — validated bounded local EC reconstruction regression at 5 scenarios / 46 steps; it does not execute an ADR 0030 action.
+- `REQ-PIPELINE-018` — validated bounded parameterized local EC regression at 10 scenarios / 53 steps; it does not broaden Slice A.
+- `REQ-CLUSTER-017` — broad cluster lifecycle requirement remains partial; Slice A does not complete it or EP-10.
 
 ## Related ADRs
 

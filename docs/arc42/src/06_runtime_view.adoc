@@ -295,6 +295,22 @@ Status: *implementation-informed / implemented-and-validated for internal test-t
 5. Lifecycle teardown restores the exact committed bytes, verifies length/SHA-256, fsyncs/renames as required, and is idempotent. Symlinks and paths outside managed roots fail closed.
 6. This tooling itself creates no scanner, repair job, shard transfer/reconstruction, replacement publication, rebalance, cleanup, active-quarantine restart recovery, or generalized chaos. ADR 0035 consumes its deterministic fault state in a separate product-healing flow.
 
+=== Scenario 6c.3a — Local Schema-1 Source and Temp Corruption (accepted ADR 0030)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated for internal `REQ-PIPELINE-019`*. Eleven source scenarios expand to 26 scenarios / 303 steps. This is a local Storage Engine flow only; replica-frame `REQ-CLUSTER-040` remains planned.
+====
+
+1. Production composition selects the allocation-free no-op port. Active execution requires both non-production guards and one canonical schema-1 local plan; malformed, cross-schema, or production-active plans fail closed.
+2. `FileSystemStorePort` consumes the source exactly once while incrementally calculating the original checksum and length. No second subscription or whole-payload aggregation is introduced.
+3. At `AFTER_SOURCE_CHECKSUM_BEFORE_PERSISTENCE`, `FLIP_SOURCE_BIT` mutates only the selected exclusively owned byte/copy. The ordinary persistence/verifier path compares against the original checksum and rejects the mismatch before final publication.
+4. Alternatively, the complete unpublished temporary artifact is written first. At `AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION`, `CORRUPT_UNPUBLISHED_TEMP_BYTE` applies one exact bounded mutation, after which the ordinary verifier observes the mismatch and prevents atomic publication.
+5. If the selected coordinate is outside the finite representation, the action records `SKIPPED`; the pipeline records `COMMITTED` and persists the exact ordinary bytes without choosing another coordinate.
+6. Originals and selected pooled Netty `DataBuffer` copies are transferred or released exactly once across success, error, cancellation, discard, fired, and skipped outcomes. One worker with queue capacity four isolates blocking mutation/evidence work; a fifth queued task fails explicitly.
+7. Canonical replay and parallel operations preserve operation/event/coordinate/budget isolation. Mandatory evidence is finite and redacted, and production sources contain no `block*` or `subscribe`.
+8. Existing schema-2 `REQ-CLUSTER-028` hashes and behavior remain unchanged at 10 / 60. This flow provides no S3, cluster, grpc-java replica, Ratis, durable-acknowledgement, self-healing, or readiness evidence. Generalized deterministic completion still requires `REQ-CLUSTER-040`.
+
 === Scenario 6c.4 — Consensus-Owned Fixed EC Shard Healing (accepted ADR 0035)
 
 [NOTE]

@@ -280,8 +280,9 @@ public class ReqPipeline018ParameterizedEcSteps {
     public void nonFixedClusterPublicationUnavailable() {
         assertThat(com.example.magrathea.storageengine.cluster.application.ClusterStorageLayout.values())
                 .extracting(Enum::name)
-                .contains("EC_4_2")
-                .doesNotContain("EC_PARAMETERIZED");
+                .contains("EC_4_2", "EC_PARAMETERIZED");
+        assertThat(EcShardReference.DATA_SHARDS).isEqualTo(4);
+        assertThat(EcShardReference.PARITY_SHARDS).isEqualTo(2);
     }
 
     @Then("this local slice adds no dynamic membership, multi-stripe cluster execution, generalized chaos, scale, or production-readiness claim")

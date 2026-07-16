@@ -12,6 +12,9 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.AtomicChunk
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemCapacityErrors;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteInterruptedException;
+import com.example.magrathea.storageengine.fault.application.FaultInjectionException;
+import com.example.magrathea.storageengine.fault.application.LocalFaultOutcomeV1;
+import com.example.magrathea.storageengine.fault.application.StorageFaultInjectionPort;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import reactor.core.publisher.Flux;
@@ -59,7 +62,7 @@ import static java.nio.file.StandardOpenOption.WRITE;
  * TODO (criticality 4): Temp-file cleanup on mid-pipeline failure is per-call only
  *   (handled by onErrorResume below). Cross-cutting cleanup port not yet added.
  */
-public class FileSystemStorePort implements StorePort {
+public class FileSystemStorePort implements StorePort, AutoCloseable {
 
     private static final NodeId DEFAULT_NODE_ID = NodeId.of("node-001");
 
@@ -67,6 +70,8 @@ public class FileSystemStorePort implements StorePort {
     private final Path chunksRoot;
     private final FileSystemWriteFaultInjector faultInjector;
     private final NodeId nodeId;
+    private final LocalPipelineFaultAdapter localFaultAdapter;
+    private final AtomicBoolean activeWriteClaimed = new AtomicBoolean();
 
     /** No-fault-injection constructor (unit tests and non-reliability integration paths). */
     public FileSystemStorePort(Path directObjectsRoot, Path chunksRoot) {
@@ -88,6 +93,44 @@ public class FileSystemStorePort implements StorePort {
             Path chunksRoot,
             FileSystemWriteFaultInjector faultInjector,
             NodeId nodeId) {
+        this(directObjectsRoot, chunksRoot, faultInjector, nodeId, null);
+    }
+
+    /** Active local experiment constructor with coordinator-supplied opaque identities. */
+    public FileSystemStorePort(
+            Path directObjectsRoot,
+            Path chunksRoot,
+            FileSystemWriteFaultInjector faultInjector,
+            NodeId nodeId,
+            StorageFaultInjectionPort faultPort,
+            LocalFaultOperationBinding binding) {
+        this(directObjectsRoot, chunksRoot, faultInjector, nodeId, faultPort, binding,
+                LocalFaultBufferObserver.noOp());
+    }
+
+    /** Active local experiment constructor with a non-retaining infrastructure observer. */
+    public FileSystemStorePort(
+            Path directObjectsRoot,
+            Path chunksRoot,
+            FileSystemWriteFaultInjector faultInjector,
+            NodeId nodeId,
+            StorageFaultInjectionPort faultPort,
+            LocalFaultOperationBinding binding,
+            LocalFaultBufferObserver bufferObserver) {
+        this(directObjectsRoot, chunksRoot, faultInjector, nodeId,
+                new LocalPipelineFaultAdapter(
+                        java.util.Objects.requireNonNull(faultPort, "faultPort"),
+                        java.util.Objects.requireNonNull(binding, "binding"),
+                        new BoundedLocalFaultExecutor(),
+                        java.util.Objects.requireNonNull(bufferObserver, "bufferObserver")));
+    }
+
+    private FileSystemStorePort(
+            Path directObjectsRoot,
+            Path chunksRoot,
+            FileSystemWriteFaultInjector faultInjector,
+            NodeId nodeId,
+            LocalPipelineFaultAdapter localFaultAdapter) {
         this.directObjectsRoot = java.util.Objects.requireNonNull(
                 directObjectsRoot, "directObjectsRoot must not be null");
         this.chunksRoot = java.util.Objects.requireNonNull(
@@ -96,10 +139,24 @@ public class FileSystemStorePort implements StorePort {
                 "faultInjector must not be null");
         this.nodeId = java.util.Objects.requireNonNull(nodeId,
                 "nodeId must not be null");
+        this.localFaultAdapter = localFaultAdapter;
     }
 
     @Override
     public Mono<StorageTrace> write(StorageUnit unit) {
+        java.util.Objects.requireNonNull(unit, "unit must not be null");
+        if (localFaultAdapter == null) return writeBoundUnit(unit);
+        return Mono.defer(() -> {
+            if (!activeWriteClaimed.compareAndSet(false, true)) {
+                return Mono.error(new FaultInjectionException(
+                        FaultInjectionException.Code.EVENT_ID_CONFLICT,
+                        "active local operation binding already consumed by one write"));
+            }
+            return writeBoundUnit(unit);
+        });
+    }
+
+    private Mono<StorageTrace> writeBoundUnit(StorageUnit unit) {
         return switch (unit) {
             case StorageUnit.FileUnit f          -> streamFileUnitToWholeObjectsDir(f);
             case StorageUnit.ChunkUnit c         -> {
@@ -160,8 +217,14 @@ public class FileSystemStorePort implements StorePort {
                 })
                 .subscribeOn(Schedulers.boundedElastic())
                 .flatMap(pending -> {
+                    long declaredLength = unit.info().contentLengthHint();
+                    if (localFaultAdapter != null && declaredLength < 0) {
+                        return Mono.error(new IllegalArgumentException(
+                                "active local fault binding requires a finite representation length"));
+                    }
                     AtomicReference<MessageDigest> digest = new AtomicReference<>(sha256());
                     AtomicLong size = new AtomicLong(0);
+                    AtomicLong frameOffset = new AtomicLong(0);
                     AtomicBoolean cancelled = new AtomicBoolean();
 
                     Flux<DataBuffer> tracked = Flux.from(unit.data())
@@ -172,40 +235,86 @@ public class FileSystemStorePort implements StorePort {
                                         digest.get().update(iterator.next());
                                     }
                                 }
-                            });
+                            })
+                            .map(buffer -> {
+                                long start = frameOffset.getAndAdd(buffer.readableByteCount());
+                                return localFaultAdapter == null ? buffer
+                                        : localFaultAdapter.afterSourceChecksum(
+                                                buffer, start, declaredLength);
+                            })
+                            .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
 
-                    Mono<StorageTrace> write = DataBufferUtils.write(
+                    Mono<Long> completedTemporaryWrite = DataBufferUtils.write(
                                     tracked, pending.tempData(), CREATE_NEW, WRITE)
+                            .then(Mono.fromRunnable(() -> {
+                                if (localFaultAdapter != null) {
+                                    localFaultAdapter.copiedFramesReleasedAfterWrite();
+                                }
+                            }))
                             .then(Mono.fromCallable(() -> {
                                 AtomicChunkWriteProtocol.force(pending.tempData());
                                 long stored = Files.size(pending.tempData());
+                                if (localFaultAdapter != null && stored != declaredLength) {
+                                    throw new IllegalStateException(
+                                            "active local representation length differs from binding");
+                                }
                                 faultInjector.afterChunkTempFileWritten(
                                         new FileSystemWriteFaultInjector.ChunkWriteContext(
                                                 nodeId, pending.chunkId(),
                                                 pending.tempData(), pending.finalData(), stored));
-                                String checksum = HexFormat.of().formatHex(digest.get().digest());
-                                String persistedChecksum = sha256(pending.tempData());
-                                if (!checksum.equals(persistedChecksum)) {
-                                    throw new IllegalStateException(
-                                            "Persisted temporary artifact checksum mismatch before commit");
+                                return stored;
+                            }).subscribeOn(Schedulers.boundedElastic()));
+
+                    Mono<StorageTrace> write = completedTemporaryWrite
+                            .flatMap(stored -> localFaultAdapter == null ? Mono.just(stored)
+                                    : localFaultAdapter.afterTemporaryWrite(pending.tempData(), stored)
+                                            .thenReturn(stored))
+                            .flatMap(stored -> Mono.fromCallable(() -> new VerifiedTemporaryWrite(
+                                            stored,
+                                            HexFormat.of().formatHex(digest.get().digest()),
+                                            sha256(pending.tempData())))
+                                    .subscribeOn(Schedulers.boundedElastic()))
+                            .flatMap(verified -> {
+                                if (!verified.sourceChecksum().equals(
+                                        verified.persistedChecksum())) {
+                                    Mono<Void> evidence = Mono.empty();
+                                    if (localFaultAdapter != null) {
+                                        localFaultAdapter.recordRejectedFaults();
+                                        evidence = localFaultAdapter.persistRequiredEvidence();
+                                    }
+                                    return evidence.then(Mono.error(new IllegalStateException(
+                                            "Persisted temporary artifact checksum mismatch before commit")));
                                 }
-                                if (cancelled.get()) {
-                                    cleanupCancelledWrite(pending);
-                                    throw new CancellationException("chunk write cancelled before commit");
-                                }
-                                AtomicChunkWriteProtocol.commit(pending, checksum);
-                                if (cancelled.get()) {
-                                    cleanupCancelledWrite(pending);
-                                    throw new CancellationException("chunk write cancelled during commit");
-                                }
-                                return new StorageTrace(
-                                        unit.info(), kind,
-                                        Optional.of(Fingerprint.of(FingerprintAlgorithm.SHA256, checksum)),
-                                        Optional.of(pending.chunkId().value().toString()),
-                                        false,
-                                        size.get(), stored,
-                                        List.of(nodeId));
-                            }).subscribeOn(Schedulers.boundedElastic()))
+                                return Mono.fromCallable(() -> {
+                                            if (cancelled.get()) {
+                                                cleanupCancelledWrite(pending);
+                                                throw new CancellationException(
+                                                        "chunk write cancelled before commit");
+                                            }
+                                            AtomicChunkWriteProtocol.commit(
+                                                    pending, verified.sourceChecksum());
+                                            if (cancelled.get()) {
+                                                cleanupCancelledWrite(pending);
+                                                throw new CancellationException(
+                                                        "chunk write cancelled during commit");
+                                            }
+                                            return new StorageTrace(
+                                                    unit.info(), kind,
+                                                    Optional.of(Fingerprint.of(
+                                                            FingerprintAlgorithm.SHA256,
+                                                            verified.sourceChecksum())),
+                                                    Optional.of(pending.chunkId().value().toString()),
+                                                    false, size.get(), verified.stored(),
+                                                    List.of(nodeId));
+                                        }).subscribeOn(Schedulers.boundedElastic())
+                                        .flatMap(trace -> {
+                                            if (localFaultAdapter == null) return Mono.just(trace);
+                                            localFaultAdapter.recordTerminal(
+                                                    LocalFaultOutcomeV1.PipelineOutcome.COMMITTED);
+                                            return localFaultAdapter.persistRequiredEvidence()
+                                                    .thenReturn(trace);
+                                        });
+                            })
                             .onErrorResume(error -> {
                                 boolean preserve = error instanceof FileSystemWriteInterruptedException interrupted
                                         && interrupted.preserveTemporaryArtifacts();
@@ -225,10 +334,17 @@ public class FileSystemStorePort implements StorePort {
                         if (signal == SignalType.CANCEL) {
                             cancelled.set(true);
                             cleanupCancelledWrite(pending);
+                            if (localFaultAdapter != null) {
+                                localFaultAdapter.recordTerminal(
+                                        LocalFaultOutcomeV1.PipelineOutcome.CANCELLED);
+                            }
                         }
                     });
                 });
     }
+
+    private record VerifiedTemporaryWrite(
+            long stored, String sourceChecksum, String persistedChecksum) { }
 
     private static EcShardLayout explicitEcShardLayout(StorageUnit.ECShardUnit shard) {
         if (shard.stripeLogicalLength() < 0) {
@@ -269,6 +385,15 @@ public class FileSystemStorePort implements StorePort {
             }
         }
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    public Optional<LocalPipelineFaultAdapter> localFaultAdapter() {
+        return Optional.ofNullable(localFaultAdapter);
+    }
+
+    @Override
+    public void close() {
+        if (localFaultAdapter != null) localFaultAdapter.close();
     }
 
     private static MessageDigest sha256() {

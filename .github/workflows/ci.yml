@@ -248,7 +248,7 @@ jobs:
           ! grep -q 'Using generated security password' target/focused-cucumber.log
 
   req-pipeline-017-bounded-local-ec-evidence:
-    name: REQ-PIPELINE-017/018 bounded local EC evidence (non-publishing)
+    name: REQ-PIPELINE-017/018/019 bounded local EC and deterministic fault evidence (non-publishing)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -264,28 +264,31 @@ jobs:
           java-version: "21"
           cache: maven
 
-      - name: Run focused reconstruction and Phase 3 regression evidence
+      - name: Run focused EC, deterministic local fault, and Phase 3 regression evidence
         shell: bash
         run: |
           set -o pipefail
           mkdir -p target/ci-req-pipeline-017
+          # REQ-PIPELINE-019: 26 scenarios / 303 expanded Gherkin steps (104 Background + 199 scenario).
           mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am \
             -Dsurefire.failIfNoSpecifiedTests=false \
-            -Dtest=ReqPipeline017EcReconstructionCucumberTest,ReqPipeline018ParameterizedEcCucumberTest,Phase3PipelineUnitSpecsCucumberTest test \
+            -Dtest=ReqPipeline017EcReconstructionCucumberTest,ReqPipeline018ParameterizedEcCucumberTest,ReqPipeline019LocalFaultInjectionCucumberTest,Phase3PipelineUnitSpecsCucumberTest test \
             2>&1 | tee target/ci-req-pipeline-017/focused-local-ec.log
 
-      - name: Upload focused local EC Cucumber and Surefire evidence
+      - name: Upload focused EC, deterministic local fault, and Surefire evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: req-pipeline-017-bounded-local-ec-${{ github.run_id }}
+          name: req-pipeline-017-018-019-bounded-local-ec-fault-${{ github.run_id }}
           path: |
             target/ci-req-pipeline-017/focused-local-ec.log
             s3-reactive-api-adapter/target/cucumber-json/req-pipeline-017-ec-reconstruction.json
             s3-reactive-api-adapter/target/cucumber-json/req-pipeline-018-parameterized-ec.json
+            s3-reactive-api-adapter/target/cucumber-json/req-pipeline-019-local-fault-injection.json
             s3-reactive-api-adapter/target/cucumber-json/specs-phase-3-pipeline-unit.json
             s3-reactive-api-adapter/target/surefire-reports/*ReqPipeline017EcReconstructionCucumberTest*
             s3-reactive-api-adapter/target/surefire-reports/*ReqPipeline018ParameterizedEcCucumberTest*
+            s3-reactive-api-adapter/target/surefire-reports/*ReqPipeline019LocalFaultInjectionCucumberTest*
             s3-reactive-api-adapter/target/surefire-reports/*Phase3PipelineUnitSpecsCucumberTest*
           if-no-files-found: warn
           retention-days: 30

@@ -35,6 +35,34 @@ public final class FaultInjectionActivation {
         return new DeterministicStorageFaultInjectionPort(requestedPlan);
     }
 
+    /**
+     * Schema-1 local activation. Participant count is experiment-defined; every declared
+     * participant must bind the same canonical hash, without schema-2's three-voter rule.
+     */
+    public static StorageFaultInjectionPort composeLocal(
+            Set<String> activeProfiles,
+            boolean enabled,
+            LocalFaultPlanV1 requestedPlan,
+            Map<String, String> participantPlanHashes) {
+        Set<String> profiles = activeProfiles == null ? Set.of() : Set.copyOf(activeProfiles);
+        boolean dedicatedProfile = profiles.contains(PROFILE);
+        boolean production = profiles.stream().anyMatch(profile ->
+                profile.equalsIgnoreCase("production") || profile.equalsIgnoreCase("prod"));
+
+        if (requestedPlan == null && !enabled && !dedicatedProfile) {
+            return StorageFaultInjectionPort.disabled();
+        }
+        if (!dedicatedProfile || !enabled || requestedPlan == null || production) {
+            throw rejected("active local fault injection requires both non-production guards and one plan");
+        }
+        if (participantPlanHashes == null || participantPlanHashes.isEmpty()
+                || participantPlanHashes.values().stream()
+                .anyMatch(hash -> !requestedPlan.canonicalHash().equals(hash))) {
+            throw rejected("all declared local participants must bind the canonical plan hash");
+        }
+        return new DeterministicLocalFaultInjectionPortV1(requestedPlan);
+    }
+
     private static FaultInjectionException rejected(String message) {
         return new FaultInjectionException(FaultInjectionException.Code.ACTIVATION_REJECTED,
                 message);

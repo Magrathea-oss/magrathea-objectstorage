@@ -127,7 +127,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0030-deterministic-storage-pipeline-fault-injection.md[0030]
 |Deterministic storage-pipeline fault injection
-|✅ Accepted target — ADR 0034 implements and validates only the bounded committed-EC-shard test subset; generalized chaos remains final
+|✅ Accepted target — schema-2 `REQ-CLUSTER-028` remains exact at 10 / 60; local schema-1 Slice A `REQ-PIPELINE-019` is implementation-informed at 11 source → 26 scenarios / 303 steps; replica-frame `REQ-CLUSTER-040` remains planned and required before generalized completion
 
 |link:../../adr/0031-bounded-periodic-current-reference-anti-entropy.md[0031]
 |Bounded periodic current-reference anti-entropy
@@ -191,5 +191,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0046-bounded-parameterized-ec-artifact-cleanup.md[0046]
 |Bounded parameterized EC artifact cleanup
-|✅ Accepted — implementation-informed for internal `REQ-CLUSTER-039` (7 source scenarios expanding to 18 scenarios / 211 steps); exact cleanup of only the two ADR 0045 V2 `READY` records through version-isolated queries/commands 42–45 and 51–52, target-local fenced claims/probes, canonical `<id>-delete-v2-<generation>` tokens, exact replay/conflicting-ID rejection across restart, exact delete plus parent fsync, and snapshot schema 6. Historical V1 bytes/behavior, type-41 V2 retirement, schema-5 READY meaning, schemas 1–4, and replacement/current bytes remain unchanged. Broad `REQ-CLUSTER-017` and EP-10 remain partial; generalized ADR 0030 chaos is next and final in the reviewed sequence
+|✅ Accepted — implementation-informed for internal `REQ-CLUSTER-039` (7 source scenarios expanding to 18 scenarios / 211 steps); exact cleanup of only the two ADR 0045 V2 `READY` records through version-isolated queries/commands 42–45 and 51–52, target-local fenced claims/probes, canonical `<id>-delete-v2-<generation>` tokens, exact replay/conflicting-ID rejection across restart, exact delete plus parent fsync, and snapshot schema 6. Historical V1 bytes/behavior, type-41 V2 retirement, schema-5 READY meaning, schemas 1–4, and replacement/current bytes remain unchanged. Broad `REQ-CLUSTER-017` and EP-10 remain partial; local `REQ-PIPELINE-019` is complete and replica-frame `REQ-CLUSTER-040` remains next under ADR 0030
 |===

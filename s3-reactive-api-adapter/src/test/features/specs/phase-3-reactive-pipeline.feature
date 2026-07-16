@@ -353,6 +353,187 @@ Ability: Phase 3 staged reactive read and write pipeline
       And non-4+2 authoritative publication fails closed until acknowledgement, Ratis, restart, and S3 lifecycle evidence exists
       But this local slice adds no dynamic membership, multi-stripe cluster execution, generalized chaos, scale, or production-readiness claim
 
+  Rule: Schema-1 local fault injection is deterministic, bounded, and fails before publication
+    ADR 0030 schema 1 permits only two local Storage Engine actions in this slice. The
+    production pipeline components, application-owned fault port, deterministic plan and
+    evidence codec, pooled DataBuffer leak tracking, real filesystem, and finite executor
+    inspection form the validation boundary. No S3, WebTestClient, AWS CLI, acknowledgement,
+    Ratis, cluster, or production-readiness behavior is claimed by this internal Ability.
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @activation @safety @observability @pipeline-unit-required @implemented-and-validated
+    Scenario: Disabled composition is exactly inert and active composition requires both guards
+      Given validation mode "production Storage Engine pipeline components with deterministic plan and evidence codec inspection" is selected for requirement "REQ-PIPELINE-019"
+      And immutable schema-1 plan "fi-plan-local-001" has one canonical hash on every declared local experiment participant
+      When each activation case is composed independently:
+        | case                         | profiles active                         | enable property                                           | plan condition                         |
+        | ordinary default             | storage-engine                         | absent                                                    | absent                                 |
+        | explicit disabled property   | storage-engine                         | magrathea.storage.fault-injection.enabled=false           | absent                                 |
+        | fully guarded experiment     | storage-engine,fault-injection-test    | magrathea.storage.fault-injection.enabled=true            | canonical plan present                 |
+        | missing profile guard        | storage-engine                         | magrathea.storage.fault-injection.enabled=true            | canonical plan present                 |
+        | missing property guard       | storage-engine,fault-injection-test    | absent                                                    | canonical plan present                 |
+        | forbidden production profile | production,fault-injection-test        | magrathea.storage.fault-injection.enabled=true            | canonical plan present                 |
+        | malformed active plan        | storage-engine,fault-injection-test    | magrathea.storage.fault-injection.enabled=true            | malformed schema-1 plan present        |
+        | participant hash mismatch    | storage-engine,fault-injection-test    | magrathea.storage.fault-injection.enabled=true            | two different canonical hashes present |
+      Then "ordinary default" and "explicit disabled property" are allocation-free equivalents that return only "NO_FAULT"
+      And those disabled cases create no plan, counter, executor, queue, evidence record, action, payload mutation, or filesystem side effect
+      And only "fully guarded experiment" creates the bounded active port before the first payload subscription
+      And every other requested-active case fails startup or the bound experiment before payload demand, without falling back to the disabled port
+      And schema-2 REQ-CLUSTER-028 retains its exact dual-guard activation and disabled behavior
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @integrity @streaming @safety @fault-codec-required @implemented-and-validated
+    Scenario: Canonical schema 1 has a closed local action matrix and finite identity budgets
+      Given validation mode "deterministic schema-1 plan and evidence codec" is selected for requirement "REQ-PIPELINE-019"
+      And the immutable active plan has these finite inclusive limits:
+        | resource                  | limit |
+        | active plans per process  | 1     |
+        | rules per plan            | 8     |
+        | operations per plan       | 16    |
+        | evaluations per plan      | 64    |
+        | evidence records per plan | 128   |
+        | fires per rule            | 4     |
+      Then the schema-1 codec accepts only this local point and action matrix:
+        | named representation      | semantic point                                         | action                            | coordinate                                      |
+        | LOGICAL_SOURCE_BYTES      | AFTER_SOURCE_CHECKSUM_BEFORE_PERSISTENCE               | FLIP_SOURCE_BIT                   | one-based occurrence, absolute offset, bit index |
+        | UNPUBLISHED_TEMP_BYTES    | AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION    | CORRUPT_UNPUBLISHED_TEMP_BYTE     | one-based occurrence, absolute offset, XOR mask  |
+      And plan IDs, rule IDs, operation IDs, event IDs, and optional target IDs are stable validated opaque identifiers
+      And each occurrence is one-based and scoped to its plan, rule, operation, point, and target rather than callback or process-global order
+      And the canonical UTF-8 representation has one field order, enum spelling, integer form, list order, and no insignificant whitespace
+      And its plan hash is the lowercase 64-hex SHA-256 of exactly those canonical bytes
+      And decoding and re-encoding the plan is byte-for-byte stable
+      But schema 1 enables no wildcard selector, committed-shard action, replica-frame action, generic callback, delay, cancellation, exception, short-I/O, fsync, publication, acknowledgement, or Ratis action
+      And the schema-2 REQ-CLUSTER-028 plan, rule, event, decision, outcome, and evidence constructors, serialized forms, canonical hashes, defaults, and behavior remain byte-for-byte exact
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @integrity @safety @fault-codec-required @implemented-and-validated
+    Scenario Outline: Invalid or cross-version plans fail closed before payload processing
+      Given validation mode "deterministic schema-1 plan and evidence codec" is selected for requirement "REQ-PIPELINE-019"
+      And an otherwise fully guarded local experiment plan contains "<invalid_plan_fact>"
+      When the production plan loader validates and canonically hashes the plan
+      Then activation fails with closed plan outcome "<closed_outcome>" before any payload subscription
+      And no rule evaluation, fire count, executor task, evidence success claim, byte mutation, or filesystem side effect occurs
+      And no wildcard, alternate action, alternate byte, schema fallback, or disabled-port fallback is selected
+
+      Examples:
+        | invalid_plan_fact                                                       | closed_outcome                    |
+        | unknown schema version 3                                                | REJECTED_UNKNOWN_SCHEMA           |
+        | unknown representation or semantic point                               | REJECTED_UNKNOWN_ENUM             |
+        | FLIP_SOURCE_BIT at AFTER_TEMP_WRITE_BEFORE_PERSISTED_BYTE_VERIFICATION  | REJECTED_POINT_ACTION_COMBINATION |
+        | CORRUPT_UNPUBLISHED_TEMP_BYTE at AFTER_SOURCE_CHECKSUM_BEFORE_PERSISTENCE | REJECTED_POINT_ACTION_COMBINATION |
+        | schema-1 committed-shard action from schema 2                           | REJECTED_POINT_ACTION_COMBINATION |
+        | schema-2 source or temporary-byte action from schema 1                  | REJECTED_POINT_ACTION_COMBINATION |
+        | wildcard operation, occurrence, target, or offset                       | REJECTED_UNBOUNDED_SELECTOR       |
+        | integer 9223372036854775808 in a coordinate or budget                   | REJECTED_NUMERIC_OVERFLOW         |
+        | zero, negative, or unbounded budget                                     | REJECTED_INVALID_BUDGET           |
+        | duplicate plan ID, rule ID, operation ID, or event ID                   | REJECTED_DUPLICATE_ID             |
+        | supplied hash differs from canonical SHA-256                            | REJECTED_NON_CANONICAL_HASH       |
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @integrity @streaming @backpressure @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @implemented-and-validated
+    Scenario: Source-bit injection mutates one exclusively owned frame after the original checksum
+      Given validation mode "production Storage Engine pipeline with pooled DataBuffer factory, paranoid leak tracking, and real filesystem inspection" is selected for requirement "REQ-PIPELINE-019"
+      And filesystem root "target/storage-engine-it/REQ-PIPELINE-019-source-flip" is clean
+      And generated fixture "target/test-fixtures/pipeline/fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, has lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e", and has pristine byte 17 at offset 65553
+      And the source emits 65536-byte frames under downstream demand and is subscribed exactly once
+      And active schema-1 plan "fi-plan-local-source-001" binds rule "source-flip-001", operation "fi-op-local-0001", event "fi-event-source-000017", occurrence 17, absolute offset 65553, bit index 3, and representation "LOGICAL_SOURCE_BYTES"
+      When the production source-checksum boundary processes the selected frame and applies "FLIP_SOURCE_BIT"
+      Then the pristine byte at absolute offset 65553 contributes exactly once to the expected source length and SHA-256 before mutation
+      And only the selected second frame is copied into exclusive ownership, bit 3 at in-frame offset 17 is flipped exactly once, and the original pooled frame is released exactly once
+      And the original expected source length and SHA-256 remain unchanged while the mutated copy alone continues to temporary persistence
+      And incremental persisted-byte verification observes the exact SHA-256 mismatch and rejects the write
+      And no final artifact, manifest, object reference, or content-address entry exists beneath "target/storage-engine-it/REQ-PIPELINE-019-source-flip"
+      And cleanup disposition "DELETE_UNPUBLISHED_TEMP" leaves no temporary or quarantined artifact and is observable in one closed pipeline outcome
+      And leak tracking reports zero retained pooled buffers, one source subscription, no whole-payload aggregation, and no payload byte in evidence
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @integrity @streaming @safety @pipeline-unit-required @filesystem-inspection-required @executor-inspection-required @implemented-and-validated
+    Scenario: Temporary-byte corruption completes durably before verification and prevents publication
+      Given validation mode "production Storage Engine temporary persistence with real filesystem and finite executor inspection" is selected for requirement "REQ-PIPELINE-019"
+      And filesystem root "target/storage-engine-it/REQ-PIPELINE-019-temp-corruption" is clean
+      And generated fixture "target/test-fixtures/pipeline/fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, has lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e", and has pristine byte 255 at offset 1048575
+      And active schema-1 plan "fi-plan-local-temp-001" binds rule "temp-corrupt-001", operation "fi-op-local-0002", event "fi-event-temp-000001", occurrence 1, absolute offset 1048575, XOR mask 90, and representation "UNPUBLISHED_TEMP_BYTES"
+      When the complete intended representation is written to one unpublished temporary artifact
+      Then action "CORRUPT_UNPUBLISHED_TEMP_BYTE" changes exactly the byte at offset 1048575 by non-zero XOR mask 90
+      And the mutation future and its durability force complete before the persisted-byte verifier opens the artifact
+      And the verifier incrementally observes the exact length with a SHA-256 different from the original expected SHA-256 and rejects the write
+      And the ordinary verified-file fsync stage, atomic publication, manifest publication, and object-reference publication never start
+      And cleanup disposition "DELETE_UNPUBLISHED_TEMP" removes exactly the unpublished temporary artifact and leaves the filesystem root without a final artifact, manifest, object reference, quarantine entry, or leaked file handle
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @integrity @safety @observability @pipeline-unit-required @filesystem-inspection-required @implemented-and-validated
+    Scenario Outline: A coordinate outside the finite representation is skipped without retargeting
+      Given validation mode "production Storage Engine pipeline with deterministic evidence and real filesystem inspection" is selected for requirement "REQ-PIPELINE-019"
+      And a 1048593-byte representation named "<representation>" is bound to operation "fi-op-local-skip-0001"
+      And the schema-1 rule selects <absolute_offset> as its absolute offset
+      When the exact local semantic point evaluates the rule
+      Then the decision is "SKIPPED" with closed reason "COORDINATE_OUT_OF_RANGE"
+      And no lower, modulo, last, next, or otherwise alternate byte is selected
+      And no fire budget is consumed, no payload byte changes, and the ordinary non-fault pipeline result remains exact
+      And bounded evidence records the requested coordinate without a payload excerpt or filesystem path
+
+      Examples:
+        | representation           | absolute_offset |
+        | LOGICAL_SOURCE_BYTES     | 1048593         |
+        | UNPUBLISHED_TEMP_BYTES   | 1048593         |
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @integrity @backpressure @safety @observability @pipeline-unit-required @implemented-and-validated
+    Scenario: Replay and parallel evaluation preserve logical isolation rather than callback order
+      Given validation mode "deterministic plan replay with finite operation, evaluation, evidence, and fire-budget inspection" is selected for requirement "REQ-PIPELINE-019"
+      And one canonical plan contains source and temporary rules for operations "fi-op-local-0101" and "fi-op-local-0102", attempts 1 and 2, occurrences 1 and 2, and offsets 65553 and 1048575
+      When the same logical event set is evaluated from pristine state in forward, reverse, and parallel callback order
+      Then decisions, action outcomes, closed pipeline outcomes, and canonical evidence ordered by decision ID are byte-for-byte identical
+      And operation, retry attempt, scoped occurrence, absolute offset, target, evaluation budget, and fire budget remain isolated
+      And re-evaluating one event ID is idempotent and consumes no second evaluation or fire
+      But reusing one event ID for different operation, point, coordinate, representation, or action fails with "REJECTED_EVENT_ID_CONFLICT" before mutation
+      And no process-global counter, random draw, timestamp, thread name, or callback order participates in a decision
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @observability @integrity @safety @fault-codec-required @implemented-and-validated
+    Scenario: Evidence is canonical, bounded, redacted, and mandatory for an active experiment
+      Given validation mode "deterministic evidence codec with bounded record and queue inspection" is selected for requirement "REQ-PIPELINE-019"
+      And one fired source event, one skipped temporary event, and their closed pipeline outcomes are available
+      When the evidence codec writes their canonical append-only records
+      Then each evaluation contains schema version, plan ID and hash, rule and decision IDs, semantic point, named representation, action, opaque operation and target IDs, scoped occurrence, coordinates, maximum fire count, and fire ordinal
+      And the records distinguish "FIRED" and "SKIPPED" with closed reasons and correlate a closed action outcome with a closed detected, rejected, cancelled, failed, committed, or non-committed pipeline outcome
+      And canonical evidence never exceeds 128 records or its finite queue capacity
+      And it contains no payload or excerpt, bucket, object key, filesystem path, HTTP header, credential, token, certificate, encryption or signing key, secret, free-form exception, wall-clock ordering key, or identifier copied from those values
+      When the active experiment cannot enqueue or persist a required decision or outcome record
+      Then the experiment fails explicitly as "REQUIRED_EVIDENCE_UNAVAILABLE" without claiming a complete replay trace or successful fault result
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @streaming @backpressure @cancellation @integrity @safety @pipeline-unit-required @pooled-buffer-leak-tracking-required @filesystem-inspection-required @implemented-and-validated
+    Scenario Outline: Every reactive terminal path transfers or releases each pooled buffer exactly once
+      Given validation mode "production Storage Engine pipeline with pooled DataBuffer factory, paranoid leak tracking, cancellation probes, and real filesystem inspection" is selected for requirement "REQ-PIPELINE-019"
+      And a demand-controlled 1048593-byte source emits 65536-byte pooled frames once
+      And the active local plan reaches terminal path "<terminal_path>" with expected cleanup disposition "<cleanup_disposition>"
+      When the production pipeline terminates through that path
+      Then each original or exclusively owned copied frame is transferred or released exactly once
+      And no frame is double-released, retained by the plan or evidence layer, aggregated into the whole payload, or requested through a second subscription
+      And cancellation and discard stop further upstream demand and cannot detach cleanup into an unbounded subscription
+      And filesystem cleanup reaches "<cleanup_disposition>" within the finite pipeline lifecycle
+      And leak tracking reports zero retained buffers and executor inspection reports no abandoned task or open file handle
+
+      Examples:
+        | terminal_path | cleanup_disposition        |
+        | success       | NO_UNPUBLISHED_TEMP_REMAINS |
+        | error         | DELETE_UNPUBLISHED_TEMP     |
+        | cancellation  | DELETE_UNPUBLISHED_TEMP     |
+        | discard       | DELETE_UNPUBLISHED_TEMP     |
+        | skipped       | NO_UNPUBLISHED_TEMP_REMAINS |
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @streaming @backpressure @cancellation @observability @safety @pipeline-unit-required @executor-inspection-required @implemented-and-validated
+    Scenario: Blocking mutation and evidence work use one finite worker and fail explicitly on saturation
+      Given validation mode "production Storage Engine event-loop probe with finite executor and queue inspection" is selected for requirement "REQ-PIPELINE-019"
+      And temporary mutation and evidence I/O share one adapter-owned blocking worker with queue capacity 4
+      When one blocking task occupies the worker and four more tasks fill the queue
+      Then those four queued tasks remain bounded and no task executes on a Reactor event-loop thread
+      When a fifth task would be queued
+      Then submission fails explicitly as "EXECUTION_SATURATED" without blocking the event loop, unbounded buffering, silent evidence loss, another fire, or another payload subscription
+      And cancellation removes cancellable queued work and bounded cleanup closes every file handle and worker resource
+      But source-bit evaluation and exclusively owned frame copying remain non-blocking and never use the blocking worker
+
+    @REQ-PIPELINE-019 @functional-requirement @non-functional-requirement @deterministic @integrity @streaming @backpressure @cancellation @observability @safety @implemented-and-validated
+    Scenario: Local schema-1 evidence leaves replica-frame injection as the next bounded requirement
+      Given REQ-PIPELINE-019 has only the two local schema-1 actions and internal validation modes declared by this rule
+      When its support boundary is reported
+      Then it makes no S3 route, WebTestClient, AWS CLI, durable acknowledgement, quorum, Ratis, cluster, healing, generalized chaos, scale, or production-readiness claim
+      And schema-1 action "MUTATE_REPLICA_FRAME_BYTE" at "AFTER_REPLICA_FRAME_RECEIVE_BEFORE_SINK_VERIFICATION" remains not implemented here
+      And real grpc-java UUID-bound-mTLS replica-frame behavior remains the strictly subsequent internal Ability "REQ-CLUSTER-040"
+      And REQ-CLUSTER-040 may proceed only after this local slice passes its semantic, filesystem, pooled-buffer, cancellation, replay, evidence, and executor saturation gates
+
   Rule: Write objects pass through explicit stages in a deterministic order
     A PutObject write MUST be composed from StorageStage instances connected by a
     StorageContext. The write pipeline MUST publish its whole-object unit or allowed
