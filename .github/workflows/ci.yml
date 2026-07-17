@@ -374,8 +374,9 @@ jobs:
           # 59 scenarios, 540 steps subtotal. REQ-CLUSTER-040 adds 27 scenarios and 234 steps,
           # for a recent combined subtotal of 86 scenarios and 774 steps.
           # Separately, REQ-CLUSTER-041 adds 6 scenarios and 107 steps, REQ-CLUSTER-042 adds
-          # 8 scenarios and 163 steps, and REQ-CLUSTER-043 adds 7 scenarios and 146 steps.
-          # The selector preserves its 22 existing runners and now contains 23 unique runners.
+          # 8 scenarios and 163 steps, REQ-CLUSTER-043 adds 7 scenarios and 146 steps, and
+          # REQ-CLUSTER-044 adds 7 scenarios and 151 steps.
+          # The selector preserves its 23 existing runners and now contains 24 unique runners.
           # The full selector through 039 took 10:38; the latest isolated reports for 040 and 041
           # took 12.938s and 29.00s respectively, so 20 minutes retains bounded headroom for
           # cold GitHub-hosted runners.
@@ -383,8 +384,8 @@ jobs:
             mvn -B --no-transfer-progress -Pep10-cluster-tests \
               -pl cluster-control-ratis-infrastructure,cluster-data-grpc-infrastructure,s3-reactive-api-adapter -am \
               -Dsurefire.failIfNoSpecifiedTests=false \
-              -Dtest=PhaseEp10ControlPlaneCucumberTest,PhaseEp10ControlPlaneTlsCucumberTest,PhaseEp10RepairControlCucumberTest,ReqCluster015DistributedEcCucumberTest,ReqCluster024CucumberTest,ReqCluster027CucumberTest,ReqCluster028CommittedEcFaultCucumberTest,ReqCluster029EcShardHealingCucumberTest,ReqCluster031EcRebalanceCucumberTest,ReqCluster032EcCleanupCucumberTest,ReqCluster033EcGeometryCucumberTest,ReqCluster034ParameterizedEcPublicationCucumberTest,ReqCluster035ParameterizedEcHealingCucumberTest,ReqCluster037ParameterizedEcRebalanceCucumberTest,ReqCluster038ParameterizedEcRetirementCucumberTest,ReqCluster039ParameterizedEcCleanupCucumberTest,ReqCluster040ReplicaFrameFaultCucumberTest,ReqCluster041SplitRoleLifecycleCucumberTest,ReqCluster042ReceiverDeliveryCucumberTest,ReqCluster043DirectionalReplicaDataLossCucumberTest,PhaseEp10DataPlaneCucumberTest,ReqCluster014ArchitectureContractCucumberTest,PhaseEp10ClusterCoordinationCucumberTest test \
-            2>&1 | tee target/ci-ep10/req-cluster-008-015-021-043-focused-mechanisms.log
+              -Dtest=PhaseEp10ControlPlaneCucumberTest,PhaseEp10ControlPlaneTlsCucumberTest,PhaseEp10RepairControlCucumberTest,ReqCluster015DistributedEcCucumberTest,ReqCluster024CucumberTest,ReqCluster027CucumberTest,ReqCluster028CommittedEcFaultCucumberTest,ReqCluster029EcShardHealingCucumberTest,ReqCluster031EcRebalanceCucumberTest,ReqCluster032EcCleanupCucumberTest,ReqCluster033EcGeometryCucumberTest,ReqCluster034ParameterizedEcPublicationCucumberTest,ReqCluster035ParameterizedEcHealingCucumberTest,ReqCluster037ParameterizedEcRebalanceCucumberTest,ReqCluster038ParameterizedEcRetirementCucumberTest,ReqCluster039ParameterizedEcCleanupCucumberTest,ReqCluster040ReplicaFrameFaultCucumberTest,ReqCluster041SplitRoleLifecycleCucumberTest,ReqCluster042ReceiverDeliveryCucumberTest,ReqCluster043DirectionalReplicaDataLossCucumberTest,ReqCluster044CoordinatorIngressLossCucumberTest,PhaseEp10DataPlaneCucumberTest,ReqCluster014ArchitectureContractCucumberTest,PhaseEp10ClusterCoordinationCucumberTest test \
+            2>&1 | tee target/ci-ep10/req-cluster-008-015-021-044-focused-mechanisms.log
           focused_status=${PIPESTATUS[0]}
           set -e
           cleanup_ep10_jvms
@@ -458,6 +459,8 @@ jobs:
             cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster042ReceiverDeliveryCucumberTest*
             cluster-control-ratis-infrastructure/target/cucumber-json/req-cluster-043-directional-replica-data-loss.json
             cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster043DirectionalReplicaDataLossCucumberTest*
+            cluster-control-ratis-infrastructure/target/cucumber-json/req-cluster-044-coordinator-ingress-loss.json
+            cluster-control-ratis-infrastructure/target/surefire-reports/*ReqCluster044CoordinatorIngressLossCucumberTest*
             cluster-control-ratis-infrastructure/target/ep10/three-node/
             cluster-data-grpc-infrastructure/target/cucumber-json/ep10-*.json
             cluster-data-grpc-infrastructure/target/surefire-reports/*PhaseEp10DataPlaneCucumberTest*

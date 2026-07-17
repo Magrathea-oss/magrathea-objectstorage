@@ -226,6 +226,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Directional replica-data loss
 |Accepted ADR 0049 / implemented-and-validated `REQ-CLUSTER-043` behavior that disables one exact operation/attempt/connection direction: A→B after payload-free observation of the exact 65,536-byte target prefix, or B→A after same-channel preflight so an exact 134-byte final may persist while its acknowledgement is hidden. Baseline accepts exact A/B/C; one upstream loss permits A+C `W=2`; B+C refuses before proposal; restored fresh-connection same-operation retry deduplicates B and commits one A+B generation. It excludes IP-packet semantics, Ratis/control faults, delay/reorder/duplication, broad `REQ-CLUSTER-018`, membership, scale, and readiness
 
+|Ratis coordinator/client ingress
+|Accepted ADR 0050 term for the coordinator-side Ratis client's route to a voter client endpoint. Implemented-and-validated `REQ-CLUSTER-044` substitutes proxy listeners `29801/29802/29803` only in an alternate coordinator group, forwarding to direct client targets `19701/19702/19703`, while peer IDs, group identity, and voter-to-voter quorum traffic stay direct and healthy on `19801/19802/19803`. It is not Ratis peer connectivity, a peer partition, or a quorum partition
+
+|TLS-transparent opaque Ratis ingress proxy
+|Accepted ADR 0050 test-only TCP seam, one per fixed voter client endpoint. It forwards or discards coordinator-to-voter opaque stream chunks before target receipt without terminating TLS, presenting identity, decrypting, parsing Ratis/TLS content, interpreting `NotLeader`, or entering voter-to-voter routes. Its counters cannot prove a request, submission, or commit; it creates no production API or stable C4 boundary
+
 |Late-callback fence
 |Accepted ADR 0048 terminal-state rule: after deadline/cancellation aborts an unpublished sink, the grpc receiver checks terminal state after a delayed callback returns and before sink use, so that callback cannot accept into the sink, publish locally, emit an acknowledgement, satisfy quorum, advance demand, or reach proposal/submission/reference authority
 

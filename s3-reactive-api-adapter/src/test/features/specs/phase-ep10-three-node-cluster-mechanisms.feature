@@ -1549,6 +1549,117 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       But broad REQ-CLUSTER-018 remains "not implemented" for Ratis or control-path partition, loss, delay, reordering or duplication; IP packet loss, delay, reordering, duplication or sequencing; other TCP stream delay, reordering or duplication; stale leaders, split brain, duplicate live identity, repeated coordinator changes, two-node-loss availability, dynamic membership, wider topology, scale, readiness, or production availability
       And broad REQ-CLUSTER-017 and EP-10 remain "partial", and no directional replica-data result claims generalized partition tolerance or production readiness
 
+  Rule: Coordinator-only Ratis client ingress loss preserves direct peer quorum authority
+    This GREEN internal Ability routes only the coordinator's Ratis client view through bounded test-only
+    TLS-transparent proxies. All fixed A/B/C voter-to-voter paths and replica-data paths remain direct and
+    healthy, so an unavailable client ingress is not a Ratis peer partition or loss of consensus quorum.
+
+    Background:
+      Given validation mode "fixed A/B/C real Ratis with direct peer quorum, real filesystem and direct grpc-java replica copies, test-only TLS-transparent coordinator Ratis-client ingress proxies, finite payload-free counters, and direct committed-state inspection" is selected for requirement "REQ-CLUSTER-044"
+      And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+      And the coordinator-only Ratis client-ingress routes are:
+        | peer | unchanged peer ID                   | proxy ingress   | unchanged direct peer endpoint | direct client target |
+        | A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:29801 | 127.0.0.1:19801                | 127.0.0.1:19701      |
+        | B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:29802 | 127.0.0.1:19802                | 127.0.0.1:19702      |
+        | C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:29803 | 127.0.0.1:19803                | 127.0.0.1:19703      |
+      And the coordinator's alternate Ratis client group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, retry policy, codec, and direct peer, server, and admin addresses while replacing only its three client-ingress addresses with the proxy ingresses
+      And every A/B/C voter stays active and every election, heartbeat, log replication, snapshot, and other voter-to-voter path remains direct on the unchanged Ratis endpoints without traversing a proxy
+      And coordinator A writes its local filesystem artifact directly and streams replica bytes directly to B at "127.0.0.1:19902" and C at "127.0.0.1:19903" through real grpc-java UUID-bound mTLS without traversing a Ratis ingress proxy
+      And each ingress proxy forwards both directions by default, owns no certificate or peer identity, and never terminates TLS or parses TLS records, Ratis requests, redirects, replies, commands, or payloads
+      And a selected ingress control may only discard arbitrary coordinator-to-voter opaque TCP stream chunks from the first byte of its bound connection before those bytes reach the direct client target; it never delays, buffers, loses, duplicates, reorders, or mutates voter-to-coordinator bytes
+      And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+      And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+      And every leadership observation, proxy transition, replica RPC, coordinator client attempt, redirect outcome, wait, direct committed-state query, retry, cancellation, and teardown has a finite 5-second deadline
+      And payload-free route-selected, route-activated, route-restored, accepted-connection, closed-connection, forwarded-chunk, discarded-chunk, forwarded-byte, discarded-byte, replica-copy, acknowledgement, acknowledgement-reuse, client-attempt, redirect-observed, leader-unreachable, submitted, committed, direct-query, and leaked-resource counters begin at zero
+
+    @REQ-CLUSTER-044 @functional-requirement @non-functional-requirement @partition @fault-injection @ratis @mtls @grpc @filesystem @durability @quorum @deadline @compatibility @implemented-and-validated
+    Scenario: All forwarding ingress routes preserve exact data acknowledgements and one routed commit
+      Given experiment "ratis-ingress-baseline-044-0001" leaves coordinator ingress routes "127.0.0.1:29801", "127.0.0.1:29802", and "127.0.0.1:29803" forwarding bidirectionally
+      And operation "put-ratis-ingress-baseline-044-0001" uses artifact "whole-ratis-ingress-044-0001" for bucket "ep10-ratis-ingress" and key "whole-object/baseline-044.bin"
+      When coordinator A writes the fixture locally and streams it once directly to B and C through their real replica-data endpoints
+      Then the exact final artifacts at "target/ep10/three-node/node-a/objects/whole-ratis-ingress-044-0001.artifact", "target/ep10/three-node/node-b/objects/whole-ratis-ingress-044-0001.artifact", and "target/ep10/three-node/node-c/objects/whole-ratis-ingress-044-0001.artifact" each have length 134 and the fixture SHA-256
+      And exactly three distinct current-epoch durable acknowledgements from A, B, and C are accepted for that operation and artifact
+      When the coordinator routes one compare-and-publish operation through its proxy-addressed Ratis client group
+      Then the current leader uses the unchanged direct A/B/C peer quorum to commit exactly one generation 1 reference naming A, B, and C
+      And one routed committed-state readback returns that exact operation, artifact, generation, acknowledgement set, topology epoch, and policy epoch
+      And counters report 2 direct remote replica-copy attempts, 2 remote copy successes, 3 accepted acknowledgements, 1 Ratis submission, 1 committed generation, 1 committed-state readback, 0 discarded bytes, and 0 leaked resources
+
+    @REQ-CLUSTER-044 @functional-requirement @non-functional-requirement @partition @fault-injection @ratis @mtls @grpc @filesystem @durability @deadline @failure-handling @no-degraded-writes @implemented-and-validated
+    Scenario: Discarding all coordinator ingress before voter receipt leaves exact copies non-authoritative
+      Given experiment "ratis-ingress-all-blocked-044-0001" binds coordinator-to-voter discard from the first byte on proxy routes "127.0.0.1:29801", "127.0.0.1:29802", and "127.0.0.1:29803"
+      And operation "put-ratis-ingress-all-blocked-044-0001" uses artifact "whole-ratis-ingress-044-0002" for bucket "ep10-ratis-ingress" and key "whole-object/all-blocked-044.bin"
+      When coordinator A directly creates the exact A, B, and C filesystem artifacts and receives their three exact durable acknowledgements
+      Then each final artifact has length 134 and the fixture SHA-256 and no Ratis ingress control changes, rejects, or upgrades any acknowledgement
+      When the coordinator makes one bounded compare-and-publish attempt through its proxy-addressed Ratis client group
+      Then every accepted coordinator connection discards its opaque coordinator-to-voter chunks before any TLS handshake or Ratis request bytes reach the bound client target
+      And the client attempt fails within 5 seconds with no voter-accepted reference command, Ratis submission, committed generation, reference, or success signal
+      And proxy connection state and discarded byte counts provide no claim about TLS records, requests, commands, voters, submissions, or commits
+      When the failed client attempt and all its connections are terminal and a separate direct committed-state inspector queries the healthy quorum
+      Then the authoritative query proves that operation "put-ratis-ingress-all-blocked-044-0001", artifact "whole-ratis-ingress-044-0002", and any generation for them are absent
+      And counters report 3 selected and activated discard routes, 3 accepted data acknowledgements, 1 failed coordinator client attempt, 0 Ratis submissions, 0 committed generations, and 1 direct committed-state query
+
+    @REQ-CLUSTER-044 @functional-requirement @non-functional-requirement @partition @fault-injection @ratis @mtls @redirect @deadline @failure-handling @consistency @implemented-and-validated
+    Scenario: A reachable exact current nonleader redirects while every route to the leader remains blocked
+      Given bounded direct leadership inspection identifies A at "127.0.0.1:19801" as the current leader and B at "127.0.0.1:19802" as the selected current nonleader in the same stable term
+      And experiment "ratis-ingress-nonleader-only-044-0001" forwards only B ingress "127.0.0.1:29802" bidirectionally while coordinator-to-voter ingress on A at "127.0.0.1:29801" and C at "127.0.0.1:29803" discards from the first byte
+      And operation "put-ratis-ingress-nonleader-only-044-0001" has exact 134-byte A, B, and C artifacts and three accepted durable acknowledgements for artifact "whole-ratis-ingress-044-0003"
+      When the bounded coordinator client attempt reaches B through the only forwarding ingress
+      Then the ordinary Ratis client protocol boundary observes B's nonleader outcome and redirect identifying current leader A
+      When the client adapter follows that leader identity through A's configured proxy ingress
+      Then A's selected coordinator-to-voter direction discards opaque stream chunks before TLS or request bytes reach A and the adapter reports the indicated leader unreachable within 5 seconds
+      And no object-reference state mutation, Ratis submission, committed generation, reference, success signal, or retry outside that bounded client attempt occurs
+      And a direct committed-state query proves the operation and artifact absent while the direct A/B/C peer quorum remains healthy and unchanged
+      And only the client adapter records the nonleader and leader-unreachable protocol outcomes; proxy evidence records only endpoint, direction, connection state, and opaque forwarded or discarded byte counts and never claims to observe a redirect payload
+
+    @REQ-CLUSTER-044 @functional-requirement @non-functional-requirement @partition @fault-injection @ratis @mtls @quorum @deadline @consistency @durability @implemented-and-validated
+    Scenario: A reachable exact current leader commits through healthy direct peers despite other blocked client ingresses
+      Given bounded direct leadership inspection identifies A at "127.0.0.1:19801" as the current leader in a stable three-voter term
+      And experiment "ratis-ingress-leader-only-044-0001" forwards only A ingress "127.0.0.1:29801" bidirectionally while coordinator-to-voter ingress on B at "127.0.0.1:29802" and C at "127.0.0.1:29803" discards from the first byte
+      And operation "put-ratis-ingress-leader-only-044-0001" uses artifact "whole-ratis-ingress-044-0004" with exact A, B, and C filesystem copies and their three distinct durable acknowledgements
+      When the coordinator compare-and-publishes through A's forwarding proxy ingress
+      Then A accepts exactly one reference command and replicates it to B and C only over the unchanged direct voter-to-voter paths
+      And the healthy direct peer majority commits and applies exactly one generation 1 reference naming A, B, and C despite B and C being unreachable only through coordinator client ingress
+      And direct committed-state inspection of the fixed group reads back the same generation from quorum state
+      And peer-group inspection reports the unchanged three UUID peer IDs, 3 active voters, direct peer endpoints "127.0.0.1:19801", "127.0.0.1:19802", and "127.0.0.1:19803", and no peer connection through a proxy
+      And counters report 3 accepted data acknowledgements, 1 coordinator client attempt, 1 Ratis submission, 1 committed generation, 1 direct readback, 2 selected blocked client ingresses, and 0 peer-quorum failures
+
+    @REQ-CLUSTER-044 @functional-requirement @non-functional-requirement @partition @fault-injection @ratis @mtls @durability @deadline @retry @idempotence @failure-handling @implemented-and-validated
+    Scenario: Restoring all ingress permits one same-operation retry without recopy or a late failed-attempt submission
+      Given attempt 1 of operation "put-ratis-ingress-retry-044-0001" and artifact "whole-ratis-ingress-044-0005" completed the all-ingress-discard path with exact 134-byte artifacts at A, B, and C, their three accepted acknowledgements, no voter-accepted request, no Ratis submission, and no generation
+      And every attempt-1 client connection, retry task, timer, and opaque chunk is cancelled or closed before restoration, and no proxy buffers bytes for later delivery
+      When experiment "ratis-ingress-retry-044-0001" idempotently restores all three coordinator ingress routes to bidirectional forwarding
+      Then restoration alone creates no replica copy, acknowledgement, client attempt, request, submission, retry, commit, reference, or success authority
+      When attempt 2 executes as the one permitted retry with the exact same operation, artifact, acknowledgement identities, topology epoch, and policy epoch
+      Then A, B, and C reuse their exact final artifacts and durable acknowledgements without another filesystem publication or grpc-java replica transfer
+      And compare-and-publish makes at most one Ratis submission and commits and reads back exactly one generation 1 naming A, B, and C
+      And the terminal attempt-1 client and discarded bytes cannot later reach a voter, submit a command, produce a response, increment an acknowledgement, or create another generation after restoration
+      And counters report 2 coordinator client attempts, 1 failed pre-request attempt, 1 same-operation retry, 0 retry replica-copy attempts, 3 reused acknowledgements, 1 Ratis submission, 1 committed generation, 0 late attempt-1 submissions, and 0 duplicate generations
+
+    @REQ-CLUSTER-044 @functional-requirement @non-functional-requirement @partition @fault-injection @ratis @mtls @deterministic @observability @resource-cleanup @deadline @implemented-and-validated
+    Scenario: Exact ingress controls counters and teardown remain deterministic bounded opaque and redacted
+      Given each control key fixes one experiment ID, operation ID, client attempt, peer ID, proxy ingress, direct peer endpoint, and coordinator-to-voter or voter-to-coordinator direction before activation
+      And the three listeners accept only a finite configured connection count, each connection owns two direction pumps, each pump retains at most one opaque TCP stream chunk of at most 65536 bytes, and sockets, channels, tasks, timers, queued work, and executor threads have explicit finite limits
+      When identical activation, discard, forwarding, restoration, cancellation, and close commands are repeated, reordered, or concurrently observed for the same control key
+      Then each first state transition occurs and increments its counter exactly once and every repeated identical command returns the first outcome without another route transition, client attempt, request, acknowledgement, submission, or commit
+      But a conflicting experiment, operation, attempt, peer ID, endpoint, direction, expired deadline, closed connection, or unknown control fails closed without selecting a wildcard, other peer, opposite direction, earlier connection, later connection, or modulo replacement
+      And proxy counters distinguish accepted and closed connections, active forwarding and discard routes, opaque chunks and bytes forwarded or discarded, route restorations, maximum retained chunks, and owned resources without inferring packet, TLS, Ratis, redirect, request, response, command, submission, or commit semantics
+      And bounded evidence contains only stable control identifiers, endpoint and direction identifiers, finite timestamps or durations, terminal reason codes, and numeric counters, with no opaque byte excerpt, plaintext, Ratis content, bucket, object key, filesystem path, header, credential, certificate, key, secret, or free-form exception text
+      When any experiment succeeds, fails, expires, is cancelled, or closes
+      Then every route restores to forwarding and every retained chunk, accepted or connecting socket, channel, listener, client, task, timer, queued item, executor, executor thread, and operation-owned handle closes within 5 seconds
+      And terminal counters report 0 active controls, retained chunks, open listeners, open sockets, active channels, queued tasks, timers, clients, executor threads, or leaked resources and cannot manufacture data, acknowledgement, quorum, publication, or retry authority
+
+    @REQ-CLUSTER-044 @functional-requirement @non-functional-requirement @partition @fault-injection @ratis @mtls @compatibility @boundary @implemented-and-validated
+    Scenario: Coordinator ingress isolation preserves prior slices and validates the coordinator client group
+      Given REQ-CLUSTER-041, REQ-CLUSTER-042, and REQ-CLUSTER-043 retain their established fixed A/B/C validation modes and status
+      When the REQ-CLUSTER-044 alternate coordinator client group, ingress proxies, controls, and observations are available and validated through GREEN test runs
+      Then REQ-CLUSTER-041 retains independent control-voter and replica-data-server lifecycles, exact retry, quorum publication, and committed-state behavior unchanged
+      And REQ-CLUSTER-042 retains receiver-observed delay, declared-offset substitution, duplicate sink presentation, manual demand, deadline fencing, and default compatibility unchanged
+      And REQ-CLUSTER-043 retains only its TLS-transparent directional replica-data stream-loss behavior on A-to-B and A-to-C data routes unchanged
+      And REQ-CLUSTER-044 preserves the coordinator-only Ratis client-ingress boundary with peer198/client197/proxy298 semantics; all voter processes, direct peer routes (19801/19802/19803), client targets (19701/19702/19703), proxy ingresses (29801/29802/29803), peer IDs, group identity, UUID-bound mTLS, replica-data routes, topology epoch, policy epoch, and N=3/W=2 authority remain unchanged
+      And its proxies remain test-only opaque TCP acceptance-harness resources with no production startup, configuration, S3, Admin, public gRPC, storage-engine object, membership, durability, quorum, or publication authority
+      But this GREEN coordinator-ingress slice is not a Ratis peer partition, quorum loss, voter stop, response-loss or uncertain-commit case, stale-leader case, forced election, split brain, duplicate live identity, repeated coordinator change, dynamic membership, TCP or IP delay, reordering or duplication, wider topology, scale, readiness, or production availability
+      And broad REQ-CLUSTER-018 remains "not implemented", broad REQ-CLUSTER-017 and EP-10 remain "partial", and no coordinator-ingress result claims generalized partition tolerance or production readiness
+
   Rule: Broad packet and partition behavior remains explicit backlog
 
     @REQ-CLUSTER-018 @functional-requirement @non-functional-requirement @partition @fault-injection @later-slice @not-implemented
