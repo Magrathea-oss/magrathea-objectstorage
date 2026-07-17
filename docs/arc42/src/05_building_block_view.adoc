@@ -212,6 +212,35 @@ Status: *implementation-informed / implemented-and-validated* for bounded intern
 
 The 100 ms success control, next-offset and same-offset duplicate rejection, 500 ms delay under a 100 ms deadline, deterministic replay/counters, one-remote publication, two-remote refusal, and no-op default all pass with real Ratis, filesystem, grpc-java UUID-bound mTLS, and production coordination. These are receiver delivery anomalies after grpc-java receipt, not real packet/HTTP/2/TCP/grpc-message delivery reordering or duplication. Broad `REQ-CLUSTER-018`, control-plane fault injection, membership, scale, and readiness remain outside the refinement. See link:../../adr/0048-bounded-deterministic-replica-data-receiver-delivery-anomalies.md[ADR 0048].
 
+==== Directional replica-data proxy responsibilities (accepted ADR 0049)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated* for internal `REQ-CLUSTER-043` at 7 source scenarios / 7 selected executions / 146 expanded steps. No C2/C3/C4 or deployment diagram change is warranted because this is a test-only harness seam, not a stable production building block, interface, trust boundary, or deployment unit.
+====
+
+[cols="3,5",options="header"]
+|===
+|Validation responsibility |Implemented boundary
+
+|TLS-transparent directional TCP proxy
+|Forward both directions by default around fixed A/B/C replica-data connections. Pass real grpc-java UUID-bound mTLS bytes unchanged; never terminate TLS or parse TLS, HTTP/2, gRPC, protobuf, or payload frames. Own no production configuration or authority.
+
+|Deterministic trigger harness
+|Disable A→B only after observing the exact 65,536-byte target temporary prefix through a payload-free filesystem probe, or disable B→A only after same-channel preflight. Bind operation, attempt, accepted connection, and direction exactly; use finite waits and fail without retargeting when the selected trigger is absent.
+
+|Existing replica receiver and filesystem sink
+|Persist and validate the exact 134-byte object through the ordinary receiver. B-side bytes may become durable while B→A return traffic is suppressed, but persistence alone is not an acknowledgement received by A.
+
+|Existing `ClusterWriteCoordinator` and Ratis port
+|Count only exact acknowledgements actually received. Baseline accepts A/B/C; upstream B loss publishes A+C at `W=2`; B+C loss refuses before proposal/submission/reference. Downstream B→A loss leaves A-only with no reference. After direction restore and closing the lost connection, one same-operation retry over a fresh connection deduplicates B and commits one A+B generation.
+
+|Evidence and teardown harness
+|Emit finite payload-free connection/forwarding/trigger/loss/restore/acknowledgement/refusal/proposal/submission/commit/retry/leak counters. Restore every selected direction and close listeners, sockets, channels, pumps, timers, probes, executors, and operation handles exactly.
+|===
+
+The proxy/harness cannot terminate TLS, inspect payload, acknowledge durability, alter fixed membership or epochs, construct references, submit Ratis commands, or expose a production/public API. It forwards opaque TCP stream chunks, not IP packets, and changes no production source. Deterministic controls/resources and payload-free evidence pass; focused `REQ-CLUSTER-042` 8 / 163, `041` 6 / 107, `040` 27 / 234, data, and coordination regressions pass. After the retry-release counter audit, the exact configured 23-runner current-tree local selector passed under a systemd sleep inhibitor with `BUILD SUCCESS` in 12:39; the first attempt ended only at `REQ-CLUSTER-039` Surefire fork startup after 08:21, with no semantic failure/report, and immediate focused `039` passed 18 / 211 in 01:52. No remote result exists, and remote CI is not claimed green. Ratis/control faults, packet semantics, delay/reorder/duplication, stale leader/split brain, duplicate identity, dynamic membership, scale/readiness, and broad `REQ-CLUSTER-018` remain excluded. See link:../../adr/0049-bounded-test-only-tls-transparent-directional-replica-data-tcp-proxy.md[ADR 0049].
+
 ==== Bounded local EC reconstruction components (accepted ADR 0032)
 
 [NOTE]
@@ -612,7 +641,7 @@ The implemented behavior is restricted to unconditional `CreateBucket`, single-p
 
 The PA-6 `DistributedPlacementPlanner`, `QuorumPolicy`, `AntiEntropyPlanner`, `RebalancePlanner`, and `DistributedReadinessReporter` remain pure components inside `storage-engine-domain`; they do not acquire Ratis, gRPC, protobuf, Spring, filesystem, certificate, retry, or lifecycle dependencies. `REQ-CLUSTER-014` is now implemented and validated for its sole internal repository-rooted architecture mode: the gate parses every reactor module and direct non-test/profile dependency, tracked production Java boundary through JDK ASTs, and versioned cluster proto3 contract; executes the layering guard; and fails closed on missing, unreadable, empty, or malformed inputs.
 
-On 2026-07-16, after the `REQ-CLUSTER-040` sources were staged, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 91 direct non-test dependencies plus 2 profile declarations, 556 tracked production Java sources, and one proto3 contract. The gate also exercised 12 mandatory missing/empty/malformed fail-closed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. Late local reconciliation ran the exact configured 22-runner EP-10 focused selector through `REQ-CLUSTER-042` as one Maven command; it ended in `BUILD SUCCESS` with Maven total time `01:28 h`, with complete output at `target/ci-ep10/req-cluster-008-015-021-042-focused-mechanisms-local.log`. The passing `REQ-CLUSTER-038` runner unexpectedly took 4685 s, so the workflow command's 20-minute focused timeout was not validated locally and the performance regression/timeout risk requires investigation. No remote GitHub Actions result exists; remote CI is not claimed green, and the prior `6532f9b6` remote combined EP-10 CI job for an earlier selector remains failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
+On 2026-07-16, after the `REQ-CLUSTER-040` sources were staged, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 91 direct non-test dependencies plus 2 profile declarations, 556 tracked production Java sources, and one proto3 contract. The gate also exercised 12 mandatory missing/empty/malformed fail-closed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. Final local reconciliation ran the exact configured 23-runner EP-10 focused selector through `REQ-CLUSTER-043`. The first attempt ended after 08:21 only at `REQ-CLUSTER-039` Surefire fork startup, with no semantic failure/report; immediate focused `039` passed 18 / 211 in 01:52. After the retry-release counter audit, the exact current-tree final gate under a systemd sleep inhibitor ended in `BUILD SUCCESS` after 12:39, with complete output at `target/ci-ep10/req-cluster-008-015-021-043-focused-mechanisms-local-final.log`. The prior 22-runner result's `01:28 h` remains correctly attributed to the proven 1 h 16 min 33 s host suspension, not a `REQ-CLUSTER-038` regression. The inhibited current-tree final gate is within the 20-minute active budget locally. No remote GitHub Actions result exists; remote CI is not claimed green, and the prior `6532f9b6` remote combined EP-10 CI job for an earlier selector remains failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
 
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 

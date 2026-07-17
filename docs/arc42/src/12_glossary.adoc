@@ -220,6 +220,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Receiver delivery anomaly
 |Accepted ADR 0048 term for one deterministic bounded action after grpc-java has received an application payload message but before the ordinary local sink accepts it: callback delay, presentation with a deliberately non-contiguous offset, or duplicate sink invocation at the same offset. `REQ-CLUSTER-042` validates the bounded seam at 8 selected executions / 163 expanded steps. It is not packet, TCP, HTTP/2, grpc transport-frame/message, or real network reordering/duplication and does not implement broad `REQ-CLUSTER-018`
 
+|TLS-transparent directional replica-data proxy
+|Accepted ADR 0049 test-only TCP forwarding seam around fixed A/B/C replica-data connections. Transparent means real grpc-java UUID-bound mTLS bytes pass end-to-end unchanged while the proxy does not terminate TLS, present certificates, decrypt, or parse TLS, HTTP/2, gRPC, protobuf, or payload frames. It forwards arbitrary opaque TCP stream chunks, not IP packets; changes no production source; has no production authority/API; and creates no stable C4 boundary
+
+|Directional replica-data loss
+|Accepted ADR 0049 / implemented-and-validated `REQ-CLUSTER-043` behavior that disables one exact operation/attempt/connection direction: A→B after payload-free observation of the exact 65,536-byte target prefix, or B→A after same-channel preflight so an exact 134-byte final may persist while its acknowledgement is hidden. Baseline accepts exact A/B/C; one upstream loss permits A+C `W=2`; B+C refuses before proposal; restored fresh-connection same-operation retry deduplicates B and commits one A+B generation. It excludes IP-packet semantics, Ratis/control faults, delay/reorder/duplication, broad `REQ-CLUSTER-018`, membership, scale, and readiness
+
 |Late-callback fence
 |Accepted ADR 0048 terminal-state rule: after deadline/cancellation aborts an unpublished sink, the grpc receiver checks terminal state after a delayed callback returns and before sink use, so that callback cannot accept into the sink, publish locally, emit an acknowledgement, satisfy quorum, advance demand, or reach proposal/submission/reference authority
 

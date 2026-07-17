@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 629
+* Scenarios discovered: 636
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |338
+|`@implemented-and-validated` |345
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -70,7 +70,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
 |`@webclient-required` |313
-|`unknown/not-tagged` |182
+|`unknown/not-tagged` |189
 |===
 
 ==== Classification tag counts
@@ -78,8 +78,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |379
-|`@non-functional-requirement` |292
+|`@functional-requirement` |386
+|`@non-functional-requirement` |299
 |`unknown/not-tagged` |205
 |===
 
@@ -19332,6 +19332,357 @@ And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, d
   And REQ-CLUSTER-018 remains "not implemented" for directional packet loss, packet delay, packet duplication or reorder, asymmetric connectivity, control-plane or Ratis message delay, loss, duplication or reorder, stale leaders, split brain, duplicate live node identity, repeated coordinator changes, two-node-loss availability, dynamic membership, wider topology, scale, or production readiness
 ----
 
+===== REQ-CLUSTER-043
+
+====== Scenario: Default bidirectional proxies preserve the exact ordinary transfer and three-acknowledgement publication
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1463`
+|Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
+|Requirement ID(s) |`REQ-CLUSTER-043`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@compatibility`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-043`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@compatibility`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This implemented-and-validated internal Ability uses test-only acceptance-harness proxies around fixed replica-data paths.
+The proxies forward encrypted TCP stream bytes without becoming TLS or application endpoints, and
+directional forwarding loss cannot manufacture durability, acknowledgement, quorum, or publication authority.
+Background:
+Given validation mode "fixed A/B/C real Ratis, real filesystem, real grpc-java UUID-bound mTLS through test-only TLS-transparent replica-data TCP proxies, finite payload-free counters, and committed-state inspection as an acceptance harness only" is selected for requirement "REQ-CLUSTER-043"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And only A's replica-data paths route B through test proxy "127.0.0.1:29902" to "127.0.0.1:19902" and C through test proxy "127.0.0.1:29903" to "127.0.0.1:19903", while every Ratis path remains direct and unchanged
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, HTTP/2 frames, gRPC messages, protobuf messages, or application payload frames
+And directions are stably named "A-to-B" and "B-to-A" for the B proxy and "A-to-C" and "C-to-A" for the C proxy regardless of socket-read boundaries, callback order, connection-side thread, or opaque TCP byte-chunk size
+And real grpc-java endpoints A, B, and C authenticate one another end to end with the UUID-bound certificates beneath "target/ep10/pki/nodes/A", "target/ep10/pki/nodes/B", and "target/ep10/pki/nodes/C", and the proxies own no certificate, key, trust, or peer identity
+And every proxy accept, connection preflight, prefix probe, directional activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline, while application payload frames are no larger than 65536 bytes
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements actually received by A and forbid degraded writes and fallback targets
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e" for upstream interruption after B or C has staged at least the first 65536 temporary bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" for downstream acknowledgement loss after bounded same-channel preflight
+And payload-free accepted-connection, closed-connection, preflight, prefix-observed, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, below-W2-refused, proposed, submitted, committed, retry, deduplicated-artifact, maximum-retained-chunk, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-proxy-default-043-0001" uses artifact "whole-proxy-043-0001" and no directional loss is selected
+  When coordinator A persists the 1048593-byte fixture locally and streams it once to B and C through their default bidirectional proxies
+  Then each proxy forwards every opaque TCP byte chunk unchanged in both stream directions without interpreting read boundaries as packets or application frames
+  And A authenticates the real B and C UUID-bound certificates, B and C authenticate A's real UUID-bound certificate, and neither proxy participates in either mTLS session
+  And final artifacts beneath the A, B, and C object roots are byte-for-byte equal to the fixture with exact length 1048593 and the expected SHA-256
+  And exactly three distinct operation-bound durable acknowledgements from A, B, and C are received and accepted with the exact artifact, length, SHA-256, topology epoch, and policy epoch
+  When coordinator A revalidates those acknowledgements and current fencing
+  Then real three-voter Ratis proposes, commits, and reads back exactly one generation naming A, B, and C
+  And directional-loss counters remain zero while ordinary proxy, transfer, acknowledgement, publication, and finite cleanup counters report only the default path
+----
+
+====== Scenario: Upstream A-to-B loss after the first staged prefix leaves B unacknowledged while A and C publish at exact W2
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1475`
+|Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
+|Requirement ID(s) |`REQ-CLUSTER-043`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@upstream-loss`, `@failure-handling`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-043`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@upstream-loss`, `@failure-handling`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This implemented-and-validated internal Ability uses test-only acceptance-harness proxies around fixed replica-data paths.
+The proxies forward encrypted TCP stream bytes without becoming TLS or application endpoints, and
+directional forwarding loss cannot manufacture durability, acknowledgement, quorum, or publication authority.
+Background:
+Given validation mode "fixed A/B/C real Ratis, real filesystem, real grpc-java UUID-bound mTLS through test-only TLS-transparent replica-data TCP proxies, finite payload-free counters, and committed-state inspection as an acceptance harness only" is selected for requirement "REQ-CLUSTER-043"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And only A's replica-data paths route B through test proxy "127.0.0.1:29902" to "127.0.0.1:19902" and C through test proxy "127.0.0.1:29903" to "127.0.0.1:19903", while every Ratis path remains direct and unchanged
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, HTTP/2 frames, gRPC messages, protobuf messages, or application payload frames
+And directions are stably named "A-to-B" and "B-to-A" for the B proxy and "A-to-C" and "C-to-A" for the C proxy regardless of socket-read boundaries, callback order, connection-side thread, or opaque TCP byte-chunk size
+And real grpc-java endpoints A, B, and C authenticate one another end to end with the UUID-bound certificates beneath "target/ep10/pki/nodes/A", "target/ep10/pki/nodes/B", and "target/ep10/pki/nodes/C", and the proxies own no certificate, key, trust, or peer identity
+And every proxy accept, connection preflight, prefix probe, directional activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline, while application payload frames are no larger than 65536 bytes
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements actually received by A and forbid degraded writes and fallback targets
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e" for upstream interruption after B or C has staged at least the first 65536 temporary bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" for downstream acknowledgement loss after bounded same-channel preflight
+And payload-free accepted-connection, closed-connection, preflight, prefix-observed, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, below-W2-refused, proposed, submitted, committed, retry, deduplicated-artifact, maximum-retained-chunk, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-proxy-upstream-b-043-0001" uses artifact "whole-proxy-043-0002" and selects only proxy "A-B", direction "A-to-B", and attempt 1
+  And B's payload-free filesystem probe is bound only to "target/ep10/three-node/node-b/temporary/replica/put-proxy-upstream-b-043-0001/payload.part"
+  When A persists its exact local fixture and real UUID-bound-mTLS grpc-java streams begin through the B and C proxies
+  And B's ordinary sink has staged an unpublished contiguous fixture prefix of at least 65536 bytes before its bound probe activates loss
+  Then only the selected A-to-B direction discards every subsequently read opaque TCP byte chunk until the replica RPC's 5-second deadline, while B-to-A and both C directions retain their selected states
+  And no earlier A-to-B byte is discarded, no missed prefix trigger selects another operation, connection, proxy, direction, or size, and no TCP read is described or counted as an IP packet
+  And B's RPC terminates without durable completion, B aborts and removes its unpublished temporary artifact, B publishes no final artifact, and A receives no B acknowledgement
+  And A and C each publish the exact 1048593-byte final artifact and A receives exactly their two distinct current-epoch durable acknowledgements
+  When coordinator A evaluates publication under unchanged N=3/W=2 fencing
+  Then exactly one generation is proposed, committed, and read back naming only A and C
+  And B's prefix observation, discarded byte count, socket state, and terminal outcome contribute no acknowledgement, quorum vote, reference location, or Ratis authority
+----
+
+====== Scenario: Independent upstream loss to B and C leaves only A and refuses publication before proposal
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1489`
+|Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
+|Requirement ID(s) |`REQ-CLUSTER-043`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@upstream-loss`, `@no-degraded-writes`, `@failure-handling`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-043`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@upstream-loss`, `@no-degraded-writes`, `@failure-handling`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This implemented-and-validated internal Ability uses test-only acceptance-harness proxies around fixed replica-data paths.
+The proxies forward encrypted TCP stream bytes without becoming TLS or application endpoints, and
+directional forwarding loss cannot manufacture durability, acknowledgement, quorum, or publication authority.
+Background:
+Given validation mode "fixed A/B/C real Ratis, real filesystem, real grpc-java UUID-bound mTLS through test-only TLS-transparent replica-data TCP proxies, finite payload-free counters, and committed-state inspection as an acceptance harness only" is selected for requirement "REQ-CLUSTER-043"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And only A's replica-data paths route B through test proxy "127.0.0.1:29902" to "127.0.0.1:19902" and C through test proxy "127.0.0.1:29903" to "127.0.0.1:19903", while every Ratis path remains direct and unchanged
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, HTTP/2 frames, gRPC messages, protobuf messages, or application payload frames
+And directions are stably named "A-to-B" and "B-to-A" for the B proxy and "A-to-C" and "C-to-A" for the C proxy regardless of socket-read boundaries, callback order, connection-side thread, or opaque TCP byte-chunk size
+And real grpc-java endpoints A, B, and C authenticate one another end to end with the UUID-bound certificates beneath "target/ep10/pki/nodes/A", "target/ep10/pki/nodes/B", and "target/ep10/pki/nodes/C", and the proxies own no certificate, key, trust, or peer identity
+And every proxy accept, connection preflight, prefix probe, directional activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline, while application payload frames are no larger than 65536 bytes
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements actually received by A and forbid degraded writes and fallback targets
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e" for upstream interruption after B or C has staged at least the first 65536 temporary bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" for downstream acknowledgement loss after bounded same-channel preflight
+And payload-free accepted-connection, closed-connection, preflight, prefix-observed, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, below-W2-refused, proposed, submitted, committed, retry, deduplicated-artifact, maximum-retained-chunk, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-proxy-upstream-bc-043-0001" uses artifact "whole-proxy-043-0003" and independently selects A-to-B and A-to-C on attempt 1
+  When A persists its exact local fixture and each authenticated remote stream stages an unpublished contiguous prefix of at least 65536 bytes at its own temporary path
+  And each bound payload-free prefix probe activates loss only on its selected A-to-remote direction
+  Then the B and C proxies discard subsequent opaque TCP byte chunks in only those two upstream stream directions until their finite RPC deadlines
+  And B and C independently abort and remove their unpublished temporary artifacts, publish no final artifact, and emit no durable acknowledgement
+  And only A owns one exact final artifact and contributes one accepted current-epoch durable acknowledgement
+  When coordinator A evaluates preparation under unchanged N=3/W=2 fencing
+  Then preparation refuses explicitly below W=2 before constructing a reference command or proposing or submitting anything to Ratis
+  And counters report 2 prefix observations, 2 selected and activated upstream directions, 2 failed remote attempts, 1 accepted acknowledgement, 1 below-W2 refusal, 0 proposals, 0 submissions, and 0 committed generations
+  And no alternate target, degraded reference, retry, success signal, or authoritative generation exists for that operation
+----
+
+====== Scenario: Downstream B-to-A loss hides a durable B response and exact bytes remain non-authoritative below W2
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1502`
+|Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
+|Requirement ID(s) |`REQ-CLUSTER-043`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@downstream-loss`, `@failure-handling`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-043`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@downstream-loss`, `@failure-handling`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This implemented-and-validated internal Ability uses test-only acceptance-harness proxies around fixed replica-data paths.
+The proxies forward encrypted TCP stream bytes without becoming TLS or application endpoints, and
+directional forwarding loss cannot manufacture durability, acknowledgement, quorum, or publication authority.
+Background:
+Given validation mode "fixed A/B/C real Ratis, real filesystem, real grpc-java UUID-bound mTLS through test-only TLS-transparent replica-data TCP proxies, finite payload-free counters, and committed-state inspection as an acceptance harness only" is selected for requirement "REQ-CLUSTER-043"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And only A's replica-data paths route B through test proxy "127.0.0.1:29902" to "127.0.0.1:19902" and C through test proxy "127.0.0.1:29903" to "127.0.0.1:19903", while every Ratis path remains direct and unchanged
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, HTTP/2 frames, gRPC messages, protobuf messages, or application payload frames
+And directions are stably named "A-to-B" and "B-to-A" for the B proxy and "A-to-C" and "C-to-A" for the C proxy regardless of socket-read boundaries, callback order, connection-side thread, or opaque TCP byte-chunk size
+And real grpc-java endpoints A, B, and C authenticate one another end to end with the UUID-bound certificates beneath "target/ep10/pki/nodes/A", "target/ep10/pki/nodes/B", and "target/ep10/pki/nodes/C", and the proxies own no certificate, key, trust, or peer identity
+And every proxy accept, connection preflight, prefix probe, directional activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline, while application payload frames are no larger than 65536 bytes
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements actually received by A and forbid degraded writes and fallback targets
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e" for upstream interruption after B or C has staged at least the first 65536 temporary bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" for downstream acknowledgement loss after bounded same-channel preflight
+And payload-free accepted-connection, closed-connection, preflight, prefix-observed, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, below-W2-refused, proposed, submitted, committed, retry, deduplicated-artifact, maximum-retained-chunk, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-proxy-downstream-b-043-0001" uses artifact "whole-proxy-043-0004" and the exact 134-byte fixture while C's replica-data server is unavailable and every A/B/C Ratis voter remains active
+  And A performs one bounded read for absent artifact "whole-proxy-preflight-043-missing" through proxy "A-B", receives the ordinary missing-artifact result from B, and retains that pre-established authenticated channel
+  And only that same channel, proxy "A-B", direction "B-to-A", operation, and attempt 1 are selected after the completed preflight
+  When A persists its exact local artifact, activates B-to-A forwarding loss, and sends the 134-byte fixture upstream on the same pre-established grpc-java mTLS channel
+  Then the unchanged A-to-B direction lets B stage, verify, fsync, and atomically publish "target/ep10/three-node/node-b/objects/whole-proxy-043-0004.artifact" with exact length 134 and the expected SHA-256
+  And B attempts its ordinary durable response only after final-artifact and parent-directory durability, but the proxy discards subsequently read opaque TCP byte chunks on B-to-A until A's 5-second RPC deadline
+  And A terminates the call at its deadline without receiving or accepting a B acknowledgement, while the proxy neither delays nor buffers that lost response for later delivery
+  And only A contributes one accepted acknowledgement because C is unavailable, so preparation refuses below W=2 before reference construction, proposal, or submission
+  And B's exact bytes remain non-authoritative; only a separately received exact A-plus-C acknowledgement set could authorize publication, and that set is unavailable in this scenario
+  When the healthy A/B/C control quorum performs one committed-state query for the operation and artifact
+  Then no object reference or generation is present, and the query cannot infer authority from B's filesystem, proxy counters, socket completion, or attempted response
+----
+
+====== Scenario: Restoring B directions and one same-operation retry deduplicates its exact artifact into one A-B generation
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1516`
+|Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
+|Requirement ID(s) |`REQ-CLUSTER-043`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@downstream-loss`, `@retry`, `@idempotence`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-043`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@downstream-loss`, `@retry`, `@idempotence`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This implemented-and-validated internal Ability uses test-only acceptance-harness proxies around fixed replica-data paths.
+The proxies forward encrypted TCP stream bytes without becoming TLS or application endpoints, and
+directional forwarding loss cannot manufacture durability, acknowledgement, quorum, or publication authority.
+Background:
+Given validation mode "fixed A/B/C real Ratis, real filesystem, real grpc-java UUID-bound mTLS through test-only TLS-transparent replica-data TCP proxies, finite payload-free counters, and committed-state inspection as an acceptance harness only" is selected for requirement "REQ-CLUSTER-043"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And only A's replica-data paths route B through test proxy "127.0.0.1:29902" to "127.0.0.1:19902" and C through test proxy "127.0.0.1:29903" to "127.0.0.1:19903", while every Ratis path remains direct and unchanged
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, HTTP/2 frames, gRPC messages, protobuf messages, or application payload frames
+And directions are stably named "A-to-B" and "B-to-A" for the B proxy and "A-to-C" and "C-to-A" for the C proxy regardless of socket-read boundaries, callback order, connection-side thread, or opaque TCP byte-chunk size
+And real grpc-java endpoints A, B, and C authenticate one another end to end with the UUID-bound certificates beneath "target/ep10/pki/nodes/A", "target/ep10/pki/nodes/B", and "target/ep10/pki/nodes/C", and the proxies own no certificate, key, trust, or peer identity
+And every proxy accept, connection preflight, prefix probe, directional activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline, while application payload frames are no larger than 65536 bytes
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements actually received by A and forbid degraded writes and fallback targets
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e" for upstream interruption after B or C has staged at least the first 65536 temporary bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" for downstream acknowledgement loss after bounded same-channel preflight
+And payload-free accepted-connection, closed-connection, preflight, prefix-observed, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, below-W2-refused, proposed, submitted, committed, retry, deduplicated-artifact, maximum-retained-chunk, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given attempt 1 of operation "put-proxy-downstream-retry-043-0001" and artifact "whole-proxy-043-0005" completed the bounded B-to-A loss path with exact final artifacts at A and B, no B acknowledgement received by A, C unavailable, one below-W2 refusal, and no Ratis proposal or generation
+  And the proxy discarded rather than buffered B's attempt-1 response and has closed that attempt-1 connection within its finite deadline
+  When the harness releases both directions of only proxy "A-B" and executes attempt 2 as the one permitted retry with the same operation, artifact, fixture, topology epoch, and policy epoch while C remains unavailable
+  Then A reuses its exact local artifact and acknowledgement without rewrite
+  And B probes its existing exact 134-byte final artifact, performs no second publication or generation of artifact bytes, and returns one ordinary deduplicated durable acknowledgement through the restored bidirectional proxy
+  And A receives exactly the current A and B acknowledgements, while the discarded attempt-1 response cannot reappear, be replayed by the proxy, increment acknowledgement counters, or satisfy quorum later
+  When coordinator A compare-and-publishes under unchanged N=3/W=2 fencing
+  Then exactly one reference proposal, one Ratis submission, one committed generation, and one committed-state readback name only A and B
+  And there is exactly one final artifact at each of A and B, zero artifact at C, zero duplicate accepted acknowledgements, and no second generation from retry or late response
+----
+
+====== Scenario: Exact controls counters and teardown remain deterministic bounded and payload-free
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1528`
+|Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
+|Requirement ID(s) |`REQ-CLUSTER-043`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@deterministic`, `@observability`, `@resource-cleanup`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-043`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@deterministic`, `@observability`, `@resource-cleanup`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This implemented-and-validated internal Ability uses test-only acceptance-harness proxies around fixed replica-data paths.
+The proxies forward encrypted TCP stream bytes without becoming TLS or application endpoints, and
+directional forwarding loss cannot manufacture durability, acknowledgement, quorum, or publication authority.
+Background:
+Given validation mode "fixed A/B/C real Ratis, real filesystem, real grpc-java UUID-bound mTLS through test-only TLS-transparent replica-data TCP proxies, finite payload-free counters, and committed-state inspection as an acceptance harness only" is selected for requirement "REQ-CLUSTER-043"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And only A's replica-data paths route B through test proxy "127.0.0.1:29902" to "127.0.0.1:19902" and C through test proxy "127.0.0.1:29903" to "127.0.0.1:19903", while every Ratis path remains direct and unchanged
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, HTTP/2 frames, gRPC messages, protobuf messages, or application payload frames
+And directions are stably named "A-to-B" and "B-to-A" for the B proxy and "A-to-C" and "C-to-A" for the C proxy regardless of socket-read boundaries, callback order, connection-side thread, or opaque TCP byte-chunk size
+And real grpc-java endpoints A, B, and C authenticate one another end to end with the UUID-bound certificates beneath "target/ep10/pki/nodes/A", "target/ep10/pki/nodes/B", and "target/ep10/pki/nodes/C", and the proxies own no certificate, key, trust, or peer identity
+And every proxy accept, connection preflight, prefix probe, directional activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline, while application payload frames are no larger than 65536 bytes
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements actually received by A and forbid degraded writes and fallback targets
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e" for upstream interruption after B or C has staged at least the first 65536 temporary bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" for downstream acknowledgement loss after bounded same-channel preflight
+And payload-free accepted-connection, closed-connection, preflight, prefix-observed, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, below-W2-refused, proposed, submitted, committed, retry, deduplicated-artifact, maximum-retained-chunk, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given every loss binding fixes one operation, retry attempt, proxy A-B or A-C, accepted connection identity, and stable A-to-remote or remote-to-A direction before activation
+  And each direction pump owns at most one retained opaque TCP byte chunk of at most 65536 bytes, with finite accepted-connection, chunk, counter, evidence-record, task, timer, socket, channel, and executor-thread bounds
+  When identical activation and release commands are repeated, reordered, or concurrently observed for the same binding
+  Then activation and release are idempotent, each first state transition increments its counter once, and repeated identical commands return the first outcome without another discard rule, retry, acknowledgement, proposal, or publication
+  But a conflicting operation, attempt, proxy, connection, direction, missed trigger, expired deadline, closed connection, or unknown target fails closed without retargeting a wildcard, earlier, later, modulo, replacement, or opposite-direction stream
+  And maximum-retained-chunk counters never exceed one per active direction pump and count opaque stream-read buffers rather than IP packets, TLS records, HTTP/2 frames, gRPC messages, protobuf messages, or payload frames
+  And bounded evidence contains only stable control identifiers, finite timestamps or durations, direction states, terminal reasons, and numeric counters, with no payload bytes or excerpts, decrypted TLS, bucket, object key, filesystem path, header, credential, certificate, key, secret, or free-form exception text
+  When the experiment closes or any deadline, cancellation, activation failure, RPC error, or assertion terminates it
+  Then every selected direction is released and every retained chunk buffer, accepted or connecting socket, listener, grpc channel, task, timer, prefix probe, executor, executor thread, temporary resource, and operation-owned handle closes within 5 seconds
+  And terminal counters report zero active directions, retained chunks, open listeners, open sockets, active channels, queued tasks, timers, probes, executor threads, or leaked resources without creating acknowledgement, retry, membership, quorum, reference, or Ratis authority
+----
+
+====== Scenario: Directional TCP stream-loss evidence preserves prior slices and leaves the broad partition matrix absent
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1541`
+|Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
+|Requirement ID(s) |`REQ-CLUSTER-043`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@compatibility`, `@boundary`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-043`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@grpc`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@compatibility`, `@boundary`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This implemented-and-validated internal Ability uses test-only acceptance-harness proxies around fixed replica-data paths.
+The proxies forward encrypted TCP stream bytes without becoming TLS or application endpoints, and
+directional forwarding loss cannot manufacture durability, acknowledgement, quorum, or publication authority.
+Background:
+Given validation mode "fixed A/B/C real Ratis, real filesystem, real grpc-java UUID-bound mTLS through test-only TLS-transparent replica-data TCP proxies, finite payload-free counters, and committed-state inspection as an acceptance harness only" is selected for requirement "REQ-CLUSTER-043"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And only A's replica-data paths route B through test proxy "127.0.0.1:29902" to "127.0.0.1:19902" and C through test proxy "127.0.0.1:29903" to "127.0.0.1:19903", while every Ratis path remains direct and unchanged
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, HTTP/2 frames, gRPC messages, protobuf messages, or application payload frames
+And directions are stably named "A-to-B" and "B-to-A" for the B proxy and "A-to-C" and "C-to-A" for the C proxy regardless of socket-read boundaries, callback order, connection-side thread, or opaque TCP byte-chunk size
+And real grpc-java endpoints A, B, and C authenticate one another end to end with the UUID-bound certificates beneath "target/ep10/pki/nodes/A", "target/ep10/pki/nodes/B", and "target/ep10/pki/nodes/C", and the proxies own no certificate, key, trust, or peer identity
+And every proxy accept, connection preflight, prefix probe, directional activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline, while application payload frames are no larger than 65536 bytes
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements actually received by A and forbid degraded writes and fallback targets
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e" for upstream interruption after B or C has staged at least the first 65536 temporary bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" for downstream acknowledgement loss after bounded same-channel preflight
+And payload-free accepted-connection, closed-connection, preflight, prefix-observed, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, below-W2-refused, proposed, submitted, committed, retry, deduplicated-artifact, maximum-retained-chunk, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given REQ-CLUSTER-040, REQ-CLUSTER-041, and REQ-CLUSTER-042 retain their established fixed A/B/C validation modes and status
+  When the REQ-CLUSTER-043 acceptance-harness proxy and directional controls are available but unused
+  Then REQ-CLUSTER-040 retains its closed schema-1 replica-frame mutation, exact checksum rejection, deterministic evidence, cancellation, and finite-resource behavior unchanged
+  And REQ-CLUSTER-041 retains independent control-voter and replica-data-server lifecycles, exact retry, quorum publication, and committed-state behavior unchanged
+  And REQ-CLUSTER-042 retains receiver-observed delay, declared-offset substitution, duplicate sink presentation, manual demand, deadline fencing, and default compatibility unchanged
+  And REQ-CLUSTER-043 describes only loss of forwarding on one selected direction of an opaque encrypted TCP byte stream; arbitrary TCP read chunks are not IP packets and provide no packet boundary, ordering, duplication, or sequencing evidence
+  And the proxies remain test-only acceptance-harness resources with no production startup, S3, Admin, public gRPC, storage-engine object, membership, TLS, durability, acknowledgement, quorum, publication, or Ratis authority
+  But broad REQ-CLUSTER-018 remains "not implemented" for Ratis or control-path partition, loss, delay, reordering or duplication; IP packet loss, delay, reordering, duplication or sequencing; other TCP stream delay, reordering or duplication; stale leaders, split brain, duplicate live identity, repeated coordinator changes, two-node-loss availability, dynamic membership, wider topology, scale, readiness, or production availability
+  And broad REQ-CLUSTER-017 and EP-10 remain "partial", and no directional replica-data result claims generalized partition tolerance or production readiness
+----
+
 ===== REQ-CLUSTER-018
 
 ====== Scenario: Partition behavior beyond the exercised one-node stop remains unproven
@@ -19339,7 +19690,7 @@ And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, d
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1447`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1555`
 |Rule |Broad packet and partition behavior remains explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

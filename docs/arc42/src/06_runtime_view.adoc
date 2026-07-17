@@ -457,6 +457,22 @@ Status: *implementation-informed / implemented-and-validated*. Internal `REQ-CLU
 
 The 100 ms control succeeds; next-offset and same-offset duplicate presentations are rejected without acknowledgement; the 500 ms/100 ms path cancels and fences late completion; one anomalous remote permits exact A+C `W=2`, while two anomalous remotes refuse before proposal. Deterministic replay, finite payload-free counters, default compatibility, and focused `REQ-CLUSTER-041/040`, data, and coordination regressions pass. The runtime calls these receiver delivery anomalies because they occur between grpc-java receipt and the local sink. Packet-level directional loss/delay/reordering, control-plane faults, stale leader/split brain, duplicate identity, dynamic membership, scale/readiness, broad `REQ-CLUSTER-018`, and EP-10 completion remain excluded.
 
+=== Scenario 6e.3 — Bounded TLS-transparent Directional Replica-data Loss (accepted ADR 0049)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated*. Internal `REQ-CLUSTER-043` passes 7 source scenarios / 7 selected executions / 146 expanded steps. This textual test-harness runtime adds no stable C4 component or dynamic diagram.
+====
+
+1. The fixed A coordinator opens ordinary replica-data connections to B and C through test-only TCP proxies. Baseline mode forwards both directions; real grpc-java UUID-bound mTLS bytes remain unchanged and opaque, all three exact final artifacts persist, and exactly three A/B/C acknowledgements precede one generation. Ratis/control traffic bypasses the proxies.
+2. **Upstream A→B loss:** a payload-free filesystem probe observes the selected operation's exact 65,536-byte temporary prefix at B. Only then does the proxy refuse further A→B forwarding for that exact operation, attempt, accepted connection, and direction. B has no final artifact or acknowledgement; exact A+C satisfy unchanged `W=2` and publish one A+C generation.
+3. **Both upstream remotes lost:** applying the independently bound cut to B and C leaves only local A. Coordination refuses before reference construction, proposal, submission, generation, fallback, or success.
+4. **Downstream B→A loss:** same-channel preflight establishes the target channel and verifies the final artifact is absent. The proxy then refuses only B→A forwarding. The exact 134-byte object persists as B's final artifact, but B's acknowledgement cannot reach A; A alone cannot satisfy `W=2`, so no reference exists.
+5. **Restore and retry:** the harness restores the A-B direction and closes the lost attempt's connection. One retry over a fresh connection reuses the same operation and artifact identities, deduplicates B's existing exact artifact, receives A+B acknowledgements, and commits and reads back exactly one A+B generation.
+6. Every connection, trigger, probe, replica RPC, wait, retry, restore, and teardown is finite. Payload-free counters distinguish forwarding, exact trigger observation, loss activation, acknowledgement receipt, below-`W=2` refusal, proposal/submission/commit, restore, retry/deduplication, and resource closure. Exact teardown restores directions and closes listeners, sockets, channels, pumps, timers, probes, executors, and operation handles.
+
+The proxy/harness changes no production code and has no production authority, API, TLS endpoint, payload interpretation, durability/acknowledgement authority, membership role, or Ratis authority. It forwards arbitrary opaque TCP stream chunks, not IP packets. Focused `REQ-CLUSTER-042` 8 / 163, `041` 6 / 107, `040` 27 / 234, data, and coordination regressions pass. After the retry-release counter audit, the exact configured 23-runner current-tree local selector passed under a systemd sleep inhibitor with `BUILD SUCCESS` in 12:39; the first attempt ended only at `REQ-CLUSTER-039` Surefire fork startup after 08:21, with no semantic failure/report, and immediate focused `039` passed 18 / 211 in 01:52. No remote result exists, and remote CI is not claimed green. Ratis/control faults, packet semantics, delay/reordering/duplication, stale leader/split brain, duplicate identity, dynamic membership, scale/readiness, broad `REQ-CLUSTER-018`, and EP-10 completion remain excluded. See link:../../adr/0049-bounded-test-only-tls-transparent-directional-replica-data-tcp-proxy.md[ADR 0049].
+
 === Scenario 6f — Coordinator-Loss Exact-Byte GET (ADR 0028)
 
 [NOTE]
