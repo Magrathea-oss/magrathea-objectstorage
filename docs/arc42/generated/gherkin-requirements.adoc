@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 622
+* Scenarios discovered: 629
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |331
+|`@implemented-and-validated` |338
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -70,7 +70,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
 |`@webclient-required` |313
-|`unknown/not-tagged` |175
+|`unknown/not-tagged` |182
 |===
 
 ==== Classification tag counts
@@ -78,8 +78,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |372
-|`@non-functional-requirement` |285
+|`@functional-requirement` |379
+|`@non-functional-requirement` |292
 |`unknown/not-tagged` |205
 |===
 
@@ -18970,6 +18970,368 @@ And payload-free lifecycle, active-role, transfer, acknowledgement, preparation,
   And this bounded fixed-role slice does not upgrade broad REQ-CLUSTER-017, complete EP-10, or claim generalized partition tolerance
 ----
 
+===== REQ-CLUSTER-042
+
+====== Scenario: The default receiver seam preserves the exact ordinary fixed-cluster transfer
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1340`
+|Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
+|Requirement ID(s) |`REQ-CLUSTER-042`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@compatibility`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-042`, `@functional-requirement`, `@non-functional-requirement`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@compatibility`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This RED internal slice selects one application payload-frame delivery after grpc-java has received it and
+before the ordinary filesystem sink accepts it. Delay, declared-offset substitution, and duplicate sink
+presentation are receiver-observed delivery anomalies at a deterministic validation seam. They are not real
+packet, TCP, HTTP/2, transport-frame, or grpc-java message reordering or duplication.
+Background:
+Given validation mode "real fixed A/B/C Ratis, real filesystem sinks, grpc-java UUID-bound mTLS, ClusterWriteCoordinator publication, deterministic receiver-delivery seam, manual-demand inspection, deadline control, payload-free counters, and committed-state inspection" is selected for requirement "REQ-CLUSTER-042"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e"
+And A sends that fixture in logical order as 16 complete 65536-byte payload frames and one final 17-byte payload frame, with no payload frame larger than 65536 bytes
+And the deterministic receiver-delivery coordinate selects one-based frame occurrence 2, one-based frame index 2, and its declared artifact offset 65536 for one exact operation, retry attempt, and target UUID with a maximum fire count of 1
+And grpc-java automatic inbound demand is disabled, outstanding payload demand may never exceed 1, and another message may be requested only after the ordinary sink accepts the prior presentation
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes or fallback targets
+And the receiver-delivery seam defaults to no action unless one exact validation plan is installed, while every delayed action, RPC, sink, timer, task, payload owner, and teardown has a finite configured bound
+And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, deadline-cancelled, late-callback-suppressed, acknowledged, below-W2-refused, proposed, submitted, committed, demand, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given no receiver-delivery plan is supplied for operation "put-receiver-default-042-0001" and artifact "whole-receiver-042-0001"
+  When coordinator A persists its local target and sends the 17 logical frames once to B and C through their real authenticated replica-data servers
+  Then B and C present offsets 0 through 1048576 to their ordinary sinks exactly once in contiguous order
+  And each receiver's outstanding payload demand remains at most 1 and advances only after the preceding sink acceptance
+  And final artifacts beneath the A, B, and C object roots are byte-for-byte equal to the fixture with exact length 1048593 and the expected SHA-256
+  And exactly three distinct operation-bound durable acknowledgements name A, B, and C with the exact artifact, length, SHA-256, topology epoch, and policy epoch
+  When coordinator A revalidates those acknowledgements and current fencing
+  Then real three-voter Ratis proposes, commits, and reads back exactly one generation naming A, B, and C
+  And receiver-anomaly counters remain zero while ordinary demand, acknowledgement, proposal, submission, commit, and cleanup counters report only the default path
+  And the default seam adds no payload copy, delayed task, timer, changed offset, duplicate sink presentation, temporary artifact, or retained resource
+----
+
+====== Scenario: A selected 100 millisecond receiver delay succeeds within the five-second RPC deadline with one-at-a-time demand
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1353`
+|Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
+|Requirement ID(s) |`REQ-CLUSTER-042`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@delay`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-042`, `@functional-requirement`, `@non-functional-requirement`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@delay`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This RED internal slice selects one application payload-frame delivery after grpc-java has received it and
+before the ordinary filesystem sink accepts it. Delay, declared-offset substitution, and duplicate sink
+presentation are receiver-observed delivery anomalies at a deterministic validation seam. They are not real
+packet, TCP, HTTP/2, transport-frame, or grpc-java message reordering or duplication.
+Background:
+Given validation mode "real fixed A/B/C Ratis, real filesystem sinks, grpc-java UUID-bound mTLS, ClusterWriteCoordinator publication, deterministic receiver-delivery seam, manual-demand inspection, deadline control, payload-free counters, and committed-state inspection" is selected for requirement "REQ-CLUSTER-042"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e"
+And A sends that fixture in logical order as 16 complete 65536-byte payload frames and one final 17-byte payload frame, with no payload frame larger than 65536 bytes
+And the deterministic receiver-delivery coordinate selects one-based frame occurrence 2, one-based frame index 2, and its declared artifact offset 65536 for one exact operation, retry attempt, and target UUID with a maximum fire count of 1
+And grpc-java automatic inbound demand is disabled, outstanding payload demand may never exceed 1, and another message may be requested only after the ordinary sink accepts the prior presentation
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes or fallback targets
+And the receiver-delivery seam defaults to no action unless one exact validation plan is installed, while every delayed action, RPC, sink, timer, task, payload owner, and teardown has a finite configured bound
+And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, deadline-cancelled, late-callback-suppressed, acknowledged, below-W2-refused, proposed, submitted, committed, demand, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-receiver-delay-success-042-0001" and target B install one one-fire delay of 100 milliseconds at the selected frame-2 coordinate
+  And B's replica RPC deadline is 5 seconds
+  When B receives frame 2 through the real A-to-B UUID-bound-mTLS grpc-java stream
+  Then the receiver seam owns at most that one selected 65536-byte frame and one finite delayed action
+  And B requests no next payload while the selected callback is pending, so outstanding payload demand never exceeds 1
+  When the deterministic delay releases after 100 milliseconds and before the 5-second deadline
+  Then B presents the unchanged frame bytes once at exact offset 65536 and the ordinary sink accepts all 17 contiguous frames
+  And B atomically publishes an artifact of exact length 1048593 and the expected SHA-256 before emitting exactly one ordinary durable acknowledgement
+  And that acknowledgement is bound to the exact operation, artifact, B UUID, length, SHA-256, topology epoch, and policy epoch and is eligible for the unchanged W=2 gate
+  And counters report one selected delay, one fired delay, one delayed callback, 17 sink acceptances, maximum outstanding demand 1, one B acknowledgement, zero sequencing rejections, zero deadline cancellations, and zero late callbacks
+  And terminal inspection reports no pending delayed frame, timer, task, sink, temporary artifact, payload owner, demand permit, RPC, file handle, or leaked resource
+----
+
+====== Scenario: Rewriting the selected first presentation to the next-frame offset aborts before acknowledgement
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1367`
+|Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
+|Requirement ID(s) |`REQ-CLUSTER-042`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@offset-sequencing`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-042`, `@functional-requirement`, `@non-functional-requirement`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@offset-sequencing`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This RED internal slice selects one application payload-frame delivery after grpc-java has received it and
+before the ordinary filesystem sink accepts it. Delay, declared-offset substitution, and duplicate sink
+presentation are receiver-observed delivery anomalies at a deterministic validation seam. They are not real
+packet, TCP, HTTP/2, transport-frame, or grpc-java message reordering or duplication.
+Background:
+Given validation mode "real fixed A/B/C Ratis, real filesystem sinks, grpc-java UUID-bound mTLS, ClusterWriteCoordinator publication, deterministic receiver-delivery seam, manual-demand inspection, deadline control, payload-free counters, and committed-state inspection" is selected for requirement "REQ-CLUSTER-042"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e"
+And A sends that fixture in logical order as 16 complete 65536-byte payload frames and one final 17-byte payload frame, with no payload frame larger than 65536 bytes
+And the deterministic receiver-delivery coordinate selects one-based frame occurrence 2, one-based frame index 2, and its declared artifact offset 65536 for one exact operation, retry attempt, and target UUID with a maximum fire count of 1
+And grpc-java automatic inbound demand is disabled, outstanding payload demand may never exceed 1, and another message may be requested only after the ordinary sink accepts the prior presentation
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes or fallback targets
+And the receiver-delivery seam defaults to no action unless one exact validation plan is installed, while every delayed action, RPC, sink, timer, task, payload owner, and teardown has a finite configured bound
+And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, deadline-cancelled, late-callback-suppressed, acknowledged, below-W2-refused, proposed, submitted, committed, demand, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-receiver-next-offset-042-0001" and target B install one one-fire declared-offset substitution at the selected frame-2 coordinate
+  When B's real authenticated receiver obtains the unchanged 65536 frame-2 bytes declared at offset 65536
+  And the deterministic seam first presents those selected bytes to the ordinary sink with next-frame offset 131072 instead
+  Then the sink expects offset 65536 and rejects offset 131072 as a non-contiguous receiver delivery without writing those selected bytes
+  And B aborts the unpublished sink, removes "target/ep10/three-node/node-b/temporary/replica/put-receiver-next-offset-042-0001/payload.part", and never publishes the operation's final artifact
+  And B emits no durable acknowledgement and the coordinator cannot count, replace, or repair that receiver result
+  And no later frame is demanded or accepted after the sequencing rejection
+  And counters report one selected and fired offset substitution, one sequencing rejection, one sink abort, zero B acknowledgements, zero late sink acceptances, and maximum outstanding demand 1
+  And terminal inspection reports no pending frame, timer, task, sink, temporary artifact, payload owner, demand permit, RPC, file handle, or leaked resource
+  But changing the declared sink offset after grpc-java receipt is not evidence that a packet, transport frame, or grpc-java message arrived out of order
+----
+
+====== Scenario: A duplicate presentation at the selected offset is rejected and cannot acknowledge durability
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1380`
+|Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
+|Requirement ID(s) |`REQ-CLUSTER-042`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@duplicate-delivery`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-042`, `@functional-requirement`, `@non-functional-requirement`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@duplicate-delivery`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This RED internal slice selects one application payload-frame delivery after grpc-java has received it and
+before the ordinary filesystem sink accepts it. Delay, declared-offset substitution, and duplicate sink
+presentation are receiver-observed delivery anomalies at a deterministic validation seam. They are not real
+packet, TCP, HTTP/2, transport-frame, or grpc-java message reordering or duplication.
+Background:
+Given validation mode "real fixed A/B/C Ratis, real filesystem sinks, grpc-java UUID-bound mTLS, ClusterWriteCoordinator publication, deterministic receiver-delivery seam, manual-demand inspection, deadline control, payload-free counters, and committed-state inspection" is selected for requirement "REQ-CLUSTER-042"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e"
+And A sends that fixture in logical order as 16 complete 65536-byte payload frames and one final 17-byte payload frame, with no payload frame larger than 65536 bytes
+And the deterministic receiver-delivery coordinate selects one-based frame occurrence 2, one-based frame index 2, and its declared artifact offset 65536 for one exact operation, retry attempt, and target UUID with a maximum fire count of 1
+And grpc-java automatic inbound demand is disabled, outstanding payload demand may never exceed 1, and another message may be requested only after the ordinary sink accepts the prior presentation
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes or fallback targets
+And the receiver-delivery seam defaults to no action unless one exact validation plan is installed, while every delayed action, RPC, sink, timer, task, payload owner, and teardown has a finite configured bound
+And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, deadline-cancelled, late-callback-suppressed, acknowledged, below-W2-refused, proposed, submitted, committed, demand, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-receiver-duplicate-042-0001" and target B install one one-fire duplicate sink presentation at the selected frame-2 coordinate
+  When B's real authenticated receiver presents frame 2 once at declared offset 65536 and its ordinary sink accepts it
+  And the deterministic seam presents the same unchanged selected frame again at declared offset 65536 before demanding frame 3
+  Then the sink expects next offset 131072 and rejects the duplicate offset 65536 as a non-contiguous receiver delivery
+  And B aborts and removes the complete unpublished temporary prefix and never publishes the operation's final artifact
+  And the prior sink acceptance cannot be converted into a durable acknowledgement, so B emits no acknowledgement and contributes nothing to W=2
+  And counters report one selected and fired duplicate, two selected-frame sink presentations, one sequencing rejection, one sink abort, zero B acknowledgements, and maximum outstanding demand 1
+  And each transport frame and duplicate presentation has one bounded owner and is released exactly once on abort
+  And terminal inspection reports no pending frame, timer, task, sink, temporary artifact, payload owner, demand permit, RPC, file handle, or leaked resource
+  But duplicate invocation of the receiver's sink boundary is not evidence of duplicate packet, transport-frame, or grpc-java delivery
+----
+
+====== Scenario: A 500 millisecond selected delay under a 100 millisecond deadline fences its late callback
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1393`
+|Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
+|Requirement ID(s) |`REQ-CLUSTER-042`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@cancellation`, `@resource-cleanup`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-042`, `@functional-requirement`, `@non-functional-requirement`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@cancellation`, `@resource-cleanup`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This RED internal slice selects one application payload-frame delivery after grpc-java has received it and
+before the ordinary filesystem sink accepts it. Delay, declared-offset substitution, and duplicate sink
+presentation are receiver-observed delivery anomalies at a deterministic validation seam. They are not real
+packet, TCP, HTTP/2, transport-frame, or grpc-java message reordering or duplication.
+Background:
+Given validation mode "real fixed A/B/C Ratis, real filesystem sinks, grpc-java UUID-bound mTLS, ClusterWriteCoordinator publication, deterministic receiver-delivery seam, manual-demand inspection, deadline control, payload-free counters, and committed-state inspection" is selected for requirement "REQ-CLUSTER-042"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e"
+And A sends that fixture in logical order as 16 complete 65536-byte payload frames and one final 17-byte payload frame, with no payload frame larger than 65536 bytes
+And the deterministic receiver-delivery coordinate selects one-based frame occurrence 2, one-based frame index 2, and its declared artifact offset 65536 for one exact operation, retry attempt, and target UUID with a maximum fire count of 1
+And grpc-java automatic inbound demand is disabled, outstanding payload demand may never exceed 1, and another message may be requested only after the ordinary sink accepts the prior presentation
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes or fallback targets
+And the receiver-delivery seam defaults to no action unless one exact validation plan is installed, while every delayed action, RPC, sink, timer, task, payload owner, and teardown has a finite configured bound
+And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, deadline-cancelled, late-callback-suppressed, acknowledged, below-W2-refused, proposed, submitted, committed, demand, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-receiver-deadline-042-0001" and target B install one one-fire delay of 500 milliseconds at the selected frame-2 coordinate
+  And B's replica RPC deadline is 100 milliseconds
+  And a deterministic receiver barrier can make the delayed callback runnable only after the terminal deadline outcome is observed
+  When B receives and retains the selected frame while requesting no next payload
+  Then deadline expiry cancels the replica RPC before the 500-millisecond delay can deliver that frame
+  And cancellation atomically fences sink acceptance, local publication, durable acknowledgement, coordinator success, reference construction, proposal, submission, and commit authority for that transfer
+  When the barrier makes the already-cancelled delayed callback runnable after terminal cleanup
+  Then the callback is suppressed as a no-op and cannot touch the sink, recreate temporary state, publish an artifact, emit an acknowledgement, or request another frame
+  And B's unpublished temporary artifact is aborted and removed while every selected-frame owner, scheduled future, timer, task, sink, demand permit, RPC, and file handle is cancelled or closed
+  And counters report one selected delay, one deadline cancellation, one late-callback suppression, zero post-terminal sink acceptances, zero B acknowledgements, zero proposals attributable to B, and maximum outstanding demand 1
+  And repeated terminal signals or late callback attempts do not change the counters or resurrect transfer authority
+----
+
+====== Scenario Outline: Receiver rejection preserves exact W2 publication and refuses both-remote anomaly before proposal
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1407`
+|Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
+|Requirement ID(s) |`REQ-CLUSTER-042`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@quorum`, `@no-degraded-writes`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-042`, `@functional-requirement`, `@non-functional-requirement`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@quorum`, `@no-degraded-writes`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This RED internal slice selects one application payload-frame delivery after grpc-java has received it and
+before the ordinary filesystem sink accepts it. Delay, declared-offset substitution, and duplicate sink
+presentation are receiver-observed delivery anomalies at a deterministic validation seam. They are not real
+packet, TCP, HTTP/2, transport-frame, or grpc-java message reordering or duplication.
+Background:
+Given validation mode "real fixed A/B/C Ratis, real filesystem sinks, grpc-java UUID-bound mTLS, ClusterWriteCoordinator publication, deterministic receiver-delivery seam, manual-demand inspection, deadline control, payload-free counters, and committed-state inspection" is selected for requirement "REQ-CLUSTER-042"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e"
+And A sends that fixture in logical order as 16 complete 65536-byte payload frames and one final 17-byte payload frame, with no payload frame larger than 65536 bytes
+And the deterministic receiver-delivery coordinate selects one-based frame occurrence 2, one-based frame index 2, and its declared artifact offset 65536 for one exact operation, retry attempt, and target UUID with a maximum fire count of 1
+And grpc-java automatic inbound demand is disabled, outstanding payload demand may never exceed 1, and another message may be requested only after the ordinary sink accepts the prior presentation
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes or fallback targets
+And the receiver-delivery seam defaults to no action unless one exact validation plan is installed, while every delayed action, RPC, sink, timer, task, payload owner, and teardown has a finite configured bound
+And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, deadline-cancelled, late-callback-suppressed, acknowledged, below-W2-refused, proposed, submitted, committed, demand, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "<operation>" uses artifact "<artifact>" with one-fire duplicate delivery installed on remote target set "<anomalous_targets>" at the selected frame-2 coordinate
+  And A persists one exact local artifact while real UUID-bound-mTLS grpc-java streams attempt the fixture once against both B and C
+  When every exact or anomalous remote transfer reaches its terminal receiver outcome
+  Then the accepted durable acknowledgement set is exactly "<accepted_acknowledgers>" and the rejected remote set is exactly "<rejected_remotes>"
+  And each rejected remote aborts its own unpublished sink, publishes no final artifact, and emits no durable acknowledgement
+  When coordinator A evaluates preparation and publication under unchanged N=3/W=2 fencing
+  Then the preparation outcome is "<preparation_outcome>" with <proposal_count> reference proposals, <submission_count> Ratis submissions, and <commit_count> committed generations
+  And committed reference locations are exactly "<reference_locations>"
+  And no rejected remote, reduced-durability mode, replacement target, retry-as-ordinary-transfer, fallback, or success-before-commit is permitted
+  And real Ratis commands, logs, results, events, snapshots, and committed references contain no fixture payload, delayed frame, anomaly plan, or receiver evidence
+  And counters report 2 bounded remote attempts, <remote_success_count> exact remote successes, <remote_rejection_count> receiver rejections, <accepted_count> accepted acknowledgements, <below_w2_count> below-W2 refusals, <proposal_count> proposals, <submission_count> submissions, and <commit_count> commits
+  And terminal filesystem and resource inspection finds no unpublished temporary artifact, active sink, pending frame, delayed task, demand permit, RPC, file handle, or leaked resource
+----
+
+.Examples: One rejected remote still permits ordinary W2 while two rejected remotes refuse before proposal
+[cols="1,1,1,1,1,1,1,1,1,1,1,1,1,1",options="header"]
+|===
+| operation | artifact | anomalous_targets | accepted_acknowledgers | rejected_remotes | preparation_outcome | proposal_count | submission_count | commit_count | reference_locations | remote_success_count | remote_rejection_count | accepted_count | below_w2_count
+| put-receiver-one-anomaly-042-0001 | whole-receiver-042-0006 | B | A,C | B | PREPARED_AT_EXACT_W2 | 1 | 1 | 1 | A,C | 1 | 1 | 2 | 0
+| put-receiver-both-anomalies-042-0001 | whole-receiver-042-0007 | B,C | A | B,C | REFUSED_BELOW_W2_BEFORE_PROPOSAL | 0 | 0 | 0 | none | 0 | 2 | 1 | 1
+|===
+
+====== Scenario: Replay and finite counters preserve default compatibility and the bounded receiver-only boundary
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1427`
+|Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
+|Requirement ID(s) |`REQ-CLUSTER-042`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@deterministic`, `@retry`, `@observability`, `@compatibility`, `@boundary`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-042`, `@functional-requirement`, `@non-functional-requirement`, `@grpc`, `@mtls`, `@failure-handling`, `@backpressure`, `@deadline`, `@integrity`, `@fault-injection`, `@durability`, `@ratis`, `@filesystem`, `@receiver-delivery`, `@deterministic`, `@retry`, `@observability`, `@compatibility`, `@boundary`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This RED internal slice selects one application payload-frame delivery after grpc-java has received it and
+before the ordinary filesystem sink accepts it. Delay, declared-offset substitution, and duplicate sink
+presentation are receiver-observed delivery anomalies at a deterministic validation seam. They are not real
+packet, TCP, HTTP/2, transport-frame, or grpc-java message reordering or duplication.
+Background:
+Given validation mode "real fixed A/B/C Ratis, real filesystem sinks, grpc-java UUID-bound mTLS, ClusterWriteCoordinator publication, deterministic receiver-delivery seam, manual-demand inspection, deadline control, payload-free counters, and committed-state inspection" is selected for requirement "REQ-CLUSTER-042"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And generated fixture "target/ep10/fixtures/replica-fault-one-mib-plus-tail.bin" is exactly 1048593 bytes formed by repeating unsigned bytes 0..255 for 1048576 bytes and appending final bytes 0..16, with lowercase SHA-256 "198fe22858bf90dd34cba065bf3e3d4680918f930e94ce51807b9b3055f2eb1e"
+And A sends that fixture in logical order as 16 complete 65536-byte payload frames and one final 17-byte payload frame, with no payload frame larger than 65536 bytes
+And the deterministic receiver-delivery coordinate selects one-based frame occurrence 2, one-based frame index 2, and its declared artifact offset 65536 for one exact operation, retry attempt, and target UUID with a maximum fire count of 1
+And grpc-java automatic inbound demand is disabled, outstanding payload demand may never exceed 1, and another message may be requested only after the ordinary sink accepts the prior presentation
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes or fallback targets
+And the receiver-delivery seam defaults to no action unless one exact validation plan is installed, while every delayed action, RPC, sink, timer, task, payload owner, and teardown has a finite configured bound
+And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, deadline-cancelled, late-callback-suppressed, acknowledged, below-W2-refused, proposed, submitted, committed, demand, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given finite plans bind stable operation identity, retry attempt, exact target UUID, frame occurrence 2, frame index 2, declared offset 65536, anomaly kind, event ID, and positive one-fire budget before receiver delivery
+  And each operation permits at most one selected frame of 65536 bytes, one pending delayed action, and finite payload-free evidence and counters
+  When identical logical events are evaluated in forward, reverse, retry, duplicate-callback, and parallel callback order from clean receiver state
+  Then matching, decisions, fired actions, sink outcomes, acknowledgement eligibility, and canonical evidence are identical for the same logical event set
+  And re-evaluating an identical event ID returns its first decision without another fire, sink presentation, acknowledgement, counter increment, proposal, submission, or commit
+  But reusing an event ID with a different operation, attempt, target UUID, frame occurrence, frame index, offset, anomaly kind, or delay fails closed before receiver delivery
+  And absent coordinates are skipped without retargeting an earlier, later, modulo, other-operation, other-attempt, or other-node frame or consuming the one-fire budget
+  And finite counters distinguish selected, fired, delayed, sink-accepted, sequencing-rejected, deadline-cancelled, late-callback-suppressed, acknowledged, below-W2-refused, proposed, submitted, committed, and closed-resource outcomes without payload bytes or excerpts, bucket, object key, path, header, credential, certificate, secret, or free-form exception text
+  When the receiver-delivery plan is absent or its production default is selected
+  Then the no-op seam allocates no frame copy, timer, task, evidence writer, changed offset, duplicate presentation, acknowledgement, proposal, or resource and ordinary transfer behavior remains byte-for-byte compatible
+  And REQ-CLUSTER-040 retains its closed schema-1 frame-byte mutation, canonical codec, checksum rejection, cancellation, evidence, and finite-resource behavior unchanged
+  And REQ-CLUSTER-041 retains its independent control-voter and replica-data-server lifecycle, retry, quorum, publication, and committed-state behavior unchanged
+  And receiver-delivery controls remain deterministic internal validation seams with no S3, Admin, public gRPC, storage-engine object, membership, packet-proxy, or generic network-fault API
+  But REQ-CLUSTER-042 is "implemented and validated" only for these bounded receiver-observed delivery anomalies; broad REQ-CLUSTER-017 and EP-10 are not upgraded, and no production-readiness claim follows
+  And REQ-CLUSTER-018 remains "not implemented" for directional packet loss, packet delay, packet duplication or reorder, asymmetric connectivity, control-plane or Ratis message delay, loss, duplication or reorder, stale leaders, split brain, duplicate live node identity, repeated coordinator changes, two-node-loss availability, dynamic membership, wider topology, scale, or production readiness
+----
+
 ===== REQ-CLUSTER-018
 
 ====== Scenario: Partition behavior beyond the exercised one-node stop remains unproven
@@ -18977,8 +19339,8 @@ And payload-free lifecycle, active-role, transfer, acknowledgement, preparation,
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1323`
-|Rule |Independent control-voter and replica-data lifecycles preserve quorum publication authority
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1447`
+|Rule |Broad packet and partition behavior remains explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@fault-injection`, `@later-slice`
@@ -18988,29 +19350,12 @@ And payload-free lifecycle, active-role, transfer, acknowledgement, preparation,
 |All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-018`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@fault-injection`, `@later-slice`, `@not-implemented`
 |===
 
-.Rule description
-----
-This bounded slice covers only independently closeable roles in the real fixed A/B/C process topology.
-A live Ratis voter cannot replace a durable data acknowledgement, and complete replica bytes cannot
-replace a consensus-committed reference. The controls are bounded validation mechanisms, not a
-partition engine, membership authority, or alternate object API.
-Background:
-Given validation mode "real fixed A/B/C Ratis, real filesystem, grpc-java UUID-bound mTLS, independent control-voter and replica-data-server lifecycles, a pre-submission publication barrier, payload-free counters, and committed-state inspection" is selected for requirement "REQ-CLUSTER-041"
-And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
-And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
-And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 forbid degraded writes and fallback targets
-And every role transition, readiness wait, replica RPC, publication-barrier wait, committed-state query, and teardown has a finite 5-second deadline, each replica payload frame is no larger than 65536 bytes, and no operation retries more than once
-And each stable UUID owns independently closeable control-voter and replica-data-server role handles that preserve its configured address, UUID-bound certificate, and role-specific roots across restart
-And the deterministic publication barrier observes terminal transfer outcomes and accepted durable acknowledgements after exact copies but before a reference command is constructed or submitted to Ratis
-And payload-free lifecycle, active-role, transfer, acknowledgement, preparation, proposal, uncertain-submission, commit, query, non-authoritative-artifact, and leaked-resource counters begin at zero
-----
-
 .Gherkin steps
 [source,gherkin]
 ----
   Given the first acceptance fault stops coordinator A while B and C remain mutually reachable
   When cluster resilience status is reported
-  Then asymmetric partitions, delayed and reordered messages, network-level control/data path partitioning, stale leaders, duplicate identities, and repeated coordinator changes are "not implemented" or "not validated"
+  Then directional packet loss, packet delay, packet duplication or reorder, asymmetric connectivity, network-level control/data path partitioning, control-plane or Ratis message delay, loss, duplication or reorder, stale leaders, split brain, duplicate live node identities, and repeated coordinator changes are "not implemented" or "not validated"
   And the one-node-stop proof is not described as general partition tolerance, two-node-loss tolerance, or distributed production readiness
 ----
 

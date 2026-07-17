@@ -196,4 +196,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0047-bounded-independent-control-voter-and-replica-data-lifecycle-resilience.md[0047]
 |Bounded independent control-voter and replica-data lifecycle resilience
 |✅ Accepted — implementation-informed for internal `REQ-CLUSTER-041` (6 source scenarios / 107 expanded steps) using real fixed A/B/C Ratis, `FileLocalArtifactStore`, grpc-java UUID-bound mTLS, `ClusterWriteCoordinator`, and a validation-only publication barrier. Normal three-ack publication, B-data-down A+C `W=2`, B/C-data-down pre-proposal refusal, post-copy B/C-voter loss with authoritative same-root restart/query absence, and one exact retry are validated with stable UUIDs/epochs/counters. Existing production lifecycles required no production change. Broad `REQ-CLUSTER-018` remains `@not-implemented`; EP-10 and `REQ-CLUSTER-017` remain partial
+
+|link:../../adr/0048-bounded-deterministic-replica-data-receiver-delivery-anomalies.md[0048]
+|Bounded deterministic replica-data receiver delivery anomalies
+|✅ Accepted — implementation-informed for internal `REQ-CLUSTER-042` (8 selected executions / 163 expanded steps) using real fixed A/B/C Ratis, `FileLocalArtifactStore`, grpc-java UUID-bound mTLS, and `ClusterWriteCoordinator`. A 100 ms selected delay succeeds; next-offset and same-offset duplicate presentations reject without acknowledgement; 500 ms under a 100 ms deadline cancels and fences late completion; one anomalous remote still permits exact `W=2`, while two refuse before proposal. Deterministic replay/counters and the no-op default pass. It is not packet/network reordering; broad `REQ-CLUSTER-018` remains not implemented and EP-10 remains partial
 |===

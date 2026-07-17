@@ -440,6 +440,23 @@ Status: *implementation-informed / implemented-and-validated*. Internal `REQ-CLU
 
 The ordinary path and focused `REQ-CLUSTER-040/027/023/024`, coordination, and data regressions pass. Payload stays outside Ratis. Harness controls and the publication barrier are orchestration, not authority. Packet-level asymmetric directions, delay/reorder, stale leaders/split brain, duplicate identity, repeated coordinator changes, two-node availability, dynamic membership, scale/readiness, and the remaining `REQ-CLUSTER-018` matrix are excluded.
 
+=== Scenario 6e.2 — Bounded Replica Receiver Delivery Anomalies (accepted ADR 0048)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated*. Internal `REQ-CLUSTER-042` passes 8 selected executions / 163 expanded steps with real fixed A/B/C Ratis, filesystem sinks, grpc-java UUID-bound mTLS, and `ClusterWriteCoordinator`. This textual runtime refinement adds no stable C4 component or dynamic diagram.
+====
+
+1. The fixed A coordinator stages an exact local artifact and opens ordinary grpc-java UUID-mTLS transfers to B and C under deterministic operation, target, retry, and payload-frame coordinates.
+2. **Bounded-delay control:** the selected receiver retains at most one frame no larger than 65,536 bytes for 100 ms under a five-second RPC deadline. It requests no next inbound message while the delayed sink acceptance is pending. After ordinary sink acceptance, manual demand advances; exact length/checksum/fsync/atomic publication complete and the receiver emits its ordinary durable acknowledgement.
+3. **Out-of-order-offset receiver anomaly:** for the selected first payload only, unchanged bytes are presented to the sink with the next-frame offset. The sink observes a non-contiguous offset, rejects exact sequencing, and aborts/cleans the unpublished temp; no acknowledgement follows. No transport message or packet was reordered.
+4. **Duplicate receiver anomaly:** one selected frame is accepted once and then presented again at the same offset. The duplicate fails the sink's next-contiguous-offset check, the unpublished transfer aborts/cleans, and no acknowledgement follows. No packet-duplication claim follows.
+5. **Deadline-expiring delay:** a selected 500 ms delay runs under a 100 ms RPC deadline. Deadline/cancellation terminates the transfer, aborts and cleans the temp, emits no acknowledgement, and fences the pending callback. Making the callback runnable later cannot accept into the sink, publish locally, acknowledge, or reach coordinator proposal/submission/reference work.
+6. **Publication observation:** with one anomalous remote, exact local plus the other exact remote may satisfy `W=2`, and the ordinary committed reference names only them. With both remotes anomalous, only local is exact and coordination refuses before proposal, submission, reference, generation, fallback, or success.
+7. Finite one-fire payload-free counters distinguish selection, firing, delay, sink acceptance, sequencing rejection, cancellation, late-callback suppression, acknowledgement, below-`W=2` refusal, proposal, submission, and commit. Payload, anomaly plans, and anomaly evidence never enter Ratis.
+
+The 100 ms control succeeds; next-offset and same-offset duplicate presentations are rejected without acknowledgement; the 500 ms/100 ms path cancels and fences late completion; one anomalous remote permits exact A+C `W=2`, while two anomalous remotes refuse before proposal. Deterministic replay, finite payload-free counters, default compatibility, and focused `REQ-CLUSTER-041/040`, data, and coordination regressions pass. The runtime calls these receiver delivery anomalies because they occur between grpc-java receipt and the local sink. Packet-level directional loss/delay/reordering, control-plane faults, stale leader/split brain, duplicate identity, dynamic membership, scale/readiness, broad `REQ-CLUSTER-018`, and EP-10 completion remain excluded.
+
 === Scenario 6f — Coordinator-Loss Exact-Byte GET (ADR 0028)
 
 [NOTE]

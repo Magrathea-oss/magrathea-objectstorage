@@ -217,6 +217,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Independent role lifecycle
 |Accepted ADR 0047 bounded validation ability to stop/start one exact stable-UUID Ratis voter independently from that UUID's replica-data server, or vice versa, without changing fixed membership, roots, UUID-bound mTLS identity, topology/policy epochs, or `N=3/W=2`. Existing independent production lifecycles are orchestrated by harness handles; the controls are not dynamic membership, publication authority, or a public/generic partition API
 
+|Receiver delivery anomaly
+|Accepted ADR 0048 term for one deterministic bounded action after grpc-java has received an application payload message but before the ordinary local sink accepts it: callback delay, presentation with a deliberately non-contiguous offset, or duplicate sink invocation at the same offset. `REQ-CLUSTER-042` validates the bounded seam at 8 selected executions / 163 expanded steps. It is not packet, TCP, HTTP/2, grpc transport-frame/message, or real network reordering/duplication and does not implement broad `REQ-CLUSTER-018`
+
+|Late-callback fence
+|Accepted ADR 0048 terminal-state rule: after deadline/cancellation aborts an unpublished sink, the grpc receiver checks terminal state after a delayed callback returns and before sink use, so that callback cannot accept into the sink, publish locally, emit an acknowledgement, satisfy quorum, advance demand, or reach proposal/submission/reference authority
+
 |No-proposal outcome
 |Publication refusal established before a Ratis reference command is constructed or submitted, for example when fewer than `W=2` exact durable acknowledgements exist. It is stronger than observing a timeout or zero commits after a possibly submitted command
 

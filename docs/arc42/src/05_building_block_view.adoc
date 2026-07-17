@@ -186,6 +186,32 @@ The slice refines existing **Cluster Node Runtime** responsibilities rather than
 
 Separate roots, addresses, executors, limits, UUID-bound mTLS, fixed membership, and epochs remain stable. Payload-free counters distinguish role transitions, active roles, transfers, acknowledgements, below-`W=2` refusal, reference construction, proposals, submissions, commits, queries, retained non-authoritative artifacts, and leaks. Five-second operation bounds, 65,536-byte frames, one retry at most, and finite teardown apply. The slice adds no packet filter, delay/reorder engine, membership mechanism, duplicate-identity behavior, two-node availability, public S3 behavior, scale, readiness, or generic partition machinery. Broad `REQ-CLUSTER-018` remains `@not-implemented`.
 
+==== Receiver-delivery anomaly responsibilities (accepted ADR 0048)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated* for bounded internal `REQ-CLUSTER-042` at 8 selected executions / 163 expanded steps. No C2/C3/C4 or deployment diagram changes: the implementation adds no stable component, container, listener, public interface, or trust boundary.
+====
+
+[cols="3,5",options="header"]
+|===
+|Existing boundary |Implemented responsibility
+
+|grpc-java `GrpcReplicaServer` receiver and additive `ReplicaTransferFaultPlan` seam
+|Invoke one interruptible callback after grpc-java receipt, map the presented sink offset identity-by-default, allow only one or two presentations, and recheck terminal/cancellation state before sink use. Preserve `ReplicaTransferFaultPlan.none()` as the production default and manual demand so no next message is requested before selected-frame sink acceptance.
+
+|`FileLocalArtifactStore` unpublished sink
+|Remain the exact contiguous-offset, length, checksum, fsync, atomic-publication, and abort-cleanup authority. Next-frame-offset presentation and same-offset duplicate presentation fail ordinary sequencing and cannot create a durable `TransferResult`.
+
+|Bounded validation action owner
+|Retain at most one selected frame of at most 65,536 bytes and one finite interruptible callback action. Deadline/cancellation aborts the sink, and the server terminal check after callback return fences sink, local-publication, demand, and acknowledgement authority. The production server adds no anomaly scheduler or configuration API.
+
+|`ClusterWriteCoordinator` and Ratis observation
+|Count only exact durable acknowledgements. Local plus one exact remote satisfies unchanged `W=2`; two anomalous remotes refuse before proposal/submission/reference. Ratis receives only existing payload-free reference metadata, never payload, delayed frames, anomaly plans, counters, or evidence.
+|===
+
+The 100 ms success control, next-offset and same-offset duplicate rejection, 500 ms delay under a 100 ms deadline, deterministic replay/counters, one-remote publication, two-remote refusal, and no-op default all pass with real Ratis, filesystem, grpc-java UUID-bound mTLS, and production coordination. These are receiver delivery anomalies after grpc-java receipt, not real packet/HTTP/2/TCP/grpc-message delivery reordering or duplication. Broad `REQ-CLUSTER-018`, control-plane fault injection, membership, scale, and readiness remain outside the refinement. See link:../../adr/0048-bounded-deterministic-replica-data-receiver-delivery-anomalies.md[ADR 0048].
+
 ==== Bounded local EC reconstruction components (accepted ADR 0032)
 
 [NOTE]
@@ -586,7 +612,7 @@ The implemented behavior is restricted to unconditional `CreateBucket`, single-p
 
 The PA-6 `DistributedPlacementPlanner`, `QuorumPolicy`, `AntiEntropyPlanner`, `RebalancePlanner`, and `DistributedReadinessReporter` remain pure components inside `storage-engine-domain`; they do not acquire Ratis, gRPC, protobuf, Spring, filesystem, certificate, retry, or lifecycle dependencies. `REQ-CLUSTER-014` is now implemented and validated for its sole internal repository-rooted architecture mode: the gate parses every reactor module and direct non-test/profile dependency, tracked production Java boundary through JDK ASTs, and versioned cluster proto3 contract; executes the layering guard; and fails closed on missing, unreadable, empty, or malformed inputs.
 
-On 2026-07-16, after the `REQ-CLUSTER-040` sources were staged, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 91 direct non-test dependencies plus 2 profile declarations, 556 tracked production Java sources, and one proto3 contract. The gate also exercised 12 mandatory missing/empty/malformed fail-closed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. Final local reconciliation ran the exact configured 21-runner EP-10 focused selector through `REQ-CLUSTER-041` as one Maven command; all runners passed in 11:11, with complete output at `target/ci-ep10/req-cluster-008-015-021-041-focused-mechanisms-local.log`. No remote GitHub Actions result exists for this selector, remote CI is not claimed green, and the prior `6532f9b6` remote combined EP-10 CI job for an earlier selector remains failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
+On 2026-07-16, after the `REQ-CLUSTER-040` sources were staged, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 91 direct non-test dependencies plus 2 profile declarations, 556 tracked production Java sources, and one proto3 contract. The gate also exercised 12 mandatory missing/empty/malformed fail-closed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. Late local reconciliation ran the exact configured 22-runner EP-10 focused selector through `REQ-CLUSTER-042` as one Maven command; it ended in `BUILD SUCCESS` with Maven total time `01:28 h`, with complete output at `target/ci-ep10/req-cluster-008-015-021-042-focused-mechanisms-local.log`. The passing `REQ-CLUSTER-038` runner unexpectedly took 4685 s, so the workflow command's 20-minute focused timeout was not validated locally and the performance regression/timeout risk requires investigation. No remote GitHub Actions result exists; remote CI is not claimed green, and the prior `6532f9b6` remote combined EP-10 CI job for an earlier selector remains failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
 
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 

@@ -109,7 +109,8 @@ public final class GrpcReplicaServer implements AutoCloseable {
                 final long retryAttempt = 1;
                 final List<LocalFaultDecisionV1> frameDecisions = new ArrayList<>();
                 boolean outcomesRecorded;
-                void demand() { if (!terminal.get()) { metrics.requested(); idle=timer.schedule(()->fail(Status.DEADLINE_EXCEEDED.withDescription("replica stream idle timeout"), LocalFaultOutcomeV1.PipelineOutcome.CANCELLED),limits.idleTimeout().toNanos(),TimeUnit.NANOSECONDS); response.request(1); } }
+                boolean cancelled() { return terminal.get() || response.isCancelled(); }
+                void demand() { if (!cancelled()) { metrics.requested(); idle=timer.schedule(()->fail(Status.DEADLINE_EXCEEDED.withDescription("replica stream idle timeout"), LocalFaultOutcomeV1.PipelineOutcome.CANCELLED),limits.idleTimeout().toNanos(),TimeUnit.NANOSECONDS); response.request(1); } }
                 public void onNext(StageReplicaRequest part) {
                     if(idle!=null)idle.cancel(false); metrics.accepted();
                     try {
@@ -124,13 +125,25 @@ public final class GrpcReplicaServer implements AutoCloseable {
                             var p=part.getPayload(); int size=p.getPayload().size();
                             if (size > limits.maxFrameBytes()) throw new TransferException(TransferError.FRAME_TOO_LARGE, "payload frame exceeds 64KiB");
                             if (!slowAcceptance.isZero()) Thread.sleep(slowAcceptance.toMillis());
-                            faultPlan.beforePayload(request, p.getOffset(), size);
                             long occurrence = ++frames;
                             try (ReplicaFrameFaultAdapter.OwnedFrame owned = frameFaults.map(
                                     request, retryAttempt, occurrence, p.getOffset(),
                                     p.getPayload().asReadOnlyByteBuffer())) {
                                 frameDecisions.add(owned.decision());
-                                sink.accept(p.getOffset(), owned.bytes());
+                                faultPlan.beforePayload(request, p.getOffset(), size);
+                                if (cancelled()) return;
+                                long deliveredOffset = faultPlan.deliveredOffset(
+                                        request, p.getOffset(), size);
+                                int deliveryCount = faultPlan.deliveryCount(
+                                        request, p.getOffset(), size);
+                                if (deliveryCount < 1 || deliveryCount > 2) {
+                                    throw new TransferException(TransferError.PROTOCOL_ERROR,
+                                            "receiver delivery count must be 1 or 2");
+                                }
+                                for (int delivery = 0; delivery < deliveryCount; delivery++) {
+                                    if (cancelled()) return;
+                                    sink.accept(deliveredOffset, owned.bytes().asReadOnlyBuffer());
+                                }
                             }
                             metrics.frame(size);
                         }
@@ -142,6 +155,7 @@ public final class GrpcReplicaServer implements AutoCloseable {
                 public void onError(Throwable failure) { if(idle!=null)idle.cancel(false); metrics.closed(); abort(); }
                 public void onCompleted() {
                     if(idle!=null)idle.cancel(false); metrics.closed();
+                    if (cancelled()) return;
                     try {
                         if (sink == null) throw new TransferException(TransferError.PROTOCOL_ERROR, "metadata missing");
                         frameDecisions.addAll(frameFaults.complete(request, retryAttempt, frames,
