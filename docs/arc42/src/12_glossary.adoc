@@ -333,4 +333,19 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 |Structurizr DSL
 |Domain-specific language for modeling C4 diagrams
+
+|Peer-routing target ingress
+|Accepted ADR 0051 term for the advertised Ratis server endpoint that a voter uses to establish peer replication to a target voter, distinguished from the target's real server backend binding. Implemented-and-validated `REQ-CLUSTER-045` uses test-only proxy ingresses `30801/30802/30803` to direct backends `19801/19802/19803` while client `197xx`, admin `196xx`, filesystem, and replica data remain direct and all three voters stay running.
+
+|TLS-transparent opaque peer-ingress proxy
+|Accepted ADR 0051 test-only TCP seam that forwards or discards source-to-target opaque stream chunks without terminating UUID-bound mTLS or parsing/classifying Ratis, Raft, protobuf, or payload content. It owns no production API, identity, quorum, commit, or publication authority and creates no C4 boundary.
+
+|Asymmetric routing configuration
+|A target-ingress proxy applies to one target voter's advertised peer address regardless of source. It is not source-specific pair filtering, IP packet filtering, network firewall semantics, voter stop, or generalized partition evidence.
+
+|Uncertain local append
+|In ADR 0051's stable one-second B+C-ingress-loss observation, A may append a client proposal locally without majority replication, apply, or commit. Timeout and proxy counters do not prove absence or permanent failure; restoration may replicate the pending entry, so committed-state reconciliation and one exact same-operation retry must yield at most one generation without recopy.
+
+|Peer replication
+|The voter-to-voter Ratis layer carrying election, heartbeat, log replication, and snapshot traffic. It is distinct from coordinator client ingress. ADR 0051's opaque proxy does not parse or classify these messages.
 |===

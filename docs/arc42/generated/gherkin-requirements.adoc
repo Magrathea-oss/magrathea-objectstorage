@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 643
+* Scenarios discovered: 649
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |352
+|`@implemented-and-validated` |358
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -70,7 +70,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
 |`@webclient-required` |313
-|`unknown/not-tagged` |196
+|`unknown/not-tagged` |202
 |===
 
 ==== Classification tag counts
@@ -78,8 +78,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |393
-|`@non-functional-requirement` |306
+|`@functional-requirement` |399
+|`@non-functional-requirement` |312
 |`unknown/not-tagged` |205
 |===
 
@@ -20067,6 +20067,379 @@ And payload-free route-selected, route-activated, route-restored, accepted-conne
   And broad REQ-CLUSTER-018 remains "not implemented", broad REQ-CLUSTER-017 and EP-10 remain "partial", and no coordinator-ingress result claims generalized partition tolerance or production readiness
 ----
 
+===== REQ-CLUSTER-045
+
+====== Scenario: All peer-group routes forward through proxies with direct coordinator client and three exact acknowledgements produce one committed generation with converging applied indexes
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1693`
+|Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
+|Requirement ID(s) |`REQ-CLUSTER-045`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@ratis`, `@mtls`, `@quorum`, `@durability`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-045`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@ratis`, `@mtls`, `@quorum`, `@durability`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice routes only the fixed A/B/C peer-group Ratis traffic through bounded test-only
+TLS-transparent proxies at 30801..30803. The proxies forward opaque TCP peer streams without becoming
+Ratis endpoints, and target-wide ingress loss cannot manufacture durability, acknowledgement, quorum,
+or publication authority. Peer transport includes election and heartbeat messages, but the stable
+observation window does not validate elections, stale leaders, or long partitions. This GREEN peer-ingress
+slice excludes leader isolation, long partition, message delay or reorder or duplication, split brain,
+duplicate live node identity, dynamic membership, scale, readiness, or production availability.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, and snapshot; test-only TLS-transparent peer-group TCP proxies; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-045"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And the peer-group Ratis proxy routes are:
+| peer | stable UUID                          | proxy ingress   | unchanged direct peer endpoint | direct client endpoint | admin endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801 | 127.0.0.1:19801                | 127.0.0.1:19701        | 127.0.0.1:19601 |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802 | 127.0.0.1:19802                | 127.0.0.1:19702        | 127.0.0.1:19602 |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803 | 127.0.0.1:19803                | 127.0.0.1:19703        | 127.0.0.1:19603 |
+And the proxy-addressed peer-group Ratis client preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, retry policy, codec, and direct peer, server, and admin addresses while replacing only the three peer-group addresses with the proxy ingresses
+And replica-data streaming remains direct at "127.0.0.1:19901", "127.0.0.1:19902", and "127.0.0.1:19903" without traversing a peer proxy
+And the coordinator uses the direct client endpoint at "127.0.0.1:19701" for direct Ratis client operations, separate from the proxy-addressed peer-group client
+And stable leader A is elected with all proxy routes forwarding bidirectionally before the first scenario action
+And each test election timeout exceeds the 1-second bounded publication observation window, and no term or leader change occurs within any claimed stable observation window
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, Ratis messages, Raft requests, Raft replies, commands, or payloads
+And a selected target-wide ingress control may discard all opaque source-to-peer TCP stream chunks from the first byte of any accepted connection bound to the selected peer proxy ingress; it never delays, buffers, loses, duplicates, reorders, or mutates peer-to-source bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And every peer proxy accept, connection preflight, direction activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline
+And payload-free accepted-connection, closed-connection, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, acknowledgement-reuse, below-W2-refused, proposed, submitted, committed, direct-query, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given all proxy routes "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" forward bidirectionally
+  And operation "put-peer-proxy-baseline-045-0001" uses artifact "whole-peer-proxy-045-0001" for bucket "ep10-peer-proxy" and key "whole-object/baseline-045.bin"
+  When coordinator A writes the 134-byte fixture locally and streams it once directly to B and C through their real replica-data endpoints at "127.0.0.1:19902" and "127.0.0.1:19903"
+  Then the exact final artifacts at "target/ep10/three-node/node-a/objects/whole-peer-proxy-045-0001.artifact", "target/ep10/three-node/node-b/objects/whole-peer-proxy-045-0001.artifact", and "target/ep10/three-node/node-c/objects/whole-peer-proxy-045-0001.artifact" each have length 134 and the fixture SHA-256
+  And exactly three distinct current-epoch durable acknowledgements from A, B, and C are accepted for that operation and artifact
+  When the coordinator uses the direct client endpoint at "127.0.0.1:19701" to compare-and-publish
+  Then the current leader replicates the committed reference to all three peer proxies and the direct peer quorum commits exactly one generation 1 naming A, B, and C
+  And every active voter's applied index converges to the same committed index without lag
+  And counters report 2 direct remote replica-copy attempts, 2 remote copy successes, 3 accepted acknowledgements, 1 Ratis submission, 1 committed generation, and 0 discarded peer bytes
+----
+
+====== Scenario: Isolating follower B peer ingress while A and C remain reachable commits through majority and B recovers applied index without data recopy
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1705`
+|Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
+|Requirement ID(s) |`REQ-CLUSTER-045`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@ratis`, `@mtls`, `@quorum`, `@durability`, `@deadline`, `@failure-handling`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-045`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@ratis`, `@mtls`, `@quorum`, `@durability`, `@deadline`, `@failure-handling`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice routes only the fixed A/B/C peer-group Ratis traffic through bounded test-only
+TLS-transparent proxies at 30801..30803. The proxies forward opaque TCP peer streams without becoming
+Ratis endpoints, and target-wide ingress loss cannot manufacture durability, acknowledgement, quorum,
+or publication authority. Peer transport includes election and heartbeat messages, but the stable
+observation window does not validate elections, stale leaders, or long partitions. This GREEN peer-ingress
+slice excludes leader isolation, long partition, message delay or reorder or duplication, split brain,
+duplicate live node identity, dynamic membership, scale, readiness, or production availability.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, and snapshot; test-only TLS-transparent peer-group TCP proxies; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-045"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And the peer-group Ratis proxy routes are:
+| peer | stable UUID                          | proxy ingress   | unchanged direct peer endpoint | direct client endpoint | admin endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801 | 127.0.0.1:19801                | 127.0.0.1:19701        | 127.0.0.1:19601 |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802 | 127.0.0.1:19802                | 127.0.0.1:19702        | 127.0.0.1:19602 |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803 | 127.0.0.1:19803                | 127.0.0.1:19703        | 127.0.0.1:19603 |
+And the proxy-addressed peer-group Ratis client preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, retry policy, codec, and direct peer, server, and admin addresses while replacing only the three peer-group addresses with the proxy ingresses
+And replica-data streaming remains direct at "127.0.0.1:19901", "127.0.0.1:19902", and "127.0.0.1:19903" without traversing a peer proxy
+And the coordinator uses the direct client endpoint at "127.0.0.1:19701" for direct Ratis client operations, separate from the proxy-addressed peer-group client
+And stable leader A is elected with all proxy routes forwarding bidirectionally before the first scenario action
+And each test election timeout exceeds the 1-second bounded publication observation window, and no term or leader change occurs within any claimed stable observation window
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, Ratis messages, Raft requests, Raft replies, commands, or payloads
+And a selected target-wide ingress control may discard all opaque source-to-peer TCP stream chunks from the first byte of any accepted connection bound to the selected peer proxy ingress; it never delays, buffers, loses, duplicates, reorders, or mutates peer-to-source bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And every peer proxy accept, connection preflight, direction activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline
+And payload-free accepted-connection, closed-connection, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, acknowledgement-reuse, below-W2-refused, proposed, submitted, committed, direct-query, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-peer-proxy-isolate-b-045-0001" uses artifact "whole-peer-proxy-045-0002" for bucket "ep10-peer-proxy" and key "whole-object/isolate-b-045.bin"
+  And proxy ingress "127.0.0.1:30802" is selected to discard all source-to-B opaque TCP peer-stream chunks from the first byte of every accepted connection, while A ingress "127.0.0.1:30801" and C ingress "127.0.0.1:30803" remain bidirectionally forwarding
+  When coordinator A directly writes the 134-byte fixture locally and streams it once to B and C through their real replica-data endpoints
+  Then the exact final artifacts at A, B, and C each have length 134 and the fixture SHA-256
+  And exactly three distinct durable acknowledgements are accepted
+  When the coordinator uses the direct client endpoint at "127.0.0.1:19701" to compare-and-publish
+  Then Ratis majority A+C commits exactly one generation 1 naming the A, B, and C data locations through the direct peer quorum
+  And B's applied index lags behind A and C because no peer-group request reached B through the blocked ingress
+  When the coordinator restores proxy ingress "127.0.0.1:30802" to bidirectional forwarding
+  Then restoration alone creates no replica copy, acknowledgement, client attempt, submission, commit, reference, or generation
+  When ordinary peer catch-up replicates the committed index to B over the restored ingress
+  Then B's applied index converges to the exact committed index and reference without recopying any artifact bytes
+  And counters report 3 accepted data acknowledgements, 1 Ratis submission, 1 committed generation, 1 selected blocked peer ingress, 1 peer catch-up convergence, and 0 duplicate artifact publications
+----
+
+====== Scenario: Isolating B and C peer ingress during stable A term leaves committed reference absent and data non-authoritative
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1721`
+|Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
+|Requirement ID(s) |`REQ-CLUSTER-045`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@ratis`, `@mtls`, `@quorum`, `@durability`, `@deadline`, `@failure-handling`, `@no-degraded-writes`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-045`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@ratis`, `@mtls`, `@quorum`, `@durability`, `@deadline`, `@failure-handling`, `@no-degraded-writes`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice routes only the fixed A/B/C peer-group Ratis traffic through bounded test-only
+TLS-transparent proxies at 30801..30803. The proxies forward opaque TCP peer streams without becoming
+Ratis endpoints, and target-wide ingress loss cannot manufacture durability, acknowledgement, quorum,
+or publication authority. Peer transport includes election and heartbeat messages, but the stable
+observation window does not validate elections, stale leaders, or long partitions. This GREEN peer-ingress
+slice excludes leader isolation, long partition, message delay or reorder or duplication, split brain,
+duplicate live node identity, dynamic membership, scale, readiness, or production availability.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, and snapshot; test-only TLS-transparent peer-group TCP proxies; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-045"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And the peer-group Ratis proxy routes are:
+| peer | stable UUID                          | proxy ingress   | unchanged direct peer endpoint | direct client endpoint | admin endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801 | 127.0.0.1:19801                | 127.0.0.1:19701        | 127.0.0.1:19601 |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802 | 127.0.0.1:19802                | 127.0.0.1:19702        | 127.0.0.1:19602 |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803 | 127.0.0.1:19803                | 127.0.0.1:19703        | 127.0.0.1:19603 |
+And the proxy-addressed peer-group Ratis client preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, retry policy, codec, and direct peer, server, and admin addresses while replacing only the three peer-group addresses with the proxy ingresses
+And replica-data streaming remains direct at "127.0.0.1:19901", "127.0.0.1:19902", and "127.0.0.1:19903" without traversing a peer proxy
+And the coordinator uses the direct client endpoint at "127.0.0.1:19701" for direct Ratis client operations, separate from the proxy-addressed peer-group client
+And stable leader A is elected with all proxy routes forwarding bidirectionally before the first scenario action
+And each test election timeout exceeds the 1-second bounded publication observation window, and no term or leader change occurs within any claimed stable observation window
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, Ratis messages, Raft requests, Raft replies, commands, or payloads
+And a selected target-wide ingress control may discard all opaque source-to-peer TCP stream chunks from the first byte of any accepted connection bound to the selected peer proxy ingress; it never delays, buffers, loses, duplicates, reorders, or mutates peer-to-source bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And every peer proxy accept, connection preflight, direction activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline
+And payload-free accepted-connection, closed-connection, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, acknowledgement-reuse, below-W2-refused, proposed, submitted, committed, direct-query, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-peer-proxy-isolate-bc-045-0001" uses artifact "whole-peer-proxy-045-0003" for bucket "ep10-peer-proxy" and key "whole-object/isolate-bc-045.bin"
+  And stable leader A is the confirmed current leader in a fixed three-voter term
+  And proxy ingresses "127.0.0.1:30802" and "127.0.0.1:30803" are selected to discard all source-to-B and source-to-C opaque peer-stream chunks from the first byte of every accepted connection, while A ingress "127.0.0.1:30801" remains bidirectionally forwarding
+  When coordinator A directly writes the 134-byte fixture locally and streams it once to B and C through their real replica-data endpoints
+  Then the exact final artifacts at A, B, and C each have length 134 and the fixture SHA-256
+  And exactly three distinct durable acknowledgements are accepted
+  When the coordinator uses the direct client endpoint at "127.0.0.1:19701" to compare-and-publish
+  Then A may append the reference proposal locally but cannot commit or apply it within the 1-second bounded observation window because the peer majority (B+C) is unreachable through the peer-group proxies
+  And the coordinator receives no success signal from Ratis within the bounded deadline
+  And evidence captured by the committed-state query during the stable 1-second observation records no committed generation or reference for that operation and artifact, even if a later step reports that captured observation
+  And the three exact artifacts remain present but non-authoritative and cannot be resolved through the object-reference query during the partition
+  But the scenario does NOT assert that no proposal or submission reached A's voter, because the outcome of a local append with unreachable majority is inherently uncertain until majority is restored
+----
+
+====== Scenario: Restoring B and C peer ingress resolves uncertain committed state and one exact same-operation retry returns the same generation without recopy
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1736`
+|Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
+|Requirement ID(s) |`REQ-CLUSTER-045`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@ratis`, `@mtls`, `@quorum`, `@durability`, `@deadline`, `@retry`, `@idempotence`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-045`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@ratis`, `@mtls`, `@quorum`, `@durability`, `@deadline`, `@retry`, `@idempotence`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice routes only the fixed A/B/C peer-group Ratis traffic through bounded test-only
+TLS-transparent proxies at 30801..30803. The proxies forward opaque TCP peer streams without becoming
+Ratis endpoints, and target-wide ingress loss cannot manufacture durability, acknowledgement, quorum,
+or publication authority. Peer transport includes election and heartbeat messages, but the stable
+observation window does not validate elections, stale leaders, or long partitions. This GREEN peer-ingress
+slice excludes leader isolation, long partition, message delay or reorder or duplication, split brain,
+duplicate live node identity, dynamic membership, scale, readiness, or production availability.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, and snapshot; test-only TLS-transparent peer-group TCP proxies; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-045"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And the peer-group Ratis proxy routes are:
+| peer | stable UUID                          | proxy ingress   | unchanged direct peer endpoint | direct client endpoint | admin endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801 | 127.0.0.1:19801                | 127.0.0.1:19701        | 127.0.0.1:19601 |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802 | 127.0.0.1:19802                | 127.0.0.1:19702        | 127.0.0.1:19602 |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803 | 127.0.0.1:19803                | 127.0.0.1:19703        | 127.0.0.1:19603 |
+And the proxy-addressed peer-group Ratis client preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, retry policy, codec, and direct peer, server, and admin addresses while replacing only the three peer-group addresses with the proxy ingresses
+And replica-data streaming remains direct at "127.0.0.1:19901", "127.0.0.1:19902", and "127.0.0.1:19903" without traversing a peer proxy
+And the coordinator uses the direct client endpoint at "127.0.0.1:19701" for direct Ratis client operations, separate from the proxy-addressed peer-group client
+And stable leader A is elected with all proxy routes forwarding bidirectionally before the first scenario action
+And each test election timeout exceeds the 1-second bounded publication observation window, and no term or leader change occurs within any claimed stable observation window
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, Ratis messages, Raft requests, Raft replies, commands, or payloads
+And a selected target-wide ingress control may discard all opaque source-to-peer TCP stream chunks from the first byte of any accepted connection bound to the selected peer proxy ingress; it never delays, buffers, loses, duplicates, reorders, or mutates peer-to-source bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And every peer proxy accept, connection preflight, direction activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline
+And payload-free accepted-connection, closed-connection, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, acknowledgement-reuse, below-W2-refused, proposed, submitted, committed, direct-query, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the uncertain attempt of operation "put-peer-proxy-restore-bc-045-0001" and artifact "whole-peer-proxy-045-0004" completed the B+C ingress isolation path with exact 134-byte artifacts at A, B, and C, their three accepted acknowledgements, no committed generation within the observation window, and no Ratis submission confirmed
+  And every attempt-1 peer proxy connection, retry task, timer, and opaque chunk is cancelled or closed before restoration, and no proxy buffers bytes for later delivery
+  When proxy ingresses "127.0.0.1:30802" and "127.0.0.1:30803" are restored to bidirectional forwarding
+  Then restoration itself grants no new data copy, acknowledgement, client retry, or independent publication authority
+  But if A already accepted the uncertain log entry, ordinary Ratis replication may carry that pending entry through the restored B and C peer paths and commit generation 1
+  When the coordinator resolves the committed state by querying the restored quorum
+  Then if generation 1 is already committed, the committed result exists and the operation is already authoritative
+  When the coordinator executes one exact same-operation retry with the same operation, artifact, acknowledgement identities, topology epoch, and policy epoch
+  Then whether the original command completed on restoration or the retry completes it, the retry returns exactly one generation 1 with the same reference naming A, B, and C
+  And zero recopy of artifact bytes occurs, no generation 2 is created, and at most one authoritative generation exists for that operation
+  And counters report exactly 1 committed generation from original pending replication or retry completion, 0 second or duplicate submissions caused by restoration or proxy buffering, 0 proxy-buffer-derived authority, 0 duplicate artifact publications, and 0 duplicate accepted acknowledgements
+----
+
+====== Scenario: Deterministic target-ingress controls are keyed by experiment target attempt and direction, idempotent, bounded, and redacted
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1750`
+|Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
+|Requirement ID(s) |`REQ-CLUSTER-045`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@ratis`, `@mtls`, `@durability`, `@deadline`, `@deterministic`, `@observability`, `@resource-cleanup`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-045`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@ratis`, `@mtls`, `@durability`, `@deadline`, `@deterministic`, `@observability`, `@resource-cleanup`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice routes only the fixed A/B/C peer-group Ratis traffic through bounded test-only
+TLS-transparent proxies at 30801..30803. The proxies forward opaque TCP peer streams without becoming
+Ratis endpoints, and target-wide ingress loss cannot manufacture durability, acknowledgement, quorum,
+or publication authority. Peer transport includes election and heartbeat messages, but the stable
+observation window does not validate elections, stale leaders, or long partitions. This GREEN peer-ingress
+slice excludes leader isolation, long partition, message delay or reorder or duplication, split brain,
+duplicate live node identity, dynamic membership, scale, readiness, or production availability.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, and snapshot; test-only TLS-transparent peer-group TCP proxies; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-045"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And the peer-group Ratis proxy routes are:
+| peer | stable UUID                          | proxy ingress   | unchanged direct peer endpoint | direct client endpoint | admin endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801 | 127.0.0.1:19801                | 127.0.0.1:19701        | 127.0.0.1:19601 |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802 | 127.0.0.1:19802                | 127.0.0.1:19702        | 127.0.0.1:19602 |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803 | 127.0.0.1:19803                | 127.0.0.1:19703        | 127.0.0.1:19603 |
+And the proxy-addressed peer-group Ratis client preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, retry policy, codec, and direct peer, server, and admin addresses while replacing only the three peer-group addresses with the proxy ingresses
+And replica-data streaming remains direct at "127.0.0.1:19901", "127.0.0.1:19902", and "127.0.0.1:19903" without traversing a peer proxy
+And the coordinator uses the direct client endpoint at "127.0.0.1:19701" for direct Ratis client operations, separate from the proxy-addressed peer-group client
+And stable leader A is elected with all proxy routes forwarding bidirectionally before the first scenario action
+And each test election timeout exceeds the 1-second bounded publication observation window, and no term or leader change occurs within any claimed stable observation window
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, Ratis messages, Raft requests, Raft replies, commands, or payloads
+And a selected target-wide ingress control may discard all opaque source-to-peer TCP stream chunks from the first byte of any accepted connection bound to the selected peer proxy ingress; it never delays, buffers, loses, duplicates, reorders, or mutates peer-to-source bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And every peer proxy accept, connection preflight, direction activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline
+And payload-free accepted-connection, closed-connection, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, acknowledgement-reuse, below-W2-refused, proposed, submitted, committed, direct-query, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given every target-ingress control key fixes one experiment ID, peer ID, proxy ingress, direct peer endpoint, source-to-peer direction, and client attempt before activation
+  And the three proxy listeners accept only a finite configured connection count, each connection owns two direction pumps, each pump retains at most one opaque TCP stream chunk of at most 65536 bytes, and sockets, channels, tasks, timers, queued work, and executor threads have explicit finite limits
+  When identical activation, discard, forwarding, restoration, cancellation, and close commands are repeated, reordered, or concurrently observed for the same control key
+  Then each first state transition occurs and increments its counter exactly once and every repeated identical command returns the first outcome without another route transition, client attempt, request, acknowledgement, submission, or commit
+  But a conflicting experiment, peer ID, endpoint, direction, expired deadline, closed connection, or unknown control fails closed without selecting a wildcard, other peer, opposite direction, earlier connection, later connection, or modulo replacement
+  And proxy counters distinguish accepted and closed connections, active forwarding and discard routes, opaque chunks and bytes forwarded or discarded, route restorations, maximum retained chunks, and owned resources without inferring packet, TLS, Ratis, Raft, request, response, command, submission, or commit semantics
+  And bounded evidence contains only stable control identifiers, endpoint and direction identifiers, finite timestamps or durations, terminal reason codes, and numeric counters, with no opaque byte excerpt, plaintext, Ratis content, bucket, object key, filesystem path, header, credential, certificate, key, secret, or free-form exception text
+  When any experiment succeeds, fails, expires, is cancelled, or closes
+  Then every route restores to forwarding and every retained chunk, accepted or connecting socket, channel, listener, client, task, timer, queued item, executor, executor thread, and operation-owned handle closes within 5 seconds
+  And terminal counters report 0 active controls, retained chunks, open listeners, open sockets, active channels, queued tasks, timers, clients, executor threads, or leaked resources and cannot manufacture data, acknowledgement, quorum, publication, or retry authority
+----
+
+====== Scenario: Target-wide peer-group ingress preserves prior slices and excludes broad partition semantics
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1763`
+|Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
+|Requirement ID(s) |`REQ-CLUSTER-045`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@partition`, `@ratis`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@compatibility`, `@boundary`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-045`, `@functional-requirement`, `@non-functional-requirement`, `@partition`, `@ratis`, `@mtls`, `@durability`, `@deadline`, `@quorum`, `@compatibility`, `@boundary`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice routes only the fixed A/B/C peer-group Ratis traffic through bounded test-only
+TLS-transparent proxies at 30801..30803. The proxies forward opaque TCP peer streams without becoming
+Ratis endpoints, and target-wide ingress loss cannot manufacture durability, acknowledgement, quorum,
+or publication authority. Peer transport includes election and heartbeat messages, but the stable
+observation window does not validate elections, stale leaders, or long partitions. This GREEN peer-ingress
+slice excludes leader isolation, long partition, message delay or reorder or duplication, split brain,
+duplicate live node identity, dynamic membership, scale, readiness, or production availability.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, and snapshot; test-only TLS-transparent peer-group TCP proxies; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-045"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And the peer-group Ratis proxy routes are:
+| peer | stable UUID                          | proxy ingress   | unchanged direct peer endpoint | direct client endpoint | admin endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801 | 127.0.0.1:19801                | 127.0.0.1:19701        | 127.0.0.1:19601 |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802 | 127.0.0.1:19802                | 127.0.0.1:19702        | 127.0.0.1:19602 |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803 | 127.0.0.1:19803                | 127.0.0.1:19703        | 127.0.0.1:19603 |
+And the proxy-addressed peer-group Ratis client preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, retry policy, codec, and direct peer, server, and admin addresses while replacing only the three peer-group addresses with the proxy ingresses
+And replica-data streaming remains direct at "127.0.0.1:19901", "127.0.0.1:19902", and "127.0.0.1:19903" without traversing a peer proxy
+And the coordinator uses the direct client endpoint at "127.0.0.1:19701" for direct Ratis client operations, separate from the proxy-addressed peer-group client
+And stable leader A is elected with all proxy routes forwarding bidirectionally before the first scenario action
+And each test election timeout exceeds the 1-second bounded publication observation window, and no term or leader change occurs within any claimed stable observation window
+And each proxy defaults to bidirectional forwarding of opaque TCP bytes, never terminates TLS, presents a certificate, decrypts traffic, or parses TLS records, Ratis messages, Raft requests, Raft replies, commands, or payloads
+And a selected target-wide ingress control may discard all opaque source-to-peer TCP stream chunks from the first byte of any accepted connection bound to the selected peer proxy ingress; it never delays, buffers, loses, duplicates, reorders, or mutates peer-to-source bytes
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And every peer proxy accept, connection preflight, direction activation, replica RPC, wait, direction release, retry, committed-state query, and teardown has a finite 5-second deadline
+And payload-free accepted-connection, closed-connection, direction-selected, direction-activated, direction-released, forwarding-refused, remote-attempt, acknowledgement-received, acknowledgement-reuse, below-W2-refused, proposed, submitted, committed, direct-query, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given REQ-CLUSTER-041, REQ-CLUSTER-042, REQ-CLUSTER-043, and REQ-CLUSTER-044 retain their established fixed A/B/C validation modes and status
+  When the REQ-CLUSTER-045 peer-group proxy ingress controls and observations are available and validated
+  Then REQ-CLUSTER-041 retains independent control-voter and replica-data-server lifecycles, exact retry, quorum publication, and committed-state behavior unchanged
+  And REQ-CLUSTER-042 retains receiver-observed delay, declared-offset substitution, duplicate sink presentation, manual demand, deadline fencing, and default compatibility unchanged
+  And REQ-CLUSTER-043 retains only its TLS-transparent directional replica-data stream-loss behavior on A-to-B and A-to-C data routes unchanged
+  And REQ-CLUSTER-044 preserves the coordinator-only Ratis client-ingress boundary with peer198/client197/proxy298 semantics unchanged
+  And REQ-CLUSTER-045 preserves the peer-group proxy boundary with proxy308/peer198/client197/admin196 semantics; peer transport carries election and heartbeat messages but the stable 1-second window does not validate elections, stale leaders, or long partition outcomes
+  And its proxies remain test-only opaque TCP acceptance-harness resources with no production startup, configuration, S3, Admin, public gRPC, storage-engine object, membership, durability, quorum, or publication authority
+  But target-wide ingress is peer-scoped rather than source-specific pair isolation; REQ-CLUSTER-045 is not a source-specific pair-loss scenario
+  And REQ-CLUSTER-018 remains "not implemented" for broad partition semantics, REQ-CLUSTER-017 and EP-10 remain "partial", and no peer-ingress result claims generalized partition tolerance or production readiness
+----
+
 ===== REQ-CLUSTER-018
 
 ====== Scenario: Partition behavior beyond the exercised one-node stop remains unproven
@@ -20074,7 +20447,7 @@ And payload-free route-selected, route-activated, route-restored, accepted-conne
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1666`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1778`
 |Rule |Broad packet and partition behavior remains explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
