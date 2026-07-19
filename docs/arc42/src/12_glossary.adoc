@@ -375,4 +375,19 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 |Bounded no-split-brain recovery
 |Accepted ADR 0053 narrow recovery claim: after all target routes restore, ordinary Ratis converges to one sole leader and complete recovery samples never report simultaneous leaders; committed state then resolves the uncertain attempt before one exact same-operation retry. `REQ-CLUSTER-047` supplies finite sampled evidence only, not broad split-brain tolerance, proof over unsampled instants, long-partition evidence, Byzantine safety, or a production failover/availability promise.
+
+|Established-stream peer response-path loss
+|Accepted ADR 0054 / implemented-and-validated `REQ-CLUSTER-048` term for changing only target-wide B/C return pumps to `PEER_TO_SOURCE=DISCARD` in place after ordinary end-to-end UUID-mTLS peer operation has bound the exact already-established connections. B/C source-to-target traffic and both A directions remain forwarding, and activation does not close or replace a connection. Validated by two actual 6-scenario/147-step passes.
+
+|`PEER_TO_SOURCE`
+|Accepted ADR 0054 / implemented-and-validated `REQ-CLUSTER-048` transport-direction name for bytes read from a target voter's direct Ratis server backend toward whichever source reached that target proxy. It means neither a protocol reply nor an acknowledgement. Arbitrary TCP `InputStream` chunks are not IP packets, TLS records, HTTP/2 frames, gRPC/protobuf/Ratis messages, or Raft responses, and proxy counts grant no term, index, leader, apply, commit, reference, or client authority.
+
+|Response-confirmed majority
+|Accepted ADR 0054 / implemented-and-validated `REQ-CLUSTER-048` diagnostic term for the leader's observed majority progress based on peer responses, distinguished from follower log presence. A new term/index position present on A/B/C does not prove that leader A received follower acknowledgement, advanced commit, applied the command, created a reference, or returned client success.
+
+|Fault-era peer connection
+|Accepted ADR 0054 / implemented-and-validated `REQ-CLUSTER-048` term for an exact B/C peer-proxy connection that existed when in-place `PEER_TO_SOURCE` discard was activated. It remains open during the fault observation. Recovery restores forwarding without replay or buffering before closing both sides, after which a new ordinary end-to-end UUID-mTLS/Ratis connection must converge. Fresh-handshake loss is not established-delivery evidence.
+
+|Committed-state-first continuation
+|Accepted ADR 0054 / implemented-and-validated `REQ-CLUSTER-048` recovery rule for resolving consensus-committed state before any post-fault submission after actual client non-success. Generation 1 is confirmed PRESENT; no retry occurs. Blind retry, payload recopy, recreated acknowledgement, generation 2, and duplicate authority are forbidden.
 |===

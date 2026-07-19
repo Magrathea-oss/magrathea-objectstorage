@@ -15,6 +15,7 @@ import org.apache.ratis.protocol.RaftPeer;
 import org.apache.ratis.protocol.RaftPeerId;
 import org.apache.ratis.server.RaftServer;
 import org.apache.ratis.server.RaftServerConfigKeys;
+import org.apache.ratis.server.protocol.TermIndex;
 import org.apache.ratis.server.storage.RaftStorage;
 import org.apache.ratis.thirdparty.com.google.protobuf.ByteString;
 import org.apache.ratis.util.TimeDuration;
@@ -183,6 +184,20 @@ final class ReqCluster045RatisCluster implements AutoCloseable {
         return server == null ? -1L : division(server).getLastAppliedIndex();
     }
 
+    synchronized LogPosition lastLogPosition(NodeIdentity identity) {
+        RaftServer server = servers.get(identity);
+        if (server == null) return new LogPosition(-1L, -1L);
+        try {
+            TermIndex last = server.getDivision(SingleNodeRatisVoter.GROUP_ID)
+                    .getRaftLog().getLastEntryTermIndex();
+            return last == null ? new LogPosition(-1L, -1L)
+                    : new LogPosition(last.getTerm(), last.getIndex());
+        } catch (IOException failure) {
+            throw new ControlPlaneException(ControlPlaneException.Code.INTERNAL_FAILURE,
+                    "Ratis log position is unavailable", failure);
+        }
+    }
+
     synchronized long lastCommittedIndex(NodeIdentity identity) {
         RaftServer server = servers.get(identity);
         if (server == null) return -1L;
@@ -238,6 +253,8 @@ final class ReqCluster045RatisCluster implements AutoCloseable {
     record LeadershipSnapshot(Set<NodeIdentity> runningVoters,
                               Set<NodeIdentity> leaderReadyVoters,
                               Map<NodeIdentity, Long> terms) { }
+
+    record LogPosition(long term, long index) { }
 
     @Override
     public synchronized void close() {

@@ -360,6 +360,38 @@ Status: *implementation-informed / implemented-and-validated* for internal `REQ-
 
 `REQ-CLUSTER-046` and applicable regressions pass independently. The exact configured 27-runner current-tree selector through `047` passed locally under a user-confirmed systemd sleep inhibitor with `BUILD SUCCESS` in 16:27; all 27 unique expected Surefire runner reports are present with zero failures/errors at `target/ci-ep10/req-cluster-008-015-021-047-focused-mechanisms-local.log`. No remote result exists, and remote CI is not claimed green. The appendix is fresh at 661 scenarios from 34 feature files. Broad `REQ-CLUSTER-018` remains not implemented, while `REQ-CLUSTER-017` and EP-10 remain partial. See link:../../adr/0053-bounded-total-ratis-target-ingress-isolation-and-no-split-brain-recovery.md[ADR 0053].
 
+==== Established-stream Ratis peer response-path-loss harness responsibilities (accepted ADR 0054)
+
+[NOTE]
+====
+Status: *implementation-informed / implemented-and-validated* for internal `REQ-CLUSTER-048`; two actual 6-scenario/147-step passes. Existing C2/C3/C4 and deployment diagrams remain unchanged because the extension is test-source orchestration, not a stable production building block, interface, trust boundary, or deployment unit.
+====
+
+[cols="3,5",options="header"]
+|===
+|Validated responsibility |Implementation-informed boundary
+
+|Reused actual-voter and peer-proxy topology
+|Reuse three running real `RaftServer` voters with production state machine/codec/group/UUID-mTLS/identity/snapshot semantics, target proxies `308xx` to direct backends `198xx`, and direct client `197xx`, admin `196xx`, replica-data `199xx`, and filesystem routes. Production source, API, configuration, identity, membership, and C4 remain unchanged from `b9fa25b1c2569615da4a947f7e89b73d15985601`. Validated by two actual 6-scenario/147-step passes.
+
+|Established-connection directional control
+|After stable sole leader A and end-to-end peer operation bind the exact pre-existing B/C connections, change only target-wide `PEER_TO_SOURCE` pumps to `DISCARD` in place. Preserve every source-to-target pump and both A directions in `FORWARD`; do not close or replace a connection at activation. Consume and discard arbitrary `InputStream` chunks without buffering or replay. A fresh connection or handshake cannot substitute for established-delivery evidence.
+
+|Diagnostic and authority observations
+|Pin exactly one command to A. Before A steps down, require one new correlated Raft term/index position on A/B/C with no state-machine apply, committed reference, generation, or client success. Term/index presence is diagnostic only. Proxy chunk/byte counters establish no packet, TLS-record, HTTP/2, gRPC, protobuf, Ratis-message, acknowledgement, leader, apply, commit, reference, or client semantics.
+
+|Election and uncertain-outcome oracle
+|Require ordinary A stepdown after loss of response-confirmed majority and exactly one higher-term leader in `{B,C}` through reachable A, with all voters running and no simultaneous-leader sample. The one A-pinned actual client result is non-success but uncertain; new-leader+A commits the pending generation-1 command.
+
+|Lossy restoration and committed-state-first continuation
+|Restore B/C response forwarding without replay or buffering, then close fault-era connections and require fresh end-to-end UUID-mTLS/Ratis convergence. Resolve consensus-committed state before any submission; generation 1 confirmed PRESENT; zero post-restore command. Blind retry, payload recopy, recreated acknowledgement, generation 2, and duplicate authority are forbidden.
+
+|Finite controls, resources, evidence, and exclusions
+|Bind exact experiment, target, direction, control epoch, connection, voter, term/index, command, operation, attempt, leader sample, query, and deadline. Bound and deterministically own listeners, sockets, pumps, buffers, tasks, clients, samples, restoration, and teardown; retain payload-free evidence and fail closed. Packet/message/TLS-record semantics, source-pair filtering, delay/reorder/duplication/mutation, fresh-handshake evidence, long/arbitrary partitions, broad split brain, readiness/availability, production controls, and broad `REQ-CLUSTER-018` remain excluded; `REQ-CLUSTER-017` and EP-10 remain partial.
+|===
+
+See link:../../adr/0054-bounded-established-ratis-peer-response-path-loss-and-uncertain-commit-reconciliation.md[Accepted ADR 0054].
+
 ==== Bounded local EC reconstruction components (accepted ADR 0032)
 
 [NOTE]
@@ -760,7 +792,7 @@ The implemented behavior is restricted to unconditional `CreateBucket`, single-p
 
 The PA-6 `DistributedPlacementPlanner`, `QuorumPolicy`, `AntiEntropyPlanner`, `RebalancePlanner`, and `DistributedReadinessReporter` remain pure components inside `storage-engine-domain`; they do not acquire Ratis, gRPC, protobuf, Spring, filesystem, certificate, retry, or lifecycle dependencies. `REQ-CLUSTER-014` is now implemented and validated for its sole internal repository-rooted architecture mode: the gate parses every reactor module and direct non-test/profile dependency, tracked production Java boundary through JDK ASTs, and versioned cluster proto3 contract; executes the layering guard; and fails closed on missing, unreadable, empty, or malformed inputs.
 
-On 2026-07-16, after the `REQ-CLUSTER-040` sources were staged, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 91 direct non-test dependencies plus 2 profile declarations, 556 tracked production Java sources, and one proto3 contract. The gate also exercised 12 mandatory missing/empty/malformed fail-closed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. Final local reconciliation ran the exact configured 27-runner EP-10 focused selector through `REQ-CLUSTER-047` under a user-confirmed systemd sleep inhibitor and ended in `BUILD SUCCESS` after 16:27, with all 27 unique expected Surefire runner reports present, zero failures/errors, and complete output at `target/ci-ep10/req-cluster-008-015-021-047-focused-mechanisms-local.log`. The prior 22-runner result's `01:28 h` remains correctly attributed to the proven 1 h 16 min 33 s host suspension, not a `REQ-CLUSTER-038` regression. The current inhibited gate is within the 20-minute active budget locally. No remote GitHub Actions result exists; remote CI is not claimed green, and the prior `6532f9b6` remote combined EP-10 CI job for an earlier selector remains failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
+On 2026-07-16, after the `REQ-CLUSTER-040` sources were staged, the refreshed `ReqCluster014ArchitectureContractCucumberTest` passed 1 scenario / 18 steps over 18 modules, 91 direct non-test dependencies plus 2 profile declarations, 556 tracked production Java sources, and one proto3 contract. The gate also exercised 12 mandatory missing/empty/malformed fail-closed probes and 4 supported POSIX unreadable probes with exact-path and input-hash preservation. Coordination 7/54, control 2/19, data 4/40, repair 22/294, EP-8 architecture 13/103, source hygiene, and appendix freshness regressions passed. Final local reconciliation ran the exact configured 28-runner EP-10 focused selector through `REQ-CLUSTER-048` under a user-confirmed systemd sleep inhibitor and ended in `BUILD SUCCESS` after 17:25, with all 28 unique expected Surefire runner reports present, zero failures/errors, and complete output at `target/ci-ep10/req-cluster-008-015-021-048-focused-mechanisms-local-retry.log`. The prior 22-runner result's `01:28 h` remains correctly attributed to the proven 1 h 16 min 33 s host suspension, not a `REQ-CLUSTER-038` regression. The current inhibited gate is within the 20-minute active budget locally. No remote GitHub Actions result exists; remote CI is not claimed green, and the prior `6532f9b6` remote combined EP-10 CI job for an earlier selector remains failed. This evidence adds no building block, public API, deployment unit, or runtime side effect; PA-6 plans remain side-effect-free planning output rather than proof of copied, repaired, rebalanced, or reclaimed data.
 
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 

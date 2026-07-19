@@ -11,7 +11,11 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
@@ -30,7 +34,7 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
     static final int MAX_PUMP_THREADS = MAX_ACTIVE_CONNECTIONS * 2;
     private static final Duration LIMIT = Duration.ofSeconds(5);
 
-    enum Direction { SOURCE_TO_PEER }
+    enum Direction { SOURCE_TO_PEER, PEER_TO_SOURCE }
     enum Mode { FORWARD, DISCARD }
 
     record ControlKey(String experiment, NodeIdentity peer, String ingress,
@@ -45,8 +49,31 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         }
     }
 
+    record DirectionControlKey(String experiment, NodeIdentity peer, String ingress,
+                               String directPeerEndpoint, String directionEpoch,
+                               long fence, Direction direction,
+                               Set<Long> establishedConnectionIds) {
+        DirectionControlKey {
+            if (experiment == null || experiment.isBlank() || peer == null
+                    || ingress == null || ingress.isBlank()
+                    || directPeerEndpoint == null || directPeerEndpoint.isBlank()
+                    || directionEpoch == null || directionEpoch.isBlank()
+                    || fence < 1L || direction != Direction.PEER_TO_SOURCE
+                    || establishedConnectionIds == null
+                    || establishedConnectionIds.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "complete peer-to-source direction control is required");
+            }
+            establishedConnectionIds = Set.copyOf(establishedConnectionIds);
+        }
+    }
+
     record DirectionCounts(long forwardedChunks, long forwardedBytes,
                            long discardedChunks, long discardedBytes) { }
+
+    record ConnectionEvidence(long connectionId, boolean open,
+                              DirectionCounts sourceToPeer,
+                              DirectionCounts peerToSource) { }
 
     record Snapshot(long selectedRoutes, long activatedRoutes, long restoredRoutes,
                     long acceptedConnections, long refusedConnections, long closedConnections,
@@ -76,9 +103,13 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
     private final MutableDirectionCounts upstream = new MutableDirectionCounts();
     private final MutableDirectionCounts downstream = new MutableDirectionCounts();
     private volatile Mode mode = Mode.FORWARD;
+    private volatile Mode peerToSourceMode = Mode.FORWARD;
     private ControlKey activeControl;
     private ControlKey lastActivated;
     private ControlKey lastRestored;
+    private DirectionControlKey activeDirectionControl;
+    private DirectionControlKey lastDirectionActivated;
+    private DirectionControlKey lastDirectionRestored;
 
     OpaquePeerIngressProxy(NodeIdentity peer, InetSocketAddress ingress,
                            InetSocketAddress target) throws IOException {
@@ -130,6 +161,46 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         return true;
     }
 
+    synchronized boolean discardInPlace(DirectionControlKey key) {
+        requireExactDirectionRoute(key);
+        if (key.equals(lastDirectionActivated)) return false;
+        if (activeDirectionControl != null && !activeDirectionControl.equals(key)) {
+            throw new IllegalArgumentException("another exact direction control owns this route");
+        }
+        if (activeDirectionControl == null && lastDirectionActivated != null
+                && !lastDirectionActivated.equals(key)) {
+            throw new IllegalArgumentException("closed direction history rejects a conflict");
+        }
+        requireExactOpenConnections(key.establishedConnectionIds());
+        selectedRoutes.incrementAndGet();
+        activeDirectionControl = key;
+        lastDirectionActivated = key;
+        peerToSourceMode = Mode.DISCARD;
+        activatedRoutes.incrementAndGet();
+        return true;
+    }
+
+    synchronized boolean restoreInPlace(DirectionControlKey active,
+                                        DirectionControlKey restoration) {
+        requireExactDirectionRoute(active);
+        requireExactDirectionRoute(restoration);
+        if (restoration.equals(lastDirectionRestored)) return false;
+        if (activeDirectionControl == null || !activeDirectionControl.equals(active)
+                || !active.experiment().equals(restoration.experiment())
+                || active.fence() >= restoration.fence()
+                || active.directionEpoch().equals(restoration.directionEpoch())
+                || !active.establishedConnectionIds()
+                .equals(restoration.establishedConnectionIds())) {
+            throw new IllegalArgumentException(
+                    "only an advanced exact direction control may restore the route");
+        }
+        peerToSourceMode = Mode.FORWARD;
+        activeDirectionControl = null;
+        lastDirectionRestored = restoration;
+        restoredRoutes.incrementAndGet();
+        return true;
+    }
+
     synchronized void rejectConflict(ControlKey key) {
         requireExactRoute(key);
         if (activeControl == null || activeControl.equals(key)) {
@@ -147,9 +218,39 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         closedConnections.set(0L);
         upstream.reset();
         downstream.reset();
+        connections.values().forEach(Connection::resetEvidence);
     }
 
     Mode mode() { return mode; }
+
+    Mode mode(Direction direction) {
+        return direction == Direction.SOURCE_TO_PEER ? mode : peerToSourceMode;
+    }
+
+    synchronized Set<Long> openConnectionIds() {
+        return Set.copyOf(new TreeSet<>(connections.keySet()));
+    }
+
+    synchronized Map<Long, ConnectionEvidence> connectionEvidence(Set<Long> connectionIds) {
+        Objects.requireNonNull(connectionIds, "connectionIds");
+        Map<Long, ConnectionEvidence> evidence = new LinkedHashMap<>();
+        for (Long id : new TreeSet<>(connectionIds)) {
+            Connection connection = connections.get(id);
+            if (connection == null) {
+                throw new IllegalArgumentException("exact connection is not open");
+            }
+            evidence.put(id, connection.evidence());
+        }
+        return Map.copyOf(evidence);
+    }
+
+    synchronized boolean exactConnectionsOpen(Set<Long> connectionIds) {
+        return connectionIds != null && !connectionIds.isEmpty()
+                && connectionIds.stream().allMatch(id -> {
+            Connection connection = connections.get(id);
+            return connection != null && !connection.closed.get();
+        });
+    }
 
     String ingressEndpoint() { return endpoint(ingress); }
 
@@ -157,6 +258,11 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
 
     void closeConnections() {
         new ArrayList<>(connections.values()).forEach(Connection::close);
+    }
+
+    synchronized void closeConnections(Set<Long> connectionIds) {
+        requireExactOpenConnections(connectionIds);
+        connectionIds.stream().map(connections::get).forEach(Connection::close);
     }
 
     void awaitAcceptedAndForwarded() throws Exception {
@@ -173,14 +279,18 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
     }
 
     void awaitNoConnections() throws Exception {
-        await(snapshot -> snapshot.activeConnections() == 0,
-                "peer proxy connections did not close");
+        await(ignored -> {
+            closeConnections();
+            return connections.isEmpty();
+        }, "peer proxy connections did not close");
     }
 
     Snapshot snapshot() {
         return new Snapshot(selectedRoutes.get(), activatedRoutes.get(), restoredRoutes.get(),
                 acceptedConnections.get(), refusedConnections.get(), closedConnections.get(),
-                activeControl == null ? 0 : 1, closed.get() ? 0 : 1, openSockets.get(),
+                (activeControl == null ? 0 : 1)
+                        + (activeDirectionControl == null ? 0 : 1),
+                closed.get() ? 0 : 1, openSockets.get(),
                 connections.size(), retainedChunks.get(), 1, BUFFER_BYTES,
                 closed.get() ? 0 : pumps.getPoolSize(), pumps.getQueue().size(),
                 upstream.snapshot(), downstream.snapshot());
@@ -191,6 +301,22 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         if (!peer.equals(key.peer()) || !endpoint(ingress).equals(key.ingress())
                 || !endpoint(target).equals(key.directPeerEndpoint())) {
             throw new IllegalArgumentException("control key does not name this fixed route");
+        }
+    }
+
+    private synchronized void requireExactDirectionRoute(DirectionControlKey key) {
+        Objects.requireNonNull(key, "key");
+        if (!peer.equals(key.peer()) || !endpoint(ingress).equals(key.ingress())
+                || !endpoint(target).equals(key.directPeerEndpoint())) {
+            throw new IllegalArgumentException(
+                    "direction control key does not name this fixed route");
+        }
+    }
+
+    private synchronized void requireExactOpenConnections(Set<Long> connectionIds) {
+        if (!exactConnectionsOpen(connectionIds)) {
+            throw new IllegalArgumentException(
+                    "direction control requires the exact open connection set");
         }
     }
 
@@ -245,14 +371,17 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
                 if (count < 0) break;
                 if (count == 0) continue;
                 MutableDirectionCounts counts = sourceToPeer ? upstream : downstream;
-                if (sourceToPeer && mode == Mode.DISCARD) {
-                    counts.discardedChunks.incrementAndGet();
-                    counts.discardedBytes.addAndGet(count);
+                MutableDirectionCounts connectionCounts = sourceToPeer
+                        ? connection.upstream : connection.downstream;
+                Mode directionMode = sourceToPeer ? mode : peerToSourceMode;
+                if (directionMode == Mode.DISCARD) {
+                    counts.discarded(count);
+                    connectionCounts.discarded(count);
                 } else {
                     output.write(chunk, 0, count);
                     output.flush();
-                    counts.forwardedChunks.incrementAndGet();
-                    counts.forwardedBytes.addAndGet(count);
+                    counts.forwarded(count);
+                    connectionCounts.forwarded(count);
                 }
             }
         } catch (IOException ignored) {
@@ -302,7 +431,9 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) return;
         synchronized (this) {
             mode = Mode.FORWARD;
+            peerToSourceMode = Mode.FORWARD;
             activeControl = null;
+            activeDirectionControl = null;
         }
         try {
             listener.close();
@@ -330,11 +461,23 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         private final Socket source;
         private final Socket targetSocket;
         private final AtomicBoolean closed = new AtomicBoolean();
+        private final MutableDirectionCounts upstream = new MutableDirectionCounts();
+        private final MutableDirectionCounts downstream = new MutableDirectionCounts();
 
         private Connection(long id, Socket source, Socket targetSocket) {
             this.id = id;
             this.source = source;
             this.targetSocket = targetSocket;
+        }
+
+        private ConnectionEvidence evidence() {
+            return new ConnectionEvidence(id, !closed.get(), upstream.snapshot(),
+                    downstream.snapshot());
+        }
+
+        private void resetEvidence() {
+            upstream.reset();
+            downstream.reset();
         }
 
         private void close() {
@@ -352,6 +495,16 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         private final AtomicLong forwardedBytes = new AtomicLong();
         private final AtomicLong discardedChunks = new AtomicLong();
         private final AtomicLong discardedBytes = new AtomicLong();
+
+        private void forwarded(int count) {
+            forwardedChunks.incrementAndGet();
+            forwardedBytes.addAndGet(count);
+        }
+
+        private void discarded(int count) {
+            discardedChunks.incrementAndGet();
+            discardedBytes.addAndGet(count);
+        }
 
         private DirectionCounts snapshot() {
             return new DirectionCounts(forwardedChunks.get(), forwardedBytes.get(),

@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 661
+* Scenarios discovered: 667
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |370
+|`@implemented-and-validated` |376
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -70,7 +70,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
 |`@webclient-required` |313
-|`unknown/not-tagged` |214
+|`unknown/not-tagged` |220
 |===
 
 ==== Classification tag counts
@@ -78,8 +78,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |411
-|`@non-functional-requirement` |324
+|`@functional-requirement` |417
+|`@non-functional-requirement` |330
 |`unknown/not-tagged` |205
 |===
 
@@ -21137,6 +21137,365 @@ And payload-free route-state, accepted-connection, closed-connection, forwarded-
   And broad REQ-CLUSTER-018 remains "not implemented", broad REQ-CLUSTER-017 and EP-10 remain "partial", and no sampled result claims broad split-brain proof, generalized partition tolerance, or production readiness
 ----
 
+===== REQ-CLUSTER-048
+
+====== Scenario: A sole-leader forwarding baseline binds exact established B and C connections and prepared non-authoritative data
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2023`
+|Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
+|Requirement ID(s) |`REQ-CLUSTER-048`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@response-path`, `@mtls`, `@quorum`, `@durability`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-048`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@response-path`, `@mtls`, `@quorum`, `@durability`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice validates one bounded response-path experiment on the existing test-only proxy-addressed
+cluster of three real running Apache Ratis voters. It discards target-wide B/C PEER_TO_SOURCE opaque TCP
+stream chunks in place on exact already-established connections while all upstream directions and both A
+directions keep forwarding. Direct Ratis inspection, actual client outcomes, and consensus-committed state
+remain authoritative; proxy chunks and bytes never establish protocol meaning, commit, or safe retry.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies with in-place directional control; actual Ratis client outcomes; bounded log and leader inspection; and consensus-committed current-reference inspection" is selected for requirement "REQ-CLUSTER-048"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, server and admin bindings, and exact target-to-backend mapping
+And each proxy handles only arbitrary opaque TCP stream chunks and byte counts without terminating TLS, presenting a certificate, decrypting traffic, or parsing or classifying TLS records, HTTP/2, gRPC, protobuf, Ratis, Raft, requests, responses, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And operation "put-peer-response-loss-048-0001" is the only application command admitted during the fault attempt, with no unrelated command in flight
+And baseline stability and pre-stepdown capture each have a finite 5-second deadline, stepdown and sole-leader convergence each have a finite 10-second deadline, complete samples cover at least 1 second at a fixed cadence no greater than 100 milliseconds, and every client attempt, query, route transition, connection close, convergence check, cancellation, and teardown has a finite 5-second deadline
+And payload-free direction-state, direction-epoch, fence, connection, forwarded-chunk, discarded-chunk, voter, term, log-index, commit-index, applied-index, leader-sample, client-outcome, command, reference, generation, submission, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-peer-response-loss-048-0001" uses artifact "whole-peer-response-loss-048-0001" for bucket "ep10-peer-response-loss" and key "whole-object/uncertain-response-loss-048.bin"
+  When the 134-byte fixture is written exactly once at A and streamed exactly once to B and C through direct replica-data endpoints "127.0.0.1:19902" and "127.0.0.1:19903"
+  Then exact final artifacts at "target/ep10/three-node/node-a/objects/whole-peer-response-loss-048-0001.artifact", "target/ep10/three-node/node-b/objects/whole-peer-response-loss-048-0001.artifact", and "target/ep10/three-node/node-c/objects/whole-peer-response-loss-048-0001.artifact" each have length 134 and the fixture SHA-256
+  And exactly these three distinct current-epoch durable acknowledgement identities are accepted without traversing a peer proxy:
+  And no compare-and-publish command has been submitted and no committed or current object reference exists for that operation and artifact
+  Given SOURCE_TO_PEER and PEER_TO_SOURCE are both "FORWARD" at A target "127.0.0.1:30801", B target "127.0.0.1:30802", and C target "127.0.0.1:30803"
+  When ordinary end-to-end Ratis activity establishes the finite non-empty B connection set "established-b-048" and C connection set "established-c-048" through their exact proxy targets and direct backends
+  Then bounded direct leadership inspection observes A as the sole leader at recorded term "initial-a-term" continuously for 1 second while B and C identify A
+  And every exact open connection in "established-b-048" and "established-c-048" has positive forwarded opaque TCP stream bytes in SOURCE_TO_PEER and PEER_TO_SOURCE on that same connection before activation
+  And direct diagnostic inspection records this exact correlated baseline at A, B, and C:
+  And the selected operation remains absent from each state machine and from the consensus-committed current-reference query
+  But connection acceptance and positive forwarded-byte observations do not classify TLS establishment, peer identity, leadership, a Ratis exchange, or application authority
+----
+
+====== Scenario: In-place B and C response discard admits one pinned-A entry at all logs before stepdown without authority
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2046`
+|Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
+|Requirement ID(s) |`REQ-CLUSTER-048`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@response-path`, `@fencing`, `@quorum`, `@durability`, `@deadline`, `@failure-handling`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-048`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@response-path`, `@fencing`, `@quorum`, `@durability`, `@deadline`, `@failure-handling`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice validates one bounded response-path experiment on the existing test-only proxy-addressed
+cluster of three real running Apache Ratis voters. It discards target-wide B/C PEER_TO_SOURCE opaque TCP
+stream chunks in place on exact already-established connections while all upstream directions and both A
+directions keep forwarding. Direct Ratis inspection, actual client outcomes, and consensus-committed state
+remain authoritative; proxy chunks and bytes never establish protocol meaning, commit, or safe retry.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies with in-place directional control; actual Ratis client outcomes; bounded log and leader inspection; and consensus-committed current-reference inspection" is selected for requirement "REQ-CLUSTER-048"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, server and admin bindings, and exact target-to-backend mapping
+And each proxy handles only arbitrary opaque TCP stream chunks and byte counts without terminating TLS, presenting a certificate, decrypting traffic, or parsing or classifying TLS records, HTTP/2, gRPC, protobuf, Ratis, Raft, requests, responses, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And operation "put-peer-response-loss-048-0001" is the only application command admitted during the fault attempt, with no unrelated command in flight
+And baseline stability and pre-stepdown capture each have a finite 5-second deadline, stepdown and sole-leader convergence each have a finite 10-second deadline, complete samples cover at least 1 second at a fixed cadence no greater than 100 milliseconds, and every client attempt, query, route transition, connection close, convergence check, cancellation, and teardown has a finite 5-second deadline
+And payload-free direction-state, direction-epoch, fence, connection, forwarded-chunk, discarded-chunk, voter, term, log-index, commit-index, applied-index, leader-sample, client-outcome, command, reference, generation, submission, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the forwarding baseline, prepared artifacts, three acknowledgement identities, correlated log baseline, and exact established connection sets for operation "put-peer-response-loss-048-0001" are bound to experiment "peer-response-loss-048-0001"
+  And control direction epoch "peer-response-direction-048-1" and activation fence "peer-response-fence-048-1" bind only PEER_TO_SOURCE at B target "127.0.0.1:30802" and C target "127.0.0.1:30803" for those exact established connections
+  When one fenced activation changes every bound B and C PEER_TO_SOURCE pump in place from "FORWARD" to "DISCARD"
+  Then the exact target-wide direction state is B PEER_TO_SOURCE "DISCARD" and C PEER_TO_SOURCE "DISCARD" for every source using either target, with no mixed target, connection, epoch, or fence accepted
+  And SOURCE_TO_PEER remains "FORWARD" on every B and C connection, and A remains "FORWARD" in SOURCE_TO_PEER and PEER_TO_SOURCE
+  And activation does not close either side, replace, reconnect, or await a fresh connection in "established-b-048" or "established-c-048"
+  When one exact compare-and-publish command using the prepared operation, artifact, three acknowledgement identities, topology epoch, policy epoch, and expected generation 1 is submitted only to A at direct client endpoint "127.0.0.1:19701"
+  Then client attempt "pinned-a-publication-048-0001" remains pinned to A with no B-or-C fallback, leader following, parallel submission, retry, payload copy, or acknowledgement creation
+  When bounded direct diagnostics capture A, B, and C before A ceases to report leader at "initial-a-term"
+  Then exactly one new entry at term "initial-a-term" and index "baseline-log-index + 1" beyond the correlated baseline is present at A, B, and C
+  And no other application log entry exists beyond "baseline-log-index" during the capture
+  And the selected entry has not applied at A, B, or C, no committed or current object reference or authoritative generation exists, and the client has not reported success
+  But proxy evidence reports only arbitrary discarded opaque TCP stream chunks and byte totals for the exact B/C PEER_TO_SOURCE epoch and connections and never classifies any chunk as a request, response, acknowledgement, term, index, command outcome, or commit
+  And if the complete three-voter capture misses its finite window, observes A step down first, loses a bound connection, needs a replacement connection, or sees an epoch or fence conflict, the scenario fails closed without an inferred log, apply, client, or authority result
+----
+
+====== Scenario: Response-confirmed majority loss steps A down and permits one higher-term B-or-C leader through A
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2063`
+|Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
+|Requirement ID(s) |`REQ-CLUSTER-048`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@response-path`, `@leader-election`, `@fencing`, `@quorum`, `@deadline`, `@failure-handling`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-048`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@response-path`, `@leader-election`, `@fencing`, `@quorum`, `@deadline`, `@failure-handling`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice validates one bounded response-path experiment on the existing test-only proxy-addressed
+cluster of three real running Apache Ratis voters. It discards target-wide B/C PEER_TO_SOURCE opaque TCP
+stream chunks in place on exact already-established connections while all upstream directions and both A
+directions keep forwarding. Direct Ratis inspection, actual client outcomes, and consensus-committed state
+remain authoritative; proxy chunks and bytes never establish protocol meaning, commit, or safe retry.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies with in-place directional control; actual Ratis client outcomes; bounded log and leader inspection; and consensus-committed current-reference inspection" is selected for requirement "REQ-CLUSTER-048"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, server and admin bindings, and exact target-to-backend mapping
+And each proxy handles only arbitrary opaque TCP stream chunks and byte counts without terminating TLS, presenting a certificate, decrypting traffic, or parsing or classifying TLS records, HTTP/2, gRPC, protobuf, Ratis, Raft, requests, responses, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And operation "put-peer-response-loss-048-0001" is the only application command admitted during the fault attempt, with no unrelated command in flight
+And baseline stability and pre-stepdown capture each have a finite 5-second deadline, stepdown and sole-leader convergence each have a finite 10-second deadline, complete samples cover at least 1 second at a fixed cadence no greater than 100 milliseconds, and every client attempt, query, route transition, connection close, convergence check, cancellation, and teardown has a finite 5-second deadline
+And payload-free direction-state, direction-epoch, fence, connection, forwarded-chunk, discarded-chunk, voter, term, log-index, commit-index, applied-index, leader-sample, client-outcome, command, reference, generation, submission, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the exact initial-term entry is present at A, B, and C without apply or reference, B/C PEER_TO_SOURCE discard remains active, all upstream directions remain forwarding, and client attempt "pinned-a-publication-048-0001" is still bound only to A
+  When actual Apache Ratis leader-state inspection observes A lose its response-confirmed majority and step down within 10 seconds
+  Then A is observed as nonleader rather than being replaced by elapsed time, discarded-byte counts, follower log presence, or a harness role
+  When ordinary election proceeds while A target "127.0.0.1:30801" remains bidirectionally forwarding
+  Then exactly one sole leader converges in the closed set B or C at term "higher-than-initial-a-term"
+  And the converged term is strictly greater than "initial-a-term"
+  And direct Ratis state shows A at the higher term reporting the sole new leader and retaining at least the pending index "baseline-log-index + 1"; the fixed topology makes A the only response-capable second-voter path, but vote content is not inspected and proxy traffic is not authority
+  And A, B, and C remain running with fixed membership, UUIDs, routes, and trust
+  When complete correlated A/B/C leadership samples are collected for at least 1 second at the configured finite cadence
+  Then no complete sample reports more than one leader-ready voter and every leader-ready sample names only the same converged B-or-C leader
+  When the exact pinned-A client attempt completes at the actual Apache Ratis client boundary within its finite deadline
+  Then its result is non-success and belongs to exactly one closed category:
+  And success, an unclassified exception, a synthetic harness failure, alternate-peer completion, or an unbounded wait is rejected
+  But the actual non-success does not prove rollback, authoritative absence, non-commit, or safe retry
+  And proxy direction state, chunks, bytes, or connection observations neither determine nor classify the client outcome
+----
+
+====== Scenario: The new-leader and A majority commit exact generation one while C may lag
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2087`
+|Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
+|Requirement ID(s) |`REQ-CLUSTER-048`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@response-path`, `@quorum`, `@durability`, `@consistency`, `@deterministic`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-048`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@response-path`, `@quorum`, `@durability`, `@consistency`, `@deterministic`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice validates one bounded response-path experiment on the existing test-only proxy-addressed
+cluster of three real running Apache Ratis voters. It discards target-wide B/C PEER_TO_SOURCE opaque TCP
+stream chunks in place on exact already-established connections while all upstream directions and both A
+directions keep forwarding. Direct Ratis inspection, actual client outcomes, and consensus-committed state
+remain authoritative; proxy chunks and bytes never establish protocol meaning, commit, or safe retry.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies with in-place directional control; actual Ratis client outcomes; bounded log and leader inspection; and consensus-committed current-reference inspection" is selected for requirement "REQ-CLUSTER-048"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, server and admin bindings, and exact target-to-backend mapping
+And each proxy handles only arbitrary opaque TCP stream chunks and byte counts without terminating TLS, presenting a certificate, decrypting traffic, or parsing or classifying TLS records, HTTP/2, gRPC, protobuf, Ratis, Raft, requests, responses, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And operation "put-peer-response-loss-048-0001" is the only application command admitted during the fault attempt, with no unrelated command in flight
+And baseline stability and pre-stepdown capture each have a finite 5-second deadline, stepdown and sole-leader convergence each have a finite 10-second deadline, complete samples cover at least 1 second at a fixed cadence no greater than 100 milliseconds, and every client attempt, query, route transition, connection close, convergence check, cancellation, and teardown has a finite 5-second deadline
+And payload-free direction-state, direction-epoch, fence, connection, forwarded-chunk, discarded-chunk, voter, term, log-index, commit-index, applied-index, leader-sample, client-outcome, command, reference, generation, submission, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the sole higher-term B-or-C leader, reachable A, exact pending entry at "initial-a-term" and "baseline-log-index + 1" present at A, B, and C, and actual pinned-A non-success have been observed
+  But before an authoritative query, the prior client non-success and local term and index evidence establish neither committed state nor authoritative absence and prove neither rollback, non-commit, nor safe retry
+  And no second application command, client retry, payload copy, or acknowledgement creation is permitted during the fault epoch
+  When ordinary Apache Ratis higher-term progress occurs through the new-leader+A majority while B/C PEER_TO_SOURCE remains "DISCARD"
+  And bounded consensus-committed and current-reference inspection queries the selected operation and artifact through the converged leader
+  Then the authoritative query returns "PRESENT" with the exact generation 1 reference naming A, B, and C
+  And that query establishes that the pending command committed through the new-leader+A majority without another application command
+  And the new leader and A expose the same exact generation 1 current reference, with one committed command and no generation 2
+  And C may temporarily lag that commit or apply index during response discard without invalidating the new-leader+A committed result or granting C independent authority
+----
+
+====== Scenario: Lossy restoration replaces fault-era connections and confirms generation one without a command or retry
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2099`
+|Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
+|Requirement ID(s) |`REQ-CLUSTER-048`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@response-path`, `@mtls`, `@quorum`, `@durability`, `@consistency`, `@retry`, `@idempotence`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-048`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@response-path`, `@mtls`, `@quorum`, `@durability`, `@consistency`, `@retry`, `@idempotence`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice validates one bounded response-path experiment on the existing test-only proxy-addressed
+cluster of three real running Apache Ratis voters. It discards target-wide B/C PEER_TO_SOURCE opaque TCP
+stream chunks in place on exact already-established connections while all upstream directions and both A
+directions keep forwarding. Direct Ratis inspection, actual client outcomes, and consensus-committed state
+remain authoritative; proxy chunks and bytes never establish protocol meaning, commit, or safe retry.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies with in-place directional control; actual Ratis client outcomes; bounded log and leader inspection; and consensus-committed current-reference inspection" is selected for requirement "REQ-CLUSTER-048"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, server and admin bindings, and exact target-to-backend mapping
+And each proxy handles only arbitrary opaque TCP stream chunks and byte counts without terminating TLS, presenting a certificate, decrypting traffic, or parsing or classifying TLS records, HTTP/2, gRPC, protobuf, Ratis, Raft, requests, responses, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And operation "put-peer-response-loss-048-0001" is the only application command admitted during the fault attempt, with no unrelated command in flight
+And baseline stability and pre-stepdown capture each have a finite 5-second deadline, stepdown and sole-leader convergence each have a finite 10-second deadline, complete samples cover at least 1 second at a fixed cadence no greater than 100 milliseconds, and every client attempt, query, route transition, connection close, convergence check, cancellation, and teardown has a finite 5-second deadline
+And payload-free direction-state, direction-epoch, fence, connection, forwarded-chunk, discarded-chunk, voter, term, log-index, commit-index, applied-index, leader-sample, client-outcome, command, reference, generation, submission, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the fault-epoch authoritative query recorded "PRESENT" with exact generation 1 for operation "put-peer-response-loss-048-0001" while B/C PEER_TO_SOURCE discard epoch "peer-response-direction-048-1" remained active
+  When restoration epoch "peer-response-direction-048-2" advances the fence and idempotently changes B and C PEER_TO_SOURCE to "FORWARD"
+  Then B and C SOURCE_TO_PEER and PEER_TO_SOURCE are both "FORWARD" and A remains bidirectionally forwarding on the unchanged target-to-backend mappings
+  And every discarded opaque TCP stream chunk remains irretrievably discarded with zero retained, buffered, delayed, or blindly replayed bytes
+  When only after forwarding is restored both sides of every connection in "established-b-048" and "established-c-048" are closed
+  Then replacement connections have new identities, both directions forward, and ordinary Ratis is permitted to establish fresh end-to-end UUID-mTLS within the finite convergence deadline
+  And direct Ratis inspection observes one sole leader and all three voters connected and converged without a lifecycle, identity, trust, membership, or forced-leadership change
+  But proxy connection acceptance and forwarded opaque TCP stream chunks are not fresh-handshake, certificate, peer-identity, Ratis, command, apply, or commit evidence
+  When the coordinator first resolves operation "put-peer-response-loss-048-0001" through a consensus-committed current-reference query after restoration and before any application command or client retry
+  Then the authoritative query returns "PRESENT" with the exact generation 1 current reference naming A, B, and C
+  And zero compare-and-publish commands, application submissions, client retries, or blind wire replays occur after restoration
+  When ordinary Ratis replication and state-machine application converge within 10 seconds
+  Then A, B, and C expose the same exact generation 1 current reference naming A, B, and C at the same relevant committed and applied index
+  And the original fault-era command remains the only authoritative command and generation 1 remains the only generation
+  And no artifact byte is recopied, no acknowledgement is recreated or duplicated, no generation 2 is created, and no duplicate publication authority exists
+----
+
+====== Scenario: Exact controls resources compatibility and exclusions bound the GREEN response-path slice
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2117`
+|Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
+|Requirement ID(s) |`REQ-CLUSTER-048`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@response-path`, `@deterministic`, `@observability`, `@resource-cleanup`, `@compatibility`, `@boundary`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-048`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@response-path`, `@deterministic`, `@observability`, `@resource-cleanup`, `@compatibility`, `@boundary`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice validates one bounded response-path experiment on the existing test-only proxy-addressed
+cluster of three real running Apache Ratis voters. It discards target-wide B/C PEER_TO_SOURCE opaque TCP
+stream chunks in place on exact already-established connections while all upstream directions and both A
+directions keep forwarding. Direct Ratis inspection, actual client outcomes, and consensus-committed state
+remain authoritative; proxy chunks and bytes never establish protocol meaning, commit, or safe retry.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies with in-place directional control; actual Ratis client outcomes; bounded log and leader inspection; and consensus-committed current-reference inspection" is selected for requirement "REQ-CLUSTER-048"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, server and admin bindings, and exact target-to-backend mapping
+And each proxy handles only arbitrary opaque TCP stream chunks and byte counts without terminating TLS, presenting a certificate, decrypting traffic, or parsing or classifying TLS records, HTTP/2, gRPC, protobuf, Ratis, Raft, requests, responses, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And operation "put-peer-response-loss-048-0001" is the only application command admitted during the fault attempt, with no unrelated command in flight
+And baseline stability and pre-stepdown capture each have a finite 5-second deadline, stepdown and sole-leader convergence each have a finite 10-second deadline, complete samples cover at least 1 second at a fixed cadence no greater than 100 milliseconds, and every client attempt, query, route transition, connection close, convergence check, cancellation, and teardown has a finite 5-second deadline
+And payload-free direction-state, direction-epoch, fence, connection, forwarded-chunk, discarded-chunk, voter, term, log-index, commit-index, applied-index, leader-sample, client-outcome, command, reference, generation, submission, and resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given every control and observation key fixes one experiment, scenario, voter, target proxy, direct backend, direction, direction epoch, fence, established connection, baseline term and indexes, new term and index, leader sample, client endpoint and attempt, operation, artifact, acknowledgement, expected generation, query, and deadline before activation
+  And listeners, accepted sockets, both directional pumps, buffers, queues, counters, tasks, timers, clients, executors, samples, observations, and retained records have explicit finite capacities and one deterministic owner
+  And evidence is payload-free and contains only bounded structured coordinates and route, connection, opaque TCP stream chunk, byte, voter, term, index, sample, outcome, generation, authority, and resource counts without opaque-byte excerpts, plaintext, command content, payloads, bucket or object keys, filesystem paths, headers, credentials, certificates, private keys, secrets, or free-form exception text
+  When identical activation, restoration, close, observation, query, cancellation, or teardown commands are repeated or concurrently observed for the same key
+  Then each first transition occurs exactly once and every identical repetition returns its first result without another target selection, direction change, connection selection, command, copy, acknowledgement, submission, generation, or authority
+  But a missing, duplicate, stale, late, incomplete, conflicting, closed, expired, or unknown coordinate fails closed without wildcard selection, retargeting, modulo replacement, source-pair fallback, opposite-direction fallback, inferred client outcome, or inferred authority
+  When the experiment succeeds, fails, expires, is cancelled, or closes
+  Then teardown restores B/C PEER_TO_SOURCE forwarding before closing fault-era connections, closes every listener, socket side, pump, buffer, queue, client, task, timer, sample, executor, observation, record, and operation-owned handle, and preserves direct routes
+  And terminal counters report zero active controls, retained chunks, open listeners, open sockets, active pumps, buffered bytes, queued tasks, timers, clients, executor threads, observations, records, or leaked resources
+  And production source, configuration, APIs, fixed membership, UUID-bound mTLS, N=3/W=2, publication authority, proxy308/backend198/client197/admin196/data199 routes, state machine, codec, group, identity persistence, snapshots, and filesystem semantics remain unchanged
+  And REQ-CLUSTER-041 through REQ-CLUSTER-047 retain their established validation modes, statuses, boundaries, semantics, and evidence without upgrade or reinterpretation
+  But B/C PEER_TO_SOURCE control is target-wide for every source reaching the target and is not a source-specific source-to-target pair filter, pair matrix, two-component partition, IP filter, or firewall
+  And the proxy acts only on opaque TCP stream chunks; this slice excludes IP-packet, TCP-segment, TLS-record, HTTP/2-frame, gRPC, protobuf, Ratis, Raft-request, Raft-response, heartbeat, vote, append, acknowledgement, command, and payload parsing or selective filtering
+  And this slice excludes fresh-handshake or connection-establishment loss as evidence, delay, reordering, duplication, mutation, corruption, bandwidth control, buffered replay, client-response loss, voter lifecycle or identity changes, forced leadership, membership change, and wider topology
+  And this slice excludes long or arbitrary partitions, repeated leader churn or recovery cycles, proof over unsampled instants, broad split-brain tolerance, readiness, availability, scale, production activation, and production chaos
+  And broad REQ-CLUSTER-018 remains "@not-implemented", REQ-CLUSTER-017 and EP-10 remain "@partial", and this GREEN slice has implementation and semantic-validation evidence from two actual 6-scenario/147-step passes
+----
+
 ===== REQ-CLUSTER-018
 
 ====== Scenario: Partition behavior beyond the exercised one-node stop remains unproven
@@ -21144,7 +21503,7 @@ And payload-free route-state, accepted-connection, closed-connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2001`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2138`
 |Rule |Broad packet and partition behavior remains explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
