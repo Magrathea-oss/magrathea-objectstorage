@@ -1877,6 +1877,124 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       But this slice excludes split brain, simultaneous-leader acceptance, source-specific pair filtering, long partitions, successful operations during transition, message or packet delay, reordering, duplication or mutation, response loss, leader churn beyond the exact two changes, voter lifecycle changes, duplicate live identity, dynamic membership, wider topology, scale, readiness, and production availability
       And broad REQ-CLUSTER-018 remains "not implemented", broad REQ-CLUSTER-017 and EP-10 remain "partial", and no result upgrades REQ-CLUSTER-045 or claims generalized partition tolerance
 
+  Rule: Total target-ingress isolation denies quorum authority and recovers one publication without split brain
+    This GREEN internal slice reuses the actual proxy-addressed topology of three running Apache Ratis
+    RaftServer voters from REQ-CLUSTER-045 and REQ-CLUSTER-046. It discards every advertised peer target
+    ingress and closes existing connections, leaving no connected voter pair. Finite complete samples must
+    observe old A step down and zero leader-ready voters before ordinary route restoration. Actual Ratis
+    outcomes and consensus-committed state remain authoritative; opaque proxies, local appends, durable
+    copies, acknowledgements, and isolated endpoint observations cannot manufacture quorum or availability.
+
+    Background:
+      Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies; actual Ratis client outcomes; finite payload-free observations; and committed-state inspection" is selected for requirement "REQ-CLUSTER-047"
+      And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+      And exactly three real RaftServer voters remain running with these unchanged routes:
+        | peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+        | A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+        | B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+        | C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+      And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+      And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, and server and admin bindings while replacing only advertised peer targets with the matching proxy targets
+      And each proxy forwards or discards arbitrary opaque TCP stream chunks without terminating TLS, presenting a certificate, decrypting traffic, or parsing TLS records, HTTP/2, gRPC, protobuf, Ratis messages, heartbeats, votes, append entries, snapshots, requests, replies, commands, terms, indexes, or payloads
+      And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+      And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+      And all peer routes initially forward bidirectionally and bounded direct leadership inspection establishes A as the sole stable leader at recorded term "initial-a-term" before the first scenario action
+      And the election-timeout wait and ordinary recovery each have a finite 10-second deadline, the complete post-stepdown observation lasts at least 3 seconds at a fixed finite cadence, and each request, replica operation, route transition, connection close, committed-state query, replay, cancellation, and teardown has a finite 5-second deadline
+      And payload-free route-state, accepted-connection, closed-connection, forwarded-chunk, discarded-chunk, leader-sample, term, candidate, client-attempt, actual-outcome, replica-copy, acknowledgement, proposed, submitted, applied, committed, reference, replay, and leaked-resource counters begin at zero
+
+    @REQ-CLUSTER-047 @functional-requirement @non-functional-requirement @ratis @partition @split-brain @quorum @durability @deadline @implemented-and-validated
+    Scenario: Forwarding baseline binds every peer target to its backend and observes one stable leader A
+      Given proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are each bound to direct server backends "127.0.0.1:19801", "127.0.0.1:19802", and "127.0.0.1:19803" respectively
+      And operation "put-total-isolation-047-0001" uses artifact "whole-total-isolation-047-0001" for bucket "ep10-total-isolation" and key "whole-object/total-isolation-047.bin"
+      When bounded direct inspection samples all three running voters and committed state while every peer route remains bidirectionally forwarding
+      Then exactly one leader-ready voter is observed and it is A at recorded term "initial-a-term"
+      And B and C identify A as leader in that term without a voter lifecycle, membership, identity, or routing change
+      And no committed generation or object reference exists for the selected operation and artifact
+      When one bounded opaque untrusted TCP/TLS connectivity probe per target crosses its proxy target and backend bidirectionally within 5 seconds
+      Then each proxy reports the probe's positive forwarded-byte count, zero discarded bytes, and exact configured target and backend
+      And the probes are not Apache Ratis peer connections; actual Ratis peer use of the proxy-addressed routes is evidenced separately by A's observed stable leadership with B and C identifying A
+      But neither probe nor proxy evidence makes any protocol-semantics claim about TLS plaintext, heartbeat, vote, append, term, leader, apply, commit, reference, or payload content
+
+    @REQ-CLUSTER-047 @functional-requirement @non-functional-requirement @ratis @partition @split-brain @quorum @durability @deadline @failure-handling @implemented-and-validated
+    Scenario: Discarding every target ingress closes existing connections and produces a bounded zero-leader observation
+      Given experiment "total-target-isolation-047-0001" binds target-wide source-to-peer discard to A ingress "127.0.0.1:30801", B ingress "127.0.0.1:30802", and C ingress "127.0.0.1:30803"
+      When all three target ingresses transition from forwarding to discard and every peer connection accepted before or during activation is closed on both sides before isolation observation begins
+      Then the exact route-state set is A "DISCARD", B "DISCARD", and C "DISCARD" with no mixed forwarding route accepted
+      And each new or reconnected source-to-peer opaque stream is discarded from its first byte without reaching direct backend "127.0.0.1:19801", "127.0.0.1:19802", or "127.0.0.1:19803"
+      And A, B, and C all remain running without a lifecycle, membership, identity, or direct-route change
+      When actual Ratis leadership is sampled until old A steps down within 10 seconds
+      Then A is observed as nonleader rather than being replaced by an elapsed-time inference, proxy counter, or harness role
+      When complete correlated samples of A, B, and C are repeated at the configured finite cadence for at least 3 seconds after A steps down
+      Then every complete sample observes zero leader-ready voters, all three voters running, and no support sufficient for the N=3/W=2 majority
+      And no complete sample observes more than one leader-ready voter
+      But terms may increase, candidates may change, votes may be retried, and voters may report different current terms without invalidating the no-majority observation
+      And the finite sampled observation makes no request-success, latency, availability, stable-term, eventual-election, unsampled-instant, failover, or production-readiness claim
+
+    @REQ-CLUSTER-047 @functional-requirement @non-functional-requirement @ratis @partition @split-brain @quorum @durability @deadline @failure-handling @implemented-and-validated
+    Scenario: Requests pinned independently to A B and C return only actual bounded Ratis non-success outcomes
+      Given total target-ingress isolation is active, all discard-era connection closures are complete, and the bounded oracle has observed zero leader-ready voters
+      And these exact leader-required requests are independently bound without alternate-peer fallback:
+        | request                         | peer | direct client endpoint |
+        | pinned-isolated-a-047-0001     | A    | 127.0.0.1:19701        |
+        | pinned-isolated-b-047-0001     | B    | 127.0.0.1:19702        |
+        | pinned-isolated-c-047-0001     | C    | 127.0.0.1:19703        |
+      When each exact-peer direct Apache Ratis client sends its one request within its own 5-second deadline
+      Then each actual client or server outcome is non-success and belongs to exactly one closed category:
+        | allowed actual outcome category                              |
+        | NotLeader with no currently authoritative suggested leader  |
+        | timeout                                                      |
+        | quorum-unavailable                                           |
+      And a present peer suggestion in an actual NotLeader result remains non-authoritative because no voter is leader-ready and is neither followed nor upgraded to availability
+      And no request succeeds, applies, commits, creates an object reference, or establishes a leader or outcome for another endpoint
+      And no direct state-machine shortcut, synthesized harness exception, proxy-derived result, inferred authority, fallback routing, unclassified exception, or unbounded wait substitutes for an actual Ratis outcome
+      But the proxies expose only opaque route, connection, chunk, and byte counters and never interpret a request, response, redirect, NotLeader result, timeout, quorum result, term, or leader
+
+    @REQ-CLUSTER-047 @functional-requirement @non-functional-requirement @ratis @partition @split-brain @quorum @durability @deadline @no-degraded-writes @implemented-and-validated
+    Scenario: Exact direct copies and acknowledgements remain non-authoritative when one isolated publication cannot commit
+      Given operation "put-total-isolation-047-0002" uses artifact "whole-total-isolation-047-0002" for bucket "ep10-total-isolation" and key "whole-object/pending-total-isolation-047.bin"
+      When the 134-byte fixture is written exactly once at A and streamed exactly once to B and C through direct replica-data endpoints "127.0.0.1:19902" and "127.0.0.1:19903"
+      Then exact final artifacts at "target/ep10/three-node/node-a/objects/whole-total-isolation-047-0002.artifact", "target/ep10/three-node/node-b/objects/whole-total-isolation-047-0002.artifact", and "target/ep10/three-node/node-c/objects/whole-total-isolation-047-0002.artifact" each have length 134 and the fixture SHA-256
+      And exactly three distinct current-epoch durable acknowledgements from A, B, and C are accepted for that operation and artifact on direct routes
+      Given A, B, and C target ingresses have all changed to discard, every existing peer connection is closed, and the bounded no-leader observation has begun
+      When one exact compare-and-publish attempt with the prepared operation, artifact, acknowledgement identities, topology epoch, policy epoch, and expected generation is pinned to A at "127.0.0.1:19701"
+      Then the attempt may be proposed, submitted, or appended locally before or during term and candidate evolution, so no absence of proposal, submission, or local append is asserted
+      But the coordinator receives no success within 5 seconds and the actual result is NotLeader with no currently authoritative suggested leader, timeout, or quorum-unavailable
+      And a complete committed-state snapshot stable for 1 second records no applied or committed command and no object-reference generation for that operation and artifact at A, B, or C
+      And the exact local state-machine references remain absent while any local log position, copy, acknowledgement, proxy count, or endpoint outcome remains non-authoritative
+      And the exact A/B/C artifacts and acknowledgements cannot be resolved as an authoritative object reference during total isolation
+
+    @REQ-CLUSTER-047 @functional-requirement @non-functional-requirement @ratis @partition @split-brain @quorum @durability @deadline @retry @idempotence @implemented-and-validated
+    Scenario: Restoring every target permits ordinary sole-leader recovery and one exact retry resolves generation one without recopy
+      Given the uncertain attempt for operation "put-total-isolation-047-0002" and artifact "whole-total-isolation-047-0002" left exact 134-byte artifacts and three accepted acknowledgement identities at A, B, and C but no applied or committed reference in the stable isolation snapshot
+      And the original client outcome did not establish whether a local pending log entry can commit after quorum connectivity returns
+      When A ingress "127.0.0.1:30801", B ingress "127.0.0.1:30802", and C ingress "127.0.0.1:30803" restore idempotently to bidirectional forwarding and every discard-era connection closes before fresh forwarding connections are accepted
+      Then each peer target retains its exact direct backend, and route restoration itself grants no command-application, data-copy, acknowledgement, client-retry, or independent-publication authority
+      And opaque peer messages, including votes, heartbeats, and appends, may resume; any resulting election, leadership, reconciliation, application, or commit outcome is observed only in the subsequent recovery steps
+      When ordinary Apache Ratis election and reconciliation proceed without forced leadership, leadership transfer, voter restart, synthetic election, or membership change for at most 10 seconds
+      Then exactly one sole leader in A, B, or C converges while all three voters remain running and no complete recovery sample observes simultaneous leader-ready voters
+      And ordinary peer reconciliation may either commit the original pending command as generation 1 or leave the selected committed state absent
+      When the coordinator first resolves the uncertain attempt from consensus-committed state and then performs one exact same-operation retry with unchanged operation, artifact, acknowledgement, topology-epoch, policy-epoch, and expected-generation identities
+      Then whether restored reconciliation completed the original command or the retry completes it, exactly one authoritative generation 1 reference naming A, B, and C is returned
+      And all three voters converge to that same committed reference and relevant commit and applied indexes
+      And no artifact byte is recopied, no acknowledgement is recreated or duplicated, no generation 2 is created, and no duplicate command or publication authority exists
+
+    @REQ-CLUSTER-047 @functional-requirement @non-functional-requirement @ratis @partition @split-brain @quorum @durability @deadline @deterministic @observability @resource-cleanup @compatibility @boundary @implemented-and-validated
+    Scenario: Exact controls resources and compatibility preserve prior slices and bound total-isolation claims
+      Given every control and observation key fixes one experiment, scenario, voter, peer target, proxy listener, direct backend, connection, direction, route state, baseline term, sample, request, client attempt, operation, artifact, acknowledgement, expected generation, and deadline before activation
+      And listeners, accepted sockets, both direction pumps, retained chunks, buffers, queues, tasks, timers, clients, executors, observations, and records have explicit finite capacities and one deterministic owner
+      When identical activation, discard, connection-close, observation, request, restoration, reconciliation, replay, cancellation, and teardown commands are repeated, reordered, or concurrently observed for the same key
+      Then each first state transition occurs exactly once and every identical repetition returns its first outcome without another route transition, target selection, connection selection, request, copy, acknowledgement, submission, commit, retry, generation, or authority
+      But a missing, duplicate, stale, incomplete, conflicting, expired, closed, late, or unknown coordinate fails closed without wildcard selection, retargeting, modulo replacement, alternate-peer fallback, synthesized success, zero-leader inference, or authority inference
+      And evidence remains payload-free and contains only bounded structured coordinates, route and resource counts, voter term and sample facts, actual outcome categories, indexes, generations, and committed authority without opaque bytes, plaintext, Ratis command content, payloads, bucket or object keys, filesystem paths, headers, credentials, certificates, keys, secrets, or free-form exception text
+      When the experiment succeeds, fails, expires, is cancelled, or closes
+      Then all three routes restore idempotently to forwarding and every accepted or connecting socket, channel, listener, pump, retained chunk, buffer, client, task, timer, sample, queued item, executor, executor thread, observation, record, and operation-owned handle closes in deterministic order within 5 seconds
+      And terminal counters report zero active controls, retained chunks, open listeners, open sockets, active channels, queued tasks, timers, clients, executor threads, observations, records, or leaked resources
+      And REQ-CLUSTER-045 and REQ-CLUSTER-046 retain their established validation modes, implemented-and-validated statuses, direct-route boundaries, semantics, and evidence without upgrade or reinterpretation
+      And proxy308, backend198, client197, admin196, data199, stable UUID, UUID-bound mTLS, fixed membership, N=3/W=2, production state-machine, codec, group, identity persistence, snapshots, filesystem, and publication-authority compatibility remain unchanged
+      But total A/B/C target-ingress isolation is not a source-specific pair filter, pair matrix, two-component partition, IP-packet or firewall model, voter stop, or production availability claim
+      And this slice excludes long or arbitrary partitions, delayed, reordered, duplicated, or mutated bytes or messages, selective response loss, protocol-aware faults, Byzantine behavior, equivocation, state corruption, duplicate live identity, TLS or trust changes, voter lifecycle changes, forced leadership, membership change, wider topology, repeated recovery cycles, scale, capacity, readiness, two-node availability, production activation, and production chaos
+      And broad REQ-CLUSTER-018 remains "not implemented", broad REQ-CLUSTER-017 and EP-10 remain "partial", and no sampled result claims broad split-brain proof, generalized partition tolerance, or production readiness
+
   Rule: Broad packet and partition behavior remains explicit backlog
 
     @REQ-CLUSTER-018 @functional-requirement @non-functional-requirement @partition @fault-injection @later-slice @not-implemented

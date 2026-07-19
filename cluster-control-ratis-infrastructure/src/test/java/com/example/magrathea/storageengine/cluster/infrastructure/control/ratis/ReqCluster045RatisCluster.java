@@ -153,6 +153,18 @@ final class ReqCluster045RatisCluster implements AutoCloseable {
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
+    synchronized LeadershipSnapshot leadershipSnapshot() {
+        Map<NodeIdentity, Long> terms = new LinkedHashMap<>();
+        Set<NodeIdentity> leaders = new java.util.LinkedHashSet<>();
+        servers.forEach((identity, server) -> {
+            org.apache.ratis.server.DivisionInfo info = division(server);
+            terms.put(identity, info.getCurrentTerm());
+            if (info.isLeaderReady()) leaders.add(identity);
+        });
+        return new LeadershipSnapshot(Set.copyOf(servers.keySet()), Set.copyOf(leaders),
+                Map.copyOf(terms));
+    }
+
     synchronized Optional<NodeIdentity> reportedLeader(NodeIdentity identity) {
         RaftServer server = servers.get(identity);
         if (server == null) return Optional.empty();
@@ -169,6 +181,18 @@ final class ReqCluster045RatisCluster implements AutoCloseable {
     synchronized long lastAppliedIndex(NodeIdentity identity) {
         RaftServer server = servers.get(identity);
         return server == null ? -1L : division(server).getLastAppliedIndex();
+    }
+
+    synchronized long lastCommittedIndex(NodeIdentity identity) {
+        RaftServer server = servers.get(identity);
+        if (server == null) return -1L;
+        try {
+            return server.getDivision(SingleNodeRatisVoter.GROUP_ID)
+                    .getRaftLog().getLastCommittedIndex();
+        } catch (IOException failure) {
+            throw new ControlPlaneException(ControlPlaneException.Code.INTERNAL_FAILURE,
+                    "Ratis commit index is unavailable", failure);
+        }
     }
 
     synchronized boolean referenceApplied(
@@ -210,6 +234,10 @@ final class ReqCluster045RatisCluster implements AutoCloseable {
     RaftGroup group() {
         return group;
     }
+
+    record LeadershipSnapshot(Set<NodeIdentity> runningVoters,
+                              Set<NodeIdentity> leaderReadyVoters,
+                              Map<NodeIdentity, Long> terms) { }
 
     @Override
     public synchronized void close() {

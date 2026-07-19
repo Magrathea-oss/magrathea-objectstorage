@@ -360,4 +360,19 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 |Converged-leader oracle
 |Validated fail-closed `REQ-CLUSTER-046` observation that accepts either B or C but requires exactly one leader, all A/B/C voters running, a term higher than initial leader A's term, A no longer leader, and new-leader+A majority support. Any no-leader deadline or simultaneous-leader observation fails rather than becoming split-brain evidence.
+
+|Total target-ingress isolation
+|Accepted ADR 0053 / implemented-and-validated `REQ-CLUSTER-047` term for setting all advertised A/B/C Ratis peer target ingresses to target-wide `DISCARD` and closing existing peer connections while all three voters keep running and direct client/admin/backend/replica-data/filesystem routes remain unchanged. It creates no connected pair and is not a two-component partition, source-specific pair filter, voter stop, firewall, or production availability claim.
+
+|Leader-ready voter
+|Accepted ADR 0053 observation category for a voter reporting leader authority sufficient to serve leader-required work. During total isolation the correlated bounded oracle requires zero leader-ready voters because each voter lacks `W=2`; candidate status, term advancement, or one self-vote is not leader-ready authority.
+
+|Bounded zero-leader oracle
+|Accepted ADR 0053 fail-closed repeated-sample observation after a finite election-timeout bound. In `REQ-CLUSTER-047`, complete correlated samples for at least three seconds show old A stepped down, A/B/C still running, zero leader-ready voters, and never more than one leader-ready voter while terms/candidates may evolve. It is finite and sampled, so it grants no availability guarantee or proof over unsampled instants.
+
+|Actual isolated-client outcome
+|Accepted ADR 0053 classification for an exact request independently pinned to direct client endpoint A, B, or C during total target-ingress isolation. Only actual Ratis `NotLeader` without a currently authoritative suggested leader, timeout, or quorum-unavailable is allowed; proxy state, synthetic harness output, fallback, or another endpoint's result cannot establish authority or commit.
+
+|Bounded no-split-brain recovery
+|Accepted ADR 0053 narrow recovery claim: after all target routes restore, ordinary Ratis converges to one sole leader and complete recovery samples never report simultaneous leaders; committed state then resolves the uncertain attempt before one exact same-operation retry. `REQ-CLUSTER-047` supplies finite sampled evidence only, not broad split-brain tolerance, proof over unsampled instants, long-partition evidence, Byzantine safety, or a production failover/availability promise.
 |===
