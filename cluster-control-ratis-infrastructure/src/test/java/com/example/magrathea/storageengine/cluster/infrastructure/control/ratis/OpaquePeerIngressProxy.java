@@ -151,6 +151,10 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
 
     Mode mode() { return mode; }
 
+    String ingressEndpoint() { return endpoint(ingress); }
+
+    String targetEndpoint() { return endpoint(target); }
+
     void closeConnections() {
         new ArrayList<>(connections.values()).forEach(Connection::close);
     }

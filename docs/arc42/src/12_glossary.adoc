@@ -348,4 +348,16 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 |Peer replication
 |The voter-to-voter Ratis layer carrying election, heartbeat, log replication, and snapshot traffic. It is distinct from coordinator client ingress. ADR 0051's opaque proxy does not parse or classify these messages.
+
+|Bounded network-induced leader transition
+|Accepted ADR 0052 term validated by `REQ-CLUSTER-046`: target-wide B/C ingress discard prevents stable leader A from delivering heartbeats or replication to a majority while A ingress remains forward, allowing either B or C to form exactly one higher-term new-leader+A majority. It is a two-change test sequence ending with one transfer back to A, not arbitrary failover, long-partition, or split-brain evidence.
+
+|Stale-old-leader fencing
+|Validated post-convergence observation that an exact request pinned to former leader A receives an actual Ratis client-boundary `NotLeader` result whose suggested current leader matches the sole B-or-C oracle result. Proxy state, timeout, or a synthetic harness outcome cannot establish this fence.
+
+|Election/no-leader window
+|The interval after B/C target-ingress discard and before one higher-term leader has converged. Accepted ADR 0052 assigns no request, availability, latency, commit, or authoritative-absence guarantee to this interval; publication assertions begin only after convergence.
+
+|Converged-leader oracle
+|Validated fail-closed `REQ-CLUSTER-046` observation that accepts either B or C but requires exactly one leader, all A/B/C voters running, a term higher than initial leader A's term, A no longer leader, and new-leader+A majority support. Any no-leader deadline or simultaneous-leader observation fails rather than becoming split-brain evidence.
 |===

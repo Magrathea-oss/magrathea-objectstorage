@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 649
+* Scenarios discovered: 655
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |358
+|`@implemented-and-validated` |364
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -70,7 +70,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
 |`@webclient-required` |313
-|`unknown/not-tagged` |202
+|`unknown/not-tagged` |208
 |===
 
 ==== Classification tag counts
@@ -78,8 +78,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |399
-|`@non-functional-requirement` |312
+|`@functional-requirement` |405
+|`@non-functional-requirement` |318
 |`unknown/not-tagged` |205
 |===
 
@@ -20440,6 +20440,352 @@ And payload-free accepted-connection, closed-connection, direction-selected, dir
   And REQ-CLUSTER-018 remains "not implemented" for broad partition semantics, REQ-CLUSTER-017 and EP-10 remain "partial", and no peer-ingress result claims generalized partition tolerance or production readiness
 ----
 
+===== REQ-CLUSTER-046
+
+====== Scenario: Forwarding baseline records stable leader A and the initial term through the actual three-voter topology
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1801`
+|Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
+|Requirement ID(s) |`REQ-CLUSTER-046`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-046`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice reuses REQ-CLUSTER-045's actual three-RaftServer test topology but permits one
+bounded election. B and C target-wide ingress loss leaves A reachable for an outbound B-or-C campaign;
+after convergence, old A must reject one pinned request through the real Ratis client boundary. The
+post-election leader and A may then commit one already-durable reference. No availability or authority
+is claimed during the election window, and the exact two-change sequence is not broad partition evidence.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies; actual Ratis client outcomes; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-046"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, and server and admin bindings while replacing only advertised peer targets with the matching proxy targets
+And each proxy forwards or discards arbitrary opaque TCP stream chunks without terminating TLS, presenting a certificate, decrypting traffic, or parsing TLS records, Ratis messages, heartbeats, votes, append entries, requests, replies, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And all peer routes initially forward bidirectionally and bounded direct leadership inspection establishes A as the sole stable leader at recorded initial term "initial-a-term" before the first scenario action
+And the test election timeout is finite and bounded so that election convergence is required within 10 seconds rather than disabled or extended beyond the experiment deadline
+And each election or leadership-transfer wait has a finite 10-second deadline, and each real request, replica operation, committed-state query, applied-index convergence check, route transition, cancellation, and teardown has a finite 5-second deadline
+And payload-free leader-sample, term, route-state, accepted-connection, closed-connection, forwarded-chunk, discarded-chunk, forwarded-byte, discarded-byte, replica-copy, acknowledgement, client-attempt, actual-not-leader, submitted, committed, applied-index, replay, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are each bound to direct server backends "127.0.0.1:19801", "127.0.0.1:19802", and "127.0.0.1:19803" respectively
+  When bounded direct leadership inspection samples all three running voters while every peer route remains bidirectionally forwarding
+  Then exactly one leader-ready voter is observed and it is A at recorded term "initial-a-term"
+  And B and C identify A as leader in that same term without any membership or process-lifecycle change
+  When one preflight peer connection per target forwards opaque bytes in both directions within 5 seconds
+  Then each proxy reports a positive forwarded-byte count, zero discarded bytes, and its exact configured target and backend
+  And proxy evidence makes no claim about TLS plaintext, heartbeat, vote, append, term, leader, commit, or payload semantics
+----
+
+====== Scenario: Discarding B and C target ingress produces one bounded higher-term B-or-C leader through reachable A
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1811`
+|Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
+|Requirement ID(s) |`REQ-CLUSTER-046`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-046`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice reuses REQ-CLUSTER-045's actual three-RaftServer test topology but permits one
+bounded election. B and C target-wide ingress loss leaves A reachable for an outbound B-or-C campaign;
+after convergence, old A must reject one pinned request through the real Ratis client boundary. The
+post-election leader and A may then commit one already-durable reference. No availability or authority
+is claimed during the election window, and the exact two-change sequence is not broad partition evidence.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies; actual Ratis client outcomes; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-046"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, and server and admin bindings while replacing only advertised peer targets with the matching proxy targets
+And each proxy forwards or discards arbitrary opaque TCP stream chunks without terminating TLS, presenting a certificate, decrypting traffic, or parsing TLS records, Ratis messages, heartbeats, votes, append entries, requests, replies, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And all peer routes initially forward bidirectionally and bounded direct leadership inspection establishes A as the sole stable leader at recorded initial term "initial-a-term" before the first scenario action
+And the test election timeout is finite and bounded so that election convergence is required within 10 seconds rather than disabled or extended beyond the experiment deadline
+And each election or leadership-transfer wait has a finite 10-second deadline, and each real request, replica operation, committed-state query, applied-index convergence check, route transition, cancellation, and teardown has a finite 5-second deadline
+And payload-free leader-sample, term, route-state, accepted-connection, closed-connection, forwarded-chunk, discarded-chunk, forwarded-byte, discarded-byte, replica-copy, acknowledgement, client-attempt, actual-not-leader, submitted, committed, applied-index, replay, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given experiment "leader-transition-046-0001" binds target-wide source-to-peer discard to B ingress "127.0.0.1:30802" and C ingress "127.0.0.1:30803" while A ingress "127.0.0.1:30801" remains bidirectionally forwarding
+  When B and C ingress switches to discard and every existing peer connection accepted by either selected proxy is closed before the election observation begins
+  Then new and reconnected source-to-B and source-to-C opaque stream chunks are discarded from their first byte without stopping A, B, or C
+  And no availability, request-success, publication, or authoritative-absence guarantee is made during the transient election or no-leader window
+  When the bounded election oracle samples actual Ratis leadership and terms for at most 10 seconds
+  Then A steps down and exactly one converged leader in B or C is leader-ready at a term strictly higher than "initial-a-term"
+  And all three configured voters remain running without a lifecycle or membership operation
+  And the converged new leader and A report that same higher term and leader, forming the exact reachable two-voter majority
+  And the new leader's outbound peer route forwards opaque bytes through A target "127.0.0.1:30801" while B and C target ingresses remain discard
+  When all three voters are sampled repeatedly for a finite post-convergence observation window
+  Then no sample contains simultaneous leader-ready observations, while the unavailable third follower may remain behind the converged term or index
+----
+
+====== Scenario: An exact request pinned to old A returns the real Ratis NotLeader result and suggests the converged leader
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1825`
+|Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
+|Requirement ID(s) |`REQ-CLUSTER-046`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-046`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice reuses REQ-CLUSTER-045's actual three-RaftServer test topology but permits one
+bounded election. B and C target-wide ingress loss leaves A reachable for an outbound B-or-C campaign;
+after convergence, old A must reject one pinned request through the real Ratis client boundary. The
+post-election leader and A may then commit one already-durable reference. No availability or authority
+is claimed during the election window, and the exact two-change sequence is not broad partition evidence.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies; actual Ratis client outcomes; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-046"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, and server and admin bindings while replacing only advertised peer targets with the matching proxy targets
+And each proxy forwards or discards arbitrary opaque TCP stream chunks without terminating TLS, presenting a certificate, decrypting traffic, or parsing TLS records, Ratis messages, heartbeats, votes, append entries, requests, replies, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And all peer routes initially forward bidirectionally and bounded direct leadership inspection establishes A as the sole stable leader at recorded initial term "initial-a-term" before the first scenario action
+And the test election timeout is finite and bounded so that election convergence is required within 10 seconds rather than disabled or extended beyond the experiment deadline
+And each election or leadership-transfer wait has a finite 10-second deadline, and each real request, replica operation, committed-state query, applied-index convergence check, route transition, cancellation, and teardown has a finite 5-second deadline
+And payload-free leader-sample, term, route-state, accepted-connection, closed-connection, forwarded-chunk, discarded-chunk, forwarded-byte, discarded-byte, replica-copy, acknowledgement, client-attempt, actual-not-leader, submitted, committed, applied-index, replay, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given experiment "stale-old-a-fencing-046-0001" has converged exactly one higher-term leader in B or C through the reachable new-leader-plus-A majority while B and C target ingresses remain discard
+  And exact client request "pinned-old-a-request-046-0001" is bound only to old A at direct client endpoint "127.0.0.1:19701" with no alternate peer selected for that attempt
+  When the exact-peer direct Ratis client sends that one request to old A within 5 seconds
+  Then the actual Ratis client boundary returns NotLeader rather than success, timeout, connection refusal, or a synthetic harness exception
+  And the actual NotLeader result suggests the same B-or-C peer identified by the sole converged-leader oracle
+  And no state-machine shortcut, leadership boolean, inferred term, or proxy state substitutes for the returned Ratis result
+  But for that request the proxies supply only opaque forwarded-byte and discarded-byte counters and never claim to observe or classify a request, response, redirect, NotLeader result, term, or leader
+----
+
+====== Scenario: An ordinary direct client follows the higher-term leader and commits generation one through that leader and A
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1835`
+|Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
+|Requirement ID(s) |`REQ-CLUSTER-046`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-046`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice reuses REQ-CLUSTER-045's actual three-RaftServer test topology but permits one
+bounded election. B and C target-wide ingress loss leaves A reachable for an outbound B-or-C campaign;
+after convergence, old A must reject one pinned request through the real Ratis client boundary. The
+post-election leader and A may then commit one already-durable reference. No availability or authority
+is claimed during the election window, and the exact two-change sequence is not broad partition evidence.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies; actual Ratis client outcomes; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-046"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, and server and admin bindings while replacing only advertised peer targets with the matching proxy targets
+And each proxy forwards or discards arbitrary opaque TCP stream chunks without terminating TLS, presenting a certificate, decrypting traffic, or parsing TLS records, Ratis messages, heartbeats, votes, append entries, requests, replies, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And all peer routes initially forward bidirectionally and bounded direct leadership inspection establishes A as the sole stable leader at recorded initial term "initial-a-term" before the first scenario action
+And the test election timeout is finite and bounded so that election convergence is required within 10 seconds rather than disabled or extended beyond the experiment deadline
+And each election or leadership-transfer wait has a finite 10-second deadline, and each real request, replica operation, committed-state query, applied-index convergence check, route transition, cancellation, and teardown has a finite 5-second deadline
+And payload-free leader-sample, term, route-state, accepted-connection, closed-connection, forwarded-chunk, discarded-chunk, forwarded-byte, discarded-byte, replica-copy, acknowledgement, client-attempt, actual-not-leader, submitted, committed, applied-index, replay, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given experiment "post-election-publish-046-0001" has converged one higher-term leader in B or C and fenced old A while B and C target ingresses remain discard
+  And operation "put-after-election-046-0001" uses artifact "whole-after-election-046-0001" for bucket "ep10-leader-transition" and key "whole-object/after-election-046.bin"
+  When the 134-byte fixture is written exactly once at A and streamed exactly once to B and C through direct replica-data endpoints "127.0.0.1:19902" and "127.0.0.1:19903"
+  Then exact final artifacts at "target/ep10/three-node/node-a/objects/whole-after-election-046-0001.artifact", "target/ep10/three-node/node-b/objects/whole-after-election-046-0001.artifact", and "target/ep10/three-node/node-c/objects/whole-after-election-046-0001.artifact" each have length 134 and the fixture SHA-256
+  And exactly three distinct current-epoch durable acknowledgements from A, B, and C are received on the direct replica-data path and accepted for that operation and artifact without traversing a peer proxy
+  Given fixed ordinary Apache Ratis client peer ordering preserves A at "127.0.0.1:19701" as the first configured peer, followed by B at "127.0.0.1:19702" and C at "127.0.0.1:19703"
+  When that ordinary Apache Ratis client independently discovers and follows the actual current leader and compare-and-publishes the exact acknowledged reference within 5 seconds
+  Then the converged B-or-C leader and A majority commit exactly one generation 1 reference naming data locations A, B, and C
+  And committed-state inspection at the converged leader and A returns the same operation, artifact, acknowledgement identities, generation, and reference
+  And no payload recopy, generation 2, duplicate acknowledgement, second command authority, or second publication authority occurs
+  But the third follower whose target ingress remains unavailable may lag and is not required for the W=2 commit
+----
+
+====== Scenario: Restoration converges all voters, transfer returns leadership to A, and exact replay remains generation one
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1849`
+|Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
+|Requirement ID(s) |`REQ-CLUSTER-046`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-046`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice reuses REQ-CLUSTER-045's actual three-RaftServer test topology but permits one
+bounded election. B and C target-wide ingress loss leaves A reachable for an outbound B-or-C campaign;
+after convergence, old A must reject one pinned request through the real Ratis client boundary. The
+post-election leader and A may then commit one already-durable reference. No availability or authority
+is claimed during the election window, and the exact two-change sequence is not broad partition evidence.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies; actual Ratis client outcomes; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-046"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, and server and admin bindings while replacing only advertised peer targets with the matching proxy targets
+And each proxy forwards or discards arbitrary opaque TCP stream chunks without terminating TLS, presenting a certificate, decrypting traffic, or parsing TLS records, Ratis messages, heartbeats, votes, append entries, requests, replies, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And all peer routes initially forward bidirectionally and bounded direct leadership inspection establishes A as the sole stable leader at recorded initial term "initial-a-term" before the first scenario action
+And the test election timeout is finite and bounded so that election convergence is required within 10 seconds rather than disabled or extended beyond the experiment deadline
+And each election or leadership-transfer wait has a finite 10-second deadline, and each real request, replica operation, committed-state query, applied-index convergence check, route transition, cancellation, and teardown has a finite 5-second deadline
+And payload-free leader-sample, term, route-state, accepted-connection, closed-connection, forwarded-chunk, discarded-chunk, forwarded-byte, discarded-byte, replica-copy, acknowledgement, client-attempt, actual-not-leader, submitted, committed, applied-index, replay, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given operation "put-after-election-046-0001" and artifact "whole-after-election-046-0001" are committed exactly once as generation 1 through the converged B-or-C leader and A while B and C target ingresses remain discard
+  And the exact three 134-byte artifacts and their three durable acknowledgement identities are recorded before restoration
+  When B ingress "127.0.0.1:30802" and C ingress "127.0.0.1:30803" are restored idempotently to bidirectional forwarding within 5 seconds
+  Then route restoration itself grants no replica data-copy, acknowledgement, client-retry, command, replay, or generation authority
+  And ordinary opaque peer traffic, including heartbeat, vote, and append traffic, may resume over the restored routes without proxy interpretation
+  When ordinary Ratis reconciliation is separately observed through the restored routes for at most 5 seconds
+  Then A, B, and C converge to the same relevant commit and applied indexes and the exact same generation 1 reference
+  When ordinary Ratis leadership transfer moves leadership from the current B-or-C leader to A within 10 seconds
+  Then exactly one leader-ready voter is A, no post-transfer sample contains simultaneous leader-ready observations, and the term is not lower than the post-election term
+  When an ordinary direct client replays the exact same operation through A with unchanged operation, artifact, acknowledgement, topology-epoch, policy-epoch, and expected-generation identities within 5 seconds
+  Then replay returns the same generation 1 and reference naming A, B, and C
+  And no artifact bytes are recopied, no generation 2 is created, and no duplicate acknowledgement, command authority, or publication authority exists
+  And the bounded sequence records exactly two coordinator changes, network-induced A to B-or-C and transferred B-or-C to A, without claiming arbitrary repeated changes
+----
+
+====== Scenario: Election controls and resources are deterministic and preserve the prior compatibility boundary
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1865`
+|Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
+|Requirement ID(s) |`REQ-CLUSTER-046`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`, `@deterministic`, `@observability`, `@resource-cleanup`, `@compatibility`, `@boundary`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-046`, `@functional-requirement`, `@non-functional-requirement`, `@ratis`, `@partition`, `@leader-election`, `@fencing`, `@durability`, `@deadline`, `@deterministic`, `@observability`, `@resource-cleanup`, `@compatibility`, `@boundary`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This GREEN internal slice reuses REQ-CLUSTER-045's actual three-RaftServer test topology but permits one
+bounded election. B and C target-wide ingress loss leaves A reachable for an outbound B-or-C campaign;
+after convergence, old A must reject one pinned request through the real Ratis client boundary. The
+post-election leader and A may then commit one already-durable reference. No availability or authority
+is claimed during the election window, and the exact two-change sequence is not broad partition evidence.
+Background:
+Given validation mode "fixed A/B/C custom test-source Ratis acceptance harness with production state machine, codec, group ID, UUID-bound mTLS, identity persistence, and snapshots; test-only TLS-transparent peer-group TCP proxies; actual Ratis client outcomes; finite payload-free counters; and committed-state inspection" is selected for requirement "REQ-CLUSTER-046"
+And clean nodes A, B, and C use the stable UUIDs, control and replica addresses, identity, Ratis, object, temporary, and runtime roots from "Fixed node configuration"
+And exactly three real RaftServer voters remain running with these unchanged routes:
+| peer | stable UUID                          | peer proxy target | direct server backend | direct client endpoint | direct admin endpoint | direct replica-data endpoint |
+| A    | 11111111-1111-4111-8111-111111111111 | 127.0.0.1:30801   | 127.0.0.1:19801       | 127.0.0.1:19701        | 127.0.0.1:19601       | 127.0.0.1:19901              |
+| B    | 22222222-2222-4222-8222-222222222222 | 127.0.0.1:30802   | 127.0.0.1:19802       | 127.0.0.1:19702        | 127.0.0.1:19602       | 127.0.0.1:19902              |
+| C    | 33333333-3333-4333-8333-333333333333 | 127.0.0.1:30803   | 127.0.0.1:19803       | 127.0.0.1:19703        | 127.0.0.1:19603       | 127.0.0.1:19903              |
+And only peer proxy targets "127.0.0.1:30801", "127.0.0.1:30802", and "127.0.0.1:30803" are fault-controlled; direct server backends, client endpoints, admin endpoints, replica-data endpoints, and filesystem roots remain direct
+And the proxy-addressed peer group preserves the fixed group identity, peer IDs, UUID-bound mTLS parameters, codec, retry policy, and server and admin bindings while replacing only advertised peer targets with the matching proxy targets
+And each proxy forwards or discards arbitrary opaque TCP stream chunks without terminating TLS, presenting a certificate, decrypting traffic, or parsing TLS records, Ratis messages, heartbeats, votes, append entries, requests, replies, commands, terms, indexes, or payloads
+And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" is exactly 134 bytes with lowercase SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+And topology epoch "topology-1", policy epoch "policy-1", and whole-object policy N=3/W=2 require distinct exact durable acknowledgements and forbid degraded writes and fallback targets
+And all peer routes initially forward bidirectionally and bounded direct leadership inspection establishes A as the sole stable leader at recorded initial term "initial-a-term" before the first scenario action
+And the test election timeout is finite and bounded so that election convergence is required within 10 seconds rather than disabled or extended beyond the experiment deadline
+And each election or leadership-transfer wait has a finite 10-second deadline, and each real request, replica operation, committed-state query, applied-index convergence check, route transition, cancellation, and teardown has a finite 5-second deadline
+And payload-free leader-sample, term, route-state, accepted-connection, closed-connection, forwarded-chunk, discarded-chunk, forwarded-byte, discarded-byte, replica-copy, acknowledgement, client-attempt, actual-not-leader, submitted, committed, applied-index, replay, and leaked-resource counters begin at zero
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given every control key fixes one experiment ID, peer ID, proxy target, direct backend, direction, connection, client group, request or operation ID, attempt, recorded initial term, observed higher term, selected current leader, and deadline before activation
+  And the three proxy listeners accept only a finite configured connection count, each connection owns two bounded direction pumps, and retained chunks, sockets, channels, clients, tasks, timers, samples, queued work, executors, and executor threads have explicit finite limits and one owner
+  When identical activation, discard, connection-close, forwarding, restoration, election observation, cancellation, transfer, replay, and close commands are repeated, reordered, or concurrently observed for the same control key
+  Then each first state transition occurs once and each repeated identical command returns its first outcome without another route transition, connection selection, request, election assertion, replica copy, acknowledgement, submission, commit, transfer, replay, or generation
+  But a duplicate, stale, conflicting, expired, closed, or unknown experiment, peer, endpoint, direction, connection, client, request, operation, attempt, term, leader, or deadline fails closed without selecting a wildcard, other peer, opposite direction, replacement connection, modulo target, or inferred authority
+  And evidence remains payload-free and proxies expose only bounded route, connection, opaque chunk, byte, restoration, and resource counters without protocol interpretation
+  When the experiment succeeds, fails, expires, is cancelled, or closes
+  Then all routes restore to forwarding and every accepted or connecting socket, channel, listener, pump, client, task, timer, sample, queued item, executor, executor thread, and operation-owned handle closes in deterministic order within 5 seconds
+  And terminal counters report zero active controls, retained chunks, open listeners, open sockets, active channels, queued tasks, timers, clients, executor threads, or leaked resources
+  And REQ-CLUSTER-041 through REQ-CLUSTER-045 retain their established validation modes, statuses, direct boundaries, and semantics unchanged, including REQ-CLUSTER-045's stable-term one-second scope
+  And proxy308, peer198, client197, admin196, direct data199, stable UUID, UUID-bound mTLS, fixed membership, N=3/W=2, production state-machine, codec, group, snapshot, filesystem, and publication-authority compatibility remain unchanged
+  But this slice excludes split brain, simultaneous-leader acceptance, source-specific pair filtering, long partitions, successful operations during transition, message or packet delay, reordering, duplication or mutation, response loss, leader churn beyond the exact two changes, voter lifecycle changes, duplicate live identity, dynamic membership, wider topology, scale, readiness, and production availability
+  And broad REQ-CLUSTER-018 remains "not implemented", broad REQ-CLUSTER-017 and EP-10 remain "partial", and no result upgrades REQ-CLUSTER-045 or claims generalized partition tolerance
+----
+
 ===== REQ-CLUSTER-018
 
 ====== Scenario: Partition behavior beyond the exercised one-node stop remains unproven
@@ -20447,7 +20793,7 @@ And payload-free accepted-connection, closed-connection, direction-selected, dir
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1778`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1883`
 |Rule |Broad packet and partition behavior remains explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

@@ -146,6 +146,21 @@ final class ReqCluster045RatisCluster implements AutoCloseable {
                 .findFirst();
     }
 
+    synchronized Set<NodeIdentity> leaderReadyVoters() {
+        return servers.entrySet().stream()
+                .filter(entry -> division(entry.getValue()).isLeaderReady())
+                .map(Map.Entry::getKey)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    synchronized Optional<NodeIdentity> reportedLeader(NodeIdentity identity) {
+        RaftServer server = servers.get(identity);
+        if (server == null) return Optional.empty();
+        RaftPeerId leader = division(server).getLeaderId();
+        return leader == null ? Optional.empty()
+                : Optional.of(NodeIdentity.parse(leader.toString()));
+    }
+
     synchronized long currentTerm(NodeIdentity identity) {
         RaftServer server = servers.get(identity);
         return server == null ? -1L : division(server).getCurrentTerm();
@@ -158,12 +173,18 @@ final class ReqCluster045RatisCluster implements AutoCloseable {
 
     synchronized boolean referenceApplied(
             NodeIdentity identity, String bucket, String key) throws Exception {
+        return reference(identity, bucket, key).isPresent();
+    }
+
+    synchronized Optional<com.example.magrathea.storageengine.cluster.application.ObjectReferenceGeneration>
+            reference(NodeIdentity identity, String bucket, String key) throws Exception {
         ClusterControlStateMachine stateMachine = stateMachines.get(identity);
-        if (stateMachine == null) return false;
+        if (stateMachine == null) return Optional.empty();
         String result = stateMachine.query(Message.valueOf(ByteString.copyFrom(
                         ControlPlaneCodec.queryReference(bucket, key))))
                 .get(5L, TimeUnit.SECONDS).getContent().toStringUtf8();
-        return result.startsWith("OK\tR\t");
+        if (!result.startsWith("OK\tR\t")) return Optional.empty();
+        return Optional.of(ControlPlaneCodec.decodeReference(result.substring(5)));
     }
 
     void transferLeadership(NodeIdentity expectedLeader, NodeIdentity newLeader) {
