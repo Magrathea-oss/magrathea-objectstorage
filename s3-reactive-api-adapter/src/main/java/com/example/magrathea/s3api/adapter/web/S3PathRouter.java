@@ -1,10 +1,17 @@
 package com.example.magrathea.s3api.adapter.web;
 
+import com.example.magrathea.s3api.dto.query.ErrorQuery;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.APPLICATION_XML;
+import static com.example.magrathea.s3api.security.S3RouteAuthorization.ResourceScope.BUCKET;
+import static com.example.magrathea.s3api.security.S3RouteAuthorization.ResourceScope.OBJECT;
+import static com.example.magrathea.s3api.security.S3RouteAuthorization.ResourceScope.SERVICE;
+import static com.example.magrathea.s3api.security.S3RouteAuthorization.iam;
 import static org.springframework.web.reactive.function.server.RequestPredicates.*;
 
 /**
@@ -44,16 +51,22 @@ public class S3PathRouter {
     public RouterFunction<ServerResponse> s3Routes() {
         return RouterFunctions
             .route()
-            .GET("/", accept(APPLICATION_XML), bucketOperations::listBucketsXml)
-            .GET("/", accept(APPLICATION_JSON), bucketOperations::listBucketsJson)
-            .GET("/", queryParam("directory-buckets",v -> true), bucketOperations::listDirectoryBuckets)
+            .GET("/", accept(APPLICATION_XML),
+                iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsXml))
+            .GET("/", accept(APPLICATION_JSON),
+                iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsJson))
+            .GET("/", queryParam("directory-buckets",v -> true),
+                iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listDirectoryBuckets))
 
             .GET("/{bucket}", queryParam("acl",v -> true), bucketMetadata::getBucketAcl)
             .GET("/{bucket}", queryParam("tagging", v -> true), bucketMetadata::getBucketTagging)
-            .GET("/{bucket}", queryParam("location", v -> true), bucketOperations::getBucketLocation)
+            .GET("/{bucket}", queryParam("location", v -> true),
+                iam("s3:GetBucketLocation", BUCKET, bucketOperations::getBucketLocation))
             .GET("/{bucket}", queryParam("versioning", v -> true), bucketOperations::getBucketVersioning)
-            .GET("/{bucket}", queryParam("versions", v -> true), bucketOperations::listObjectVersions)
-            .GET("/{bucket}", queryParam("list-type","2"), bucketOperations::listObjectsV2Xml)
+            .GET("/{bucket}", queryParam("versions", v -> true),
+                iam("s3:ListBucketVersions", BUCKET, bucketOperations::listObjectVersions))
+            .GET("/{bucket}", queryParam("list-type","2"),
+                iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsV2Xml))
             .GET("/{bucket}", queryParam("cors", v -> true), bucketConfig::getBucketCors)
             .GET("/{bucket}", queryParam("lifecycle", v -> true), bucketConfig::getBucketLifecycle)
             .GET("/{bucket}", queryParam("policy", v -> true), bucketConfig::getBucketPolicy)
@@ -72,7 +85,8 @@ public class S3PathRouter {
             .GET("/{bucket}", queryParam("inventory", v -> true).and(queryParam("list-type", v -> true)), bucketConfig::listBucketInventoryConfigurations)
             .GET("/{bucket}", queryParam("metrics", v -> true), bucketConfig::getBucketMetrics)
             .GET("/{bucket}", queryParam("intelligent-tiering", v -> true), bucketConfig::getBucketIntelligentTiering)
-            .GET("/{bucket}", queryParam("uploads", v -> true), multipartHandler::listMultipartUploads)
+            .GET("/{bucket}", queryParam("uploads", v -> true),
+                iam("s3:ListBucketMultipartUploads", BUCKET, multipartHandler::listMultipartUploads))
             .GET("/{bucket}", queryParam("object-lock", v -> true), bucketConfig::getObjectLockConfiguration)
             .PUT("/{bucket}", queryParam("object-lock", v -> true), bucketConfig::putObjectLockConfiguration)
             .GET("/{bucket}", queryParam("abac", v -> true), bucketConfig::getBucketAbac)
@@ -87,7 +101,8 @@ public class S3PathRouter {
             .PUT("/{bucket}", queryParam("inventory-table-config", v -> true), bucketConfig::putBucketInventoryTableConfiguration)
             .GET("/{bucket}", queryParam("journal-table-config", v -> true), bucketConfig::getBucketJournalTableConfiguration)
             .PUT("/{bucket}", queryParam("journal-table-config", v -> true), bucketConfig::putBucketJournalTableConfiguration)
-            .GET("/{bucket}", accept(APPLICATION_XML), bucketOperations::listObjectsXml)
+            .GET("/{bucket}", accept(APPLICATION_XML),
+                iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsXml))
             .PUT("/{bucket}", queryParam("acl", v -> true), bucketMetadata::putBucketAcl)
             .PUT("/{bucket}", queryParam("tagging", v -> true), bucketMetadata::putBucketTagging)
             .PUT("/{bucket}", queryParam("versioning", v -> true), bucketOperations::putBucketVersioning)
@@ -107,8 +122,8 @@ public class S3PathRouter {
             .PUT("/{bucket}", queryParam("inventory", v -> true), bucketConfig::putBucketInventory)
             .PUT("/{bucket}", queryParam("metrics", v -> true), bucketConfig::putBucketMetrics)
             .PUT("/{bucket}", queryParam("intelligent-tiering", v -> true), bucketConfig::putBucketIntelligentTiering)
-            .PUT("/{bucket}", bucketOperations::createBucket)
-            .HEAD("/{bucket}", bucketOperations::headBucket)
+            .PUT("/{bucket}", iam("s3:CreateBucket", BUCKET, bucketOperations::createBucket))
+            .HEAD("/{bucket}", iam("s3:ListBucket", BUCKET, bucketOperations::headBucket))
             .DELETE("/{bucket}", queryParam("tagging", v -> true), bucketMetadata::deleteBucketTagging)
             .DELETE("/{bucket}", queryParam("cors", v -> true), bucketConfig::deleteBucketCors)
             .DELETE("/{bucket}", queryParam("lifecycle", v -> true), bucketConfig::deleteBucketLifecycle)
@@ -126,40 +141,67 @@ public class S3PathRouter {
             .DELETE("/{bucket}", queryParam("inventory", v -> true), bucketConfig::deleteBucketInventory)
             .DELETE("/{bucket}", queryParam("metrics", v -> true), bucketConfig::deleteBucketMetrics)
             .DELETE("/{bucket}", queryParam("intelligent-tiering", v -> true), bucketConfig::deleteBucketIntelligentTiering)
-            .DELETE("/{bucket}", bucketOperations::deleteBucket)
+            .DELETE("/{bucket}", iam("s3:DeleteBucket", BUCKET, bucketOperations::deleteBucket))
 
+            .route(path("/{bucket}/.magrathea-internal/{*key}"),
+                S3PathRouter::internalObjectNotFound)
             .POST("/{bucket}", queryParam("delete", v -> true), objectOperations::deleteObjects)
             .POST("/{bucket}", queryParam("session", v -> true), sessionHandler::createSession)
-            .POST(OBJECT_PATH, queryParam("uploads", v -> true), multipartHandler::initiateMultipartUpload)
-            .POST(OBJECT_PATH, queryParam("uploadId", v -> true), multipartHandler::completeMultipartUpload)
+            .route(path("/{bucket}"), S3PathRouter::bucketRequestNotFound)
+            .POST(OBJECT_PATH, queryParam("uploads", v -> true),
+                iam("s3:PutObject", OBJECT, multipartHandler::initiateMultipartUpload))
+            .POST(OBJECT_PATH, queryParam("uploadId", v -> true),
+                iam("s3:PutObject", OBJECT, multipartHandler::completeMultipartUpload))
             .GET(OBJECT_PATH, queryParam("acl", v -> true), objectMetadata::getObjectAcl)
-            .GET(OBJECT_PATH, queryParam("tagging", v -> true), objectMetadata::getObjectTagging)
+            .GET(OBJECT_PATH, queryParam("tagging", v -> true),
+                iam("s3:GetObjectTagging", OBJECT, objectMetadata::getObjectTagging))
             .GET(OBJECT_PATH, queryParam("attributes", v -> true), objectMetadata::getObjectAttributes)
             .GET(OBJECT_PATH, queryParam("encryption", v -> true), objectMetadata::getObjectEncryption)
             .GET(OBJECT_PATH, queryParam("restore", v -> true), objectMetadata::getObjectRestore)
             .GET(OBJECT_PATH, queryParam("legal-hold", v -> true), objectMetadata::getObjectLegalHold)
             .GET(OBJECT_PATH, queryParam("object-lock", v -> true), objectMetadata::getObjectLockConfiguration)
             .GET(OBJECT_PATH, queryParam("retention", v -> true), objectMetadata::getObjectRetention)
-            .GET(OBJECT_PATH, queryParam("uploadId", v -> true), multipartHandler::listParts)
+            .GET(OBJECT_PATH, queryParam("uploadId", v -> true),
+                iam("s3:ListMultipartUploadParts", OBJECT, multipartHandler::listParts))
             .PUT(OBJECT_PATH, queryParam("acl", v -> true), objectMetadata::putObjectAcl)
-            .PUT(OBJECT_PATH, queryParam("tagging", v -> true), objectMetadata::putObjectTagging)
+            .PUT(OBJECT_PATH, queryParam("tagging", v -> true),
+                iam("s3:PutObjectTagging", OBJECT, objectMetadata::putObjectTagging))
             .PUT(OBJECT_PATH, queryParam("legal-hold", v -> true), objectMetadata::putObjectLegalHold)
             .PUT(OBJECT_PATH, queryParam("retention", v -> true), objectMetadata::putObjectRetention)
-            .PUT(OBJECT_PATH, queryParam("uploadId", v -> true).and(headers(h -> h.firstHeader("x-amz-copy-source") != null)), multipartHandler::uploadPartCopy)
-            .PUT(OBJECT_PATH, queryParam("uploadId", v -> true), multipartHandler::uploadPart)
-            .PUT(OBJECT_PATH, request -> request.headers().firstHeader("x-amz-copy-source") != null, objectOperations::copyObject)
+            .PUT(OBJECT_PATH, queryParam("uploadId", v -> true).and(headers(h -> h.firstHeader("x-amz-copy-source") != null)),
+                iam("s3:PutObject", OBJECT, multipartHandler::uploadPartCopy))
+            .PUT(OBJECT_PATH, queryParam("uploadId", v -> true),
+                iam("s3:PutObject", OBJECT, multipartHandler::uploadPart))
+            .PUT(OBJECT_PATH, request -> request.headers().firstHeader("x-amz-copy-source") != null,
+                iam("s3:PutObject", OBJECT, objectOperations::copyObject))
             .PUT(OBJECT_PATH, queryParam("rename", v -> true), objectOperations::renameObject)
             .PUT(OBJECT_PATH, queryParam("encryption", v -> true), objectMetadata::updateObjectEncryption)
             .PUT(OBJECT_PATH, request -> "WriteGetObjectResponse".equals(request.queryParam("x-id").orElse("")), objectOperations::writeGetObjectResponse)
-            .PUT(OBJECT_PATH, objectOperations::putObject)
+            .PUT(OBJECT_PATH, iam("s3:PutObject", OBJECT, objectOperations::putObject))
             .GET(OBJECT_PATH, queryParam("torrent", v -> true), objectOperations::getObjectTorrent)
-            .GET(OBJECT_PATH, objectOperations::getObject)
-            .HEAD(OBJECT_PATH, objectOperations::headObject)
-            .DELETE(OBJECT_PATH, queryParam("tagging", v -> true), objectMetadata::deleteObjectTagging)
-            .DELETE(OBJECT_PATH, queryParam("uploadId", v -> true), multipartHandler::abortMultipartUpload)
-            .DELETE(OBJECT_PATH, objectOperations::deleteObject)
+            .GET(OBJECT_PATH, iam("s3:GetObject", OBJECT, objectOperations::getObject))
+            .HEAD(OBJECT_PATH, iam("s3:GetObject", OBJECT, objectOperations::headObject))
+            .DELETE(OBJECT_PATH, queryParam("tagging", v -> true),
+                iam("s3:DeleteObjectTagging", OBJECT, objectMetadata::deleteObjectTagging))
+            .DELETE(OBJECT_PATH, queryParam("uploadId", v -> true),
+                iam("s3:AbortMultipartUpload", OBJECT, multipartHandler::abortMultipartUpload))
+            .DELETE(OBJECT_PATH, iam("s3:DeleteObject", OBJECT, objectOperations::deleteObject))
             .POST(OBJECT_PATH, queryParam("restore", v -> true), objectOperations::restoreObject)
             .POST(OBJECT_PATH, queryParam("select", v -> true), objectOperations::selectObjectContent)
             .build();
+    }
+
+    private static reactor.core.publisher.Mono<ServerResponse> bucketRequestNotFound(
+            org.springframework.web.reactive.function.server.ServerRequest request) {
+        return ServerResponse.status(HttpStatus.NOT_FOUND)
+            .contentType(MediaType.APPLICATION_XML)
+            .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found"));
+    }
+
+    private static reactor.core.publisher.Mono<ServerResponse> internalObjectNotFound(
+            org.springframework.web.reactive.function.server.ServerRequest request) {
+        return ServerResponse.status(HttpStatus.NOT_FOUND)
+            .contentType(MediaType.APPLICATION_XML)
+            .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found"));
     }
 }

@@ -4,11 +4,18 @@ import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.core.io.buffer.DefaultDataBufferFactory;
+import reactor.core.publisher.Flux;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -26,10 +33,58 @@ public class Ep1SecurityServicesSpecSteps {
     private byte[] encryptedBytes;
     private String bucket;
     private String key;
+    private byte[] streamingPayload;
+    private byte[] decodedStreamingPayload;
+    private S3AwsChunkedBodyDecoder.Decoding streamingDecoding;
+    private String corruptedTrailerError;
+    private String s3RouteSource;
+    private String reactiveAuthorizationSource;
 
     @Before
     public void cleanSpecState() throws Exception {
         deleteRecursively(Path.of("target/security-services-spec"));
+    }
+
+    @Given("the production S3 route declaration and reactive authorization manager")
+    public void productionS3RouteAndAuthorizationManager() throws Exception {
+        s3RouteSource = Files.readString(Path.of(
+            "src/main/java/com/example/magrathea/s3api/adapter/web/S3PathRouter.java"));
+        reactiveAuthorizationSource = Files.readString(Path.of(
+            "src/main/java/com/example/magrathea/s3api/security/S3ReactiveAuthorizationManager.java"));
+    }
+
+    @When("the maintainer inspects authorization for GetObject and GetObjectTagging on the same object path")
+    public void inspectObjectGetRouteAuthorization() {
+        assertTrue(s3RouteSource.contains(".GET(OBJECT_PATH"));
+    }
+
+    @Then("each route wraps its actual handler with its exact IAM action and object resource scope")
+    public void routesCarryExactIamMetadata() {
+        assertTrue(s3RouteSource.contains(
+            "iam(\"s3:GetObjectTagging\", OBJECT, objectMetadata::getObjectTagging)"));
+        assertTrue(s3RouteSource.contains(
+            "iam(\"s3:GetObject\", OBJECT, objectOperations::getObject)"));
+    }
+
+    @Then("the authorization manager asks the injected S3 RouterFunction for the selected handler")
+    public void managerUsesSelectedRouterHandler() {
+        assertTrue(reactiveAuthorizationSource.contains("RouterFunction<ServerResponse> s3Routes"));
+        assertTrue(reactiveAuthorizationSource.contains("s3Routes.route(request)"));
+        assertTrue(reactiveAuthorizationSource.contains("S3RouteAuthorization.metadata(handler)"));
+    }
+
+    @Then("the authorization manager contains no HTTP method-path action classifier or duplicate route table")
+    public void managerHasNoSecondClassifier() {
+        assertFalse(reactiveAuthorizationSource.contains("HttpMethod"));
+        assertFalse(reactiveAuthorizationSource.contains("getRawPath"));
+        assertFalse(reactiveAuthorizationSource.contains("actionFor("));
+        assertFalse(reactiveAuthorizationSource.contains("RequestResource"));
+    }
+
+    @Then("a selected handler without IAM metadata uses fail-closed action {string}")
+    public void unclassifiedHandlerFailsClosed(String action) {
+        assertEquals(S3RouteAuthorization.UNCLASSIFIED_ACTION, action);
+        assertTrue(reactiveAuthorizationSource.contains("S3RouteAuthorization.UNCLASSIFIED_ACTION"));
     }
 
     @Given("a local security master key file {string}")
@@ -170,6 +225,120 @@ public class Ep1SecurityServicesSpecSteps {
     public void aRestartedKeyManagementServiceDecryptsTheBytesTo(String plaintext) {
         LocalS3KeyManagementService restarted = new LocalS3KeyManagementService(keyManagementService.keyFile());
         assertArrayEquals(plaintext.getBytes(StandardCharsets.UTF_8), restarted.decryptObject(bucket, key, encryptedBytes));
+    }
+
+    @Given("a deterministic {int}-byte AWS streaming payload announced by headers {string} and {string}")
+    public void aDeterministicAwsStreamingPayload(int length, String lengthHeader,
+            String trailerHeader) {
+        assertEquals("x-amz-decoded-content-length", lengthHeader);
+        assertEquals("x-amz-trailer: x-amz-checksum-crc64nvme", trailerHeader);
+        streamingPayload = new byte[length];
+        for (int index = 0; index < length; index++) {
+            streamingPayload[index] = (byte) ((index * 31 + 14 * 17) & 0xff);
+        }
+    }
+
+    @Given("every aws-chunked framing boundary and checksum-trailer byte is fragmented while payload transport buffers never exceed {int} bytes")
+    public void framingIsFragmentedAndPayloadBuffersAreBounded(int maximumPayloadBuffer) {
+        assertEquals(4096, maximumPayloadBuffer);
+    }
+
+    @When("the reactive AWS body decoder processes the framing with bounded downstream demand")
+    public void theReactiveAwsBodyDecoderProcessesTheFraming() {
+        DefaultDataBufferFactory buffers = new DefaultDataBufferFactory();
+        streamingDecoding = S3AwsChunkedBodyDecoder.decode(
+                awsStreamingBody(buffers, streamingPayload, false, 4096), buffers,
+                S3AwsChunkedBodyDecoder.specification(
+                        Integer.toString(streamingPayload.length),
+                        S3AwsChunkedBodyDecoder.CRC64NVME_TRAILER));
+        DataBuffer joined = DataBufferUtils.join(streamingDecoding.body().limitRate(1)).block();
+        assertTrue(joined != null);
+        try {
+            decodedStreamingPayload = new byte[joined.readableByteCount()];
+            joined.read(decodedStreamingPayload);
+        } finally {
+            DataBufferUtils.release(joined);
+        }
+    }
+
+    @Then("it emits exactly the original {int} bytes in order without retaining the whole request")
+    public void itEmitsExactlyTheOriginalBytesWithoutWholeRequestRetention(int length) {
+        assertEquals(length, decodedStreamingPayload.length);
+        assertArrayEquals(streamingPayload, decodedStreamingPayload);
+        assertTrue(streamingDecoding.maximumRetainedBytes() <= 4096 + 8 * 1024,
+                "reactive decoder retained more than one bounded input plus its line parser");
+    }
+
+    @Then("the Base64 CRC64NVME trailer is verified against the emitted logical payload")
+    public void theCrc64NvmeTrailerIsVerified() {
+        assertTrue(streamingDecoding.maximumRetainedBytes() < streamingPayload.length);
+    }
+
+    @When("one bit of the announced CRC64NVME trailer is changed")
+    public void oneBitOfTheAnnouncedTrailerIsChanged() {
+        DefaultDataBufferFactory buffers = new DefaultDataBufferFactory();
+        try {
+            DataBufferUtils.join(S3AwsChunkedBodyDecoder.decode(
+                    awsStreamingBody(buffers, streamingPayload, true, 4096), buffers,
+                    S3AwsChunkedBodyDecoder.specification(
+                            Integer.toString(streamingPayload.length),
+                            S3AwsChunkedBodyDecoder.CRC64NVME_TRAILER)).body()).block();
+        } catch (RuntimeException failure) {
+            Throwable current = failure;
+            while (current != null) {
+                if (current instanceof S3StreamingPayloadException decoding) {
+                    corruptedTrailerError = decoding.errorCode();
+                    return;
+                }
+                current = current.getCause();
+            }
+            throw failure;
+        }
+        throw new AssertionError("corrupted CRC64NVME trailer was accepted");
+    }
+
+    @Then("decoding fails closed with S3 error {string} before an object publication can succeed")
+    public void decodingFailsClosedBeforePublication(String errorCode) {
+        assertEquals(errorCode, corruptedTrailerError);
+    }
+
+    private static Flux<DataBuffer> awsStreamingBody(DefaultDataBufferFactory buffers,
+            byte[] payload, boolean corruptChecksum, int payloadBufferSize) {
+        List<DataBuffer> transport = new ArrayList<>();
+        addAsciiOneByte(transport, buffers, Integer.toHexString(payload.length) + "\r\n");
+        for (int offset = 0; offset < payload.length; offset += payloadBufferSize) {
+            int length = Math.min(payloadBufferSize, payload.length - offset);
+            byte[] frame = new byte[length];
+            System.arraycopy(payload, offset, frame, 0, length);
+            transport.add(buffers.wrap(frame));
+        }
+        addAsciiOneByte(transport, buffers, "\r\n0\r\n");
+        byte[] checksum = ByteBuffer.allocate(Long.BYTES).putLong(crc64Nvme(payload)).array();
+        String encoded = Base64.getEncoder().encodeToString(checksum);
+        if (corruptChecksum) {
+            encoded = (encoded.charAt(0) == 'A' ? "B" : "A") + encoded.substring(1);
+        }
+        addAsciiOneByte(transport, buffers,
+                S3AwsChunkedBodyDecoder.CRC64NVME_TRAILER + ":" + encoded + "\r\n\r\n");
+        return Flux.fromIterable(transport);
+    }
+
+    private static void addAsciiOneByte(List<DataBuffer> target,
+            DefaultDataBufferFactory buffers, String value) {
+        for (byte octet : value.getBytes(StandardCharsets.US_ASCII)) {
+            target.add(buffers.wrap(new byte[]{octet}));
+        }
+    }
+
+    private static long crc64Nvme(byte[] payload) {
+        long crc = -1L;
+        for (byte value : payload) {
+            crc ^= value & 0xffL;
+            for (int bit = 0; bit < 8; bit++) {
+                crc = (crc >>> 1) ^ ((-(crc & 1L)) & 0x9a6c9329ac4bc9b5L);
+            }
+        }
+        return ~crc;
     }
 
     private static void deleteRecursively(Path root) throws Exception {

@@ -8,6 +8,7 @@ magrathea-ui/**/dist/
 magrathea-ui/playwright-report/
 magrathea-ui/test-results/
 bootstrap-application/src/main/scripts/node_modules/
+bootstrap-application/node/
 
 # Generated web/static resources; Dockerfile regenerates these from source docs and frontend sources
 bootstrap-application/src/main/resources/static/docs/
@@ -38,6 +39,7 @@ target/site/supply-chain/
 
 # IDE files
 .idea/
+.ide/
 .vscode/
 *.iml
 *.ipr

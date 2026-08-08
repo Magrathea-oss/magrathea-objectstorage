@@ -182,7 +182,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("method {string} streams copied source content directly to multipart part storage")
     public void methodStreamsCopiedSourceContentDirectlyToMultipartPartStorage(String methodName) {
         assertMethodLoaded();
-        assertTrue(inspectedMethodBody.contains("partStore.savePart(uploadId, targetPartNumber, objectService.getContent(sourceObjectKey))"),
+        assertTrue(inspectedMethodBody.contains("partStore.savePart(upload, targetPartNumber, objectService.getContent(sourceObjectKey))"),
                 methodName + " must stream source object content directly into multipart part storage");
     }
 

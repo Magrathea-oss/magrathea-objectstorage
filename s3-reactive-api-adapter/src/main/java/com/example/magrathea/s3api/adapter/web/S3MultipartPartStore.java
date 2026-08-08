@@ -1,5 +1,6 @@
 package com.example.magrathea.s3api.adapter.web;
 
+import com.example.magrathea.objectstore.domain.aggregate.MultipartUpload;
 import com.example.magrathea.objectstore.domain.valueobject.PartNumber;
 import com.example.magrathea.objectstore.domain.valueobject.UploadId;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -37,6 +38,10 @@ public class S3MultipartPartStore {
 
     private final Path root;
 
+    protected S3MultipartPartStore() {
+        this.root = null;
+    }
+
     public S3MultipartPartStore(Path root) {
         this.root = root;
     }
@@ -70,9 +75,22 @@ public class S3MultipartPartStore {
         });
     }
 
+    public Mono<StoredPart> savePart(MultipartUpload upload, PartNumber partNumber,
+                                     Flux<DataBuffer> content) {
+        return savePart(upload.uploadId(), partNumber, content);
+    }
+
     public Flux<DataBuffer> readPart(UploadId uploadId, PartNumber partNumber) {
         return S3StreamingBody.bounded(
             DataBufferUtils.read(partPath(uploadId, partNumber), DATA_BUFFER_FACTORY, READ_BUFFER_SIZE));
+    }
+
+    public Flux<DataBuffer> readPart(MultipartUpload upload, PartNumber partNumber) {
+        return readPart(upload.uploadId(), partNumber);
+    }
+
+    public Mono<Void> deleteUpload(MultipartUpload upload) {
+        return deleteUpload(upload.uploadId());
     }
 
     public Mono<Void> deleteUpload(UploadId uploadId) {

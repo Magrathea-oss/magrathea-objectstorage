@@ -2,6 +2,8 @@ package com.example.magrathea.s3api.security;
 
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.core.context.SecurityContext;
@@ -25,22 +27,43 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
             .filter(authentication -> authentication instanceof S3AuthenticationToken)
             .map(authentication -> securedExchange(exchange, authentication.getName()))
             .defaultIfEmpty(exchange)
-            .flatMap(chain::filter);
+            .flatMap(secured -> chain.filter(secured).onErrorResume(
+                    S3StreamingPayloadException.class,
+                    failure -> secured.getResponse().isCommitted()
+                            ? Mono.error(failure)
+                            : S3XmlErrorResponse.write(secured, HttpStatus.BAD_REQUEST,
+                                    failure.errorCode(), failure.getMessage())));
     }
 
     private static ServerWebExchange securedExchange(ServerWebExchange exchange, String principal) {
-        byte[] cachedBody = exchange.getAttribute(S3SigV4ServerAuthenticationConverter.CACHED_BODY_ATTRIBUTE);
+        byte[] cachedBody = exchange.getAttribute(
+                S3SigV4ServerAuthenticationConverter.CACHED_BODY_ATTRIBUTE);
+        S3AwsChunkedBodyDecoder.Specification streaming = exchange.getAttribute(
+                S3SigV4ServerAuthenticationConverter.AWS_STREAMING_SPEC_ATTRIBUTE);
         var requestBuilder = exchange.getRequest().mutate()
             .header("x-magrathea-principal", principal);
-        if (cachedBody == null) {
+        if (cachedBody == null && streaming == null) {
             return exchange.mutate().request(requestBuilder.build()).build();
+        }
+        if (cachedBody != null) {
+            requestBuilder.headers(headers -> headers.setContentLength(cachedBody.length));
+        } else {
+            requestBuilder.headers(headers -> {
+                headers.setContentLength(streaming.decodedLength());
+                headers.remove(HttpHeaders.CONTENT_ENCODING);
+                headers.remove(HttpHeaders.TRANSFER_ENCODING);
+            });
         }
         var originalRequest = requestBuilder.build();
         var decoratedRequest = new ServerHttpRequestDecorator(originalRequest) {
             @Override
             public Flux<DataBuffer> getBody() {
-                DataBuffer buffer = exchange.getResponse().bufferFactory().wrap(cachedBody);
-                return Flux.just(buffer);
+                if (cachedBody != null) {
+                    DataBuffer buffer = exchange.getResponse().bufferFactory().wrap(cachedBody);
+                    return Flux.just(buffer);
+                }
+                return S3AwsChunkedBodyDecoder.decode(super.getBody(),
+                        exchange.getResponse().bufferFactory(), streaming).body();
             }
         };
         return exchange.mutate().request(decoratedRequest).build();

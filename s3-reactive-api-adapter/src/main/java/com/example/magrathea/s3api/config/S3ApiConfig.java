@@ -3,6 +3,7 @@ package com.example.magrathea.s3api.config;
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveMultipartUploadService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
+import com.example.magrathea.s3api.adapter.web.ClusterS3MultipartPartStore;
 import com.example.magrathea.s3api.adapter.web.S3BucketConfigHandler;
 import com.example.magrathea.s3api.adapter.web.S3BucketMetadataHandler;
 import com.example.magrathea.s3api.adapter.web.S3BucketOperationsHandler;
@@ -28,6 +29,7 @@ import org.springframework.boot.reactor.netty.NettyReactiveWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 
 import java.nio.file.Path;
 import org.springframework.web.reactive.function.server.RouterFunction;
@@ -124,9 +126,17 @@ public class S3ApiConfig {
     }
 
     @Bean
+    @Profile("!cluster")
     public S3MultipartPartStore s3MultipartPartStore(
             @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}") String storageRoot) {
         return new S3MultipartPartStore(Path.of(storageRoot).resolve("metadata/s3-multipart-parts"));
+    }
+
+    @Bean
+    @Profile("cluster")
+    public S3MultipartPartStore clusterS3MultipartPartStore(
+            ReactiveObjectService objectService) {
+        return new ClusterS3MultipartPartStore(objectService);
     }
 
     @Bean

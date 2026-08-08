@@ -26,12 +26,20 @@ public final class S3SecurityAuthorizer {
 
     public AuthorizationResult authorize(String principal, ServerHttpRequest request) {
         RequestResource resource = RequestResource.from(request);
-        String expectedOwner = request.getHeaders().getFirst("x-amz-expected-bucket-owner");
+        return authorize(principal,
+            new S3RouteAuthorization.Resource(resource.action(), resource.bucket(), resource.key()),
+            request.getHeaders().getFirst("x-amz-expected-bucket-owner"));
+    }
+
+    public AuthorizationResult authorize(String principal,
+                                         S3RouteAuthorization.Resource resource,
+                                         String expectedOwner) {
         S3SecurityProperties.BucketRule bucketRule = properties.bucketRule(resource.bucket());
         if (expectedOwner != null && !expectedOwner.isBlank()
             && bucketRule != null && bucketRule.getOwner() != null
             && !expectedOwner.equals(bucketRule.getOwner())) {
-            return AuthorizationResult.denied(resource.action(), resource.bucket(), resource.key(), "expected-owner-mismatch");
+            return AuthorizationResult.denied(resource.action(), resource.bucket(), resource.key(),
+                "expected-owner-mismatch");
         }
         return authorize(principal, resource.action(), resource.bucket(), resource.key());
     }

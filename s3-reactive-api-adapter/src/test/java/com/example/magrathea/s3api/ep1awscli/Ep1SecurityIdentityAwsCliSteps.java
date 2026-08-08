@@ -63,6 +63,9 @@ public class Ep1SecurityIdentityAwsCliSteps {
     public void resetSecurityState() {
         Assumptions.assumeTrue(AWS_CLI_PREFLIGHT.available(), AWS_CLI_PREFLIGHT.reason());
         auditSink.clear();
+        securityProperties.getAllowRules().removeIf(rule ->
+            "tenant-a-reader".equals(rule.getPrincipal())
+                || "s3:PutObjectTagging".equals(rule.getAction()));
         deleteRecursively(Path.of("target/storage-engine-it/REQ-SEC-009-sse-awscli"));
         currentBucket = null;
         currentKey = null;
@@ -94,6 +97,37 @@ public class Ep1SecurityIdentityAwsCliSteps {
         currentBucket = bucket;
         rawRequest("PUT", "/" + bucket, "", ACCESS_KEY, SECRET_KEY, REQUEST_TIME, "UNSIGNED-PAYLOAD", null);
         assertTrue(lastStatus == 200 || lastStatus == 409, "Bucket setup failed: " + lastStatus + " " + lastBody);
+    }
+
+    @Given("writer setup has stored object {string} with tag {string}")
+    public void writerSetupHasStoredObjectWithTag(String key, String tag) throws Exception {
+        currentKey = key;
+        String[] entry = tag.split("=", 2);
+        assertEquals(2, entry.length);
+        addAllowRule("tenant-a-writer", "s3:PutObjectTagging", currentBucket, key);
+        Path body = Files.createTempFile("ep1-route-metadata-", ".txt");
+        try {
+            Files.writeString(body, "route metadata body");
+            AwsResult put = runAws(ACCESS_KEY, SECRET_KEY, "put-object", "--bucket",
+                currentBucket, "--key", key, "--body", body.toString());
+            assertEquals(0, put.exitCode(), put.combined());
+            AwsResult tagged = runAws(ACCESS_KEY, SECRET_KEY, "put-object-tagging", "--bucket",
+                currentBucket, "--key", key, "--tagging",
+                "TagSet=[{Key=" + entry[0] + ",Value=" + entry[1] + "}]");
+            assertEquals(0, tagged.exitCode(), tagged.combined());
+        } finally {
+            Files.deleteIfExists(body);
+        }
+        auditSink.clear();
+    }
+
+    @Given("principal {string} is allowed only selected route action {string} on object {string}")
+    public void principalIsAllowedOnlySelectedRouteActionOnObject(String principal, String action,
+                                                                   String key) {
+        addAllowRule(principal, action, currentBucket, key);
+        assertFalse(securityProperties.getAllowRules().stream().anyMatch(rule ->
+            principal.equals(rule.getPrincipal()) && "s3:GetObject".equals(rule.getAction())
+                && currentBucket.equals(rule.getBucket()) && key.equals(rule.getKeyPrefix())));
     }
 
     @Given("bucket {string} has PublicAccessBlock setting {string} enabled")
@@ -202,6 +236,17 @@ public class Ep1SecurityIdentityAwsCliSteps {
         rawRequest("PUT", objectPath(key), body, accessKey, secretKey, time, payloadHash, null);
     }
 
+    @When("principal {string} sends a correctly signed GetObjectTagging request for {string}")
+    public void principalSendsCorrectlySignedGetObjectTaggingRequestFor(String principal, String key)
+            throws Exception {
+        currentKey = key;
+        assertEquals("tenant-a-reader", principal);
+        AwsResult result = runAws(READER_ACCESS_KEY, READER_SECRET_KEY, "get-object-tagging",
+            "--bucket", currentBucket, "--key", key);
+        lastStatus = result.exitCode() == 0 ? 200 : 500;
+        lastBody = result.combined();
+    }
+
     @When("principal {string} sends a correctly signed GetObject request for {string}")
     public void principalSendsCorrectlySignedGetObjectRequestFor(String principal, String key) throws Exception {
         currentKey = key;
@@ -256,6 +301,21 @@ public class Ep1SecurityIdentityAwsCliSteps {
     public void objectIsNotStoredInBucket(String key, String bucket) throws Exception {
         rawRequest("GET", "/" + bucket + "/" + key, "", ACCESS_KEY, SECRET_KEY, REQUEST_TIME, "UNSIGNED-PAYLOAD", null);
         assertEquals(404, lastStatus, lastBody);
+    }
+
+    @Then("the response contains object tag {string}")
+    public void theResponseContainsObjectTag(String tag) {
+        String[] entry = tag.split("=", 2);
+        assertTrue(lastBody.contains(entry[0]), lastBody);
+        assertTrue(lastBody.contains(entry[1]), lastBody);
+    }
+
+    @Then("an audit event records selected action {string}, bucket {string}, key {string}, and decision {string}")
+    public void auditEventRecordsSelectedActionBucketKeyAndDecision(String action, String bucket,
+                                                                    String key, String decision) {
+        assertTrue(auditSink.events().stream().anyMatch(event -> action.equals(event.action())
+            && bucket.equals(event.bucket()) && key.equals(event.key())
+            && decision.equals(event.decision())), "events=" + auditSink.events());
     }
 
     @Then("the response ETag header is present")
@@ -384,6 +444,15 @@ public class Ep1SecurityIdentityAwsCliSteps {
     private String rawAuditText() throws Exception {
         Path auditPath = Path.of(securityProperties.getAuditFile());
         return Files.exists(auditPath) ? Files.readString(auditPath) : "";
+    }
+
+    private void addAllowRule(String principal, String action, String bucket, String keyPrefix) {
+        var rule = new S3SecurityProperties.AllowRule();
+        rule.setPrincipal(principal);
+        rule.setAction(action);
+        rule.setBucket(bucket);
+        rule.setKeyPrefix(keyPrefix);
+        securityProperties.getAllowRules().add(rule);
     }
 
     private S3SecurityProperties.BucketRule ensureBucketRule(String bucket) {

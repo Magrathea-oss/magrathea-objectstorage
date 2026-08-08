@@ -18,6 +18,8 @@ import java.util.HexFormat;
 public final class S3SigV4ServerAuthenticationConverter implements ServerAuthenticationConverter {
 
     public static final String CACHED_BODY_ATTRIBUTE = S3SigV4ServerAuthenticationConverter.class.getName() + ".cachedBody";
+    public static final String AWS_STREAMING_SPEC_ATTRIBUTE =
+            S3SigV4ServerAuthenticationConverter.class.getName() + ".awsStreamingSpec";
 
     private final S3SigV4Verifier verifier;
     private final S3SecurityProperties properties;
@@ -44,6 +46,26 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
         }
 
         String declaredPayloadHash = exchange.getRequest().getHeaders().getFirst("X-Amz-Content-SHA256");
+        if ("STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash)) {
+            try {
+                String contentEncoding = exchange.getRequest().getHeaders()
+                        .getFirst("Content-Encoding");
+                if (!"aws-chunked".equalsIgnoreCase(contentEncoding)) {
+                    throw S3StreamingPayloadException.invalid(
+                            "Content-Encoding aws-chunked is required");
+                }
+                S3AwsChunkedBodyDecoder.Specification specification =
+                        S3AwsChunkedBodyDecoder.specification(
+                                exchange.getRequest().getHeaders().getFirst(
+                                        "X-Amz-Decoded-Content-Length"),
+                                exchange.getRequest().getHeaders().getFirst("X-Amz-Trailer"));
+                exchange.getAttributes().put(AWS_STREAMING_SPEC_ATTRIBUTE, specification);
+                return Mono.just(S3AuthenticationToken.authenticated(result.principal()));
+            } catch (S3StreamingPayloadException malformed) {
+                return Mono.error(new S3AuthenticationException(
+                        malformed.errorCode(), malformed.getMessage()));
+            }
+        }
         if (requiresPayloadHashVerification(declaredPayloadHash)) {
             return bufferBody(exchange)
                 .flatMap(body -> {
@@ -89,7 +111,8 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
     private static boolean requiresPayloadHashVerification(String declaredPayloadHash) {
         return declaredPayloadHash != null
             && !declaredPayloadHash.isBlank()
-            && !"UNSIGNED-PAYLOAD".equals(declaredPayloadHash);
+            && !"UNSIGNED-PAYLOAD".equals(declaredPayloadHash)
+            && !"STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash);
     }
 
     private static Mono<byte[]> bufferBody(ServerWebExchange exchange) {

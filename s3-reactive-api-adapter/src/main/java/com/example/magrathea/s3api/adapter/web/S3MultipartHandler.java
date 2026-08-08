@@ -120,7 +120,7 @@ public class S3MultipartHandler {
                         return xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
                             "The copied part exceeds the configured maximum allowed part size");
                     }
-                    return partStore.savePart(uploadId, targetPartNumber, objectService.getContent(sourceObjectKey))
+                    return partStore.savePart(upload, targetPartNumber, objectService.getContent(sourceObjectKey))
                     .flatMap(storedPart -> {
                         var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
                             targetPartNumber, storedPart.etag(), storedPart.size());
@@ -153,7 +153,7 @@ public class S3MultipartHandler {
                 if (!upload.isActive()) {
                     return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
                 }
-                return partStore.savePart(uploadId, PartNumber.of(partNumber), request.bodyToFlux(DataBuffer.class))
+                return partStore.savePart(upload, PartNumber.of(partNumber), request.bodyToFlux(DataBuffer.class))
                     .flatMap(storedPart -> {
                         var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
                             PartNumber.of(partNumber), storedPart.etag(), storedPart.size()
@@ -218,7 +218,7 @@ public class S3MultipartHandler {
                             && totalSize > capacityProperties.getMaxAssembledMultipartBytes()) {
                             var aborted = upload.withAborted();
                             return multipartUploadService.saveUpload(aborted)
-                                .then(partStore.deleteUpload(uploadId))
+                                .then(partStore.deleteUpload(upload))
                                 .then(xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
                                     "The assembled object exceeds the configured maximum allowed object size"));
                         }
@@ -231,14 +231,14 @@ public class S3MultipartHandler {
                                 totalSize)
                             .withEtag(finalEtag);
                         var assembledContent = Flux.concat(sortedParts.stream()
-                            .map(part -> partStore.readPart(uploadId, part.partNumber()))
+                            .map(part -> partStore.readPart(upload, part.partNumber()))
                             .toList());
                         var completed = upload.withCompleted();
                         var result = CompleteMultipartUploadQuery.from(bucket, key, finalEtag);
 
                         return objectService.saveObjectWithContent(completedObject, assembledContent, "STANDARD")
                             .then(multipartUploadService.saveUpload(completed))
-                            .then(partStore.deleteUpload(uploadId))
+                            .then(partStore.deleteUpload(upload))
                             .then(ServerResponse.ok()
                                 .contentType(MediaType.APPLICATION_XML)
                                 .bodyValue(result));
@@ -256,7 +256,7 @@ public class S3MultipartHandler {
             .flatMap(upload -> {
                 var aborted = upload.withAborted();
                 return multipartUploadService.saveUpload(aborted)
-                    .then(partStore.deleteUpload(uploadId))
+                    .then(partStore.deleteUpload(upload))
                     .then(ServerResponse.noContent().build());
             })
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
@@ -289,7 +289,8 @@ public class S3MultipartHandler {
         return multipartUploadService.findById(uploadId)
             .flatMap(upload -> {
                 Flux<ListPartsQuery.PartEntry> partEntries = Flux.fromIterable(upload.parts())
-                    .map(p -> ListPartsQuery.PartEntry.from(p.partNumber().value(), p.etag()));
+                    .map(p -> ListPartsQuery.PartEntry.from(p.partNumber().value(), p.etag(),
+                        p.size(), p.lastModified()));
                 return ListPartsQuery.from(
                     bucket, key, upload.uploadId().value(), partEntries
                 )

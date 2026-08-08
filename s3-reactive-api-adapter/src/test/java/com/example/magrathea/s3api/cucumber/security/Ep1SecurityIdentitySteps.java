@@ -66,6 +66,11 @@ public class Ep1SecurityIdentitySteps {
         if (auditSink != null) {
             auditSink.clear();
         }
+        if (securityProperties != null) {
+            securityProperties.getAllowRules().removeIf(rule ->
+                "tenant-a-reader".equals(rule.getPrincipal())
+                    || "s3:PutObjectTagging".equals(rule.getAction()));
+        }
         deleteRecursively(Path.of("target/storage-engine-it/REQ-SEC-009-sse"));
     }
 
@@ -92,6 +97,40 @@ public class Ep1SecurityIdentitySteps {
         assertTrue("tenant-a-writer".equals(principal) || "tenant-a-reader".equals(principal),
             "Unsupported test principal: " + principal);
         webTestClient = client();
+    }
+
+    @Given("writer setup has stored object {string} with tag {string}")
+    public void writerSetupHasStoredObjectWithTag(String key, String tag) {
+        currentKey = key;
+        String[] entry = tag.split("=", 2);
+        assertEquals(2, entry.length, "tag must use key=value form");
+        addAllowRule("tenant-a-writer", "s3:PutObjectTagging", currentBucket, key);
+        EntityExchangeResult<String> put = signedRequest("PUT", objectPath(key), ACCESS_KEY,
+                SECRET_KEY, REQUEST_TIME)
+            .contentType(MediaType.TEXT_PLAIN)
+            .bodyValue("route metadata body")
+            .exchange().expectBody(String.class).returnResult();
+        assertTrue(put.getStatus().is2xxSuccessful(), "writer object setup failed: " + put.getStatus());
+        String tagging = "<Tagging><TagSet><Tag><Key>" + entry[0] + "</Key><Value>"
+            + entry[1] + "</Value></Tag></TagSet></Tagging>";
+        EntityExchangeResult<String> tagged = signedRequest("PUT", objectPath(key) + "?tagging",
+                ACCESS_KEY, SECRET_KEY, REQUEST_TIME)
+            .contentType(MediaType.APPLICATION_XML)
+            .bodyValue(tagging)
+            .exchange().expectBody(String.class).returnResult();
+        assertTrue(tagged.getStatus().is2xxSuccessful(), "writer tag setup failed: "
+            + tagged.getStatus() + " " + tagged.getResponseBody());
+        auditSink.clear();
+    }
+
+    @Given("principal {string} is allowed only selected route action {string} on object {string}")
+    public void principalIsAllowedOnlySelectedRouteActionOnObject(String principal, String action,
+                                                                   String key) {
+        addAllowRule(principal, action, currentBucket, key);
+        assertFalse(securityProperties.getAllowRules().stream().anyMatch(rule ->
+            principal.equals(rule.getPrincipal()) && "s3:GetObject".equals(rule.getAction())
+                && currentBucket.equals(rule.getBucket()) && key.equals(rule.getKeyPrefix())),
+            "test principal must not receive coarse GetObject permission");
     }
 
     @Given("bucket {string} has PublicAccessBlock setting {string} enabled")
@@ -260,6 +299,15 @@ public class Ep1SecurityIdentitySteps {
             .returnResult();
     }
 
+    @When("principal {string} sends a correctly signed GetObjectTagging request for {string}")
+    public void principalSendsCorrectlySignedGetObjectTaggingRequestFor(String principal, String key) {
+        currentKey = key;
+        assertEquals("tenant-a-reader", principal);
+        lastResponse = signedRequest("GET", objectPath(key) + "?tagging", READER_ACCESS_KEY,
+                READER_SECRET_KEY, REQUEST_TIME)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
     @When("principal {string} sends a correctly signed GetObject request for {string}")
     public void principalSendsCorrectlySignedGetObjectRequestFor(String principal, String key) {
         currentKey = key;
@@ -328,6 +376,24 @@ public class Ep1SecurityIdentitySteps {
             .expectBody(String.class)
             .returnResult();
         assertEquals(HttpStatus.NOT_FOUND.value(), result.getStatus().value());
+    }
+
+    @Then("the response contains object tag {string}")
+    public void theResponseContainsObjectTag(String tag) {
+        String[] entry = tag.split("=", 2);
+        String body = lastResponse.getResponseBody();
+        assertNotNull(body);
+        assertTrue(body.contains("<Key>" + entry[0] + "</Key>"), body);
+        assertTrue(body.contains("<Value>" + entry[1] + "</Value>"), body);
+    }
+
+    @Then("an audit event records selected action {string}, bucket {string}, key {string}, and decision {string}")
+    public void auditEventRecordsSelectedActionBucketKeyAndDecision(String action, String bucket,
+                                                                    String key, String decision) {
+        assertTrue(auditSink.events().stream().anyMatch(event -> action.equals(event.action())
+                && bucket.equals(event.bucket()) && key.equals(event.key())
+                && decision.equals(event.decision())),
+            "Expected selected-route audit event, events=" + auditSink.events());
     }
 
     @Then("the response ETag header is present")
@@ -435,6 +501,15 @@ public class Ep1SecurityIdentitySteps {
         return Files.exists(auditPath) ? Files.readString(auditPath) : "";
     }
 
+    private void addAllowRule(String principal, String action, String bucket, String keyPrefix) {
+        S3SecurityProperties.AllowRule rule = new S3SecurityProperties.AllowRule();
+        rule.setPrincipal(principal);
+        rule.setAction(action);
+        rule.setBucket(bucket);
+        rule.setKeyPrefix(keyPrefix);
+        securityProperties.getAllowRules().add(rule);
+    }
+
     private S3SecurityProperties.BucketRule ensureBucketRule(String bucket) {
         S3SecurityProperties.BucketRule existing = securityProperties.bucketRule(bucket);
         if (existing != null) {
@@ -497,10 +572,18 @@ public class Ep1SecurityIdentitySteps {
         String amzDate = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC).format(instant);
         String shortDate = DateTimeFormatter.BASIC_ISO_DATE.withZone(ZoneOffset.UTC).format(instant);
         String signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+        int queryStart = path.indexOf('?');
+        String canonicalPath = queryStart < 0 ? path : path.substring(0, queryStart);
+        String canonicalQuery = queryStart < 0 ? "" : java.util.Arrays.stream(
+                path.substring(queryStart + 1).split("&"))
+            .filter(value -> !value.isBlank())
+            .map(value -> value.contains("=") ? value : value + "=")
+            .sorted()
+            .collect(java.util.stream.Collectors.joining("&"));
         String canonicalRequest = String.join("\n",
             method,
-            path,
-            "",
+            canonicalPath,
+            canonicalQuery,
             "host:" + HOST + "\n" +
                 "x-amz-content-sha256:" + payloadHash + "\n" +
                 "x-amz-date:" + amzDate + "\n",

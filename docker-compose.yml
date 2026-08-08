@@ -1,29 +1,212 @@
-version: '3.8'
+name: magrathea-ha3
+
+x-node-environment: &node-environment
+  SPRING_PROFILES_ACTIVE: storage-engine,cluster
+  MAGRATHEA_OBJECT_STORE_BACKEND: storage-engine
+  S3_API_ENABLED: "true"
+  ADMIN_API_ENABLED: "true"
+  SERVER_PORT: "8080"
+  ADMIN_SERVER_PORT: "8081"
+  SERVER_SHUTDOWN: graceful
+  SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 30s
+  STORAGE_ENGINE_FILESYSTEM_ROOT: /app/data/node/storage-engine
+  STORAGE_ENGINE_POLICIES_DIR: /app/config/storage-policies
+  STORAGE_ENGINE_DEVICES_DIR: /app/config/storage-devices
+  STORAGE_ENGINE_DISKSETS_DIR: /app/config/disk-sets
+  MAGRATHEA_CLUSTER_TOPOLOGY_EPOCH: fixed-ha3-v1
+  MAGRATHEA_CLUSTER_POLICY_EPOCH: replica-n3-w2-v1
+  MAGRATHEA_CLUSTER_ROOTS_IDENTITY: /app/data/node/identity
+  MAGRATHEA_CLUSTER_ROOTS_RATIS: /app/data/node/ratis
+  MAGRATHEA_CLUSTER_ROOTS_OBJECTS: /app/data/node/objects
+  MAGRATHEA_CLUSTER_ROOTS_TEMPORARY: /app/data/node/temporary
+  MAGRATHEA_CLUSTER_ROOTS_RUNTIME: /app/data/node/runtime
+  MAGRATHEA_CLUSTER_TLS_CONTROL_TRUST_CERTIFICATE: /run/magrathea/pki/ca/ca.crt
+  MAGRATHEA_CLUSTER_TLS_DATA_TRUST_CERTIFICATE: /run/magrathea/pki/ca/ca.crt
+  MAGRATHEA_CLUSTER_PEERS_0_NAME: A
+  MAGRATHEA_CLUSTER_PEERS_0_ID: 11111111-1111-4111-8111-111111111111
+  MAGRATHEA_CLUSTER_PEERS_0_CONTROL_ADDRESS: magrathea-a:18000
+  MAGRATHEA_CLUSTER_PEERS_0_DATA_ADDRESS: magrathea-a:18443
+  MAGRATHEA_CLUSTER_PEERS_0_FAILURE_DOMAIN: failure-domain-a
+  MAGRATHEA_CLUSTER_PEERS_1_NAME: B
+  MAGRATHEA_CLUSTER_PEERS_1_ID: 22222222-2222-4222-8222-222222222222
+  MAGRATHEA_CLUSTER_PEERS_1_CONTROL_ADDRESS: magrathea-b:18000
+  MAGRATHEA_CLUSTER_PEERS_1_DATA_ADDRESS: magrathea-b:18443
+  MAGRATHEA_CLUSTER_PEERS_1_FAILURE_DOMAIN: failure-domain-b
+  MAGRATHEA_CLUSTER_PEERS_2_NAME: C
+  MAGRATHEA_CLUSTER_PEERS_2_ID: 33333333-3333-4333-8333-333333333333
+  MAGRATHEA_CLUSTER_PEERS_2_CONTROL_ADDRESS: magrathea-c:18000
+  MAGRATHEA_CLUSTER_PEERS_2_DATA_ADDRESS: magrathea-c:18443
+  MAGRATHEA_CLUSTER_PEERS_2_FAILURE_DOMAIN: failure-domain-c
+  MAGRATHEA_CLUSTER_ANTI_ENTROPY_INTERVAL: 5s
+  MAGRATHEA_CLUSTER_ANTI_ENTROPY_PAGE_SIZE: "64"
+  S3_SECURITY_ENABLED: "true"
+  S3_SECURITY_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+  S3_SECURITY_CREDENTIALS_0_ACCESS_KEY: ${MAGRATHEA_S3_ACCESS_KEY:?set MAGRATHEA_S3_ACCESS_KEY}
+  S3_SECURITY_CREDENTIALS_0_SECRET_KEY: ${MAGRATHEA_S3_SECRET_KEY:?set MAGRATHEA_S3_SECRET_KEY}
+  S3_SECURITY_CREDENTIALS_0_PRINCIPAL: ha3-operator
+  S3_SECURITY_ALLOW_RULES_0_PRINCIPAL: ha3-operator
+  S3_SECURITY_ALLOW_RULES_0_ACTION: "*"
+  S3_SECURITY_ALLOW_RULES_0_BUCKET: "*"
+  S3_SECURITY_ALLOW_RULES_0_KEY_PREFIX: ""
+  S3_SECURITY_KEY_FILE: /run/magrathea/security/s3-master.key
+  S3_SECURITY_AUDIT_FILE: /app/data/node/runtime/s3-security-audit.jsonl
+  ADMIN_SECURITY_ENABLED: "false"
+
+x-node: &node
+  image: ${MAGRATHEA_IMAGE:-magrathea/objectstorage}:${MAGRATHEA_IMAGE_TAG:-ha3-local}
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      SOURCE_DATE_EPOCH: ${SOURCE_DATE_EPOCH:-0}
+      OCI_VERSION: ${MAGRATHEA_IMAGE_TAG:-ha3-local}
+      OCI_REVISION: ${OCI_REVISION:-development}
+      OCI_SOURCE: ${OCI_SOURCE:-local-worktree}
+  depends_on:
+    ha3-secrets-init:
+      condition: service_completed_successfully
+  environment: *node-environment
+  networks:
+    - cluster
+  read_only: true
+  tmpfs:
+    - /tmp:rw,exec,nosuid,size=256m,mode=1777
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  stop_grace_period: 45s
+  restart: unless-stopped
 
 services:
-  magrathea:
-    build: .
-    ports:
-      - "9000:8080"
-      - "8081:8081"
-    environment:
-      - SPRING_PROFILES_ACTIVE=dev
-      - admin.server.port=8081
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/ 2>&1 || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  structurizr-local:
-    image: docker.io/structurizr/structurizr
-    command: local
-    user: "${UID:-1000}:${GID:-1000}"
-    ports:
-      - "9090:9090"
-    environment:
-      - PORT=9090
-      - STRUCTURIZR_AUTOREFRESHINTERVAL=2000
-      - STRUCTURIZR_AUTOSAVEINTERVAL=5000
+  ha3-secrets-init:
+    image: alpine:3.21
+    user: "0:0"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        test -s /input/pki/ca/ca.crt
+        test -s /input/security/s3-master.key
+        rm -rf /output/pki /output/security
+        mkdir -p /output/pki/ca /output/pki/nodes /output/pki/load-balancer /output/security
+        cp /input/pki/ca/ca.crt /output/pki/ca/ca.crt
+        cp -R /input/pki/nodes/. /output/pki/nodes/
+        cp -R /input/pki/load-balancer/. /output/pki/load-balancer/
+        cp /input/security/s3-master.key /output/security/s3-master.key
+        chown -R 10001:10001 /output
+        find /output -type d -exec chmod 700 {} +
+        find /output -type f -name '*.key' -exec chmod 600 {} +
+        find /output -type f -name '*.crt' -exec chmod 644 {} +
+        for root in /node-a /node-b /node-c; do
+          mkdir -p "$$root"
+          chown 10001:10001 "$$root"
+          chmod 700 "$$root"
+        done
     volumes:
-      - ./docs/c4:/usr/local/structurizr
+      - ./deploy/ha3/runtime:/input:ro
+      - ha3-secrets:/output
+      - node-a-data:/node-a
+      - node-b-data:/node-b
+      - node-c-data:/node-c
+    restart: "no"
+
+  magrathea-a:
+    <<: *node
+    hostname: magrathea-a
+    networks:
+      cluster:
+        ipv4_address: ${MAGRATHEA_NODE_A_IPV4:-172.30.53.11}
+    environment:
+      <<: *node-environment
+      MAGRATHEA_CLUSTER_NODE_ID: A
+      MAGRATHEA_CLUSTER_TLS_CONTROL_CERTIFICATE: /run/magrathea/pki/nodes/A/control.crt
+      MAGRATHEA_CLUSTER_TLS_CONTROL_PRIVATE_KEY: /run/magrathea/pki/nodes/A/control.key
+      MAGRATHEA_CLUSTER_TLS_DATA_CERTIFICATE: /run/magrathea/pki/nodes/A/data.crt
+      MAGRATHEA_CLUSTER_TLS_DATA_PRIVATE_KEY: /run/magrathea/pki/nodes/A/data.key
+    volumes:
+      - node-a-data:/app/data/node
+      - ha3-secrets:/run/magrathea:ro
+    ports:
+      - "127.0.0.1:9101:8081"
+
+  magrathea-b:
+    <<: *node
+    hostname: magrathea-b
+    networks:
+      cluster:
+        ipv4_address: ${MAGRATHEA_NODE_B_IPV4:-172.30.53.12}
+    environment:
+      <<: *node-environment
+      MAGRATHEA_CLUSTER_NODE_ID: B
+      MAGRATHEA_CLUSTER_TLS_CONTROL_CERTIFICATE: /run/magrathea/pki/nodes/B/control.crt
+      MAGRATHEA_CLUSTER_TLS_CONTROL_PRIVATE_KEY: /run/magrathea/pki/nodes/B/control.key
+      MAGRATHEA_CLUSTER_TLS_DATA_CERTIFICATE: /run/magrathea/pki/nodes/B/data.crt
+      MAGRATHEA_CLUSTER_TLS_DATA_PRIVATE_KEY: /run/magrathea/pki/nodes/B/data.key
+    volumes:
+      - node-b-data:/app/data/node
+      - ha3-secrets:/run/magrathea:ro
+    ports:
+      - "127.0.0.1:9102:8081"
+
+  magrathea-c:
+    <<: *node
+    hostname: magrathea-c
+    networks:
+      cluster:
+        ipv4_address: ${MAGRATHEA_NODE_C_IPV4:-172.30.53.13}
+    environment:
+      <<: *node-environment
+      MAGRATHEA_CLUSTER_NODE_ID: C
+      MAGRATHEA_CLUSTER_TLS_CONTROL_CERTIFICATE: /run/magrathea/pki/nodes/C/control.crt
+      MAGRATHEA_CLUSTER_TLS_CONTROL_PRIVATE_KEY: /run/magrathea/pki/nodes/C/control.key
+      MAGRATHEA_CLUSTER_TLS_DATA_CERTIFICATE: /run/magrathea/pki/nodes/C/data.crt
+      MAGRATHEA_CLUSTER_TLS_DATA_PRIVATE_KEY: /run/magrathea/pki/nodes/C/data.key
+    volumes:
+      - node-c-data:/app/data/node
+      - ha3-secrets:/run/magrathea:ro
+    ports:
+      - "127.0.0.1:9103:8081"
+
+  s3-load-balancer:
+    image: nginx:1.27-alpine
+    depends_on:
+      magrathea-a:
+        condition: service_healthy
+      magrathea-b:
+        condition: service_healthy
+      magrathea-c:
+        condition: service_healthy
+    volumes:
+      - ./deploy/ha3/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ha3-secrets:/run/magrathea:ro
+    networks:
+      cluster:
+        ipv4_address: ${MAGRATHEA_LOAD_BALANCER_IPV4:-172.30.53.10}
+    ports:
+      - "${MAGRATHEA_S3_PORT:-19443}:19443"
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-q", "-O", "/dev/null", "https://127.0.0.1:19443/load-balancer-health"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  cluster:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${MAGRATHEA_CLUSTER_IPV4_SUBNET:-172.30.53.0/24}
+
+volumes:
+  ha3-secrets:
+    name: magrathea-ha3-secrets
+  node-a-data:
+    name: magrathea-ha3-node-a
+  node-b-data:
+    name: magrathea-ha3-node-b
+  node-c-data:
+    name: magrathea-ha3-node-c

@@ -208,7 +208,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
         new ReferencePageQuery(null, antiEntropyPageSize);
         this.antiEntropyScheduler = new ClusterAntiEntropyScheduler(localIdentity, controlPlane,
                 artifacts, repairCoordinator, repairScheduler, antiEntropyInterval,
-                antiEntropyPageSize, () -> repairScheduler.status().scanFailures());
+                antiEntropyPageSize, () -> repairScheduler.status().scanFailures(), true);
         this.ecShardHealingMetrics = new ClusterEcShardHealingMetrics();
         this.ecReconstructionScheduler = Schedulers.newBoundedElastic(
                 1, 4, "cluster-ec-reconstruction");
@@ -241,6 +241,14 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     }
 
     public NodeIdentity localIdentity() { return localIdentity; }
+    public MembershipSnapshot configuredMembership() { return membership; }
+    public CompletionStage<Boolean> memberHealth(NodeIdentity identity, Duration deadline) {
+        if (localIdentity.equals(identity)) {
+            return java.util.concurrent.CompletableFuture.completedFuture(
+                    isRunning() && localVoterRunning() && dataServerRunning());
+        }
+        return client(identity).health(deadline);
+    }
     public LocalArtifactPort artifacts() { return artifacts; }
     public ClusterControlPlanePort controlPlane() { return controlPlane; }
     public ReplicaReadPort reads() { return reads; }

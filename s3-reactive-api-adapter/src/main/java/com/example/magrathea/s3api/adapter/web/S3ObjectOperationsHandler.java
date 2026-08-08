@@ -15,6 +15,7 @@ import com.example.magrathea.objectstore.reactive.repository.application.Storage
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectStorageCapacityException;
 import com.example.magrathea.s3api.dto.command.DeleteObjectsCommand;
 import com.example.magrathea.s3api.security.S3PayloadHashMismatchException;
+import com.example.magrathea.s3api.security.S3StreamingPayloadException;
 import com.example.magrathea.s3api.dto.command.RestoreObjectCommand;
 import com.example.magrathea.s3api.dto.command.SelectObjectContentCommand;
 import com.example.magrathea.s3api.dto.query.CopyObjectResultQuery;
@@ -102,6 +103,9 @@ public class S3ObjectOperationsHandler {
                         "Bucket logical-byte quota exceeded")
                     : S3WebSupport.xmlError(HttpStatus.INSUFFICIENT_STORAGE, "InsufficientStorage",
                         "Storage backend has insufficient capacity"))
+            .onErrorResume(S3StreamingPayloadException.class,
+                error -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST,
+                    error.errorCode(), error.getMessage()))
             .onErrorResume(error -> !(error instanceof S3EntityTooLargeException)
                     && !(error instanceof S3PayloadHashMismatchException),
                 e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR, "InternalError", e.getMessage()));

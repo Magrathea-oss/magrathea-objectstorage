@@ -11,12 +11,11 @@ import java.util.List;
  */
 @JacksonXmlRootElement(localName = "Tagging")
 public record TaggingQuery(
-    @JacksonXmlElementWrapper(localName = "TagSet")
     @JacksonXmlProperty(localName = "TagSet")
     TagSet tagSet
 ) {
     public record TagSet(
-        @JacksonXmlElementWrapper(localName = "Tag")
+        @JacksonXmlElementWrapper(useWrapping = false)
         @JacksonXmlProperty(localName = "Tag")
         List<TagEntry> tags
     ) {}

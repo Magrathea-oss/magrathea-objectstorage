@@ -47,3 +47,26 @@ Ability: EP-1 production security backing services
       When object bytes "sensitive production payload" are encrypted for bucket "secure-prod" key "incoming/report.csv"
       Then the encrypted bytes differ from plaintext "sensitive production payload"
       And a restarted key-management service decrypts the bytes to "sensitive production payload"
+
+  Rule: IAM authorization consumes metadata from the authoritative selected route
+
+    @REQ-SEC-016 @functional-requirement @security @authorization @iam @architecture @component-spec-required @implemented-and-validated
+    Scenario: Selected-route IAM metadata does not create a second HTTP method-path classifier
+      Given the production S3 route declaration and reactive authorization manager
+      When the maintainer inspects authorization for GetObject and GetObjectTagging on the same object path
+      Then each route wraps its actual handler with its exact IAM action and object resource scope
+      And the authorization manager asks the injected S3 RouterFunction for the selected handler
+      And the authorization manager contains no HTTP method-path action classifier or duplicate route table
+      And a selected handler without IAM metadata uses fail-closed action "s3:UnclassifiedRoute"
+
+  Rule: AWS trailer-framed request bodies remain bounded and checksum authenticated
+
+    @REQ-SEC-014 @functional-requirement @non-functional-requirement @security @streaming @integrity @backpressure @aws-cli @component-spec-required @implemented-and-validated
+    Scenario: Arbitrarily fragmented AWS unsigned streaming framing verifies CRC64NVME before publication
+      Given a deterministic 6291579-byte AWS streaming payload announced by headers "x-amz-decoded-content-length" and "x-amz-trailer: x-amz-checksum-crc64nvme"
+      And every aws-chunked framing boundary and checksum-trailer byte is fragmented while payload transport buffers never exceed 4096 bytes
+      When the reactive AWS body decoder processes the framing with bounded downstream demand
+      Then it emits exactly the original 6291579 bytes in order without retaining the whole request
+      And the Base64 CRC64NVME trailer is verified against the emitted logical payload
+      When one bit of the announced CRC64NVME trailer is changed
+      Then decoding fails closed with S3 error "BadDigest" before an object publication can succeed

@@ -81,7 +81,8 @@ public final class S3SecurityWebFilter implements WebFilter, Ordered {
     private static boolean requiresPayloadHashVerification(String declaredPayloadHash) {
         return declaredPayloadHash != null
             && !declaredPayloadHash.isBlank()
-            && !"UNSIGNED-PAYLOAD".equals(declaredPayloadHash);
+            && !"UNSIGNED-PAYLOAD".equals(declaredPayloadHash)
+            && !"STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash);
     }
 
     private static ServerWebExchange securedExchange(ServerWebExchange exchange, String principal) {

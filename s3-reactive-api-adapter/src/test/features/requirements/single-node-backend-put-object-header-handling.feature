@@ -106,8 +106,8 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
       When the object is stored via S3 API with header "x-amz-server-side-encryption" value "AES256"
       Then the response status is 200
       And the object metadata returned by HEAD contains header "x-amz-server-side-encryption" with value "AES256"
-      # Header is stored and echoed; the object bytes are not actually encrypted at
-      # rest. Real SSE enforcement is tracked in PLAN.md EP-1.
+      # This unsecured single-node header scenario stores and echoes metadata only.
+      # REQ-SEC-009 separately validates real SSE-S3 encryption at rest in secured mode.
 
     @REQ-SINGLENODE-PUTHDR-010 @placeholder @webclient-required
     Scenario: Put object stores SSE-C customer algorithm
@@ -132,8 +132,9 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
     headers for configured in-process access keys. These scenarios document the
     default unsecured compatibility mode, where SigV4-related headers are tolerated
     without enabling authentication so that existing trusted-environment client
-    integrations continue to work. Full EP-1 security remains incomplete until
-    authorization, audit, real SSE, and AWS CLI/e2e validation are implemented.
+    integrations continue to work. Secured authentication, selected-route IAM
+    authorization, durable audit, SSE-S3, and dual WebTestClient/AWS CLI behavior are
+    specified separately by REQ-SEC-001..016.
 
     @REQ-SINGLENODE-PUTHDR-012 @protocol-smoke @not-implemented @webclient-required
     Scenario Outline: Put object accepts SigV4-related headers without validating them
@@ -142,7 +143,7 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
       When the object is stored via S3 API with header "<header>" value "<value>"
       Then the response status is 200
 
-      Examples: SigV4 headers accepted without signature validation (PLAN.md EP-1)
+      Examples: SigV4 headers tolerated only in explicitly unsecured mode
         | key         | header               | value                                                     |
         | date-test.txt | X-Amz-Date          | 20260527T000000Z                                          |
         | sha-test.txt  | X-Amz-Content-SHA256 | unhashedpayload                                            |

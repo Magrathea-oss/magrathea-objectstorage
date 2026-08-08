@@ -196,8 +196,12 @@ ENV SPRING_PROFILES_ACTIVE=storage-engine \
 
 EXPOSE 8080
 EXPOSE 8081
+EXPOSE 18000
+EXPOSE 18443
+
+STOPSIGNAL SIGTERM
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=5 \
-    CMD wget -q --spider http://127.0.0.1:8081/admin/health || exit 1
+    CMD wget -q -O /dev/null http://127.0.0.1:8081/admin/health || exit 1
 
 ENTRYPOINT ["java", "-jar", "/app.jar"]

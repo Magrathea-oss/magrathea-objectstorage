@@ -19,6 +19,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
@@ -28,6 +29,8 @@ import org.springframework.security.core.userdetails.ReactiveUserDetailsService;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.authentication.AuthenticationWebFilter;
 import org.springframework.security.web.server.authentication.ServerAuthenticationEntryPointFailureHandler;
+import org.springframework.web.reactive.function.server.RouterFunction;
+import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
 
 import java.nio.file.Path;
@@ -149,9 +152,11 @@ public class S3SecurityConfig {
 
     @Bean
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
-    public S3ReactiveAuthorizationManager s3ReactiveAuthorizationManager(S3SecurityAuthorizer authorizer,
-                                                                         S3SecurityAuditSink auditSink) {
-        return new S3ReactiveAuthorizationManager(authorizer, auditSink);
+    public S3ReactiveAuthorizationManager s3ReactiveAuthorizationManager(
+            S3SecurityAuthorizer authorizer,
+            S3SecurityAuditSink auditSink,
+            @Qualifier("s3Routes") RouterFunction<ServerResponse> s3Routes) {
+        return new S3ReactiveAuthorizationManager(authorizer, auditSink, s3Routes);
     }
 
     @Bean

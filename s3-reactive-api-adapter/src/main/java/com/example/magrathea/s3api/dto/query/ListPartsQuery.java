@@ -38,11 +38,20 @@ public record ListPartsQuery(
     public record PartEntry(
         @JacksonXmlProperty(localName = "PartNumber")
         int partNumber,
+        @JacksonXmlProperty(localName = "LastModified")
+        String lastModified,
         @JacksonXmlProperty(localName = "ETag")
-        String etag
+        String etag,
+        @JacksonXmlProperty(localName = "Size")
+        long size
     ) {
         public static PartEntry from(int partNumber, String etag) {
-            return new PartEntry(partNumber, etag);
+            return new PartEntry(partNumber, null, etag, 0L);
+        }
+
+        public static PartEntry from(int partNumber, String etag, long size,
+                                     java.time.Instant lastModified) {
+            return new PartEntry(partNumber, lastModified.toString(), etag, size);
         }
     }
 }

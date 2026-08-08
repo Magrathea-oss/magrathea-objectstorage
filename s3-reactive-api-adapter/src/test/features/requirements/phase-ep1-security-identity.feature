@@ -100,6 +100,21 @@ Business Need: EP-1 S3 security and identity
       And the S3 error code is "AccessDenied"
       And an audit event records decision "deny" with reason "expected-owner-mismatch"
 
+    @REQ-SEC-015 @functional-requirement @security @authorization @iam @route-selection @audit @webclient-required @awscli-required @implemented-and-validated
+    Scenario: IAM action and object resource come from the selected S3 route rather than a coarse HTTP method and path
+      Given secured S3 mode is enabled with access key "AKIAMAGRATHEAREAD1" for principal "tenant-a-reader"
+      And bucket "secure-ingest" exists for account "111122223333"
+      And writer setup has stored object "incoming/route-metadata.txt" with tag "classification=internal"
+      And principal "tenant-a-reader" is allowed only selected route action "s3:GetObjectTagging" on object "incoming/route-metadata.txt"
+      When principal "tenant-a-reader" sends a correctly signed GetObjectTagging request for "incoming/route-metadata.txt"
+      Then the response status is 200
+      And the response contains object tag "classification=internal"
+      And an audit event records selected action "s3:GetObjectTagging", bucket "secure-ingest", key "incoming/route-metadata.txt", and decision "allow"
+      When principal "tenant-a-reader" sends a correctly signed GetObject request for "incoming/route-metadata.txt"
+      Then the response status is 403
+      And the S3 error code is "AccessDenied"
+      And an audit event records selected action "s3:GetObject", bucket "secure-ingest", key "incoming/route-metadata.txt", and decision "deny"
+
   Rule: Security side effects are observable and safe
 
     @REQ-SEC-008 @functional-requirement @non-functional-requirement @security @audit @observability @webclient-required @awscli-required @implemented-and-validated

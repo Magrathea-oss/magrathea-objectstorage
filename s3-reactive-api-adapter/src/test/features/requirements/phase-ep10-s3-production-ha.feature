@@ -5,7 +5,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
   So that the fixed A/B/C deployment can be evaluated as one operational S3 service rather than three test endpoints.
 
   These scenarios are the outcome-sized acceptance source for the first S3 HA production candidate. They run
-  against three separately isolated packaged Spring Boot JVMs or containers, one client-facing TLS load-balancer
+  against three separately isolated packaged Spring Boot JVMs or containers, one client-facing TLS-terminating load-balancer
   endpoint, distinct identity/Ratis/object/temporary/runtime roots, and the production UUID-bound mTLS node
   channel. WebTestClient and AWS CLI reuse this feature and may differ only in client glue. Internal Ratis, gRPC,
   filesystem, and scheduler inspection is supporting evidence and cannot replace the S3/Admin outcomes.
@@ -18,11 +18,11 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: One load-balanced endpoint preserves a realistic signed core object lifecycle across one node outage
 
-    @REQ-CLUSTER-050 @functional-requirement @non-functional-requirement @availability @durability @integrity @consistency @security @load-balancing @restart-safety @webclient-required @awscli-required @partial
+    @REQ-CLUSTER-050 @functional-requirement @non-functional-requirement @availability @durability @integrity @consistency @security @load-balancing @restart-safety @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: Signed core object operations continue through one endpoint while a serving node restarts
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-050"
-      And packaged fixed cluster nodes A, B, and C run with distinct persistent roots, stable UUIDs, node certificates, and one identical immutable S3 credential and policy configuration
-      And a TLS pass-through load balancer exposes only "https://127.0.0.1:19443" and health-selects the three S3 listeners
+      And packaged fixed cluster nodes A, B, and C run with distinct persistent roots, stable UUIDs, stable bridge addresses, node certificates, and one identical immutable S3 credential and policy configuration
+      And a TLS-terminating load balancer preserves the signed Host and body, exposes only "https://127.0.0.1:19443", and uses passive upstream failure detection with bounded retry across the three S3 listeners
       And Admin cluster status on every node reports fixed members A, B, and C, an available control quorum, and its local replica server
       And generated fixture "target/ep10/production-ha/fixtures/core-a.bin" contains 6291579 deterministic bytes and its recorded SHA-256
       And generated fixture "target/ep10/production-ha/fixtures/core-b.bin" contains 7340189 different deterministic bytes and its recorded SHA-256
@@ -52,7 +52,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: Multipart state and part bytes remain authoritative when requests cross nodes and one participant stops
 
-    @REQ-CLUSTER-051 @functional-requirement @non-functional-requirement @multipart @availability @durability @integrity @consistency @streaming @restart-safety @webclient-required @awscli-required @partial
+    @REQ-CLUSTER-051 @functional-requirement @non-functional-requirement @multipart @availability @durability @integrity @consistency @streaming @restart-safety @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: A three-part upload started and continued through different backends completes after one backend stops
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-051"
       And the same packaged fixed cluster and TLS load-balanced endpoint are healthy
@@ -84,7 +84,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: A fixed member can be rebuilt from empty local roots without losing acknowledged S3 data
 
-    @REQ-CLUSTER-052 @functional-requirement @non-functional-requirement @recovery @durability @integrity @availability @consensus @node-identity @anti-entropy @restart-safety @webclient-required @awscli-required @partial
+    @REQ-CLUSTER-052 @functional-requirement @non-functional-requirement @recovery @durability @integrity @availability @consensus @node-identity @anti-entropy @restart-safety @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: Empty-node rebuild catches up control state and restores every configured replica obligation
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-052"
       And the same packaged fixed cluster and TLS load-balanced endpoint are healthy

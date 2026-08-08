@@ -1,6 +1,7 @@
 package com.example.magrathea.s3api.adapter.web;
 
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
+import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.Region;
 import com.example.magrathea.objectstore.domain.valueobject.StorageClass;
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
@@ -18,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
@@ -137,7 +139,7 @@ public class S3BucketOperationsHandler {
         return bucketService.findByName(bucket)
             .flatMap(b -> {
                 // TODO: runtime validation (CORS, request payment, public access block) postponed
-                return ListObjectsQuery.from(bucket, objectService.findByBucket(bucket))
+                return ListObjectsQuery.from(bucket, visibleObjects(bucket))
                     .flatMap(result -> ServerResponse.ok()
                         .contentType(MediaType.APPLICATION_XML)
                         .bodyValue(result));
@@ -153,7 +155,7 @@ public class S3BucketOperationsHandler {
         return bucketService.findByName(bucket)
             .flatMap(b -> {
                 // TODO: runtime validation (CORS, request payment, public access block) postponed
-                return ListObjectsV2Query.from(bucket, objectService.findByBucket(bucket))
+                return ListObjectsV2Query.from(bucket, visibleObjects(bucket))
                     .flatMap(result -> ServerResponse.ok()
                         .contentType(MediaType.APPLICATION_XML)
                         .bodyValue(result));
@@ -169,7 +171,7 @@ public class S3BucketOperationsHandler {
         return bucketService.findByName(bucket)
             .flatMap(b -> {
                 // TODO: runtime validation (CORS, request payment, public access block) postponed
-                return ListVersionsQuery.from(bucket, objectService.findByBucket(bucket))
+                return ListVersionsQuery.from(bucket, visibleObjects(bucket))
                     .flatMap(result -> ServerResponse.ok()
                         .contentType(MediaType.APPLICATION_XML)
                         .bodyValue(result));
@@ -188,6 +190,11 @@ public class S3BucketOperationsHandler {
             .flatMap(entries -> ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(new ListDirectoryBucketsQuery(entries)));
+    }
+
+    private Flux<S3Object> visibleObjects(String bucket) {
+        return objectService.findByBucket(bucket)
+            .filter(object -> !S3InternalObjectKeys.isInternal(object.key()));
     }
 
     /** DELETE /{bucket} — DeleteBucket */
