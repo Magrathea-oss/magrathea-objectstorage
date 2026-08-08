@@ -1,7 +1,10 @@
 package com.example.magrathea.bootstrap;
 
+import com.example.magrathea.admin.config.AdminSecurityConfig;
 import com.example.magrathea.admin.web.AdminRouter;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.web.server.WebServer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.SmartLifecycle;
@@ -10,10 +13,14 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.HttpHandler;
 import org.springframework.http.server.reactive.ReactorHttpHandlerAdapter;
+import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.WebFilterChainProxy;
 import org.springframework.web.reactive.function.BodyInserters;
+import org.springframework.web.reactive.function.server.HandlerStrategies;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import org.springframework.web.server.adapter.WebHttpHandlerBuilder;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 
@@ -32,12 +39,18 @@ import static org.springframework.web.reactive.function.server.RouterFunctions.r
  * Port is configurable via the {@code admin.server.port} property (default: 8081).
  */
 @Configuration
+@ConditionalOnProperty(name = "admin.api.enabled", havingValue = "true", matchIfMissing = true)
 public class AdminServerConfig {
 
     private final AdminRouter adminRouter;
+    private final SecurityWebFilterChain adminSecurityWebFilterChain;
 
-    public AdminServerConfig(AdminRouter adminRouter) {
+    public AdminServerConfig(
+            AdminRouter adminRouter,
+            @Qualifier("adminSecurityWebFilterChain")
+            SecurityWebFilterChain adminSecurityWebFilterChain) {
         this.adminRouter = adminRouter;
+        this.adminSecurityWebFilterChain = adminSecurityWebFilterChain;
     }
 
     @Bean
@@ -73,7 +86,21 @@ public class AdminServerConfig {
                     .contentType(MediaType.TEXT_HTML)
                     .body(BodyInserters.fromResource(new ClassPathResource("static/index.html")))));
 
-        HttpHandler httpHandler = RouterFunctions.toHttpHandler(router);
+        HandlerStrategies strategies = HandlerStrategies.withDefaults();
+        WebFilterChainProxy springSecurity = new WebFilterChainProxy(adminSecurityWebFilterChain);
+        HttpHandler httpHandler = WebHttpHandlerBuilder
+            .webHandler(RouterFunctions.toWebHandler(router, strategies))
+            .filters(filters -> {
+                filters.add((exchange, chain) -> {
+                    exchange.getAttributes().put(AdminSecurityConfig.BOUNDARY_ATTRIBUTE, Boolean.TRUE);
+                    return chain.filter(exchange);
+                });
+                filters.add(springSecurity);
+                filters.addAll(strategies.webFilters());
+            })
+            .exceptionHandlers(handlers -> handlers.addAll(strategies.exceptionHandlers()))
+            .localeContextResolver(strategies.localeContextResolver())
+            .build();
         ReactorHttpHandlerAdapter adapter = new ReactorHttpHandlerAdapter(httpHandler);
         return new AdminNettyWebServer(adminPort, adapter);
     }
@@ -125,7 +152,7 @@ public class AdminServerConfig {
 
         @Override
         public int getPort() {
-            return port;
+            return disposableServer == null ? port : disposableServer.port();
         }
     }
 

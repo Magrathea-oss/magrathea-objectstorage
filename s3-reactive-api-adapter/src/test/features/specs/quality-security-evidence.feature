@@ -20,6 +20,7 @@ Ability: Reactor-wide quality and dependency security evidence
       And the report set contains machine-readable "jacoco.xml" and "jacoco.csv" reports and human-readable "index.html"
       And every production reactor module with instrumentable production classes is represented, including modules with zero covered instructions
       And execution data from unit, component, integration, and cross-module Cucumber runs is merged before the aggregate reports are generated
+      And no test fixture shadows a production fully qualified class name or contributes incompatible execution data to the aggregate
       And coverage of one production class is not counted more than once when multiple runners execute it
       And runner-local JaCoCo output is treated only as aggregate input and not as a competing canonical report
 

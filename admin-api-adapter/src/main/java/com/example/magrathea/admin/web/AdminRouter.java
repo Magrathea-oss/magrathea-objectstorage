@@ -9,7 +9,6 @@ import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog
 import com.example.magrathea.storageengine.domain.valueobject.*;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -75,7 +74,6 @@ public class AdminRouter {
         this.reportProviders = reportProviders;
     }
 
-    @Bean
     public RouterFunction<ServerResponse> adminRoutes() {
         return route(GET("/admin/health"), this::health)
             .andRoute(GET("/admin/live"), this::live)

@@ -1,4 +1,4 @@
-package com.example.magrathea.reactive.infrastructure.adapter.persistence;
+package com.example.magrathea.reactive.application.testfixture.persistence;
 
 import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
@@ -28,7 +28,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** In-memory S3 object repository active only in the {@code single-node} (default) profile. */
+/** Test-only in-memory object fixture for application-service scenarios. */
 @Repository
 @Profile({"single-node", "default"})
 public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandRepository, S3ObjectQueryRepository {

@@ -643,7 +643,7 @@ public class ReqCluster036RealProcessSteps {
         assertNoLifecycleMutation();
     }
 
-    @Then("parameterized rebalance, retirement, tombstone, and cleanup remain disabled and fail before placement publication or deletion authorization")
+    @Then("only the REQ-CLUSTER-037 request-scoped one-stripe EC 3+4 exact two-shard swap is enabled; broader rebalance and parameterized retirement, tombstone, deletion, and cleanup remain disabled and separately later")
     public void parameterizedLifecycleDisabled() throws Exception {
         assertNoLifecycleMutation();
     }

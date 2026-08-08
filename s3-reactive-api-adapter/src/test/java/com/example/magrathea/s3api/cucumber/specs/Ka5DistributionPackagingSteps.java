@@ -38,8 +38,11 @@ public class Ka5DistributionPackagingSteps {
         var application = root.resolve("bootstrap-application/src/main/java/"
             + entryPoint.replace('.', '/') + ".java");
         assertTrue(Files.exists(application), "Expected application entry point: " + application);
-        assertTrue(Files.readString(application).contains("SpringApplication.run(MagratheaApplication.class"),
-            "Entry point should run the Spring Boot application");
+        String source = Files.readString(application);
+        assertTrue(source.contains("public static void main(String[] args)"),
+            "Entry point should declare the Java application main method");
+        assertTrue(source.contains("createApplication(MagratheaApplication.class).run(args)"),
+            "Entry point should run the configured Spring Boot application");
     }
 
     @Given("the build uses the Maven profiles {string} and {string} for the bootstrap application module")

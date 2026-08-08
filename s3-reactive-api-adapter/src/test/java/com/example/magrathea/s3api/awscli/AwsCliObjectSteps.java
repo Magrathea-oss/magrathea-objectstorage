@@ -1,8 +1,8 @@
 package com.example.magrathea.s3api.awscli;
 
-import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveBucketRepository;
-import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveMultipartUploadRepository;
-import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveS3ObjectRepository;
+import com.example.magrathea.reactive.s3testfixture.persistence.InMemoryReactiveBucketRepository;
+import com.example.magrathea.reactive.s3testfixture.persistence.InMemoryReactiveMultipartUploadRepository;
+import com.example.magrathea.reactive.s3testfixture.persistence.InMemoryReactiveS3ObjectRepository;
 import com.example.magrathea.s3api.adapter.web.S3BucketConfigHandler;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;

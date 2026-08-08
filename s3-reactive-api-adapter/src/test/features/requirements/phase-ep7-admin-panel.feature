@@ -173,6 +173,81 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       And no route exposes multipart, metadata, tagging, ACL, versioning, or other S3 object semantics
       And no route exposes a storage-engine object, chunk, manifest, filesystem, or private repository API
 
+  Rule: Data Plane and Admin Control Plane activation remain independent Spring boundaries
+    Operators must be able to disable either external boundary without exposing its routes
+    through the other server. When Admin security is enabled, the dedicated listener must
+    use Spring Security Reactive OAuth2 Resource Server semantics rather than a parallel
+    authentication framework.
+
+    @REQ-ADMIN-038 @functional-requirement @admin-api @s3-api @configuration @fail-closed @admin-server-contract-required @packaged-process-required @awscli-required @implemented-and-validated
+    Scenario: Disabling the Admin Control Plane leaves S3 available without an Admin listener
+      Given bootstrap configuration enables the S3 Data Plane and disables the Admin Control Plane
+      When the application starts with an ephemeral S3 port
+      Then the reserved Admin port refuses TCP connections
+      And an S3 ListBuckets request on the S3 port returns status 200 with content type "application/xml"
+      And GET "/admin/health" on the S3 port returns status 404
+
+    @REQ-ADMIN-041 @functional-requirement @admin-api @s3-api @configuration @fail-closed @admin-server-contract-required @packaged-process-required @implemented-and-validated
+    Scenario: Disabling the S3 Data Plane leaves the Admin Control Plane available without an S3 listener
+      Given bootstrap configuration disables the S3 Data Plane and enables the Admin Control Plane
+      When the application starts with Admin security disabled for the trusted test boundary
+      Then the reserved S3 port refuses TCP connections
+      And GET "/admin/health" on the Admin port returns status 200 with content type "application/json"
+      And the Admin-only bootstrap keeps the process alive until lifecycle shutdown
+
+    @REQ-ADMIN-043 @functional-requirement @admin-api @s3-api @configuration @fail-closed @admin-server-contract-required @packaged-process-required @implemented-and-validated
+    Scenario: Both external reactive boundaries can be disabled without binding either listener
+      Given bootstrap configuration disables the S3 Data Plane and the Admin Control Plane
+      When the application starts with reserved S3 and Admin ports
+      Then the reserved S3 port refuses TCP connections
+      And the reserved Admin port refuses TCP connections
+      And startup completes without a boundary initialization failure
+
+    @REQ-ADMIN-044 @functional-requirement @security @admin-api @s3-api @oauth2 @jwt @configuration @port-isolation @admin-server-contract-required @implemented-and-validated
+    Scenario: The standalone Admin application keeps its OAuth2 boundary without an S3 listener
+      Given the standalone Admin application is enabled with Spring Security Reactive JWT authentication
+      When the standalone application starts with an ephemeral Admin port and a reserved S3 port
+      Then the reserved S3 port refuses TCP connections
+      When an anonymous client requests GET "/admin/backend-status" on the Admin port
+      Then the Admin response status is 401 and its WWW-Authenticate header identifies bearer authentication
+      When principal "ops-reader" requests GET "/admin/backend-status" on the Admin port
+      Then the Admin response status is 200
+
+    @REQ-ADMIN-039 @functional-requirement @admin-api @s3-api @configuration @port-isolation @admin-server-contract-required @packaged-process-required @awscli-required @implemented-and-validated
+    Scenario: Enabled Data Plane and Admin Control Plane expose routes only on their own ports
+      Given bootstrap configuration enables the S3 Data Plane and the Admin Control Plane on different ephemeral ports
+      When the application starts with Admin security disabled for the trusted test boundary
+      Then GET "/admin/health" on the Admin port returns status 200 with content type "application/json"
+      And an S3 ListBuckets request on the S3 port returns status 200 with content type "application/xml"
+      And GET "/admin/health" on the S3 port returns status 404
+      And GET "/docs/adr/0001.json" on the Admin port returns status 200 with content type "application/json"
+      And GET "/docs/adr/0001.json" on the S3 port returns status 404 without HTML content
+      And PUT "/admin-route-must-not-be-an-s3-bucket" on the Admin port returns status 404
+
+    @REQ-ADMIN-040 @functional-requirement @security @admin-api @oauth2 @jwt @authorization @least-privilege @admin-server-contract-required @implemented-and-validated
+    Scenario: OAuth2 scopes protect Admin evidence and quota mutation on the dedicated listener
+      Given the Admin Control Plane is enabled with Spring Security Reactive JWT authentication
+      And JWT principal "ops-reader" has scope "magrathea.admin.read"
+      And JWT principal "ops-operator" has scopes "magrathea.admin.read magrathea.admin.write"
+      When an anonymous client requests GET "/admin/backend-status" on the Admin port
+      Then the Admin response status is 401 and its WWW-Authenticate header identifies bearer authentication
+      When an anonymous client requests GET "/admin/backend-status" on the S3 port
+      Then the S3 response status is 404 without a WWW-Authenticate header
+      When principal "ops-reader" requests GET "/admin/backend-status" on the Admin port
+      Then the Admin response status is 200
+      When principal "ops-reader" requests PUT "/admin/buckets/enterprise-archive/quota" with quota bytes 21474836480 on the Admin port
+      Then the Admin response status is 403
+      When principal "ops-operator" repeats the quota request on the Admin port
+      Then the Admin response status is 200 and quota bytes are 21474836480
+
+    @REQ-ADMIN-042 @functional-requirement @security @admin-api @oauth2 @jwt @configuration @fail-closed @admin-server-contract-required @implemented-and-validated
+    Scenario: Secured Admin mode refuses startup without a JWT decoder configuration
+      Given the Admin Control Plane is enabled with JWT authentication but no issuer, JWK set, or ReactiveJwtDecoder
+      When application startup is attempted
+      Then startup fails before the Admin listener binds
+      And the failure identifies the missing ReactiveJwtDecoder dependency
+      And secured mode is not downgraded to trusted mode
+
   Rule: The dashboard reports only observable Admin Control Plane state
 
     @REQ-ADMIN-001 @functional-requirement @admin-ui @health @readiness @frontend-e2e-required @implemented-and-validated

@@ -1,6 +1,7 @@
 package com.example.magrathea.bootstrap;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
@@ -27,9 +28,8 @@ import java.util.List;
  * <p>When the {@code storage-engine} profile is active, {@code StorageEngineYamlCatalogConfig}
  * registers the real {@code YamlStoragePolicyCatalog}, {@code YamlStorageDeviceCatalog},
  * and {@code YamlDiskSetCatalog} beans. The {@code AdminRouter} injects those catalogs via
- * {@code ObjectProvider} and serves their content through the {@code /admin/**} routes,
- * which are auto-registered as Spring WebFlux {@code RouterFunction} beans on the main
- * server port.
+ * {@code ObjectProvider} and serves their content through the {@code /admin/**} routes
+ * on the independently managed Admin server port.
  *
  * <p>The catalog YAML files are extracted from the classpath to a temp directory before
  * the Spring context starts because {@code YamlStoragePolicyCatalog} only handles
@@ -67,13 +67,20 @@ class StorageEngineAdminApiIntegrationTest {
     }
 
     @LocalServerPort
-    private int port;
+    private int s3Port;
+
+    @Autowired
+    private AdminServerConfig.AdminNettyWebServer adminWebServer;
 
     @Test
     void adminApiServesRealYamlCatalogData() {
         WebTestClient client = WebTestClient.bindToServer()
-            .baseUrl("http://127.0.0.1:" + port)
+            .baseUrl("http://127.0.0.1:" + adminWebServer.getPort())
             .build();
+        WebTestClient.bindToServer().baseUrl("http://127.0.0.1:" + s3Port).build()
+            .get().uri("/admin/health")
+            .exchange()
+            .expectStatus().isNotFound();
 
         // 1. Health endpoint confirms Admin API is running
         client.get().uri("/admin/health")

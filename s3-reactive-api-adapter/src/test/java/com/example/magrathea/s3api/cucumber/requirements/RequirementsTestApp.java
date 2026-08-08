@@ -1,5 +1,6 @@
 package com.example.magrathea.s3api.cucumber.requirements;
 
+import com.example.magrathea.admin.web.AdminRouter;
 import com.example.magrathea.s3api.config.JacksonXmlCodecConfig;
 import com.example.magrathea.storageengine.domain.service.EffectivePolicyResolver;
 import com.example.magrathea.storageengine.domain.valueobject.EffectiveStoragePolicy;
@@ -196,6 +197,11 @@ public class RequirementsTestApp {
             .codecs(config -> config.defaultCodecs().maxInMemorySize(300 * 1024 * 1024))
             .responseTimeout(Duration.ofMinutes(2))
             .build();
+    }
+
+    @Bean(name = "adminRoutes")
+    public RouterFunction<ServerResponse> adminRoutes(AdminRouter adminRouter) {
+        return adminRouter.adminRoutes();
     }
 
     @Bean

@@ -1,6 +1,7 @@
 package com.example.magrathea.bootstrap;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.ActiveProfiles;
@@ -34,6 +35,7 @@ class StorageEngineCapacityProtectionTest {
     }
 
     @LocalServerPort int port;
+    @Autowired AdminServerConfig.AdminNettyWebServer adminWebServer;
 
     @Test
     void REQ_QUOTA_001_and_REQ_QUOTA_002_enforceDurableAtomicLogicalReservations() {
@@ -46,7 +48,7 @@ class StorageEngineCapacityProtectionTest {
         put(client, "capacity/2026/existing.bin", existing).expectStatus().isOk();
 
         long quota = existing.length + payload.length;
-        client.put().uri("/admin/buckets/" + BUCKET + "/quota")
+        adminClient().put().uri("/admin/buckets/" + BUCKET + "/quota")
             .bodyValue(java.util.Map.of("quotaBytes", quota))
             .exchange().expectStatus().isOk()
             .expectBody().jsonPath("$.usedBytes").isEqualTo(existing.length)
@@ -60,7 +62,7 @@ class StorageEngineCapacityProtectionTest {
                 .containsExactlyInAnyOrder(200, 507))
             .verifyComplete();
 
-        client.get().uri("/admin/buckets/" + BUCKET + "/capacity")
+        adminClient().get().uri("/admin/buckets/" + BUCKET + "/capacity")
             .exchange().expectStatus().isOk()
             .expectBody()
             .jsonPath("$.usedBytes").isEqualTo(quota)
@@ -84,6 +86,12 @@ class StorageEngineCapacityProtectionTest {
 
     private WebTestClient client() {
         return WebTestClient.bindToServer().baseUrl("http://127.0.0.1:" + port).build();
+    }
+
+    private WebTestClient adminClient() {
+        return WebTestClient.bindToServer()
+            .baseUrl("http://127.0.0.1:" + adminWebServer.getPort())
+            .build();
     }
 
     private static WebTestClient.ResponseSpec put(WebTestClient client, String key, byte[] content) {

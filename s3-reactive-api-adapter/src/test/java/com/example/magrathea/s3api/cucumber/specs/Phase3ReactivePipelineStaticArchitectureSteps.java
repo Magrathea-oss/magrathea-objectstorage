@@ -132,9 +132,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     public void artifactPersistenceVerifiesTemporaryFileBeforeCommit() {
         assertSourceLoaded();
         assertTrue(inspectedSource.contains("sha256(pending.tempData())"));
-        assertTrue(inspectedSource.indexOf("sha256(pending.tempData())")
-                < inspectedSource.indexOf("AtomicChunkWriteProtocol.commit(pending, checksum)"));
-        assertTrue(inspectedSource.contains("checksum.equals(persistedChecksum)"));
+        int persistedChecksum = inspectedSource.indexOf("sha256(pending.tempData())");
+        int atomicCommit = inspectedSource.indexOf("AtomicChunkWriteProtocol.commit(");
+        assertTrue(persistedChecksum >= 0 && atomicCommit > persistedChecksum);
+        assertTrue(inspectedSource.contains("verified.sourceChecksum().equals("));
+        assertTrue(inspectedSource.contains("verified.persistedChecksum()"));
     }
 
     @Then("temporary-file verification uses a bounded 65536-byte block instead of whole-artifact materialization")

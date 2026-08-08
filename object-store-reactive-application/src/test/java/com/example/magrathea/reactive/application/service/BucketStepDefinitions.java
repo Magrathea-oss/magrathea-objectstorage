@@ -9,7 +9,7 @@ import com.example.magrathea.objectstore.domain.valueobject.StorageClass;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketAlreadyExistsException;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
-import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveBucketRepository;
+import com.example.magrathea.reactive.application.testfixture.persistence.InMemoryReactiveBucketRepository;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.When;

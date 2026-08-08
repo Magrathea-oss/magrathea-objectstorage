@@ -97,6 +97,10 @@ EC differentiates DedupDevice; replication does not.
 
 The Admin API is an internal/operator JSON API under `/admin/**`. It is **not** part of the AWS S3 object API and must not be counted in S3 semantic coverage. Its validated route inventory contains no object or bucket data-plane operations.
 
+The S3 and Admin listeners are independent. `s3.api.enabled` / `S3_API_ENABLED` and `admin.api.enabled` / `ADMIN_API_ENABLED` control whether their respective ports bind; both can be disabled. `admin.security.enabled=true` / `ADMIN_SECURITY_ENABLED=true` enables Spring Security OAuth2 Resource Server JWT validation. Configure a standard issuer URI, JWK set URI, or `ReactiveJwtDecoder`; secured startup fails closed when no decoder is available. Health, live, and ready probes remain anonymous, reads require `magrathea.admin.read` (or write scope), and mutations require `magrathea.admin.write`. The default `admin.security.enabled=false` is trusted-network mode and must not be exposed as an enterprise security boundary.
+
+The bootstrap Maven `verify` lifecycle runs `PhaseEp7PackagedBoundaryCucumberIT` after Spring Boot repackaging. It starts a separate Java 21 JVM for every S3/Admin activation combination, keeps disabled ports reserved during startup to catch accidental binds, and uses AWS CLI ListBuckets in both S3-enabled combinations.
+
 Current runtime mutability decision: storage policies, storage devices, and disk sets/topology are YAML-backed **configuration-as-code**. The runtime exposes read-only catalog views. Policy validation is non-persistent: it validates a submitted JSON policy shape and returns structured results without writing YAML or changing active runtime state. Backend/status and capacity/quota contracts are implemented. Operational report endpoints expose availability, but no real recovery, GC, scrub, audit, metrics, or traces provider is configured; they therefore return typed HTTP 503 not-configured responses.
 
 | Endpoint | Purpose | Runtime mutability |

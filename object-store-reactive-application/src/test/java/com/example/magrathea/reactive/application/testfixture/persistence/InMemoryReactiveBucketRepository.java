@@ -1,4 +1,4 @@
-package com.example.magrathea.reactive.infrastructure.adapter.persistence;
+package com.example.magrathea.reactive.application.testfixture.persistence;
 
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.valueobject.AbacConfiguration;
@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** In-memory bucket repository active only in the {@code single-node} (default) profile. */
+/** Test-only in-memory bucket fixture for application-service scenarios. */
 @Repository
 @Profile({"single-node", "default"})
 public class InMemoryReactiveBucketRepository implements BucketCommandRepository, BucketQueryRepository {

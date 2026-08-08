@@ -28,6 +28,8 @@ import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import reactor.core.publisher.Flux;
 
 import java.nio.charset.StandardCharsets;
+import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -74,11 +76,13 @@ class DefaultBackendContextTest {
     @Test
     void defaultRepositorySmokeUsesDurableStorageEngineBackend() {
         ObjectKey key = ObjectKey.of("default-smoke-bucket", "hello.txt");
-        Flux<DataBuffer> content = Flux.just(
-            new DefaultDataBufferFactory().wrap("hello-default".getBytes(StandardCharsets.UTF_8)));
+        byte[] bytes = "hello-default".getBytes(StandardCharsets.UTF_8);
+        Flux<DataBuffer> content = Flux.just(new DefaultDataBufferFactory().wrap(bytes));
+        S3Object pendingObject = S3Object.restoreActive(
+            key, "PLAIN", Map.of(), null, null, bytes.length, ZonedDateTime.now(), List.of());
 
-        var pendingObject = S3Object.createPending(key, "STANDARD", Map.of(), null);
-        assertThat(objectCommandRepository.saveWithContent(pendingObject, content, "STANDARD").block()).isNotNull();
+        assertThat(objectCommandRepository
+            .saveWithContent(pendingObject, content, "PLAIN").block()).isNotNull();
 
         String readContent = objectQueryRepository.getContent(key)
             .map(buffer -> {

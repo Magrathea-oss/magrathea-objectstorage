@@ -7,6 +7,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -18,6 +19,32 @@ def git(root: Path, *args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=root, check=True, text=True, stdout=subprocess.PIPE
     ).stdout.strip()
+
+
+def java_fqcn(path: Path) -> str | None:
+    source = path.read_text(encoding="utf-8")
+    package = re.search(r"^\s*package\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*;", source, re.MULTILINE)
+    if package is None or path.name in {"module-info.java", "package-info.java"}:
+        return None
+    return f"{package.group(1)}.{path.stem}"
+
+
+def test_fixture_production_shadows(root: Path) -> list[dict[str, str]]:
+    production: dict[str, Path] = {}
+    for path in sorted(root.glob("*/src/main/java/**/*.java")):
+        fqcn = java_fqcn(path)
+        if fqcn is not None:
+            production[fqcn] = path
+    shadows: list[dict[str, str]] = []
+    for path in sorted(root.glob("*/src/test/java/**/*.java")):
+        fqcn = java_fqcn(path)
+        if fqcn in production:
+            shadows.append({
+                "fqcn": fqcn,
+                "productionSource": production[fqcn].relative_to(root).as_posix(),
+                "testSource": path.relative_to(root).as_posix(),
+            })
+    return shadows
 
 
 def counters(element: ET.Element) -> dict[str, dict[str, int | float | None]]:
@@ -42,6 +69,16 @@ def main() -> None:
     parser.add_argument("--root", type=Path, required=True)
     args = parser.parse_args()
     root = args.root.resolve()
+    shadows = test_fixture_production_shadows(root)
+    if shadows:
+        details = "\n".join(
+            f"  {shadow['fqcn']}: {shadow['testSource']} shadows {shadow['productionSource']}"
+            for shadow in shadows
+        )
+        raise SystemExit(
+            "Test fixtures shadow production classes and can corrupt JaCoCo execution data:\n"
+            + details
+        )
     report_dir = root / "target/site/jacoco-aggregate"
     xml_path = report_dir / "jacoco.xml"
     csv_path = report_dir / "jacoco.csv"
@@ -96,6 +133,9 @@ def main() -> None:
                 "executionData": exec_paths,
             },
             "modulesWithoutLocalExecutionData": modules_without_exec,
+            "integrity": {
+                "testFixtureProductionFqcnShadows": shadows,
+            },
         },
         "assessment": {
             "thresholdEnforced": False,

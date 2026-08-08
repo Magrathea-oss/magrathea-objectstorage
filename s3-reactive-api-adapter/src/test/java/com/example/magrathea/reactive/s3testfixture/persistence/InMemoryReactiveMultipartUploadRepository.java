@@ -1,4 +1,4 @@
-package com.example.magrathea.reactive.infrastructure.adapter.persistence;
+package com.example.magrathea.reactive.s3testfixture.persistence;
 
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.MultipartUpload;
@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** In-memory multipart-upload repository active only in the {@code single-node} (default) profile. */
+/** Test-only in-memory multipart fixture for isolated S3 adapter scenarios. */
 @Repository
 @Profile({"single-node", "default"})
 public class InMemoryReactiveMultipartUploadRepository implements MultipartUploadCommandRepository, MultipartUploadQueryRepository {

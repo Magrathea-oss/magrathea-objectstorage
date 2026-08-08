@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 34
-* Scenarios discovered: 667
+* Scenarios discovered: 674
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |376
+|`@implemented-and-validated` |383
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -43,7 +43,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@admin-api-contract-required` |13
-|`@awscli-required` |74
+|`@admin-server-contract-required` |7
+|`@awscli-required` |76
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
 |`@component-spec-required` |12
@@ -60,6 +61,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@live-monitoring-required` |1
 |`@log-inspection-required` |3
 |`@metrics-inspection-required` |3
+|`@packaged-process-required` |4
 |`@pipeline-unit-required` |32
 |`@pooled-buffer-leak-tracking-required` |2
 |`@real-process-required` |1
@@ -78,7 +80,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |417
+|`@functional-requirement` |424
 |`@non-functional-requirement` |330
 |`unknown/not-tagged` |205
 |===
@@ -4594,6 +4596,271 @@ request path, response, and audit evidence for a diagnostic request.
   And no route exposes a storage-engine object, chunk, manifest, filesystem, or private repository API
 ----
 
+===== REQ-ADMIN-038
+
+====== Scenario: Disabling the Admin Control Plane leaves S3 available without an Admin listener
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:183`
+|Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
+|Requirement ID(s) |`REQ-ADMIN-038`
+|Classification |`@functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-api`, `@s3-api`, `@configuration`, `@fail-closed`
+|Validation mode tags |`@admin-server-contract-required`, `@packaged-process-required`, `@awscli-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-038`, `@functional-requirement`, `@admin-api`, `@s3-api`, `@configuration`, `@fail-closed`, `@admin-server-contract-required`, `@packaged-process-required`, `@awscli-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+Operators must be able to disable either external boundary without exposing its routes
+through the other server. When Admin security is enabled, the dedicated listener must
+use Spring Security Reactive OAuth2 Resource Server semantics rather than a parallel
+authentication framework.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given bootstrap configuration enables the S3 Data Plane and disables the Admin Control Plane
+  When the application starts with an ephemeral S3 port
+  Then the reserved Admin port refuses TCP connections
+  And an S3 ListBuckets request on the S3 port returns status 200 with content type "application/xml"
+  And GET "/admin/health" on the S3 port returns status 404
+----
+
+===== REQ-ADMIN-041
+
+====== Scenario: Disabling the S3 Data Plane leaves the Admin Control Plane available without an S3 listener
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:191`
+|Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
+|Requirement ID(s) |`REQ-ADMIN-041`
+|Classification |`@functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-api`, `@s3-api`, `@configuration`, `@fail-closed`
+|Validation mode tags |`@admin-server-contract-required`, `@packaged-process-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-041`, `@functional-requirement`, `@admin-api`, `@s3-api`, `@configuration`, `@fail-closed`, `@admin-server-contract-required`, `@packaged-process-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+Operators must be able to disable either external boundary without exposing its routes
+through the other server. When Admin security is enabled, the dedicated listener must
+use Spring Security Reactive OAuth2 Resource Server semantics rather than a parallel
+authentication framework.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given bootstrap configuration disables the S3 Data Plane and enables the Admin Control Plane
+  When the application starts with Admin security disabled for the trusted test boundary
+  Then the reserved S3 port refuses TCP connections
+  And GET "/admin/health" on the Admin port returns status 200 with content type "application/json"
+  And the Admin-only bootstrap keeps the process alive until lifecycle shutdown
+----
+
+===== REQ-ADMIN-043
+
+====== Scenario: Both external reactive boundaries can be disabled without binding either listener
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:199`
+|Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
+|Requirement ID(s) |`REQ-ADMIN-043`
+|Classification |`@functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-api`, `@s3-api`, `@configuration`, `@fail-closed`
+|Validation mode tags |`@admin-server-contract-required`, `@packaged-process-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-043`, `@functional-requirement`, `@admin-api`, `@s3-api`, `@configuration`, `@fail-closed`, `@admin-server-contract-required`, `@packaged-process-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+Operators must be able to disable either external boundary without exposing its routes
+through the other server. When Admin security is enabled, the dedicated listener must
+use Spring Security Reactive OAuth2 Resource Server semantics rather than a parallel
+authentication framework.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given bootstrap configuration disables the S3 Data Plane and the Admin Control Plane
+  When the application starts with reserved S3 and Admin ports
+  Then the reserved S3 port refuses TCP connections
+  And the reserved Admin port refuses TCP connections
+  And startup completes without a boundary initialization failure
+----
+
+===== REQ-ADMIN-044
+
+====== Scenario: The standalone Admin application keeps its OAuth2 boundary without an S3 listener
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:207`
+|Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
+|Requirement ID(s) |`REQ-ADMIN-044`
+|Classification |`@functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@security`, `@admin-api`, `@s3-api`, `@oauth2`, `@jwt`, `@configuration`, `@port-isolation`
+|Validation mode tags |`@admin-server-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-044`, `@functional-requirement`, `@security`, `@admin-api`, `@s3-api`, `@oauth2`, `@jwt`, `@configuration`, `@port-isolation`, `@admin-server-contract-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+Operators must be able to disable either external boundary without exposing its routes
+through the other server. When Admin security is enabled, the dedicated listener must
+use Spring Security Reactive OAuth2 Resource Server semantics rather than a parallel
+authentication framework.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the standalone Admin application is enabled with Spring Security Reactive JWT authentication
+  When the standalone application starts with an ephemeral Admin port and a reserved S3 port
+  Then the reserved S3 port refuses TCP connections
+  When an anonymous client requests GET "/admin/backend-status" on the Admin port
+  Then the Admin response status is 401 and its WWW-Authenticate header identifies bearer authentication
+  When principal "ops-reader" requests GET "/admin/backend-status" on the Admin port
+  Then the Admin response status is 200
+----
+
+===== REQ-ADMIN-039
+
+====== Scenario: Enabled Data Plane and Admin Control Plane expose routes only on their own ports
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:217`
+|Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
+|Requirement ID(s) |`REQ-ADMIN-039`
+|Classification |`@functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-api`, `@s3-api`, `@configuration`, `@port-isolation`
+|Validation mode tags |`@admin-server-contract-required`, `@packaged-process-required`, `@awscli-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-039`, `@functional-requirement`, `@admin-api`, `@s3-api`, `@configuration`, `@port-isolation`, `@admin-server-contract-required`, `@packaged-process-required`, `@awscli-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+Operators must be able to disable either external boundary without exposing its routes
+through the other server. When Admin security is enabled, the dedicated listener must
+use Spring Security Reactive OAuth2 Resource Server semantics rather than a parallel
+authentication framework.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given bootstrap configuration enables the S3 Data Plane and the Admin Control Plane on different ephemeral ports
+  When the application starts with Admin security disabled for the trusted test boundary
+  Then GET "/admin/health" on the Admin port returns status 200 with content type "application/json"
+  And an S3 ListBuckets request on the S3 port returns status 200 with content type "application/xml"
+  And GET "/admin/health" on the S3 port returns status 404
+  And GET "/docs/adr/0001.json" on the Admin port returns status 200 with content type "application/json"
+  And GET "/docs/adr/0001.json" on the S3 port returns status 404 without HTML content
+  And PUT "/admin-route-must-not-be-an-s3-bucket" on the Admin port returns status 404
+----
+
+===== REQ-ADMIN-040
+
+====== Scenario: OAuth2 scopes protect Admin evidence and quota mutation on the dedicated listener
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:228`
+|Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
+|Requirement ID(s) |`REQ-ADMIN-040`
+|Classification |`@functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@security`, `@admin-api`, `@oauth2`, `@jwt`, `@authorization`, `@least-privilege`
+|Validation mode tags |`@admin-server-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-040`, `@functional-requirement`, `@security`, `@admin-api`, `@oauth2`, `@jwt`, `@authorization`, `@least-privilege`, `@admin-server-contract-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+Operators must be able to disable either external boundary without exposing its routes
+through the other server. When Admin security is enabled, the dedicated listener must
+use Spring Security Reactive OAuth2 Resource Server semantics rather than a parallel
+authentication framework.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the Admin Control Plane is enabled with Spring Security Reactive JWT authentication
+  And JWT principal "ops-reader" has scope "magrathea.admin.read"
+  And JWT principal "ops-operator" has scopes "magrathea.admin.read magrathea.admin.write"
+  When an anonymous client requests GET "/admin/backend-status" on the Admin port
+  Then the Admin response status is 401 and its WWW-Authenticate header identifies bearer authentication
+  When an anonymous client requests GET "/admin/backend-status" on the S3 port
+  Then the S3 response status is 404 without a WWW-Authenticate header
+  When principal "ops-reader" requests GET "/admin/backend-status" on the Admin port
+  Then the Admin response status is 200
+  When principal "ops-reader" requests PUT "/admin/buckets/enterprise-archive/quota" with quota bytes 21474836480 on the Admin port
+  Then the Admin response status is 403
+  When principal "ops-operator" repeats the quota request on the Admin port
+  Then the Admin response status is 200 and quota bytes are 21474836480
+----
+
+===== REQ-ADMIN-042
+
+====== Scenario: Secured Admin mode refuses startup without a JWT decoder configuration
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:244`
+|Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
+|Requirement ID(s) |`REQ-ADMIN-042`
+|Classification |`@functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@security`, `@admin-api`, `@oauth2`, `@jwt`, `@configuration`, `@fail-closed`
+|Validation mode tags |`@admin-server-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-042`, `@functional-requirement`, `@security`, `@admin-api`, `@oauth2`, `@jwt`, `@configuration`, `@fail-closed`, `@admin-server-contract-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+Operators must be able to disable either external boundary without exposing its routes
+through the other server. When Admin security is enabled, the dedicated listener must
+use Spring Security Reactive OAuth2 Resource Server semantics rather than a parallel
+authentication framework.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the Admin Control Plane is enabled with JWT authentication but no issuer, JWK set, or ReactiveJwtDecoder
+  When application startup is attempted
+  Then startup fails before the Admin listener binds
+  And the failure identifies the missing ReactiveJwtDecoder dependency
+  And secured mode is not downgraded to trusted mode
+----
+
 ===== REQ-ADMIN-001
 
 ====== Scenario: Dashboard distinguishes liveness from readiness and identifies unavailable catalogs
@@ -4601,7 +4868,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:179`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:254`
 |Rule |The dashboard reports only observable Admin Control Plane state
 |Requirement ID(s) |`REQ-ADMIN-001`
 |Classification |`@functional-requirement`
@@ -4631,7 +4898,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:189`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:264`
 |Rule |The dashboard reports only observable Admin Control Plane state
 |Requirement ID(s) |`REQ-ADMIN-002`
 |Classification |`@functional-requirement`
@@ -4661,7 +4928,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:201`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:276`
 |Rule |Storage policy administration preserves configuration-as-code semantics
 |Requirement ID(s) |`REQ-ADMIN-003`
 |Classification |`@functional-requirement`
@@ -4691,7 +4958,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:211`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:286`
 |Rule |Storage policy administration preserves configuration-as-code semantics
 |Requirement ID(s) |`REQ-ADMIN-004`
 |Classification |`@functional-requirement`
@@ -4721,7 +4988,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:221`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:296`
 |Rule |Storage policy administration preserves configuration-as-code semantics
 |Requirement ID(s) |`REQ-ADMIN-005`
 |Classification |`@functional-requirement`
@@ -4750,7 +5017,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:232`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:307`
 |Rule |Devices and disk-set topology are read-only operational catalogs
 |Requirement ID(s) |`REQ-ADMIN-006`
 |Classification |`@functional-requirement`
@@ -4779,7 +5046,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:241`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:316`
 |Rule |Devices and disk-set topology are read-only operational catalogs
 |Requirement ID(s) |`REQ-ADMIN-007`
 |Classification |`@functional-requirement`
@@ -4807,7 +5074,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:251`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:326`
 |Rule |Operational views never fabricate unsupported Admin API evidence
 |Requirement ID(s) |`REQ-ADMIN-008`
 |Classification |`@functional-requirement`
@@ -4835,7 +5102,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:259`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:334`
 |Rule |Operational views never fabricate unsupported Admin API evidence
 |Requirement ID(s) |`REQ-ADMIN-009`
 |Classification |`@functional-requirement`
@@ -4863,7 +5130,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:267`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:342`
 |Rule |Operational views never fabricate unsupported Admin API evidence
 |Requirement ID(s) |`REQ-ADMIN-010`
 |Classification |`@functional-requirement`
@@ -4891,7 +5158,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:277`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:352`
 |Rule |S3 diagnostics remain ordinary S3 Data Plane requests
 |Requirement ID(s) |`REQ-ADMIN-011`
 |Classification |`@functional-requirement`
@@ -4921,7 +5188,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:289`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:364`
 |Rule |Navigation remains usable across routes, input methods, and viewports
 |Requirement ID(s) |`REQ-ADMIN-012`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -4959,7 +5226,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:304`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:379`
 |Rule |Navigation remains usable across routes, input methods, and viewports
 |Requirement ID(s) |`REQ-ADMIN-013`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -4999,7 +5266,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:323`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:398`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-032`
 |Classification |`@functional-requirement`
@@ -5030,7 +5297,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:334`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:409`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5061,7 +5328,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:345`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:420`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5090,7 +5357,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:354`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:429`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-035`
 |Classification |`@non-functional-requirement`
@@ -5129,7 +5396,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:370`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:445`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5158,7 +5425,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:379`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:454`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23367,6 +23634,7 @@ Dependency risk is governed separately by the explicit CVSS policy below.
   And the report set contains machine-readable "jacoco.xml" and "jacoco.csv" reports and human-readable "index.html"
   And every production reactor module with instrumentable production classes is represented, including modules with zero covered instructions
   And execution data from unit, component, integration, and cross-module Cucumber runs is merged before the aggregate reports are generated
+  And no test fixture shadows a production fully qualified class name or contributes incompatible execution data to the aggregate
   And coverage of one production class is not counted more than once when multiple runners execute it
   And runner-local JaCoCo output is treated only as aggregate input and not as a competing canonical report
 ----
@@ -23378,7 +23646,7 @@ Dependency risk is governed separately by the explicit CVSS policy below.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/quality-security-evidence.feature:27`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/quality-security-evidence.feature:28`
 |Rule |One aggregate JaCoCo report represents the production reactor
 |Requirement ID(s) |`REQ-QUAL-002`
 |Classification |`@non-functional-requirement`
@@ -23409,7 +23677,7 @@ Dependency risk is governed separately by the explicit CVSS policy below.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/quality-security-evidence.feature:40`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/quality-security-evidence.feature:41`
 |Rule |Dependency vulnerability evidence is machine-readable, reviewable, and policy-driven
 |Requirement ID(s) |`REQ-QUAL-003`
 |Classification |`@non-functional-requirement`
@@ -23443,7 +23711,7 @@ Dependency risk is governed separately by the explicit CVSS policy below.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/quality-security-evidence.feature:54`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/quality-security-evidence.feature:55`
 |Rule |Dependency vulnerability evidence is machine-readable, reviewable, and policy-driven
 |Requirement ID(s) |`REQ-QUAL-004`
 |Classification |`@non-functional-requirement`

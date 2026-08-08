@@ -20,6 +20,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.userdetails.ReactiveUserDetailsPasswordService;
@@ -32,6 +33,7 @@ import reactor.core.publisher.Mono;
 import java.nio.file.Path;
 
 @AutoConfiguration
+@ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(S3SecurityProperties.class)
 public class S3SecurityConfig {
 
@@ -51,9 +53,10 @@ public class S3SecurityConfig {
         return ReactiveUserDetailsPasswordService.NOOP;
     }
 
-    @Bean
+    @Bean(name = "s3SecurityWebFilterChain")
+    @Order(20)
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "false", matchIfMissing = true)
-    @ConditionalOnMissingBean(SecurityWebFilterChain.class)
+    @ConditionalOnMissingBean(name = "s3SecurityWebFilterChain")
     public SecurityWebFilterChain s3PermitAllSecurityWebFilterChain(ServerHttpSecurity http) {
         return http
             .csrf(ServerHttpSecurity.CsrfSpec::disable)
@@ -64,9 +67,10 @@ public class S3SecurityConfig {
             .build();
     }
 
-    @Bean
+    @Bean(name = "s3SecurityWebFilterChain")
+    @Order(20)
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
-    @ConditionalOnMissingBean(SecurityWebFilterChain.class)
+    @ConditionalOnMissingBean(name = "s3SecurityWebFilterChain")
     public SecurityWebFilterChain s3SecuredSecurityWebFilterChain(ServerHttpSecurity http,
                                                                   S3SigV4ServerAuthenticationConverter authenticationConverter,
                                                                   S3ReactiveAuthenticationManager authenticationManager,
