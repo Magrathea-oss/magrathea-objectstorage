@@ -316,11 +316,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |SPDX-normalized license inventory
 |Planned dependency-license report preserving package/version identity, detected and concluded licenses, source, and unresolved/manual-review results
 
-|Enterprise Production Readiness Plan (EP-0..EP-11)
-|`PLAN.md` roadmap sequencing governance, security, durability, streaming, space management, operability, performance, admin panel, cluster architecture, and optional gateways before broader production claims
+|Enterprise production-readiness scope
+|Executable Gherkin requirements for governance, security, durability, streaming, space management, operability, performance, administration, and cluster behavior; focused ADRs record architecture decisions and evidence reports record observed validation
 
 |Killer-App Track (KA-1..KA-6)
-|`PLAN.md` / `docs/positioning.md` roadmap for competitive differentiation: positioning and MIT licensing, ecosystem conformance, data-lake readiness (S3 Tables), eventing/tiering/federation, distribution, and public proof
+|Non-authoritative `docs/roadmap.md` / `docs/positioning.md` sequencing for competitive differentiation: positioning and MIT licensing, ecosystem conformance, data-lake readiness (S3 Tables), eventing/tiering/federation, distribution, and public proof
 
 |ARC42
 |Architecture documentation template in 12 sections

@@ -1,6 +1,6 @@
 # EP-7 Admin UI — Implemented Scope and Remaining Backlog
 
-> **Status (2026-07-12):** `REQ-ADMIN-001` through `REQ-ADMIN-031` are implemented and validated. The Product Shell, Product Extension contract, Object Storage Admin Application, tested Admin Control Plane contracts, and deterministic packaging are delivered for that declared scope. **EP-7 overall remains `@partial`** because the authoritative `PLAN.md` also requires credential/tenant administration and real operational report providers that are not present.
+> **Status (2026-07-12):** `REQ-ADMIN-001` through `REQ-ADMIN-031` are implemented and validated. The Product Shell, Product Extension contract, Object Storage Admin Application, tested Admin Control Plane contracts, and deterministic packaging are delivered for that declared scope. **EP-7 overall remains `@partial`** because executable Admin requirements still identify absent credential/tenant administration and real operational report providers.
 
 ## Delivered architecture
 

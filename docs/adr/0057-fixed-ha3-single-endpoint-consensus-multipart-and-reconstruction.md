@@ -1,0 +1,148 @@
+# ADR 0057 — Fixed HA3 single endpoint, consensus multipart, and identity-preserving reconstruction
+
+Date: 2026-08-09
+
+## Status
+
+Accepted — implemented and validated for `REQ-CLUSTER-050..054`. The packaged
+AWS CLI and WebTestClient requirements pass on the production Docker bridge as well
+as the local real-TCP host-network fallback.
+
+## Context
+
+The existing EP-10 mechanism slices prove bounded Ratis, replica-transfer, repair,
+and failure behavior, but mechanism evidence alone does not make a useful S3 service.
+The first deployable cluster outcome needs one client endpoint, independently packaged
+nodes, persistent failure-domain separation, signed S3 behavior during one-node loss,
+cross-ingress multipart continuity, and a deterministic recovery procedure.
+
+The initial product scope is intentionally fixed to members A, B, and C. Dynamic
+membership, arbitrary replacement identities, wider topology, SMB/VFS, and additional
+public protocols remain deferred. Ratis must remain authoritative for membership,
+object references and generations, deletion tombstones, multipart sessions, and repair
+state. Payload bytes must remain outside Ratis and may cross only the internal
+UUID-bound mTLS replica channel. The Admin boundary may report cluster state but must
+not become an alternate object API.
+
+A successful whole-object write requires two checksum-valid durable acknowledgements
+(`W=2`) before consensus publication. That evidence can name only the two nodes that
+were available at commit time, while the configured policy still creates a full A/B/C
+placement obligation (`N=3`). Recovery and readiness therefore cannot interpret the
+acknowledgement set as the complete long-term placement set.
+
+## Decision
+
+### Packaged topology and one S3 endpoint
+
+The supported first HA topology contains:
+
+- three Spring Boot JVM containers with fixed UUIDs A, B, and C and stable,
+  configurable bridge addresses;
+- node-specific persistent volumes containing identity, Ratis, object, temporary,
+  runtime, and Storage Engine roots;
+- Ratis control and immutable replica/health gRPC on separate internal mTLS listeners;
+- one NGINX TLS S3 endpoint on port 19443; and
+- separate loopback/trusted-network Admin listeners.
+
+NGINX preserves the signed Host and request body. It resolves the three fixed member
+names once at startup onto their stable Compose addresses, uses passive upstream
+failure detection and bounded retry, and therefore does not withdraw a surviving
+member merely because another container is destructively recreated. No
+active-health-selection claim is made. S3 credentials,
+policy, and S3 encryption master material are coherent across the fixed nodes, while
+node certificates, UUIDs, and roots remain distinct.
+
+### Consensus-owned object and multipart state
+
+Logical object deletion is a Ratis transition that installs a generation-bound
+tombstone before S3 success. Physical reclamation remains separately fenced.
+
+Multipart session identity, parts, revisions, and terminal completed/aborted state are
+Ratis-owned. Each part body is stored as a quorum-durable internal object beneath the
+reserved `.magrathea-internal/` namespace. Public S3 routes reject that namespace and
+bucket listings omit it. Completion assembles the ordered part streams, publishes the
+final object, commits the terminal session, and then requests internal-part deletion.
+An exact already-committed multipart CAS command replay returns the committed revision;
+a competing proposal is stale, and a terminal session cannot transition again.
+Snapshot schema 8 persists multipart terminal state without payload bytes.
+
+### Full fixed-N placement obligation
+
+In the fixed `replica-n3-w2-v1` policy, every non-EC current object reference creates a
+local obligation on each configured voter, even when a voter was unavailable and is
+absent from the original durable-acknowledgement set. Production anti-entropy inspects
+all such references for its local node. Repair validation and execution accept a fixed
+voter as the intended target under that policy while still selecting source bytes only
+from committed durable replica locations.
+
+Generic anti-entropy behavior remains reference-location based unless fixed-N3 mode is
+explicitly enabled. EC repair continues through its geometry-aware path.
+
+### Truthful readiness and reconstruction
+
+Admin cluster status combines authoritative Ratis membership, UUID-bound mTLS member
+health, repair backlog, repair scheduler state, and a completed anti-entropy placement
+scan. A node is not converged merely because it rejoined Ratis or because its replica
+server answers health. Missing intended placements keep the report degraded until
+verified repair completes.
+
+Empty-volume recovery is destructive only for one declared fixed member. Both survivors
+must be healthy. The procedure removes that member's roots, recreates the volume with
+the same ownership, starts only its declared UUID/address/certificate identity, waits
+for Ratis catch-up and placement repair, and rejects a different declared UUID. It is
+not dynamic membership or arbitrary node replacement.
+
+## Validation
+
+The shared Business Need is
+`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature`.
+It is executed through both required clients:
+
+- `deploy/ha3/acceptance-aws-cli.sh`; and
+- `PhaseEp10ProductionHaWebTestClientCucumberIT` using the
+  `ha3-packaged-webtestclient` Maven profile.
+
+Both modes use separately packaged JVM containers, one TLS endpoint, real TCP
+listeners, fixed UUIDs, mTLS, and node-specific volumes. They validate core CRUD during
+one ingress loss, W=2 publication while that node is absent, N=3 convergence after
+restart, deletion persistence, cross-ingress multipart completion and terminal replay
+rejection, all-node restart, empty-B reconstruction, wrong-identity rejection, later A
+loss, exact reads, and a post-rebuild B/C write.
+
+Focused Ability scenarios supplement but do not replace those outcomes:
+
+- `REQ-CLUSTER-053` proves multipart CAS race, exact replay, terminal fencing, all-voter
+  snapshot-v8 restart, and payload exclusion from Ratis;
+- `REQ-CLUSTER-054` proves UUID-bound gRPC health and its lack of payload/object
+  authority; and
+- the clean Java 21 `mvn -Pcoverage clean verify` gate passes all 19 reactor projects.
+
+The production `docker-compose.yml` topology was then executed on
+`192.168.5.157`, whose kernel supports `veth`, using Docker 29.7.1 and Compose 5.4.0.
+Both packaged client modes pass against the production bridge. The first bridge
+WebTestClient attempt exposed a transient NGINX `502`: dynamic Docker DNS withdrawal
+had removed stopped members during fixed-identity reconstruction. Stable configurable
+bridge addresses and startup-time NGINX resolution fixed that deployment defect; the
+complete WebTestClient rerun and subsequent AWS CLI rerun pass without unresolved
+upstreams, `no live upstreams`, or HTTP 502 responses. Sanitized evidence is retained
+under `target/ep10/production-ha/evidence/bridge-157/`. The host-network Compose file
+remains only a fallback for kernels without `veth`.
+
+## Consequences
+
+- The three fixed-HA outcomes are usable production-candidate slices, not a general
+  elastic-cluster claim.
+- A durable acknowledgement set and a placement obligation are intentionally distinct.
+- Readiness waits for control catch-up and data convergence.
+- Multipart payloads remain on the replica path and internal keys remain non-public.
+- Operators receive a deterministic, identity-preserving reconstruction procedure.
+- Dynamic membership, broader authorization, scale/soak, key rotation, and
+  vulnerability cleanliness remain separate requirements.
+
+## Related decisions
+
+- [ADR 0005 — RouterFunction functional WebFlux pattern](0005-routerfunction-functional-webflux-pattern.md)
+- [ADR 0023 — Reactive Spring Security for S3 Security](0023-reactive-spring-security-for-s3-security.md)
+- [ADR 0027 — Authoritative cluster control plane and direct quorum data path](0027-authoritative-cluster-control-plane-and-direct-quorum-data-path.md)
+- [ADR 0035 — Consensus-owned fixed EC shard monitoring and healing](0035-consensus-owned-fixed-ec-shard-monitoring-and-healing.md)
+- [ADR 0056 — Independently switchable Admin boundary](0056-independent-spring-security-reactive-admin-boundary.md)

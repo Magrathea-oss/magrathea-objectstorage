@@ -3,7 +3,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 [[section-introduction-and-goals]]
 == Introduction and Goals
 
-Magrathea ObjectStore implements an **AWS S3-compatible object storage** route surface built with Spring Boot 4 WebFlux and Java 21. It is evolving from a reference DDD/reactive implementation toward an enterprise-ready, market-leading S3-compatible object store (see `PLAN.md`, Enterprise Production Readiness Plan EP-0..EP-11 and Killer-App Track KA-1..KA-6).
+Magrathea ObjectStore implements an **AWS S3-compatible object storage** route surface built with Spring Boot 4 WebFlux and Java 21. It is evolving from a reference DDD/reactive implementation toward an enterprise-ready S3-compatible object store. Shared Gherkin defines executable scope and status, focused ADRs record decisions, and `docs/test-report.md` records observed evidence.
 
 It provides an S3-compatible REST API for object CRUD, bucket configuration, and multipart upload, plus a separate internal/admin JSON API for operational configuration. Storage Engine is the default and only supported single-node product backend, with filesystem-durable metadata and content. Legacy in-memory adapters are test/retirement scaffolding and must not be presented as a deployable single-node backend. AWS CLI parity has improved for canonical object CRUD basics and metadata durability; remaining semantic and production-hardening scope is tracked explicitly.
 
@@ -41,4 +41,4 @@ It provides an S3-compatible REST API for object CRUD, bucket configuration, and
 
 === Motivation
 
-The project serves as a reference implementation of Java DDD + Spring Boot 4 reactive patterns with hexagonal architecture, and is evolving toward production-quality, market-differentiated S3-compatible storage through evidence-based semantic coverage. The roadmap (`PLAN.md`, `docs/roadmap.md`) sequences durability (EP-2), streaming completeness (EP-3), security/identity (EP-1), space management (EP-4), operability (EP-5), and further phases before broader production claims, alongside a Killer-App Track (positioning, ecosystem conformance, data-lake readiness, distribution) documented in `docs/positioning.md`.
+The project serves as a reference implementation of Java DDD + Spring Boot 4 reactive patterns with hexagonal architecture, and is evolving toward production-quality, market-differentiated S3-compatible storage through evidence-based semantic coverage. The non-authoritative public roadmap (`docs/roadmap.md`) summarizes sequencing, while shared Gherkin requirements and ADRs remain authoritative for scope and architecture. Competitive positioning, ecosystem conformance, data-lake readiness, and distribution remain documented in `docs/positioning.md`.

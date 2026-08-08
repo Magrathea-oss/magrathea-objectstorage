@@ -201,3 +201,10 @@ s3-reactive-api-adapter/src/test/features/
 - Before implementation, write or refresh a shared `Business Need` covering the complete observable workflow. Acceptance must exercise real separately isolated JVM processes or containers, distinct persistent roots, real internal networking and mTLS, and S3/Admin behavior through real listeners. Use WebTestClient and AWS CLI against the same feature where both modes apply.
 - Internal `Ability`, JUnit, codec, state-machine, filesystem, and fault-injection tests remain valuable supplementary regression evidence. They cannot by themselves upgrade a multi-node vertical capability to `@implemented-and-validated`.
 - A cluster slice is complete only when its real workflow includes the relevant failure and recovery boundary—for example load-balanced client access during a node loss, safe node replacement and catch-up, cross-node multipart continuation, rolling maintenance, or capacity-driven healing—and validates authoritative persisted outcomes after recovery.
+
+### B.10 Documentation authority: Gherkin and ADRs, not PLAN.md
+
+- `PLAN.md` is a legacy artifact and is not a current requirements, delivery-status, or architecture source of truth. Do not update it as part of implementation work.
+- Express executable product and maintainer requirements in the appropriate shared Gherkin file under `requirements/` or `specs/`.
+- Record architectural decisions and their consequences in focused ADRs under `docs/adr/`.
+- Use runbooks for operator procedures and evidence reports for observed results; neither may override the Gherkin requirement or its status.

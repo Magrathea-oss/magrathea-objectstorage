@@ -1,31 +1,31 @@
-# JaCoCo Migration Report
+# JaCoCo migration — completed
 
-## Changes Applied
+Status: completed and regression-validated.
 
-### A. Parent `pom.xml` — Modifications 1 & 2 (Completed)
+## Result
 
-**Modification 1:** Removed Clover plugin from `<build><plugins>`.
-- The `org.openclover:clover-maven-plugin` block (with inline configuration) was removed from the base build plugins section.
-- Cucumber reporting now follows directly after the compiler plugin.
+- The root `coverage` profile uses JaCoCo 0.8.13 `prepare-agent` for every reactor test JVM.
+- `coverage-report` is the final reactor module and produces the sole aggregate report at `target/site/jacoco-aggregate/`.
+- `scripts/generate-coverage-summary.py` produces fail-closed machine-readable evidence at `target/site/quality-evidence/summary.json` and rejects production/test FQCN shadows.
+- The optional `legacy-clover` profile preserves historical Clover compatibility but is not the canonical coverage path.
+- Documentation packaging consumes JaCoCo output; no Clover report is treated as current evidence.
 
-**Modification 2:** Replaced the `coverage` profile with JaCoCo + `legacy-clover`.
-- Old `coverage` profile (Clover) was replaced with:
-  - **`coverage`** profile using `org.jacoco:jacoco-maven-plugin:0.8.12` with `prepare-agent` (initialize) and `report` (verify) executions.
-  - **`legacy-clover`** profile using `org.openclover:clover-maven-plugin:4.5.2` with instrument/aggregate/clover/check goals, preserving backward compatibility for teams still using Clover.
+## Canonical command
 
-### B. `bootstrap-application/pom.xml` — Modifications 3 & 4 (Handed off)
+```bash
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
+  mvn -B -Pcoverage clean verify --no-transfer-progress
+```
 
-**Modification 3:** `copy-reports-to-static` exec script.
-- Changed `*/target/clover/*.html` → `*/target/site/jacoco/*.html`
-- Changed output directory `docs/clover` → `docs/jacoco`
+The current validated run passes all 19 reactor projects. Its aggregate totals are:
 
-**Modification 4:** `convert-clover-to-json` → `convert-jacoco-to-json`.
-- Execution ID changed from `convert-clover-to-json` to `convert-jacoco-to-json`
-- Source path changed from `*/target/site/clover` to `*/target/site/jacoco`
-- Output directory changed from `docs/clover-json` to `docs/jacoco-json`
+- instructions: 75.82%;
+- branches: 57.26%;
+- lines: 73.80%;
+- complexity: 54.96%;
+- methods: 73.23%; and
+- classes: 88.47%.
 
-**Note:** Modifications 3 & 4 were delegated to `java-infra-coder` (via parent `java-planner`) because `java-scaffolder` lacks the `application-code-generation` capability required for editing `bootstrap-application/pom.xml`.
+The report is threshold-free and must not be interpreted as a production-readiness claim. Coverage integrity, semantic Cucumber requirements, packaged acceptance, and security evidence remain separate gates.
 
-## Next Steps
-- Verify `bootstrap-application/pom.xml` changes once `java-infra-coder` completes.
-- Run `mvn compile -pl bootstrap-application -am -DskipTests` to confirm the build passes.
+`HANDOFF-JACOCO.md` was removed after completion because it described pending work that no longer existed.

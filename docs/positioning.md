@@ -103,4 +103,4 @@
 
 ## Roadmap Reference
 
-See [`docs/roadmap.md`](roadmap.md) for the public phased roadmap derived from [`PLAN.md`](../PLAN.md).
+See [`docs/roadmap.md`](roadmap.md) for the non-authoritative public roadmap; executable scope and status come from shared Gherkin requirements, while architecture decisions live in ADRs.

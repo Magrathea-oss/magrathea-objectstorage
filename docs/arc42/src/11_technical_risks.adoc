@@ -3,7 +3,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 [[section-technical-risks]]
 == Risks and Technical Debts
 
-This chapter is the central mutable architecture risk and remediation-status source. `PLAN.md` may schedule work, and dated audits remain bounded evidence satellites, but neither supersedes the risk boundaries recorded here. An earlier EP capability status does not close a newly discovered cross-cutting quality risk; closure requires the specific semantic, load, leak, cancellation, and fault evidence named below.
+This chapter is the central mutable architecture risk and remediation-status source. Shared Gherkin governs promised behavior, ADRs govern decisions, and dated audits remain bounded evidence satellites; none supersedes the risk boundaries recorded here. An earlier EP capability status does not close a newly discovered cross-cutting quality risk; closure requires the specific semantic, load, leak, cancellation, and fault evidence named below.
 
 [cols="1,4,3,4,2",options="header"]
 |===
@@ -18,8 +18,8 @@ This chapter is the central mutable architecture risk and remediation-status sou
 |2
 |**S3 semantic depth** — the in-scope route surface is mapped, but route count is not semantic completion. AWS CLI parity has improved for the canonical object CRUD subset and metadata durability, but full S3 scenario parity is incomplete.
 |AWS SDK features may expect deeper semantics than currently implemented
-|Track semantic gaps in `PLAN.md`; prioritize AWS CLI/SDK compatibility cases and keep unsupported cases explicitly tagged (`@not-implemented`, `@partial`, `@config-only`)
-|Ongoing (S3 API Semantic Completion Plan, `PLAN.md`)
+|Track semantic gaps in shared Gherkin and `docs/api-coverage.md`; prioritize AWS CLI/SDK compatibility cases and keep unsupported cases explicitly tagged (`@not-implemented`, `@partial`, `@config-only`)
+|Ongoing (executable S3 requirements and generated semantic coverage)
 
 |3
 |**Static review identifies cross-cutting streaming risks outside the previously validated Storage Engine pipeline slice** — the 2026-07-14 source audit found complete-payload aggregation in exact-SigV4 authentication and SSE-S3 PUT. It also found quadratic accumulation in a legacy in-memory adapter, but that adapter is not the owner-confirmed single-node product backend. Signed-body exposure arithmetic is configuration analysis, not a measured heap result or a failed semantic gate.

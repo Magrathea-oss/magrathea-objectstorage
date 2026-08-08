@@ -6,7 +6,7 @@
 
 **Magrathea ObjectStore** is an AWS S3-compatible object store built with Spring Boot 4 WebFlux and Java 21. The public object API is the S3 REST API exposed by the pluggable `s3-reactive-api-adapter` module. In addition, `admin-api-adapter` exposes `/admin/**` endpoints for storage policy, device, and configuration management — these are internal/administrative APIs, separate from the S3 object API.
 
-> **Current architecture status:** EP-10 remains **partial**. Accepted ADR 0054 bounds internal `REQ-CLUSTER-048`, implemented and validated at **6 source scenarios / 147 expanded steps (two actual passes)** on the accepted test-only proxy-addressed cluster of three actual continuously running Apache Ratis `RaftServer` voters. After stable sole leader A and established B/C connections, only target-wide B/C `PEER_TO_SOURCE` opaque TCP chunks are discarded in place while upstream and A remain forwarding; one A-pinned command reaches a new term/index on A/B/C before A stepdown; A loses response-confirmed majority and steps down; B or C becomes the sole higher-term leader through reachable A; actual pinned client non-success occurs; new-leader+A commits generation 1 without another command while C may lag; recovery restores forwarding without replay, closes fault-era connections, and requires fresh TLS/Ratis convergence; committed-state query returns PRESENT generation 1 with zero retries, recopy, or generation 2. Production and C4 remain unchanged. The combined exact **28-runner** current-tree selector through `048` passed locally under a user-confirmed systemd sleep inhibitor with `BUILD SUCCESS` in **17:25** (`target/ci-ep10/req-cluster-008-015-021-048-focused-mechanisms-local-retry.log`). No remote result exists, and remote CI is not claimed green. The generated appendix is fresh at **667 scenarios / 34 feature files**. Broad `REQ-CLUSTER-018` remains not implemented; EP-10 and `REQ-CLUSTER-017` remain partial.
+> **Current architecture status:** EP-10 remains **partial overall**, but the fixed A/B/C production-candidate outcomes `REQ-CLUSTER-050..052` are now `@implemented-and-validated`. Clean packaged AWS CLI and WebTestClient runs pass through one TLS NGINX endpoint with distinct node roots, fixed UUIDs and stable bridge addresses, Ratis, UUID-bound mTLS replica transport, W=2/N=3 convergence, cross-ingress multipart continuity, and empty-volume reconstruction. AWS trailer-framed uploads are decoded incrementally and CRC64NVME-verified. The canonical Java 21 `mvn -Pcoverage clean verify` gate passes 19/19 projects with fresh aggregate JaCoCo and no production/test FQCN shadows. Both packaged modes pass on the production Docker bridge on a `veth`-capable host; the real-TCP host-network topology remains a fallback. Dynamic membership, broad scale/soak, vulnerability cleanliness, and a production-ready claim remain out of scope or pending. The executable appendix is fresh at **682 scenarios / 35 feature files**; see the [fixed-HA3 runbook](docs/runbooks/fixed-ha3-s3-operations.md) and [test report](docs/test-report.md).
 
 **Architecture:** [ARC42 entry point](docs/arc42/arc42-template.adoc) · [C4 model](docs/c4/README.md) · [Executable requirements appendix](docs/arc42/generated/gherkin-requirements.adoc) · [Focused evidence](docs/test-report.md)
 
@@ -25,15 +25,15 @@
 ## Features
 
 - **S3 data plane + Admin control plane** — the S3 REST API is the exclusive object interface; `admin-api-adapter` provides separate `/admin/**` health, status, configuration-as-code catalog, validation, capacity/quota, route-inventory, and truthful report-availability contracts
-- **S3 semantic coverage** — the generated [`docs/api-coverage.md`](docs/api-coverage.md) matrix currently finds 108/111 official operations with router-handler mappings, but only **20/111** with explicit operation-linked `@implemented-and-validated` evidence; **91/111 remain ineligible for a 100% completion claim** pending implementation or stronger classification/evidence. Route presence is not completion evidence.
-- **Pluggable S3 API** — auto-configured when `s3-reactive-api-adapter` is on the classpath; disabled with `s3.api.enabled=false`
+- **S3 semantic coverage** — the generated [`docs/api-coverage.md`](docs/api-coverage.md) matrix currently finds 108/111 official operations with router-handler mappings, but only **24/111** with explicit operation-linked `@implemented-and-validated` evidence; **87/111 remain ineligible for a 100% completion claim** pending implementation or stronger classification/evidence. Route presence is not completion evidence.
+- **Fixed-HA3 production candidate** — one TLS endpoint fronts packaged A/B/C nodes with distinct persistent roots, fixed UUIDs, Ratis-authoritative object/deletion/multipart/repair state, W=2/N=3 whole-object durability, UUID-bound mTLS replica transport, cross-ingress multipart, truthful Admin convergence, and documented fixed-identity reconstruction; packaged AWS CLI and WebTestClient acceptance pass on the production Docker bridge
 - **Spring Boot 4 WebFlux** — functional RouterFunction endpoints
 - **Jackson 3 XML** — `tools.jackson.dataformat:jackson-dataformat-xml` with custom WebFlux encoder
 - **Pure domain** — no Spring, no JPA, no reactive types in `object-store-domain`
 - **In-memory infrastructure** — reactive in-memory bucket, object, and multipart repositories
 - **Local bounded EC reconstruction** — schema-3 manifests bind explicit stripe/shard/k/m/parity/length/SHA-256/location facts; a transport-neutral output-only decoder supports ADR 0039's finite parameterized envelope on a dedicated one-worker/16-queue scheduler, has exhaustive MDS survivor evidence, and fails closed without publishing artifacts
 - **Deterministic pipeline and receiver fault seams** — guarded schema-1 local source/temp and fixed A/B/C replica-frame actions preserve ownership, integrity, acknowledgement/quorum, replay, bounded evidence, and fail-closed activation; bounded receiver-delivery delay/offset/duplicate cases additionally preserve sink sequencing and late-callback fencing without claiming packet reordering. Legacy random chaos remains exploratory only
-- **Testing** — JUnit, Cucumber, targeted AWS CLI compatibility; focused local pipeline gates pass `REQ-PIPELINE-017` at **5 / 46**, `018` at **10 / 53**, and `019` at **26 / 303**. Bounded cluster gates remain separately documented in the [test report](docs/test-report.md); full S3/cluster parity and production readiness are not claimed. **JaCoCo is the current coverage baseline** (Clover/OpenClover is optional/legacy)
+- **Testing** — JUnit, shared Cucumber requirements, packaged WebTestClient, and real AWS CLI compatibility. Fixed-HA3 `REQ-CLUSTER-050..052` pass both packaged modes on the host fallback; focused `REQ-SEC-014`, `REQ-CLUSTER-053`, and `REQ-CLUSTER-054` cover bounded CRC64 streaming, multipart CAS/replay/snapshot-v8, and gRPC health. The current clean Java 21 coverage verify passes all 19 projects; production readiness is not claimed. **JaCoCo is the current coverage baseline** (Clover/OpenClover is optional/legacy)
 
 ---
 
@@ -50,8 +50,8 @@
 | `object-store-reactive-repository-storage-engine-infrastructure` | Anti-Corruption Layer + adapter: Object Store → Storage Engine | Implements repository interfaces using single-node Storage Engine or bounded cluster repositories |
 | `storage-engine-cluster-application` | Transport-neutral cluster application layer | Fixed-slice control/data ports, `N=3/W=2` whole-object coordination, bounded repair, and process-local bounded periodic current-reference discovery; no Ratis/gRPC dependencies |
 | `cluster-protocol` | Internal versioned protobuf contracts | No S3 API or domain policy |
-| `cluster-control-ratis-infrastructure` | Fixed-cluster control infrastructure | Ratis voter/state machine, canonical bounded read-only current-reference pages, persisted version-2 repair lifecycle and snapshot migration, fixed bootstrap, control mTLS |
-| `cluster-data-grpc-infrastructure` | Direct replica transport infrastructure | grpc-java bounded write/read/repair transfer, checksums, deadlines/cancellation, replica mTLS |
+| `cluster-control-ratis-infrastructure` | Fixed-cluster control infrastructure | Ratis voter/state machine, current-reference/deletion/multipart authority, repair lifecycle, snapshot schemas through v8, fixed bootstrap, control mTLS |
+| `cluster-data-grpc-infrastructure` | Direct replica transport infrastructure | grpc-java bounded write/read/repair transfer and health, checksums, deadlines/cancellation, UUID-bound replica mTLS |
 | `storage-engine-domain` | Storage Engine domain model (pure) | Policy, workflow, device, trace, manifest — zero framework dependencies |
 | `storage-engine-reactive-application` | Storage Engine reactive orchestration | Ports, Chunker, ReactiveStorageOrchestrator |
 | `storage-engine-reactive-infrastructure` | Storage Engine filesystem cluster backend | YAML catalogs, FileSystemStorageCluster, content address index, manifest repository, chaos decorator |
@@ -126,7 +126,7 @@ Current runtime mutability decision: storage policies, storage devices, and disk
 
 EP-7 implements a product-neutral `@magrathea/product-shell`, an explicit Product Extension contract, the Object Storage extension/application, an independent example product, and a reusable product template. The validated UI covers health/readiness/backend status, read-only policy/device/disk-set catalogs, non-persistent policy validation, capacity/quota, truthful unavailable operational-report states, and an optional S3 HeadObject diagnostic through the S3 Data Plane.
 
-The bounded `REQ-ADMIN-001..031` scope is implemented and validated: **72/72 Vitest** tests and **39/39 Playwright/axe** tests across Chromium widths **360/768/1440**, plus deterministic extension removal, reproducible dual-product packaging, canonical Docker frontend-packaging validation, and **18 Admin API Cucumber scenarios / 132 steps**. EP-7 overall remains partial under [`PLAN.md`](PLAN.md): credential/tenant administration and real recovery, GC, scrub, audit, metrics, and traces providers are absent. Without providers, those routes intentionally return `503 report-provider-not-configured`; this is not real operational data.
+The bounded `REQ-ADMIN-001..031` scope is implemented and validated: **72/72 Vitest** tests and **39/39 Playwright/axe** tests across Chromium widths **360/768/1440**, plus deterministic extension removal, reproducible dual-product packaging, canonical Docker frontend-packaging validation, and **18 Admin API Cucumber scenarios / 132 steps**. EP-7 overall remains partial in the executable Admin requirements: credential/tenant administration and real recovery, GC, scrub, audit, metrics, and traces providers are absent. Without providers, those routes intentionally return `503 report-provider-not-configured`; this is not real operational data.
 
 ### Container build, native image and generated static assets
 
@@ -290,17 +290,17 @@ Use `mvn verify -Paws-cli-tests` for a fully automated AWS CLI compatibility run
 
 ## S3 API Roadmap
 
-The implementation plan tracks all Amazon S3 actions from:
+The generated semantic coverage inventory tracks all Amazon S3 actions from:
 
 <https://docs.aws.amazon.com/AmazonS3/latest/API/API_Operations.md>
 
 > ⚠️ **Coverage reporting has been reclassified.** The `111/111` figure reflects a route/surface inventory only — it means 111 S3 API action routes are mapped. It does **not** mean 111 operations are semantically implemented, stateful, or AWS CLI compatible.
 >
-> API coverage is generated in [`docs/api-coverage.md`](docs/api-coverage.md) from the canonical 111-operation inventory, router mappings, and executable requirement tags. The current conservative baseline is **108 mapped**, **20 implemented-and-validated with explicit operation-linked evidence**, and **91 not yet eligible for a 100% completion claim**.
+> API coverage is generated in [`docs/api-coverage.md`](docs/api-coverage.md) from the canonical 111-operation inventory, router mappings, and executable requirement tags. The current conservative baseline is **108 mapped**, **24 implemented-and-validated with explicit operation-linked evidence**, and **87 not yet eligible for a 100% completion claim**.
 > AWS CLI parity has improved for the canonical object CRUD subset (put default headers, get content, head, list v1/v2, delete/idempotent delete, `STANDARD` storage class via object attributes, and slash-containing object keys through catch-all routes/key normalization), but it is **not complete** for all S3 scenarios.
-> See [`docs/test-report.md`](docs/test-report.md) for the classification matrix and [`PLAN.md`](PLAN.md) → *S3 API Semantic Completion Plan* for the phased roadmap.
+> See [`docs/test-report.md`](docs/test-report.md) for observed evidence and the [executable Gherkin appendix](docs/arc42/generated/gherkin-requirements.adoc) for requirement status.
 
-Phases A–F route mapping is recorded in [ADR 0012](docs/adr/0012-phase-f-advanced-s3-operations.md). Semantic implementation completion is tracked separately in the correction plan.
+Phases A–F route mapping is recorded in [ADR 0012](docs/adr/0012-phase-f-advanced-s3-operations.md). Semantic completion is governed by shared Gherkin requirements and their validated runner evidence.
 
 ---
 
@@ -308,7 +308,7 @@ Phases A–F route mapping is recorded in [ADR 0012](docs/adr/0012-phase-f-advan
 
 | Artifact | Location |
 |---|---|
-| Implementation plan | [`PLAN.md`](PLAN.md) |
+| Executable requirements appendix | [`docs/arc42/generated/gherkin-requirements.adoc`](docs/arc42/generated/gherkin-requirements.adoc) |
 | Generated S3 API semantic coverage | [`docs/api-coverage.md`](docs/api-coverage.md) |
 | Positioning & competitive analysis | [`docs/positioning.md`](docs/positioning.md) |
 | Public roadmap | [`docs/roadmap.md`](docs/roadmap.md) |
