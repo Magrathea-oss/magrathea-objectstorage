@@ -52,9 +52,23 @@
 
 ### Active Execution Focus — EP-10 Completion
 
-The fixed and bounded parameterized lifecycles remain complete in their declared scopes. ADR 0030's two ordered deterministic slices are now both current and passing, which completes its reviewed semantic target only in the declared internal modes:
+#### Outcome-sized delivery rule
 
-| Order | EP-10 continuation | Current status / next gate |
+Owner direction from 2026-08-08 replaces mechanism-by-mechanism continuation with functionally useful vertical cluster outcomes. Internal node communication may use a dedicated UUID-mTLS gRPC adapter evolved from `cluster-protocol` and `cluster-data-grpc-infrastructure`; it remains behind transport-neutral cluster ports, carries no public S3 object API, and cannot override Ratis authority. Adapter scaffolding, a codec test, a synthetic fault seam, or a narrow mechanism runner is not independently releasable progress.
+
+Every future outcome begins as a shared `Business Need` and must pass against real isolated packaged JVMs or containers, distinct persistent roots, real internal networking, and externally observable S3/Admin behavior. WebTestClient and AWS CLI reuse that feature where both apply. Internal `Ability` and JUnit gates remain supplementary regression evidence only.
+
+| Order | Next vertical outcome | Real acceptance boundary |
+|---|---|---|
+| **1 — next** | Deployable fixed-three-node HA service | Three packaged nodes plus a load balancer execute realistic CreateBucket, PUT, HEAD, LIST, GET, and DELETE workflows; one serving/coordinating node stops; the same client endpoint remains usable for supported reads/writes; restart proves convergence, exact bytes, repair, and truthful Admin cluster status. |
+| **2** | Safe node replacement | A node and its root are lost, a new identity is admitted and caught up through consensus-controlled membership, obligations are restored, the old identity is removed, and existing/new S3 objects remain exact. |
+| **3** | Clustered multipart continuity | Parts cross ingress nodes, a participant stops before completion, another node completes or aborts, and restart proves exact assembled bytes and one durable terminal state. |
+| **4** | Rolling maintenance and trust rotation | Bounded client traffic continues through one-at-a-time drain/upgrade, compatible mixed versions, leader transfer, certificate rotation/revocation, and rollback or fail-closed recovery. |
+| **5** | Capacity healing and cluster recovery | Real multi-object/multi-stripe pressure plus failure-domain loss drives observable bounded healing/rebalance, followed by cluster-wide backup/restore and S3 verification. |
+
+The historical bounded inventory below remains accurate evidence for its declared scopes, but it is not the delivery template for future EP-10 work. The fixed and bounded parameterized lifecycles remain complete in their declared scopes. ADR 0030's two ordered deterministic slices are current and passing only in their declared internal modes:
+
+| Order | Historical EP-10 bounded evidence | Recorded status / gate |
 |---|---|---|
 | **1 — complete** | Fixed one-stripe EC 4+2 shard placement and direct transfer (`REQ-CLUSTER-015`) | `@implemented-and-validated` internally at 5 scenarios / 40 steps; no clustered S3 EC read or healing claim. |
 | **2 — complete** | Early bounded ADR 0030 kernel + committed-shard fault subset (`REQ-CLUSTER-028`) | `@implemented-and-validated` internally at 10 scenarios / 60 steps; no scanner, repair, replacement, or generalized-chaos claim. |
