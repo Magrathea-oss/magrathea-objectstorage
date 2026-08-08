@@ -85,6 +85,21 @@ final class ControlPlaneCodec {
             }
         });
     }
+    static byte[] deleteObject(ObjectDeleteProposal proposal) {
+        return write(out -> {
+            out.writeByte(7);
+            out.writeUTF(proposal.bucket()); out.writeUTF(proposal.objectKey());
+            out.writeLong(proposal.priorGeneration()); out.writeUTF(proposal.operationId());
+            writeInstant(out, proposal.deletedAt());
+        });
+    }
+    static byte[] saveMultipart(MultipartStateProposal proposal) {
+        return write(out -> {
+            out.writeByte(9); out.writeLong(proposal.expectedRevision());
+            out.writeUTF(proposal.operationId());
+            out.writeUTF(encode(proposal.desiredState()));
+        });
+    }
     static byte[] queryMembership() { return new byte[]{11}; }
     static byte[] queryBucket(String bucket) { return write(out -> { out.writeByte(12); out.writeUTF(bucket); }); }
     static byte[] queryReference(String bucket, String key) { return write(out -> { out.writeByte(13); out.writeUTF(bucket); out.writeUTF(key); }); }
@@ -97,6 +112,18 @@ final class ControlPlaneCodec {
             if (query.exclusiveAfter() != null) writeCursor(out, query.exclusiveAfter());
             out.writeInt(query.limit());
         });
+    }
+    static byte[] queryObjectGeneration(String bucket, String key) {
+        return write(out -> { out.writeByte(16); out.writeUTF(bucket); out.writeUTF(key); });
+    }
+    static byte[] queryTombstone(String bucket, String key) {
+        return write(out -> { out.writeByte(17); out.writeUTF(bucket); out.writeUTF(key); });
+    }
+    static byte[] queryMultipart(String uploadId) {
+        return write(out -> { out.writeByte(18); out.writeUTF(uploadId); });
+    }
+    static byte[] queryMultiparts(String bucketId) {
+        return write(out -> { out.writeByte(19); out.writeUTF(bucketId); });
     }
 
     static byte[] repair(RepairCommands.Command command) {
@@ -250,6 +277,17 @@ final class ControlPlaneCodec {
                 return new Publish(bucket, key, prior, operation, artifact, length, sha,
                         topology, policy, replicas, metadata);
             }
+            if (type == 7) {
+                return new DeleteObject(new ObjectDeleteProposal(
+                        in.readUTF(), in.readUTF(), in.readLong(), in.readUTF(),
+                        readInstant(in)));
+            }
+            if (type == 9) {
+                long expectedRevision = in.readLong();
+                String operationId = in.readUTF();
+                return new SaveMultipart(new MultipartStateProposal(expectedRevision,
+                        operationId, decodeMultipart(in.readUTF())));
+            }
             if (type == 6) {
                 requireParameterizedEcRebalanceCommandVersion(in);
                 String operation = in.readUTF();
@@ -299,6 +337,10 @@ final class ControlPlaneCodec {
                 ReferencePageQuery.Cursor cursor = in.readBoolean() ? readCursor(in) : null;
                 return new QueryReferences(new ReferencePageQuery(cursor, in.readInt()));
             }
+            if (type == 16) return new QueryObjectGeneration(in.readUTF(), in.readUTF());
+            if (type == 17) return new QueryTombstone(in.readUTF(), in.readUTF());
+            if (type == 18) return new QueryMultipart(in.readUTF());
+            if (type == 19) return new QueryMultiparts(in.readUTF());
             if (type >= 21 && type <= 28) {
                 requireRepairVersion(in);
                 String commandId = in.readUTF(); RepairJobId jobId = new RepairJobId(in.readUTF()); Instant at = readInstant(in);
@@ -429,6 +471,67 @@ final class ControlPlaneCodec {
                 ? decodeEcShards(f[12], layout) : List.of();
         return new ObjectReferenceGeneration(f[0], f[1], Long.parseLong(f[2]), f[3], f[4],
                 Long.parseLong(f[5]), f[6], f[7], f[8], replicas, metadata, layout, ecShards);
+    }
+    static String encode(ObjectDeletionTombstone tombstone) {
+        return encodeBinary(out -> {
+            out.writeUTF(tombstone.bucket()); out.writeUTF(tombstone.objectKey());
+            out.writeLong(tombstone.generation()); out.writeUTF(tombstone.operationId());
+            out.writeUTF(tombstone.deletedArtifactId()); out.writeLong(tombstone.deletedLength());
+            out.writeUTF(tombstone.deletedSha256()); writeInstant(out, tombstone.deletedAt());
+        });
+    }
+    static ObjectDeletionTombstone decodeTombstone(String encoded) {
+        return decodeBinary(encoded, in -> new ObjectDeletionTombstone(
+                in.readUTF(), in.readUTF(), in.readLong(), in.readUTF(),
+                in.readUTF(), in.readLong(), in.readUTF(), readInstant(in)));
+    }
+    static String encode(ClusterMultipartUploadState state) {
+        return encodeBinary(out -> {
+            out.writeUTF(state.aggregateId()); out.writeUTF(state.bucketId());
+            out.writeUTF(state.bucket()); out.writeUTF(state.objectKey());
+            out.writeUTF(state.uploadId()); writeInstant(out, state.initiated());
+            out.writeInt(state.parts().size());
+            for (ClusterMultipartPart part : state.parts()) {
+                out.writeInt(part.partNumber()); out.writeUTF(part.etag());
+                out.writeLong(part.size()); writeInstant(out, part.lastModified());
+            }
+            out.writeBoolean(state.completed()); out.writeBoolean(state.aborted());
+            out.writeLong(state.revision());
+        });
+    }
+    static ClusterMultipartUploadState decodeMultipart(String encoded) {
+        return decodeBinary(encoded, in -> {
+            String aggregateId = in.readUTF(); String bucketId = in.readUTF();
+            String bucket = in.readUTF(); String key = in.readUTF();
+            String uploadId = in.readUTF(); Instant initiated = readInstant(in);
+            int count = readCount(in, "multipart part");
+            List<ClusterMultipartPart> parts = new ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                parts.add(new ClusterMultipartPart(in.readInt(), in.readUTF(),
+                        in.readLong(), readInstant(in)));
+            }
+            return new ClusterMultipartUploadState(aggregateId, bucketId, bucket, key,
+                    uploadId, initiated, parts, in.readBoolean(), in.readBoolean(),
+                    in.readLong());
+        });
+    }
+    static String encodeMultiparts(List<ClusterMultipartUploadState> uploads) {
+        return encodeBinary(out -> {
+            out.writeInt(uploads.size());
+            for (ClusterMultipartUploadState upload : uploads) {
+                out.writeUTF(encode(upload));
+            }
+        });
+    }
+    static List<ClusterMultipartUploadState> decodeMultiparts(String encoded) {
+        return decodeBinary(encoded, in -> {
+            int count = readCount(in, "multipart upload");
+            List<ClusterMultipartUploadState> uploads = new ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                uploads.add(decodeMultipart(in.readUTF()));
+            }
+            return List.copyOf(uploads);
+        });
     }
 
     private static String encodeEcShards(
@@ -932,12 +1035,15 @@ final class ControlPlaneCodec {
     }
     @FunctionalInterface private interface IoWriter { void write(DataOutputStream out) throws IOException; }
     @FunctionalInterface private interface IoReader<T> { T read(DataInputStream in) throws IOException; }
-    sealed interface Command permits CreateBucket, Publish, EcPublish, RebalanceEc,
-            RebalanceEcParameterized, QueryMembership, QueryBucket, QueryReference,
-            QueryBuckets, QueryReferences,
+    sealed interface Command permits CreateBucket, Publish, DeleteObject, SaveMultipart,
+            EcPublish, RebalanceEc, RebalanceEcParameterized, QueryMembership, QueryBucket,
+            QueryReference, QueryBuckets, QueryReferences, QueryObjectGeneration, QueryTombstone,
+            QueryMultipart, QueryMultiparts,
             RepairWrite, QueryRepair, QueryRepairs, CleanupWrite, QueryCleanup,
             QueryCleanups {}
     record CreateBucket(String bucket) implements Command {}
+    record DeleteObject(ObjectDeleteProposal proposal) implements Command {}
+    record SaveMultipart(MultipartStateProposal proposal) implements Command {}
     record Publish(String bucket, String key, long priorGeneration, String operationId, String artifactId, long length,
                    String sha256, String topologyEpoch, String policyEpoch, List<NodeIdentity> replicas,
                    ClusterObjectMetadata metadata) implements Command {
@@ -990,6 +1096,10 @@ final class ControlPlaneCodec {
     record QueryReference(String bucket, String key) implements Command {}
     record QueryBuckets() implements Command {}
     record QueryReferences(ReferencePageQuery query) implements Command {}
+    record QueryObjectGeneration(String bucket, String key) implements Command {}
+    record QueryTombstone(String bucket, String key) implements Command {}
+    record QueryMultipart(String uploadId) implements Command {}
+    record QueryMultiparts(String bucketId) implements Command {}
     record RepairWrite(RepairCommands.Command command) implements Command {}
     record QueryRepair(RepairJobId jobId) implements Command {}
     record QueryRepairs(RepairJobQuery query) implements Command {}

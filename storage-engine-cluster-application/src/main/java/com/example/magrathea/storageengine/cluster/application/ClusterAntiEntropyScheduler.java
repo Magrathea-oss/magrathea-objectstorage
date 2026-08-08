@@ -29,6 +29,7 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
     private final Duration interval;
     private final int pageSize;
     private final LongSupplier repairFailures;
+    private final boolean fixedN3Obligations;
     private final ScheduledExecutorService scheduler;
     private final AtomicReference<ReferencePageQuery.Cursor> cursor = new AtomicReference<>();
     private final AtomicBoolean active = new AtomicBoolean();
@@ -61,13 +62,22 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
             ClusterRepairCoordinator repairCoordinator, ClusterRepairWorkerPort repairWorker,
             Duration interval, int pageSize) {
         this(localNode, controlPlane, localArtifacts, repairCoordinator, repairWorker, interval,
-                pageSize, () -> 0);
+                pageSize, () -> 0, false);
     }
 
     public ClusterAntiEntropyScheduler(NodeIdentity localNode,
             ClusterControlPlanePort controlPlane, LocalArtifactPort localArtifacts,
             ClusterRepairCoordinator repairCoordinator, ClusterRepairWorkerPort repairWorker,
             Duration interval, int pageSize, LongSupplier repairFailures) {
+        this(localNode, controlPlane, localArtifacts, repairCoordinator, repairWorker, interval,
+                pageSize, repairFailures, false);
+    }
+
+    public ClusterAntiEntropyScheduler(NodeIdentity localNode,
+            ClusterControlPlanePort controlPlane, LocalArtifactPort localArtifacts,
+            ClusterRepairCoordinator repairCoordinator, ClusterRepairWorkerPort repairWorker,
+            Duration interval, int pageSize, LongSupplier repairFailures,
+            boolean fixedN3Obligations) {
         this.localNode = Objects.requireNonNull(localNode, "localNode");
         this.controlPlane = Objects.requireNonNull(controlPlane, "controlPlane");
         this.localArtifacts = Objects.requireNonNull(localArtifacts, "localArtifacts");
@@ -82,6 +92,7 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
         this.interval = interval;
         this.pageSize = pageSize;
         this.repairFailures = Objects.requireNonNull(repairFailures, "repairFailures");
+        this.fixedN3Obligations = fixedN3Obligations;
         this.scheduler = Executors.newSingleThreadScheduledExecutor(
                 Thread.ofPlatform().name("cluster-anti-entropy-", 0).factory());
     }
@@ -121,8 +132,11 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
     }
 
     private Mono<Void> inspectIfNamed(ObjectReferenceGeneration reference) {
-        // EC shard monitoring and repair have their own later consensus-owned requirement slice.
-        if (reference.erasureCoded() || !reference.replicas().contains(localNode)) {
+        // Every whole-object reference has a fixed N=3 obligation, including a node
+        // that was unavailable and therefore absent from the original W=2 evidence.
+        // EC shard monitoring and repair have their own geometry-aware path.
+        if (reference.erasureCoded()
+                || (!fixedN3Obligations && !reference.replicas().contains(localNode))) {
             return Mono.empty();
         }
         return Mono.defer(() -> {

@@ -32,6 +32,43 @@ public interface ClusterControlPlanePort {
 
     Mono<ObjectReferenceGeneration> objectReference(String bucket, String objectKey);
 
+    /** Returns the latest active or deletion generation, or zero for a never-seen key. */
+    default Mono<Long> objectGeneration(String bucket, String objectKey) {
+        return objectReference(bucket, objectKey)
+                .map(ObjectReferenceGeneration::generation)
+                .onErrorResume(failure -> failure instanceof ControlPlaneException exception
+                                && exception.code() == ControlPlaneException.Code.NOT_FOUND,
+                        ignored -> Mono.just(0L));
+    }
+
+    /** Consensus-commits a logical deletion before the S3 success response. */
+    default Mono<ObjectDeletionTombstone> deleteObject(ObjectDeleteProposal proposal) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster object deletion is not implemented"));
+    }
+
+    default Mono<ObjectDeletionTombstone> objectTombstone(String bucket, String objectKey) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster object tombstone lookup is not implemented"));
+    }
+
+    /** Compare-and-sets one multipart session transition in consensus. */
+    default Mono<ClusterMultipartUploadState> saveMultipart(
+            MultipartStateProposal proposal) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster multipart state is not implemented"));
+    }
+
+    default Mono<ClusterMultipartUploadState> multipart(String uploadId) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster multipart state is not implemented"));
+    }
+
+    default Flux<ClusterMultipartUploadState> multiparts(String bucketId) {
+        return Flux.error(new UnsupportedOperationException(
+                "cluster multipart state is not implemented"));
+    }
+
     /** Atomically installs one permanent EC artifact/location tombstone and cleanup job. */
     default Mono<EcCleanupJob> retireEcArtifact(EcCleanupCommands.Retire command) {
         return Mono.error(new UnsupportedOperationException("EC cleanup is not implemented"));

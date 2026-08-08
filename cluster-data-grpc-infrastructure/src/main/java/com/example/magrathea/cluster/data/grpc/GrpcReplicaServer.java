@@ -72,13 +72,16 @@ public final class GrpcReplicaServer implements AutoCloseable {
         timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("replica-data-timer-", 0).factory());
         var ssl = GrpcSslContexts.forServer(tls.certificateChain().toFile(), tls.privateKey().toFile())
                 .trustManager(tls.trustCertificate().toFile()).clientAuth(ClientAuth.REQUIRE).build();
-        var service = ServerInterceptors.intercept(
+        var identityInterceptor = new PeerIdentityInterceptor(tls.acceptedPeers());
+        var transferService = ServerInterceptors.intercept(
                 new Service(tls.localIdentity(), artifacts, metrics, ioExecutor, timer,
                         slowAcceptance, limits, Objects.requireNonNull(faultPlan, "faultPlan"),
-                        frameFaults),
-                new PeerIdentityInterceptor(tls.acceptedPeers()));
+                        frameFaults), identityInterceptor);
+        var healthService = ServerInterceptors.intercept(
+                new HealthService(tls.localIdentity()), identityInterceptor);
         server = NettyServerBuilder.forAddress(address).sslContext(ssl).executor(ioExecutor)
-                .maxInboundMessageSize(limits.maxInboundMessageBytes()).addService(service).build();
+                .maxInboundMessageSize(limits.maxInboundMessageBytes())
+                .addService(transferService).addService(healthService).build();
     }
     public GrpcReplicaServer start() throws IOException { server.start(); return this; }
     public int port() { return server.getPort(); }
@@ -89,6 +92,28 @@ public final class GrpcReplicaServer implements AutoCloseable {
         return frameFaults.terminalEvidenceStatus();
     }
     @Override public void close() { server.shutdownNow(); try { server.awaitTermination(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } ioExecutor.shutdownNow(); timer.shutdownNow(); frameFaults.close(); }
+
+    private static final class HealthService
+            extends ClusterHealthServiceGrpc.ClusterHealthServiceImplBase {
+        private final NodeIdentity local;
+
+        private HealthService(NodeIdentity local) {
+            this.local = local;
+        }
+
+        @Override
+        public void check(HealthCheckRequest request,
+                          StreamObserver<HealthCheckResponse> response) {
+            boolean expected = request.getExpectedNodeId().equals(local.toString());
+            response.onNext(HealthCheckResponse.newBuilder()
+                    .setNodeId(local.toString())
+                    .setStatus(expected
+                            ? HealthCheckResponse.ServingStatus.SERVING
+                            : HealthCheckResponse.ServingStatus.NOT_SERVING)
+                    .build());
+            response.onCompleted();
+        }
+    }
 
     private static final class Service extends ReplicaTransferServiceGrpc.ReplicaTransferServiceImplBase {
         private final NodeIdentity local; private final LocalArtifactPort artifacts; private final ReplicaTransferMetrics metrics;

@@ -23,6 +23,7 @@ public final class PhaseEp10DataPlaneSteps {
     private Path root,fixture; private byte[] bytes,hash; private FileLocalArtifactStore receiverStore;
     private ReplicaTransferMetrics metrics; private String terminalCondition; private Throwable terminalFailure;
     private boolean transferPassed,securityPassed,protoBoundaryPassed,allResourcesReleased,separateTransportPassed;
+    private boolean healthServingPassed, healthFailureMatrixPassed, healthCreatedNoAuthority;
 
     @Before public void reset() throws Exception {
         root=Path.of("target/ep10"); delete(root);Files.createDirectories(root);
@@ -37,6 +38,11 @@ public final class PhaseEp10DataPlaneSteps {
         else if(text.contains("fixture \"target/ep10/fixtures/grpc-three-frames.bin\"")){assertEquals(196625,bytes.length);assertEquals("4bb7439bc39bc2d0e3d6a915d7c81e38250a9c5bb320a94a19a95bba0d5fe40a",HexFormat.of().formatHex(hash));}
         else if(text.startsWith("a slow receiver accepts"))runSuccessfulTransfer();
         else if(text.equals("the Reactor-to-gRPC bridge propagates the terminal signal"))runTerminalTransfer();
+        else if(text.startsWith("B's internal replica server is serving"))assertEquals(B.toString(), "22222222-2222-4222-8222-222222222222");
+        else if(text.equals("A probes B through the internal gRPC health service with a finite deadline"))runHealthChecks();
+        else if(text.equals("the response identifies B and reports SERVING"))assertTrue(healthServingPassed);
+        else if(text.startsWith("an untrusted certificate, wrong expected UUID"))assertTrue(healthFailureMatrixPassed);
+        else if(text.startsWith("the health exchange creates no artifact"))assertTrue(healthCreatedNoAuthority);
         else if(text.equals("a peer opens a Ratis control connection or replica-data connection"))runSecurityChecks();
         else if(text.contains("sender emits only")||text.contains("receiver requests additional")||text.contains("queued plus in-flight")) {assertTrue(transferPassed);assertEquals(1,metrics.maximumInboundOutstanding());}
         else if(text.contains("no payload frame exceeds")){assertTrue(metrics.maximumPayloadFrameBytes()<=65536);}
@@ -81,6 +87,49 @@ public final class PhaseEp10DataPlaneSteps {
             assertFalse(Files.exists(h.store.publishedPath("terminal-artifact")));assertEquals(0,h.store.temporaryFileCount());
             System.out.printf("EP10_TERMINAL condition=%s temporaryFiles=%d published=false%n",terminalCondition,h.store.temporaryFileCount());
             allResourcesReleased=true;
+        }
+    }
+
+    private void runHealthChecks() throws Exception {
+        try (Harness harness = new Harness(Duration.ZERO, A)) {
+            assertTrue(harness.client.health(Duration.ofSeconds(2))
+                    .toCompletableFuture().get(4, TimeUnit.SECONDS));
+            healthServingPassed = true;
+
+            ReplicaTlsConfig trustedA = new ReplicaTlsConfig(harness.a.certificate(),
+                    harness.a.key(), harness.a.ca(), A, Set.of(C));
+            try (GrpcReplicaClient wrongExpected = new GrpcReplicaClient(
+                    new InetSocketAddress("127.0.0.1", harness.server.port()),
+                    trustedA, C)) {
+                assertFalse(wrongExpected.health(Duration.ofSeconds(1))
+                        .toCompletableFuture().get(3, TimeUnit.SECONDS));
+            }
+
+            TestCertificateAuthority untrusted = new TestCertificateAuthority(
+                    root.resolve("untrusted-health-pki"));
+            TestCertificateAuthority.Material material = untrusted.create("A", A);
+            ReplicaTlsConfig wrongCa = new ReplicaTlsConfig(material.certificate(),
+                    material.key(), material.ca(), A, Set.of(B));
+            try (GrpcReplicaClient untrustedClient = new GrpcReplicaClient(
+                    new InetSocketAddress("127.0.0.1", harness.server.port()),
+                    wrongCa, B)) {
+                assertFalse(untrustedClient.health(Duration.ofSeconds(1))
+                        .toCompletableFuture().get(3, TimeUnit.SECONDS));
+            }
+            assertThrows(IllegalArgumentException.class,
+                    () -> harness.client.health(Duration.ZERO));
+            harness.server.close();
+            assertFalse(harness.client.health(Duration.ofMillis(100))
+                    .toCompletableFuture().get(3, TimeUnit.SECONDS));
+            healthFailureMatrixPassed = true;
+
+            assertEquals(0, harness.metrics.maximumPayloadFrameBytes());
+            assertEquals(0, harness.metrics.readyGatedFrames());
+            assertEquals(0, harness.store.temporaryFileCount());
+            try (var files = Files.walk(root.resolve("three-node/node-b/objects"))) {
+                assertTrue(files.noneMatch(Files::isRegularFile));
+            }
+            healthCreatedNoAuthority = true;
         }
     }
 

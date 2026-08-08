@@ -9,17 +9,20 @@ import io.grpc.stub.*;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Async grpc-java adapter using readiness-gated output and cancellable deadlines; no blocking stub. */
 public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseable {
     private final ManagedChannel channel; private final ExecutorService producer; private final ReplicaTransferLimits limits;
+    private final NodeIdentity expectedServer;
     public GrpcReplicaClient(InetSocketAddress address, ReplicaTlsConfig tls, NodeIdentity expectedServer) throws IOException {
         this(address,tls,expectedServer,ReplicaTransferLimits.defaults());
     }
     public GrpcReplicaClient(InetSocketAddress address, ReplicaTlsConfig tls, NodeIdentity expectedServer, ReplicaTransferLimits limits) throws IOException {
         this.limits=limits;
+        this.expectedServer=expectedServer;
         var ssl=GrpcSslContexts.forClient().keyManager(tls.certificateChain().toFile(),tls.privateKey().toFile())
                 .trustManager(tls.trustCertificate().toFile()).build();
         channel=NettyChannelBuilder.forAddress(address).sslContext(ssl).overrideAuthority(expectedServer.toString())
@@ -60,6 +63,32 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
             public void onCompleted() { if(!result.isDone())result.completeExceptionally(new TransferException(TransferError.PROTOCOL_ERROR,"missing durable response")); }
         };
         stub.stage(response);
+        return result;
+    }
+
+    /** Probes the UUID-bound internal health service through the same mTLS channel. */
+    public CompletionStage<Boolean> health(Duration deadline) {
+        if (deadline == null || deadline.isZero() || deadline.isNegative()) {
+            throw new IllegalArgumentException("health deadline must be positive");
+        }
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        var stub = ClusterHealthServiceGrpc.newStub(channel)
+                .withDeadlineAfter(deadline.toNanos(), TimeUnit.NANOSECONDS);
+        stub.check(HealthCheckRequest.newBuilder()
+                        .setExpectedNodeId(expectedServer.toString()).build(),
+                new StreamObserver<>() {
+                    @Override public void onNext(HealthCheckResponse response) {
+                        result.complete(response.getNodeId().equals(expectedServer.toString())
+                                && response.getStatus()
+                                == HealthCheckResponse.ServingStatus.SERVING);
+                    }
+                    @Override public void onError(Throwable failure) {
+                        result.complete(false);
+                    }
+                    @Override public void onCompleted() {
+                        if (!result.isDone()) result.complete(false);
+                    }
+                });
         return result;
     }
 

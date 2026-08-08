@@ -24,8 +24,10 @@ import com.example.magrathea.storageengine.cluster.application.ClusterObjectMeta
 import com.example.magrathea.storageengine.cluster.application.ClusterWriteCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
+import com.example.magrathea.storageengine.cluster.application.ObjectDeleteProposal;
 import com.example.magrathea.storageengine.cluster.application.ObjectReferenceGeneration;
 import com.example.magrathea.storageengine.cluster.application.PreparedArtifact;
+import com.example.magrathea.storageengine.cluster.application.ReferencePageQuery;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
@@ -39,6 +41,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Base64;
@@ -127,7 +130,13 @@ public final class ClusterReactiveS3ObjectRepository
 
     @Override
     public Mono<CommandResult<S3Object>> delete(S3Object object) {
-        return unsupported("cluster object delete");
+        ObjectKey key = object.key();
+        return controlPlane.objectReference(key.bucket(), key.key())
+                .flatMap(reference -> controlPlane.deleteObject(new ObjectDeleteProposal(
+                        key.bucket(), key.key(), reference.generation(),
+                        "delete-" + UUID.randomUUID(), Instant.now())))
+                .map(ignored -> (CommandResult<S3Object>) new CommandResult.Deleted<>(
+                        object, object.domainEvents(), versions.getAndIncrement()));
     }
 
     @Override
@@ -144,7 +153,9 @@ public final class ClusterReactiveS3ObjectRepository
 
     @Override
     public Flux<S3Object> findByBucket(String bucketName) {
-        return Flux.error(unsupportedFailure("cluster object listing"));
+        return currentReferences(null)
+                .filter(reference -> reference.bucket().equals(bucketName))
+                .map(ClusterReactiveS3ObjectRepository::restore);
     }
 
     @Override
@@ -236,6 +247,17 @@ public final class ClusterReactiveS3ObjectRepository
         return unsupported("cluster object rename");
     }
 
+    private Flux<ObjectReferenceGeneration> currentReferences(
+            ReferencePageQuery.Cursor cursor) {
+        return controlPlane.currentReferences(new ReferencePageQuery(
+                        cursor, ReferencePageQuery.MAXIMUM_LIMIT))
+                .flatMapMany(page -> Flux.fromIterable(page.references())
+                        .concatWith(page.terminal()
+                                ? Flux.empty()
+                                : Flux.defer(() -> currentReferences(
+                                        page.nextExclusiveCursor()))));
+    }
+
     private Mono<Void> requireBucket(String bucket) {
         return controlPlane.bucket(bucket)
                 .then()
@@ -261,7 +283,8 @@ public final class ClusterReactiveS3ObjectRepository
                             effectiveStorageClass(storageClass, object.storageClass()),
                             object.userMetadata(),
                             object.objectTags(),
-                            incoming.md5(),
+                            normalizeEtag(object.etag()).isEmpty()
+                                    ? incoming.md5() : normalizeEtag(object.etag()),
                             object.createdAt().toInstant());
                     PreparedArtifact artifact = incoming.artifact();
                     return new PreparedArtifact(

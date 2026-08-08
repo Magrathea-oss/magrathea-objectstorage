@@ -246,7 +246,8 @@ public final class ClusterRepairWorker {
                 && reference.sha256().equalsIgnoreCase(specification.sha256())
                 && reference.topologyEpoch().equals(specification.topologyEpoch())
                 && reference.policyEpoch().equals(specification.policyEpoch())
-                && reference.replicas().contains(specification.target());
+                && (reference.replicas().contains(specification.target())
+                    || "replica-n3-w2-v1".equals(reference.policyEpoch()));
     }
 
     private static boolean terminal(RepairState state) {

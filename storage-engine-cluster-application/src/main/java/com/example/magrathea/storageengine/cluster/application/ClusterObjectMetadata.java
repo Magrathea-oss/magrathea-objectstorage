@@ -18,8 +18,9 @@ public record ClusterObjectMetadata(
         userMetadata = Map.copyOf(userMetadata == null ? Map.of() : userMetadata);
         objectTags = Map.copyOf(objectTags == null ? Map.of() : objectTags);
         if (etag == null) etag = "";
-        if (!etag.isEmpty() && !etag.matches("[0-9a-f]{32}")) {
-            throw new IllegalArgumentException("whole-object lowercase MD5 ETag is required");
+        if (!etag.isEmpty() && !etag.matches("[0-9a-f]{32}(?:-[1-9][0-9]*)?")) {
+            throw new IllegalArgumentException(
+                    "lowercase single-part or multipart S3 ETag is required");
         }
         if (createdAt == null) createdAt = Instant.EPOCH;
     }

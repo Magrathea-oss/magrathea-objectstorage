@@ -1,5 +1,6 @@
 package com.example.magrathea.cluster.control.ratis.ep10;
 
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -9,6 +10,7 @@ import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -44,11 +46,20 @@ public class PhaseEp10ControlPlaneSteps {
     private Map<NodeIdentity, RatisTlsConfig> tlsConfigs;
     private TestCertificateAuthority.Material aTls;
     private boolean controlSecurityPassed;
+    private ClusterMultipartUploadState multipartWinner;
+    private MultipartStateProposal multipartWinningProposal;
+    private ClusterMultipartUploadState multipartTerminal;
+    private Throwable multipartLoserFailure;
+    private final List<Throwable> multipartTerminalFailures = new ArrayList<>();
+    private byte[] multipartPayloadMarker;
 
     @Before public void reset() throws Exception {
         deleteRecursively(ROOT); membership = new MembershipSnapshot(members, "topology-1", "policy-1");
         acknowledgements.clear(); published = null; failure = null; failureCondition = null;
         tlsConfigs = null; aTls = null; controlSecurityPassed = false;
+        multipartWinner = null; multipartWinningProposal = null; multipartTerminal = null;
+        multipartLoserFailure = null; multipartTerminalFailures.clear();
+        multipartPayloadMarker = null;
     }
     @After public void close() { if (cluster != null) cluster.close(); }
 
@@ -239,15 +250,197 @@ public class PhaseEp10ControlPlaneSteps {
                 "Ratis control port overlaps the replica-data range");
     }
 
-    @Then("neither listener exposes CreateBucket, PutObject, GetObject, multipart, list, delete, tagging, ACL, or metadata operations")
+    @Then("neither listener exposes a public S3 object protocol while Ratis may own transport-neutral bucket, reference, deletion, and multipart session metadata without payloads")
     public void noExternalObjectProtocol() throws Exception {
         String stateMachine = Files.readString(Path.of("src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/ClusterControlStateMachine.java"));
-        require(!stateMachine.contains("PutObject") && !stateMachine.contains("GetObject") && !stateMachine.contains("multipart")
-                && !stateMachine.contains("tagging") && !stateMachine.contains("ACL"), "Ratis listener exposes an external object protocol");
+        require(!stateMachine.contains("PutObject") && !stateMachine.contains("GetObject")
+                        && !stateMachine.contains("ServerResponse")
+                        && !stateMachine.contains("DataBuffer")
+                        && !stateMachine.contains("S3PathRouter")
+                        && !stateMachine.contains("tagging")
+                        && !stateMachine.contains("ACL"),
+                "Ratis listener exposes an external object or payload protocol");
     }
 
     @Then("only the existing S3 adapter can initiate external bucket and object behavior")
     public void noExternalControlEndpoint() { require(controlSecurityPassed, "Ratis internal boundary was not authenticated"); }
+
+    @Given("a fixed A\\/B\\/C Ratis quorum and active multipart upload {string} at revision {int} with no parts")
+    public void activeConsensusMultipart(String uploadId, int revision) {
+        require(revision == 1, "initial multipart revision must be 1");
+        start(List.of(A, B, C));
+        ClusterMultipartUploadState initial = multipartState(uploadId, List.of(), false,
+                false, revision);
+        ClusterMultipartUploadState committed = port.saveMultipart(
+                new MultipartStateProposal(0, "multipart-init-053", initial))
+                .block(Duration.ofSeconds(8));
+        require(committed != null && committed.revision() == 1 && committed.active(),
+                "active multipart session was not committed");
+        multipartPayloadMarker = ("payload-bytes-must-remain-outside-ratis-" + uploadId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @When("two distinct revision-{int} proposals concurrently add different part {int} ETags")
+    public void concurrentMultipartPartCas(int expectedRevision, int partNumber) {
+        require(expectedRevision == 1 && partNumber == 1, "unexpected multipart CAS fixture");
+        ClusterMultipartPart alpha = new ClusterMultipartPart(1, "\"etag-alpha-053\"",
+                5_242_897, java.time.Instant.parse("2026-08-08T18:00:01Z"));
+        ClusterMultipartPart beta = new ClusterMultipartPart(1, "\"etag-beta-053\"",
+                5_242_897, java.time.Instant.parse("2026-08-08T18:00:02Z"));
+        MultipartStateProposal first = new MultipartStateProposal(1, "multipart-part-alpha-053",
+                multipartState("upload-cas-053", List.of(alpha), false, false, 2));
+        MultipartStateProposal second = new MultipartStateProposal(1, "multipart-part-beta-053",
+                multipartState("upload-cas-053", List.of(beta), false, false, 2));
+        CompletableFuture<ClusterMultipartUploadState> firstResult =
+                port.saveMultipart(first).toFuture();
+        CompletableFuture<ClusterMultipartUploadState> secondResult =
+                port.saveMultipart(second).toFuture();
+        Outcome one = outcome(firstResult);
+        Outcome two = outcome(secondResult);
+        require(one.state() != null ^ two.state() != null,
+                "multipart CAS race did not produce one winner");
+        if (one.state() != null) {
+            multipartWinner = one.state(); multipartWinningProposal = first;
+            multipartLoserFailure = two.failure();
+        } else {
+            multipartWinner = two.state(); multipartWinningProposal = second;
+            multipartLoserFailure = one.failure();
+        }
+    }
+
+    @Then("exactly one revision-{int} state is committed and the losing proposal is rejected as stale")
+    public void oneMultipartCasWinner(int revision) {
+        require(multipartWinner != null && multipartWinner.revision() == revision,
+                "multipart CAS winner revision mismatch");
+        require(controlCode(multipartLoserFailure) == ControlPlaneException.Code.STALE_GENERATION,
+                "multipart CAS loser was not stale");
+        ClusterMultipartUploadState current = port.multipart("upload-cas-053")
+                .block(Duration.ofSeconds(8));
+        require(current != null && current.equals(multipartWinner),
+                "quorum does not expose the one CAS winner");
+    }
+
+    @Then("replaying the exact winning command returns that same revision-{int} state without another transition")
+    public void exactMultipartReplay(int revision) {
+        ClusterMultipartUploadState replayed = port.saveMultipart(multipartWinningProposal)
+                .block(Duration.ofSeconds(8));
+        require(replayed != null && replayed.equals(multipartWinner)
+                        && replayed.revision() == revision,
+                "exact multipart command replay created another transition");
+    }
+
+    @When("the winner is completed at revision {int} and a different later part or abort transition is proposed")
+    public void completeAndRejectLaterMultipartMutations(int revision) {
+        ClusterMultipartUploadState completed = multipartState("upload-cas-053",
+                multipartWinner.parts(), true, false, revision);
+        multipartTerminal = port.saveMultipart(new MultipartStateProposal(
+                        revision - 1L, "multipart-complete-053", completed))
+                .block(Duration.ofSeconds(8));
+        ClusterMultipartPart later = new ClusterMultipartPart(2, "\"etag-later-053\"",
+                5_242_897, java.time.Instant.parse("2026-08-08T18:00:03Z"));
+        for (ClusterMultipartUploadState mutation : List.of(
+                multipartState("upload-cas-053", List.of(multipartWinner.parts().get(0), later),
+                        false, false, revision + 1L),
+                multipartState("upload-cas-053", multipartWinner.parts(),
+                        false, true, revision + 1L))) {
+            try {
+                port.saveMultipart(new MultipartStateProposal(revision,
+                                "multipart-late-" + multipartTerminalFailures.size(), mutation))
+                        .block(Duration.ofSeconds(8));
+                throw new AssertionError("terminal multipart mutation succeeded");
+            } catch (Throwable failure) {
+                multipartTerminalFailures.add(failure);
+            }
+        }
+    }
+
+    @Then("the completed session remains terminal at revision {int} and every later mutation is rejected")
+    public void terminalMultipartRemainsFenced(int revision) {
+        require(multipartTerminal != null && multipartTerminal.completed()
+                        && !multipartTerminal.active() && multipartTerminal.revision() == revision,
+                "multipart completion was not terminal");
+        require(multipartTerminalFailures.size() == 2
+                        && multipartTerminalFailures.stream().allMatch(failure ->
+                        controlCode(failure) == ControlPlaneException.Code.ILLEGAL_TRANSITION),
+                "terminal multipart mutation was not rejected");
+        require(port.multipart("upload-cas-053").block(Duration.ofSeconds(8))
+                        .equals(multipartTerminal),
+                "terminal multipart state changed after rejection");
+    }
+
+    @When("all voters write snapshot version {int} and restart from their isolated roots")
+    public void snapshotAndRestartMultipart(int expectedVersion) throws Exception {
+        for (NodeIdentity identity : List.of(A, B, C)) cluster.snapshot(identity);
+        for (NodeIdentity identity : List.of(A, B, C)) {
+            Path snapshot = latestSnapshot(ratisRoot(identity));
+            try (DataInputStream input = new DataInputStream(Files.newInputStream(snapshot))) {
+                require(input.readInt() == expectedVersion,
+                        "multipart snapshot did not use version " + expectedVersion);
+            }
+        }
+        cluster.close(); cluster = null; port = null; publisher = null;
+        Thread.sleep(300);
+        start(List.of(C, A, B));
+    }
+
+    @Then("upload {string} restores with the exact winning part, terminal state, and revision {int} on the quorum")
+    public void restoredTerminalMultipart(String uploadId, int revision) {
+        ClusterMultipartUploadState restored = port.multipart(uploadId).block(Duration.ofSeconds(8));
+        require(restored != null && restored.equals(multipartTerminal)
+                        && restored.revision() == revision && restored.completed()
+                        && restored.parts().equals(multipartWinner.parts()),
+                "snapshot restart did not restore exact terminal multipart state");
+    }
+
+    @Then("no multipart payload bytes occur in the Ratis command, log, or snapshot")
+    public void multipartPayloadOutsideRatis() throws Exception {
+        for (NodeIdentity identity : List.of(A, B, C)) {
+            try (Stream<Path> files = Files.walk(ratisRoot(identity))) {
+                for (Path file : files.filter(Files::isRegularFile).toList()) {
+                    require(!contains(Files.readAllBytes(file), multipartPayloadMarker),
+                            "multipart payload marker entered Ratis persistence");
+                }
+            }
+        }
+    }
+
+    private ClusterMultipartUploadState multipartState(String uploadId,
+            List<ClusterMultipartPart> parts, boolean completed, boolean aborted,
+            long revision) {
+        return new ClusterMultipartUploadState("aggregate-053", "bucket-id-053",
+                "multipart-cas-archive", "ledger.bin", uploadId,
+                java.time.Instant.parse("2026-08-08T18:00:00Z"), parts,
+                completed, aborted, revision);
+    }
+
+    private static Outcome outcome(CompletableFuture<ClusterMultipartUploadState> future) {
+        try {
+            return new Outcome(future.get(10, java.util.concurrent.TimeUnit.SECONDS), null);
+        } catch (Throwable failure) {
+            return new Outcome(null, failure);
+        }
+    }
+
+    private static ControlPlaneException.Code controlCode(Throwable failure) {
+        Throwable current = failure;
+        while (current != null) {
+            if (current instanceof ControlPlaneException control) return control.code();
+            current = current.getCause();
+        }
+        return null;
+    }
+
+    private static Path latestSnapshot(Path root) throws IOException {
+        try (Stream<Path> files = Files.walk(root)) {
+            return files.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().startsWith("snapshot."))
+                    .filter(path -> !path.getFileName().toString().endsWith(".md5"))
+                    .max(Comparator.comparingLong(path -> path.toFile().lastModified()))
+                    .orElseThrow(() -> new AssertionError("missing Ratis snapshot beneath " + root));
+        }
+    }
+
+    private record Outcome(ClusterMultipartUploadState state, Throwable failure) { }
 
     private void start(List<NodeIdentity> order) {
         if (cluster != null) return;

@@ -54,6 +54,31 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
     @Override public Mono<ObjectReferenceGeneration> objectReference(String bucket, String objectKey) {
         return query(ControlPlaneCodec.queryReference(bucket, objectKey)).map(this::referenceResult);
     }
+    @Override public Mono<Long> objectGeneration(String bucket, String objectKey) {
+        return query(ControlPlaneCodec.queryObjectGeneration(bucket, objectKey))
+                .map(result -> Long.parseLong(success(result, "G")));
+    }
+    @Override public Mono<ObjectDeletionTombstone> deleteObject(ObjectDeleteProposal proposal) {
+        return write(ControlPlaneCodec.deleteObject(proposal))
+                .map(result -> ControlPlaneCodec.decodeTombstone(success(result, "D")));
+    }
+    @Override public Mono<ObjectDeletionTombstone> objectTombstone(String bucket, String objectKey) {
+        return query(ControlPlaneCodec.queryTombstone(bucket, objectKey))
+                .map(result -> ControlPlaneCodec.decodeTombstone(success(result, "D")));
+    }
+    @Override public Mono<ClusterMultipartUploadState> saveMultipart(
+            MultipartStateProposal proposal) {
+        return write(ControlPlaneCodec.saveMultipart(proposal))
+                .map(result -> ControlPlaneCodec.decodeMultipart(success(result, "U")));
+    }
+    @Override public Mono<ClusterMultipartUploadState> multipart(String uploadId) {
+        return query(ControlPlaneCodec.queryMultipart(uploadId))
+                .map(result -> ControlPlaneCodec.decodeMultipart(success(result, "U")));
+    }
+    @Override public Flux<ClusterMultipartUploadState> multiparts(String bucketId) {
+        return query(ControlPlaneCodec.queryMultiparts(bucketId)).flatMapMany(result ->
+                Flux.fromIterable(ControlPlaneCodec.decodeMultiparts(success(result, "V"))));
+    }
     @Override public Mono<EcCleanupJob> retireEcArtifact(EcCleanupCommands.Retire command) {
         return cleanup(command);
     }

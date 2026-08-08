@@ -141,9 +141,7 @@ public final class ClusterWriteCoordinator {
     }
 
     private Mono<Long> currentGeneration(String bucket, String objectKey) {
-        return controlPlane.objectReference(bucket, objectKey)
-                .map(ObjectReferenceGeneration::generation)
-                .onErrorResume(ClusterWriteCoordinator::isNotFound, ignored -> Mono.just(0L));
+        return controlPlane.objectGeneration(bucket, objectKey);
     }
 
     private WriteContext context(
@@ -295,11 +293,6 @@ public final class ClusterWriteCoordinator {
                 && MessageDigest.isEqual(artifact.sha256Bytes(), result.durableSha256())
                 && context.snapshot().topologyEpoch().equals(result.topologyEpoch())
                 && context.snapshot().policyEpoch().equals(result.policyEpoch());
-    }
-
-    private static boolean isNotFound(Throwable failure) {
-        return failure instanceof ControlPlaneException exception
-                && exception.code() == ControlPlaneException.Code.NOT_FOUND;
     }
 
     private static MessageDigest sha256() {

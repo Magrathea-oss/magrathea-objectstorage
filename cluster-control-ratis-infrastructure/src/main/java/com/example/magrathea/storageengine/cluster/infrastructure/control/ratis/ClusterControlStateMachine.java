@@ -26,11 +26,16 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private static final int SNAPSHOT_VERSION_4 = 4;
     private static final int SNAPSHOT_VERSION_5 = 5;
     private static final int SNAPSHOT_VERSION_6 = 6;
+    private static final int SNAPSHOT_VERSION_7 = 7;
+    private static final int SNAPSHOT_VERSION_8 = 8;
     private final MembershipSnapshot membership;
     private final ControlSnapshotCheckpoint snapshotCheckpoint;
     private final SimpleStateMachineStorage storage = new SimpleStateMachineStorage();
     private final NavigableMap<String, BucketNamespace> buckets = new TreeMap<>();
     private final NavigableMap<String, ObjectReferenceGeneration> references = new TreeMap<>();
+    private final NavigableMap<String, ObjectDeletionTombstone> tombstones = new TreeMap<>();
+    private final NavigableMap<String, ClusterMultipartUploadState> multipartUploads =
+            new TreeMap<>();
     private final NavigableMap<RepairJobId, MutableRepairJob> repairJobs = new TreeMap<>();
     private final NavigableMap<String, RepairCommandResult> commandResults = new TreeMap<>();
     private final NavigableMap<EcArtifactRetirementId, MutableEcCleanupJob> cleanupJobs =
@@ -83,7 +88,19 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         if (command instanceof ControlPlaneCodec.Publish publish) {
             String key = publish.bucket() + "\u0000" + publish.key();
             ObjectReferenceGeneration current = references.get(key);
-            long actual = current == null ? 0 : current.generation();
+            if (current != null
+                    && current.generation() == publish.priorGeneration() + 1
+                    && current.operationId().equals(publish.operationId())
+                    && current.artifactId().equals(publish.artifactId())
+                    && current.length() == publish.length()
+                    && current.sha256().equals(publish.sha256())
+                    && current.topologyEpoch().equals(publish.topologyEpoch())
+                    && current.policyEpoch().equals(publish.policyEpoch())
+                    && current.metadata().equals(publish.metadata())
+                    && current.replicas().equals(publish.replicas())) {
+                return "OK\tR\t" + ControlPlaneCodec.encode(current);
+            }
+            long actual = latestGeneration(key);
             if (publish.priorGeneration() != actual) return error(ControlPlaneException.Code.STALE_GENERATION, "expected " + actual);
             if (!membership.topologyEpoch().equals(publish.topologyEpoch())) return error(ControlPlaneException.Code.STALE_TOPOLOGY_EPOCH, "topology epoch changed");
             if (!membership.policyEpoch().equals(publish.policyEpoch())) return error(ControlPlaneException.Code.STALE_POLICY_EPOCH, "policy epoch changed");
@@ -97,8 +114,45 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     publish.operationId(), publish.artifactId(), publish.length(), publish.sha256(), publish.topologyEpoch(),
                     publish.policyEpoch(), publish.replicas(), publish.metadata());
             references.put(key, next);
+            tombstones.remove(key);
             obsoleteSupersededJobs(next, "publish:" + publish.operationId(), publish.metadata().createdAt());
             return "OK\tR\t" + ControlPlaneCodec.encode(next);
+        }
+        if (command instanceof ControlPlaneCodec.DeleteObject delete) {
+            ObjectDeleteProposal proposal = delete.proposal();
+            String key = proposal.namespaceKey();
+            ObjectDeletionTombstone existing = tombstones.get(key);
+            if (existing != null && existing.operationId().equals(proposal.operationId())
+                    && existing.generation() == proposal.priorGeneration() + 1) {
+                return "OK\tD\t" + ControlPlaneCodec.encode(existing);
+            }
+            ObjectReferenceGeneration current = references.get(key);
+            long actual = latestGeneration(key);
+            if (current == null) {
+                return error(existing == null ? ControlPlaneException.Code.NOT_FOUND
+                                : ControlPlaneException.Code.STALE_GENERATION,
+                        existing == null ? "reference not found" : "expected " + actual);
+            }
+            if (proposal.priorGeneration() != actual) {
+                return error(ControlPlaneException.Code.STALE_GENERATION,
+                        "expected " + actual);
+            }
+            ObjectDeletionTombstone tombstone = new ObjectDeletionTombstone(
+                    current.bucket(), current.objectKey(), current.generation() + 1,
+                    proposal.operationId(), current.artifactId(), current.length(),
+                    current.sha256(), proposal.deletedAt());
+            references.remove(key);
+            tombstones.put(key, tombstone);
+            obsoleteDeletedJobs(key, "delete:" + proposal.operationId(), proposal.deletedAt());
+            return "OK\tD\t" + ControlPlaneCodec.encode(tombstone);
+        }
+        if (command instanceof ControlPlaneCodec.SaveMultipart save) {
+            try {
+                ClusterMultipartUploadState state = applyMultipart(save.proposal());
+                return "OK\tU\t" + ControlPlaneCodec.encode(state);
+            } catch (ControlPlaneException rejected) {
+                return error(rejected.code(), rejected.getMessage());
+            }
         }
         if (command instanceof ControlPlaneCodec.EcPublish publish) {
             String key = publish.bucket() + "\u0000" + publish.key();
@@ -114,7 +168,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     && current.ecShards().equals(publish.shards())) {
                 return "OK\tR\t" + ControlPlaneCodec.encode(current);
             }
-            long actual = current == null ? 0 : current.generation();
+            long actual = latestGeneration(key);
             if (publish.priorGeneration() != actual) {
                 return error(ControlPlaneException.Code.STALE_GENERATION, "expected " + actual);
             }
@@ -153,6 +207,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     publish.objectLength(), publish.objectSha256(), publish.topologyEpoch(),
                     publish.policyEpoch(), publish.shards(), publish.metadata());
             references.put(key, next);
+            tombstones.remove(key);
             obsoleteSupersededJobs(next, "publish-ec:" + publish.operationId(),
                     publish.metadata().createdAt());
             return "OK\tR\t" + ControlPlaneCodec.encode(next);
@@ -334,6 +389,28 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             return "OK\tP\t" + ControlPlaneCodec.encodeReferencePage(
                     currentReferencePage(query.query()));
         }
+        if (command instanceof ControlPlaneCodec.QueryObjectGeneration query) {
+            return "OK\tG\t" + latestGeneration(query.bucket() + "\u0000" + query.key());
+        }
+        if (command instanceof ControlPlaneCodec.QueryTombstone query) {
+            ObjectDeletionTombstone value = tombstones.get(
+                    query.bucket() + "\u0000" + query.key());
+            return value == null
+                    ? error(ControlPlaneException.Code.NOT_FOUND, "tombstone not found")
+                    : "OK\tD\t" + ControlPlaneCodec.encode(value);
+        }
+        if (command instanceof ControlPlaneCodec.QueryMultipart query) {
+            ClusterMultipartUploadState value = multipartUploads.get(query.uploadId());
+            return value == null
+                    ? error(ControlPlaneException.Code.NOT_FOUND, "multipart upload not found")
+                    : "OK\tU\t" + ControlPlaneCodec.encode(value);
+        }
+        if (command instanceof ControlPlaneCodec.QueryMultiparts query) {
+            List<ClusterMultipartUploadState> values = multipartUploads.values().stream()
+                    .filter(upload -> upload.bucketId().equals(query.bucketId()))
+                    .toList();
+            return "OK\tV\t" + ControlPlaneCodec.encodeMultiparts(values);
+        }
         if (command instanceof ControlPlaneCodec.QueryRepair query) {
             MutableRepairJob job = repairJobs.get(query.jobId());
             return job == null ? error(ControlPlaneException.Code.NOT_FOUND, "repair job not found")
@@ -368,6 +445,59 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         return error(ControlPlaneException.Code.INTERNAL_FAILURE, "write submitted as query");
     }
 
+    private ClusterMultipartUploadState applyMultipart(MultipartStateProposal proposal) {
+        ClusterMultipartUploadState desired = proposal.desiredState();
+        ClusterMultipartUploadState current = multipartUploads.get(desired.uploadId());
+        if (current != null && current.equals(desired)
+                && proposal.expectedRevision() + 1 == current.revision()) {
+            return current;
+        }
+        long actualRevision = current == null ? 0 : current.revision();
+        if (proposal.expectedRevision() != actualRevision) {
+            throw new ControlPlaneException(ControlPlaneException.Code.STALE_GENERATION,
+                    "expected multipart revision " + actualRevision);
+        }
+        if (current != null) {
+            boolean sameIdentity = current.aggregateId().equals(desired.aggregateId())
+                    && current.bucketId().equals(desired.bucketId())
+                    && current.bucket().equals(desired.bucket())
+                    && current.objectKey().equals(desired.objectKey())
+                    && current.uploadId().equals(desired.uploadId())
+                    && current.initiated().equals(desired.initiated());
+            if (!sameIdentity) {
+                throw new ControlPlaneException(ControlPlaneException.Code.ARTIFACT_CONFLICT,
+                        "multipart upload identity is immutable");
+            }
+            if (!current.active()) {
+                throw new ControlPlaneException(ControlPlaneException.Code.ILLEGAL_TRANSITION,
+                        "terminal multipart upload cannot transition");
+            }
+        } else if (desired.completed() || desired.aborted() || !desired.parts().isEmpty()) {
+            throw new ControlPlaneException(ControlPlaneException.Code.ILLEGAL_TRANSITION,
+                    "multipart upload must be initiated before parts or a terminal state");
+        }
+
+        NavigableMap<Integer, ClusterMultipartPart> mergedParts = new TreeMap<>();
+        if (current != null) {
+            current.parts().forEach(part -> mergedParts.put(part.partNumber(), part));
+        }
+        desired.parts().forEach(part -> mergedParts.put(part.partNumber(), part));
+        ClusterMultipartUploadState committed = new ClusterMultipartUploadState(
+                desired.aggregateId(), desired.bucketId(), desired.bucket(),
+                desired.objectKey(), desired.uploadId(), desired.initiated(),
+                List.copyOf(mergedParts.values()), desired.completed(), desired.aborted(),
+                actualRevision + 1);
+        multipartUploads.put(committed.uploadId(), committed);
+        return committed;
+    }
+
+    private long latestGeneration(String namespaceKey) {
+        ObjectReferenceGeneration active = references.get(namespaceKey);
+        if (active != null) return active.generation();
+        ObjectDeletionTombstone deleted = tombstones.get(namespaceKey);
+        return deleted == null ? 0 : deleted.generation();
+    }
+
     private ReferencePage currentReferencePage(ReferencePageQuery query) {
         NavigableMap<String, ObjectReferenceGeneration> remaining = query.exclusiveAfter() == null
                 ? references
@@ -396,7 +526,9 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         boolean parameterizedLifecycle = cleanupJobs.values().stream()
                 .anyMatch(job -> job.retirement.parameterized()
                         && job.state != EcCleanupState.READY);
-        int snapshotVersion = parameterizedLifecycle ? SNAPSHOT_VERSION_6
+        int snapshotVersion = !multipartUploads.isEmpty() ? SNAPSHOT_VERSION_8
+                : !tombstones.isEmpty() ? SNAPSHOT_VERSION_7
+                : parameterizedLifecycle ? SNAPSHOT_VERSION_6
                 : parameterizedRetirement ? SNAPSHOT_VERSION_5
                 : parameterizedEc ? SNAPSHOT_VERSION_4
                 : cleanupJobs.isEmpty() ? SNAPSHOT_VERSION_2 : SNAPSHOT_VERSION_3;
@@ -428,7 +560,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                         out.writeUTF(result.getValue().value());
                     }
                 }
-                if (snapshotVersion == SNAPSHOT_VERSION_6) {
+                if (snapshotVersion >= SNAPSHOT_VERSION_6) {
                     out.writeInt(parameterizedCleanupLifecycleResults.size());
                     for (CleanupReplay replay
                             : parameterizedCleanupLifecycleResults.values()) {
@@ -437,6 +569,18 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                         out.write(command);
                         out.writeUTF(ControlPlaneCodec.encode(replay.result()));
                     }
+                }
+            }
+            if (snapshotVersion >= SNAPSHOT_VERSION_7) {
+                out.writeInt(tombstones.size());
+                for (ObjectDeletionTombstone tombstone : tombstones.values()) {
+                    out.writeUTF(ControlPlaneCodec.encode(tombstone));
+                }
+            }
+            if (snapshotVersion >= SNAPSHOT_VERSION_8) {
+                out.writeInt(multipartUploads.size());
+                for (ClusterMultipartUploadState upload : multipartUploads.values()) {
+                    out.writeUTF(ControlPlaneCodec.encode(upload));
                 }
             }
         }
@@ -454,12 +598,16 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             if (version != SNAPSHOT_VERSION_1 && version != SNAPSHOT_VERSION_2
                     && version != SNAPSHOT_VERSION_3 && version != SNAPSHOT_VERSION_4
                     && version != SNAPSHOT_VERSION_5
-                    && version != SNAPSHOT_VERSION_6) {
+                    && version != SNAPSHOT_VERSION_6
+                    && version != SNAPSHOT_VERSION_7
+                    && version != SNAPSHOT_VERSION_8) {
                 throw new IOException("unsupported control snapshot version " + version);
             }
             if (!membership.topologyEpoch().equals(in.readUTF()) || !membership.policyEpoch().equals(in.readUTF())) throw new IOException("bootstrap epochs cannot rewrite persisted state");
             buckets.clear(); int bucketCount = readCount(in, "bucket"); for (int i=0;i<bucketCount;i++) { BucketNamespace b = new BucketNamespace(in.readUTF(), in.readLong()); buckets.put(b.bucket(), b); }
             references.clear(); int referenceCount = readCount(in, "reference"); for (int i=0;i<referenceCount;i++) { ObjectReferenceGeneration r = ControlPlaneCodec.decodeReference(in.readUTF()); references.put(r.namespaceKey(), r); }
+            tombstones.clear();
+            multipartUploads.clear();
             repairJobs.clear(); commandResults.clear(); cleanupJobs.clear();
             parameterizedCleanupCommandResults.clear();
             parameterizedCleanupLifecycleResults.clear();
@@ -518,7 +666,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                         }
                     }
                 }
-                if (version == SNAPSHOT_VERSION_6) {
+                if (version >= SNAPSHOT_VERSION_6) {
                     NavigableMap<String, CleanupReplay> restoredLifecycle =
                             new TreeMap<>();
                     int lifecycleCount = readCount(in,
@@ -557,6 +705,27 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     }
                     validateLifecycleReplays(cleanupJobs, restoredLifecycle);
                     parameterizedCleanupLifecycleResults.putAll(restoredLifecycle);
+                }
+            }
+            if (version >= SNAPSHOT_VERSION_7) {
+                int tombstoneCount = readCount(in, "object deletion tombstone");
+                for (int index = 0; index < tombstoneCount; index++) {
+                    ObjectDeletionTombstone tombstone =
+                            ControlPlaneCodec.decodeTombstone(in.readUTF());
+                    if (references.containsKey(tombstone.namespaceKey())
+                            || tombstones.put(tombstone.namespaceKey(), tombstone) != null) {
+                        throw new IOException("duplicate active or deleted object namespace");
+                    }
+                }
+            }
+            if (version >= SNAPSHOT_VERSION_8) {
+                int multipartCount = readCount(in, "multipart upload");
+                for (int index = 0; index < multipartCount; index++) {
+                    ClusterMultipartUploadState upload =
+                            ControlPlaneCodec.decodeMultipart(in.readUTF());
+                    if (multipartUploads.put(upload.uploadId(), upload) != null) {
+                        throw new IOException("duplicate multipart upload in snapshot");
+                    }
                 }
             }
             if (in.read() != -1) throw new IOException("trailing control snapshot data");
@@ -1201,6 +1370,24 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 && job.claim.owner().equals(owner) && job.claim.processSession().equals(session);
     }
 
+    private void obsoleteDeletedJobs(String namespaceKey, String commandId,
+                                     java.time.Instant occurredAt) {
+        for (MutableRepairJob job : repairJobs.values()) {
+            if (job.state != RepairState.OBSOLETE
+                    && job.specification.namespaceKey().equals(namespaceKey)) {
+                RepairState from = job.state;
+                job.state = RepairState.OBSOLETE;
+                job.claim = null;
+                job.nextEligibleAt = null;
+                job.reason = "logical deletion removed the repair obligation";
+                job.updatedAt = occurredAt;
+                job.history.add(new RepairHistoryEntry(commandId, "DELETE_OBSOLETE", from,
+                        RepairState.OBSOLETE, occurredAt, job.attemptNumber,
+                        job.claimGeneration, null, "", job.reason, null));
+            }
+        }
+    }
+
     private void obsoleteSupersededJobs(ObjectReferenceGeneration current, String commandId, java.time.Instant occurredAt) {
         for (MutableRepairJob job : repairJobs.values()) {
             if (job.state != RepairState.OBSOLETE && job.specification.namespaceKey().equals(current.namespaceKey())
@@ -1218,7 +1405,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         return current != null && isExact(current, specification);
     }
 
-    private static boolean isExact(ObjectReferenceGeneration reference, RepairSpecification specification) {
+    private boolean isExact(ObjectReferenceGeneration reference, RepairSpecification specification) {
         if (reference.generation() != specification.referenceGeneration()
                 || !reference.topologyEpoch().equals(specification.topologyEpoch())
                 || !reference.policyEpoch().equals(specification.policyEpoch())) {
@@ -1246,7 +1433,9 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 && reference.artifactId().equals(specification.artifactId())
                 && reference.length() == specification.length()
                 && reference.sha256().equalsIgnoreCase(specification.sha256())
-                && reference.replicas().contains(specification.target());
+                && (reference.replicas().contains(specification.target())
+                    || ("replica-n3-w2-v1".equals(reference.policyEpoch())
+                        && membership.voterIdentities().contains(specification.target())));
     }
 
     private RepairHistoryEntry history(RepairCommands.Command command, String event, RepairState from, RepairState to,

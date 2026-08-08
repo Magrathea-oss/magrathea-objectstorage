@@ -100,6 +100,20 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
         | a receiver computes a different length or SHA-256 |
         | coordinator A uses a stale topology or policy epoch |
 
+  Rule: Consensus multipart metadata is CAS-fenced, replay-safe, terminal, and restart durable
+
+    @REQ-CLUSTER-053 @functional-requirement @non-functional-requirement @multipart @consensus @cas @idempotency @snapshot @restart-safety @component-spec-required @implemented-and-validated
+    Scenario: Multipart transition races and exact replays preserve one terminal session generation
+      Given a fixed A/B/C Ratis quorum and active multipart upload "upload-cas-053" at revision 1 with no parts
+      When two distinct revision-1 proposals concurrently add different part 1 ETags
+      Then exactly one revision-2 state is committed and the losing proposal is rejected as stale
+      And replaying the exact winning command returns that same revision-2 state without another transition
+      When the winner is completed at revision 3 and a different later part or abort transition is proposed
+      Then the completed session remains terminal at revision 3 and every later mutation is rejected
+      When all voters write snapshot version 8 and restart from their isolated roots
+      Then upload "upload-cas-053" restores with the exact winning part, terminal state, and revision 3 on the quorum
+      And no multipart payload bytes occur in the Ratis command, log, or snapshot
+
   Rule: Direct replica streaming has finite demand and prompt terminal cleanup
 
     @REQ-CLUSTER-011 @functional-requirement @non-functional-requirement @streaming @backpressure @bounded-memory @grpc @resource-cleanup @implemented-and-validated
@@ -134,6 +148,16 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
         | downstream cancellation |
         | RPC deadline expiry |
 
+  Rule: UUID-bound replica health is an internal serving signal without object authority
+
+    @REQ-CLUSTER-054 @functional-requirement @non-functional-requirement @grpc @mtls @health @readiness @observability @internal-api @component-spec-required @implemented-and-validated
+    Scenario: A trusted member probes the exact replica-server identity without transferring payload
+      Given B's internal replica server is serving with its UUID-bound certificate and trusts fixed member A
+      When A probes B through the internal gRPC health service with a finite deadline
+      Then the response identifies B and reports SERVING
+      And an untrusted certificate, wrong expected UUID, stopped server, or expired deadline cannot report B as serving
+      And the health exchange creates no artifact, replica frame, S3 route, object command, or control-plane authority
+
   Rule: Cluster transports are mutually authenticated internal infrastructure
 
     @REQ-CLUSTER-013 @functional-requirement @non-functional-requirement @security @mtls @internal-api @boundary @implemented-and-validated
@@ -146,7 +170,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And the authenticated peer identity must match the expected stable UUID
       And plaintext, anonymous, server-authentication-only, wrong-CA, expired, and UUID-mismatched peers are rejected before cluster messages are accepted
       And Ratis control and replica data use separate ports, servers, executors, limits, metrics, and lifecycle ownership
-      And neither listener exposes CreateBucket, PutObject, GetObject, multipart, list, delete, tagging, ACL, or metadata operations
+      And neither listener exposes a public S3 object protocol while Ratis may own transport-neutral bucket, reference, deletion, and multipart session metadata without payloads
       And only the existing S3 adapter can initiate external bucket and object behavior
 
   Rule: Mechanism boundaries keep infrastructure out of policy and S3 concerns out of cluster protocols
