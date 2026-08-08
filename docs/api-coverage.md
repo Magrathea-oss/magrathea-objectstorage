@@ -18,9 +18,9 @@ This is deliberately conservative: `pending-evidence` can mean absent, placehold
 | Status | Operations |
 |---|---:|
 | `implemented-and-validated` | 21 |
-| `implemented-not-e2e-validated` | 1 |
 | `not-implemented` | 4 |
-| `pending-evidence` | 85 |
+| `partial` | 3 |
+| `pending-evidence` | 83 |
 
 ## Operation matrix
 
@@ -95,11 +95,11 @@ This is deliberately conservative: `pending-evidence` can mean absent, placehold
 | `ListBucketMetricsConfigurations` | No | — | `pending-evidence` | — | — |
 | `ListBuckets` | Yes | listBucketsJson, listBucketsXml | `implemented-and-validated` | AWS CLI, full-process restart | s3-reactive-api-adapter/src/test/features/requirements/phase-ep2-metadata-durability.feature: Bucket registry survives restart in storage-engine mode<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep5-operability.feature: Packaged alerting bundle declares SLOs and first-response alerts for single-node operations<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature: Disabling the Admin Control Plane leaves S3 available without an Admin listener |
 | `ListDirectoryBuckets` | Yes | listDirectoryBuckets | `pending-evidence` | — | — |
-| `ListMultipartUploads` | Yes | listMultipartUploads | `pending-evidence` | — | — |
+| `ListMultipartUploads` | Yes | listMultipartUploads | `partial` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: A three-part upload started and continued through different backends completes after one backend stops |
 | `ListObjectVersions` | Yes | listObjectVersions | `not-implemented` | WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: PutBucketVersioning accepts a versioning configuration and returns 200 without enforcing object versioning |
 | `ListObjects` | Yes | listObjectsXml | `pending-evidence` | — | — |
-| `ListObjectsV2` | Yes | listObjectsV2Xml | `pending-evidence` | — | — |
-| `ListParts` | Yes | listParts | `implemented-not-e2e-validated` | WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: Uploaded parts remain accessible via ListParts after the application is restarted |
+| `ListObjectsV2` | Yes | listObjectsV2Xml | `partial` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: A three-part upload started and continued through different backends completes after one backend stops<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: Signed core object operations continue through one endpoint while a serving node restarts |
+| `ListParts` | Yes | listParts | `partial` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: Uploaded parts remain accessible via ListParts after the application is restarted<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: A three-part upload started and continued through different backends completes after one backend stops |
 | `PutBucketAbac` | Yes | putBucketAbac | `pending-evidence` | — | — |
 | `PutBucketAccelerateConfiguration` | Yes | putBucketAccelerate | `pending-evidence` | — | — |
 | `PutBucketAcl` | Yes | putBucketAcl | `pending-evidence` | — | — |
