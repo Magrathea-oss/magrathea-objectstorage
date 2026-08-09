@@ -242,7 +242,9 @@ public class PhaseEp8ArchitectureContractSteps {
                 "The latest `REQ-CLUSTER-029` regression passes 4 scenarios / 29 steps, including six interruption boundaries and explicit `BLOCKED`; fixed and representative parameterized reads are separate ADR 0036/0043 evidence, while multi-stripe healing/reads, wider-geometry healing, scale, and readiness are excluded",
                 "`REQ-CLUSTER-030` passes 4 scenarios / 44 steps through WebTestClient and AWS CLI against three independent JVMs.",
                 "All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; the focused gate passes 5 scenarios / 46 steps and all 15 four-of-six EC 4+2 survivor combinations.",
-                "No production distributed-cluster claim follows from the bounded first slice; see `PLAN.md` for current status per phase.");
+                "No broad distributed-production claim follows from bounded mechanism slices.",
+                "Current capability status comes from the shared Gherkin appendix",
+                "ADR 0057 defines the separately validated fixed-HA3 production-candidate boundary.");
         assertThat(testReport).contains(
                 "Opt-in EP-10 real-process acceptance, focused EP-8 supply-chain, and Docker-required `REQ-OPS-023/025` modes were not activated; their separately reported evidence is not replaced by these totals.",
                 "These hashes remain historical evidence only: the production reactor now composes `cluster-protocol`, `storage-engine-fault-injection-application`, `storage-engine-cluster-application`, `cluster-control-ratis-infrastructure`, and `cluster-data-grpc-infrastructure`, and no new clean-revision application SBOM/license/image packet was generated after that expansion.",
