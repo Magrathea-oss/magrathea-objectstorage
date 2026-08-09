@@ -201,6 +201,18 @@ For an incident record, preserve:
 
 The accepted bridge evidence was produced on `192.168.5.157` with Docker 29.7.1 and Compose 5.4.0 from clean revision `7f033341ad65b8743be404cf4556f732c499c227` and image `sha256:571bec7825c5ea56756ac7ea7fc9298f8acacfbb1e687cb6162acc12fff69990`. Independent corroboration on `192.168.5.161` with Docker 29.1.3 and Compose 2.40.3 used clean revision `3548ec6ae22c82c30091af941eace8ac40022c9f` and image `sha256:9d7ce7cb057484f19522a3aad626ccd772f2a2b1615b575df352fc9a05f166ec`. Both packaged runners passed complete clean-volume runs on both hosts. The initial WebTestClient bridge attempt is retained as regression evidence: Docker DNS withdrawal caused one NGINX `502` after reconstruction. Stable member addresses and startup-time upstream resolution removed that failure; the accepted reruns contain no unresolved upstream, `no live upstreams`, or HTTP 502 event.
 
+The accepted `REQ-CLUSTER-055` soak ran on `.161` from revision
+`26a9db35044279d7d8e1f98f3201db43be8edb82`, tracked-source manifest SHA-256
+`10ac12332ad889735e9f774d68ce18677963103a8d977baa6da89b22481a02b6`, and image
+`sha256:4b23073d7e52a57bfb26811e99281fd7feef04dd143b70eeccd7d51c35921738`.
+It completed 3,240 cycles / 4,455 signed request attempts, exact-checksummed 45
+acknowledged writes, and returned B plus all Admin reports to convergence, with zero
+retry, corruption, terminal failure, OOM kill, or unexpected restart. The observed C
+peak of 794,925,465 bytes is close to the 805,306,368-byte limit; preserve that fact in
+capacity reviews and do not infer longer-duration headroom or sizing guidance. A
+subsequent clean-volume full AWS CLI `REQ-CLUSTER-050..052` run also passed under the
+same limits, including multipart and destructive empty-B reconstruction.
+
 ## Declared limitations
 
 This deployment supports fixed A/B/C identities only. It does not claim dynamic join/remove, arbitrary topology expansion, cross-region replication, automatic CA rotation, online KMS rotation, or vulnerability cleanliness. Dependency-Check status remains unknown unless a separate credentialed assessment succeeds.

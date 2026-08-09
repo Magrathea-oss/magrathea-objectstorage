@@ -32,7 +32,7 @@
 | **EP-6** Performance & Capacity Validation | High | `@implemented-and-validated` for single-node envelope | Enforced object/admission/timeout/connection limits, deterministic 45-second CI load, 15-minute soak, bounded-memory and reproducible result manifests |
 | **EP-7** Complete Admin Panel | High | `@partial` overall; `REQ-ADMIN-001..037` complete | Product Shell, Object Storage extension/application, task-grouped navigation, priority dashboard, progressive disclosure, operation feedback, appearance support, truthful unavailable states, accessibility, visual regression, and packaging are validated. Credential/tenant administration and real recovery/GC/scrub/audit/metrics/traces providers remain absent; unavailable providers truthfully return 503 not-configured. |
 | **EP-8** Cluster Architecture ADR & Supply Chain | Medium | `@implemented-and-validated` for architecture/evidence wiring only | ADR 0027 accepted target architecture; clean-revision CycloneDX application/image SBOMs, truthful license inventory, fail-closed OWASP monitoring evidence, hardened single-node runtime proof, and CI artifact retention validated. No publication or clustered-deployment hardening claim. |
-| **EP-10** S3 Cluster (Multi-Node) | High | `@partial` overall; fixed HA3 `REQ-CLUSTER-050..052` validated | One packaged TLS endpoint now validates signed core lifecycle continuity, cross-ingress multipart continuity, and fixed-identity empty-volume reconstruction on the production Docker bridge in both AWS CLI and WebTestClient modes. `REQ-CLUSTER-053/054` validate multipart consensus and UUID-bound health. Dynamic membership, broad EC/scale, trust rotation, and generalized recovery remain separate future requirements. |
+| **EP-10** S3 Cluster (Multi-Node) | High | `@partial` overall; fixed HA3 `REQ-CLUSTER-050..055` validated | One packaged TLS endpoint now validates signed core lifecycle continuity, cross-ingress multipart continuity, fixed-identity empty-volume reconstruction, and one bounded 15-minute signed mixed-load/B-restart envelope on the production Docker bridge. `REQ-CLUSTER-053/054` validate multipart consensus and UUID-bound health. Dynamic membership, saturation/longer soak/broad scale, trust rotation, and generalized recovery remain separate future requirements. |
 | **EP-9** WebDAV API Adapter | Future | `@absent` | Optional WebDAV protocol adapter; delegates to S3 services (INV-4) |
 | **EP-11** SMB Gateway (Samba VFS) | Future | `@absent` | Optional Samba VFS C module; maps file ops to S3 semantics (INV-4) |
 
@@ -46,17 +46,18 @@
 - [x] EP-6: Single-node load/soak limits documented and reproducibly validated under `-Xmx256m` (non-benchmark scope)
 - [ ] EP-7: Complete authoritative scope delivered and validated — `REQ-ADMIN-001..037` is complete, but credential/tenant administration and real operational report providers remain
 - [x] EP-8: ADR 0027 accepted as target architecture; supply-chain evidence/CI wiring validated without publication. OWASP remains unknown/error.
-- [ ] EP-10: Overall cluster capability complete — fixed-HA3 `REQ-CLUSTER-050..054` is validated, while dynamic membership, broad topology/EC/scale, trust rotation, and generalized recovery remain explicitly outside the completed scope.
+- [ ] EP-10: Overall cluster capability complete — fixed-HA3 `REQ-CLUSTER-050..055` is validated, while dynamic membership, broad topology/EC/scale, saturation/longer soak, trust rotation, and generalized recovery remain explicitly outside the completed scope.
 - [ ] EP-9 (optional): WebDAV adapter, if built, meets binding constraints
 - [ ] EP-11 (optional): SMB gateway, if built, meets binding constraints
 
 ### Active Execution Focus — EP-10 Completion
 
-The first three outcome-sized fixed-HA3 Business Needs are implemented and validated:
+Four outcome-sized fixed-HA3 Business Needs are implemented and validated:
 
 - `REQ-CLUSTER-050` — signed core lifecycle continuity through one TLS endpoint;
-- `REQ-CLUSTER-051` — cross-ingress consensus multipart continuity; and
-- `REQ-CLUSTER-052` — fixed-identity empty-volume reconstruction and N=3 repair.
+- `REQ-CLUSTER-051` — cross-ingress consensus multipart continuity;
+- `REQ-CLUSTER-052` — fixed-identity empty-volume reconstruction and N=3 repair; and
+- `REQ-CLUSTER-055` — bounded signed 15-minute mixed load with explicit resource limits and one B restart.
 
 The authoritative workflow and status are the shared Gherkin requirements, with architecture decisions in ADR 0057 and observed evidence in `docs/test-report.md`. This roadmap intentionally does not duplicate their scenario text, mechanism inventory, or execution logs. Any next cluster outcome must begin as a new or refreshed shared Business Need; dynamic membership and broader topology are not implied by fixed A/B/C reconstruction.
 

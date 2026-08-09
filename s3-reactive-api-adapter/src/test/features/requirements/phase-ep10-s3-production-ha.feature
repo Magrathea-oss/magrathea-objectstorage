@@ -116,7 +116,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: Sustained signed load remains bounded and durable across a participant restart
 
-    @REQ-CLUSTER-055 @functional-requirement @non-functional-requirement @availability @durability @integrity @load @soak @bounded-memory @observability @restart-safety @soak-required @ha-soak @partial
+    @REQ-CLUSTER-055 @functional-requirement @non-functional-requirement @availability @durability @integrity @load @soak @bounded-memory @observability @restart-safety @soak-required @ha-soak @implemented-and-validated
     Scenario: Eight signed workers sustain mixed S3 load for 15 minutes while node B restarts
       Given validation mode "packaged-ha-soak" is selected for requirement "REQ-CLUSTER-055"
       And the production Compose envelope limits each node to 768 MiB memory, 2 CPUs, 512 PIDs, and a 512 MiB JVM heap

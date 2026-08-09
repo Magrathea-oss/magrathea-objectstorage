@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |400
+|`@implemented-and-validated` |401
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
-|`@partial` |6
+|`@partial` |5
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -2091,9 +2091,9 @@ reclamation is separately fenced and may occur later.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@production-candidate`, `@availability`, `@durability`, `@integrity`, `@load`, `@soak`, `@bounded-memory`, `@observability`, `@restart-safety`, `@ha-soak`
 |Validation mode tags |`@soak-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@production-candidate`, `@REQ-CLUSTER-055`, `@functional-requirement`, `@non-functional-requirement`, `@availability`, `@durability`, `@integrity`, `@load`, `@soak`, `@bounded-memory`, `@observability`, `@restart-safety`, `@soak-required`, `@ha-soak`, `@partial`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@production-candidate`, `@REQ-CLUSTER-055`, `@functional-requirement`, `@non-functional-requirement`, `@availability`, `@durability`, `@integrity`, `@load`, `@soak`, `@bounded-memory`, `@observability`, `@restart-safety`, `@soak-required`, `@ha-soak`, `@implemented-and-validated`
 |===
 
 .Gherkin steps

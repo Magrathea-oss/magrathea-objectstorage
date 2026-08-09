@@ -4,7 +4,7 @@ Date: 2026-08-09
 
 ## Status
 
-Accepted — implemented and validated for `REQ-CLUSTER-050..054`. The packaged
+Accepted — implemented and validated for `REQ-CLUSTER-050..055`. The packaged
 AWS CLI and WebTestClient requirements pass on the production Docker bridge as well
 as the local real-TCP host-network fallback.
 
@@ -51,6 +51,21 @@ member merely because another container is destructively recreated. No
 active-health-selection claim is made. S3 credentials,
 policy, and S3 encryption master material are coherent across the fixed nodes, while
 node certificates, UUIDs, and roots remain distinct.
+
+### Bounded runtime envelope and soak mode
+
+The standard Compose envelope limits each JVM node to 768 MiB memory, 2 CPUs, 512
+PIDs, and explicit `-Xms128m -Xmx512m -XX:+ExitOnOutOfMemoryError`. NGINX is
+separately limited to 128 MiB, 1 CPU, and 128 PIDs. Operators may override these values
+for investigation, but such a run is not standard `REQ-CLUSTER-055` evidence unless its
+configuration is recorded independently.
+
+The opt-in `ha3-packaged-soak` mode starts from clean volumes and drives eight
+reproducibly assigned signed workers through only the TLS endpoint for 900 seconds. It
+restarts B once after 300 seconds, checks sampled acknowledged bytes after convergence,
+inspects final container limits/restart/OOM state, samples memory/CPU/PIDs, and writes a
+redacted machine-readable manifest. This is a finite regression/capacity gate, not a
+throughput target, portable sizing result, saturation proof, or competitive benchmark.
 
 ### Consensus-owned object and multipart state
 
@@ -135,6 +150,21 @@ both complete client modes pass there as well, with sanitized evidence under
 `target/ep10/production-ha/evidence/bridge-161-clean/`. The host-network Compose file
 remains only a fallback for kernels without `veth`.
 
+`REQ-CLUSTER-055` then ran on the same real bridge host from manifest-verified revision
+`26a9db35044279d7d8e1f98f3201db43be8edb82` and deterministic image
+`sha256:4b23073d7e52a57bfb26811e99281fd7feef04dd143b70eeccd7d51c35921738`.
+The 900-second window completed 3,240 mixed-operation cycles and 4,455 signed request
+attempts with zero retries, terminal failures, corruptions, OOM kills, or unexpected
+container restarts. B restarted and returned to full convergence in 10,768 ms; 45 sampled
+acknowledged writes were exact; p99 was 693 ms. Peak memory was 523,134,566 B on A,
+708,522,803 B on B, and 794,925,465 B on C, with peak PIDs 91/81/71 respectively.
+C's peak is close to the 805,306,368-byte limit, so this observation explicitly does not
+justify reducing the limit or projecting a longer/saturated workload. Final Admin status
+on every node was quorum-available, non-degraded, placement-scan complete, and zero
+repair backlog. A subsequent clean-volume complete AWS CLI `REQ-CLUSTER-050..052`
+regression passed against the same image and limits, including multipart and destructive
+empty-B reconstruction, without OOM or NGINX upstream failure.
+
 ## Consequences
 
 - The three fixed-HA outcomes are usable production-candidate slices, not a general
@@ -143,8 +173,9 @@ remains only a fallback for kernels without `veth`.
 - Readiness waits for control catch-up and data convergence.
 - Multipart payloads remain on the replica path and internal keys remain non-public.
 - Operators receive a deterministic, identity-preserving reconstruction procedure.
-- Dynamic membership, broader authorization, scale/soak, key rotation, and
-  vulnerability cleanliness remain separate requirements.
+- Dynamic membership, broader authorization, saturation, longer-duration and broad
+  scale validation, distributed/external key rotation, and vulnerability cleanliness
+  remain separate requirements.
 
 ## Related decisions
 

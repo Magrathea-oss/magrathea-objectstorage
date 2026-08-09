@@ -24,6 +24,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |For fixed A/B/C, publish unconditional whole-object writes only after `W=2` checksum-valid durable acknowledgements and control commit; preserve exact reads after coordinator loss and complete restart
 |Shared real-process WebTestClient and AWS CLI `REQ-CLUSTER-001..005`, plus focused mechanism `REQ-CLUSTER-008..013`; this metric does not cover later EP-10 capabilities
 
+|Performance / Reliability / Availability / Integrity
+|Bounded signed fixed-HA3 soak
+|Sustain a reproducible mixed signed S3 workload through the one TLS endpoint for 900 seconds under explicit per-node container/JVM limits while fixed member B gracefully restarts, then verify acknowledged bytes and N=3 convergence
+|`REQ-CLUSTER-055` is `implemented-and-validated`: 3,240 cycles / 4,455 signed attempts / 45 exact sampled writes / zero retries, terminal failures, corruptions, OOM kills, or unexpected restarts. B converged in 10,768 ms; p99 was 693 ms. Peak A/B/C memory was 523,134,566 / 708,522,803 / 794,925,465 bytes under 805,306,368. This is finite regression evidence, not saturation, longer-soak, scale, or sizing guidance
+
 |Reliability / Consistency / Integrity / Testability
 |Bounded split control/data lifecycle resilience
 |For fixed A/B/C, independently stop/restart a selected control voter or replica-data server; preserve exact `N=3/W=2` data and consensus authority; distinguish no proposal from uncertain submission; and reconcile authoritative state after restart without inventing a commit
