@@ -316,7 +316,7 @@ final class MatchedMinioComparisonValidation {
             "--memory-swap", Long.toString(MEMORY_BYTES),
             "--pids-limit", Integer.toString(PIDS),
             "--user", uid + ":" + gid,
-            "--read-only", "--tmpfs", "/tmp:rw,size=134217728",
+            "--read-only", "--tmpfs", "/tmp:rw,exec,size=134217728",
             "-e", "HOME=/tmp", "-v", root.toAbsolutePath() + ":/bench:rw"));
     }
 
@@ -402,9 +402,15 @@ final class MatchedMinioComparisonValidation {
             String name = path.getFileName().toString();
             return name.endsWith(".tmp") || name.startsWith(".minio.sys.tmp");
         });
-        require(adminInfo.contains("\"drivesPerSet\":1")
-                || adminInfo.contains("\"drivesPerSet\": 1"),
+        require(adminInfo.contains("\"totalSets\":[1]")
+                || adminInfo.contains("\"totalSets\": [1]"),
+            "MinIO did not report one standalone set");
+        require(adminInfo.contains("\"totalDrivesPerSet\":[1]")
+                || adminInfo.contains("\"totalDrivesPerSet\": [1]"),
             "MinIO did not report one drive per set");
+        require(adminInfo.contains("\"standardSCParity\":0")
+                || adminInfo.contains("\"standardSCParity\": 0"),
+            "MinIO did not report standard parity zero");
         return new MinioRepresentation(metadata, payloadParts, temporary,
             1, 1, 0, true);
     }
