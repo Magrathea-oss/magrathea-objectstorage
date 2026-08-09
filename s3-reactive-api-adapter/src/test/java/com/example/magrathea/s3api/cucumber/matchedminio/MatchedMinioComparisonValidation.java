@@ -593,9 +593,9 @@ final class MatchedMinioComparisonValidation {
         result.comparisons().stream()
             .sorted(Comparator.comparing(PhaseComparison::phaseId))
             .forEach(row -> table.append("| ").append(row.phaseId()).append(" | ")
-                .append("%.2f".formatted(Locale.ROOT, row.magratheaMibPerSecond())).append(" | ")
-                .append("%.2f".formatted(Locale.ROOT, row.minioMibPerSecond())).append(" | ")
-                .append("%.3f".formatted(Locale.ROOT, row.minioToMagratheaThroughputRatio())).append(" | ")
+                .append(String.format(Locale.ROOT, "%.2f", row.magratheaMibPerSecond())).append(" | ")
+                .append(String.format(Locale.ROOT, "%.2f", row.minioMibPerSecond())).append(" | ")
+                .append(String.format(Locale.ROOT, "%.3f", row.minioToMagratheaThroughputRatio())).append(" | ")
                 .append(row.magratheaP99Millis()).append(" ms | ")
                 .append(row.minioP99Millis()).append(" ms |\n"));
         return """
