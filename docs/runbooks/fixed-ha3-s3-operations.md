@@ -170,7 +170,7 @@ For an incident record, preserve:
 - node volume inventory and backup references;
 - the exact recovery command and confirmation target.
 
-The accepted bridge evidence was produced on `192.168.5.157` with Docker 29.7.1 and Compose 5.4.0 from clean revision `7f033341ad65b8743be404cf4556f732c499c227` and image `sha256:571bec7825c5ea56756ac7ea7fc9298f8acacfbb1e687cb6162acc12fff69990`. Both packaged runners passed after complete clean-volume runs. The initial WebTestClient bridge attempt is retained as regression evidence: Docker DNS withdrawal caused one NGINX `502` after reconstruction. Stable member addresses and startup-time upstream resolution removed that failure; the accepted reruns contain no unresolved upstream, `no live upstreams`, or HTTP 502 event.
+The accepted bridge evidence was produced on `192.168.5.157` with Docker 29.7.1 and Compose 5.4.0 from clean revision `7f033341ad65b8743be404cf4556f732c499c227` and image `sha256:571bec7825c5ea56756ac7ea7fc9298f8acacfbb1e687cb6162acc12fff69990`. Independent corroboration on `192.168.5.161` with Docker 29.1.3 and Compose 2.40.3 used clean revision `3548ec6ae22c82c30091af941eace8ac40022c9f` and image `sha256:9d7ce7cb057484f19522a3aad626ccd772f2a2b1615b575df352fc9a05f166ec`. Both packaged runners passed complete clean-volume runs on both hosts. The initial WebTestClient bridge attempt is retained as regression evidence: Docker DNS withdrawal caused one NGINX `502` after reconstruction. Stable member addresses and startup-time upstream resolution removed that failure; the accepted reruns contain no unresolved upstream, `no live upstreams`, or HTTP 502 event.
 
 ## Declared limitations
 

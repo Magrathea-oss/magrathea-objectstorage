@@ -127,7 +127,12 @@ complete WebTestClient rerun and subsequent AWS CLI rerun pass without unresolve
 upstreams, `no live upstreams`, or HTTP 502 responses. Final evidence is bound to clean revision
 `7f033341ad65b8743be404cf4556f732c499c227` and image
 `sha256:571bec7825c5ea56756ac7ea7fc9298f8acacfbb1e687cb6162acc12fff69990`
-under `target/ep10/production-ha/evidence/bridge-157-clean/`. The host-network Compose file
+under `target/ep10/production-ha/evidence/bridge-157-clean/`. Independent corroboration
+on `192.168.5.161` used clean revision
+`3548ec6ae22c82c30091af941eace8ac40022c9f` and image
+`sha256:9d7ce7cb057484f19522a3aad626ccd772f2a2b1615b575df352fc9a05f166ec`;
+both complete client modes pass there as well, with sanitized evidence under
+`target/ep10/production-ha/evidence/bridge-161-clean/`. The host-network Compose file
 remains only a fallback for kernels without `veth`.
 
 ## Consequences
