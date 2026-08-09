@@ -90,6 +90,7 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
     private final Thread acceptThread;
     private final ThreadPoolExecutor pumps;
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicBoolean accepting = new AtomicBoolean(true);
     private final AtomicLong nextConnectionId = new AtomicLong();
     private final AtomicLong selectedRoutes = new AtomicLong();
     private final AtomicLong activatedRoutes = new AtomicLong();
@@ -141,6 +142,7 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         selectedRoutes.incrementAndGet();
         activeControl = key;
         lastActivated = key;
+        accepting.set(true);
         mode = Mode.DISCARD;
         activatedRoutes.incrementAndGet();
         closeConnections();
@@ -155,6 +157,7 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         }
         closeConnections();
         mode = Mode.FORWARD;
+        accepting.set(true);
         activeControl = null;
         lastRestored = key;
         restoredRoutes.incrementAndGet();
@@ -285,6 +288,15 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
         }, "peer proxy connections did not close");
     }
 
+    void drainAttemptConnections() throws Exception {
+        accepting.set(false);
+        await(ignored -> {
+            closeConnections();
+            Snapshot current = snapshot();
+            return current.activeConnections() == 0 && current.retainedChunks() == 0;
+        }, "peer proxy attempt connections and pumps did not drain");
+    }
+
     Snapshot snapshot() {
         return new Snapshot(selectedRoutes.get(), activatedRoutes.get(), restoredRoutes.get(),
                 acceptedConnections.get(), refusedConnections.get(), closedConnections.get(),
@@ -327,6 +339,11 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
             Connection connection = null;
             try {
                 source = listener.accept();
+                if (!accepting.get()) {
+                    refusedConnections.incrementAndGet();
+                    closeSocket(source);
+                    continue;
+                }
                 if (acceptedConnections.get() >= MAX_ACCEPTED_CONNECTIONS
                         || connections.size() >= MAX_ACTIVE_CONNECTIONS) {
                     refusedConnections.incrementAndGet();
@@ -429,6 +446,7 @@ final class OpaquePeerIngressProxy implements AutoCloseable {
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
+        accepting.set(false);
         synchronized (this) {
             mode = Mode.FORWARD;
             peerToSourceMode = Mode.FORWARD;

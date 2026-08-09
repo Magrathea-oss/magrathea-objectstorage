@@ -531,21 +531,16 @@ final class ReqCluster045Harness implements AutoCloseable {
     }
 
     void closeAttemptConnections() throws Exception {
-        proxies.get(B).closeConnections();
-        proxies.get(C).closeConnections();
-        proxies.get(B).awaitNoConnections();
-        proxies.get(C).awaitNoConnections();
-        long end = System.nanoTime() + LIMIT.toNanos();
-        while (System.nanoTime() < end
-                && (proxies.get(B).snapshot().retainedChunks() != 0
-                || proxies.get(C).snapshot().retainedChunks() != 0)) {
-            TimeUnit.MILLISECONDS.sleep(10L);
-        }
+        proxies.get(B).drainAttemptConnections();
+        proxies.get(C).drainAttemptConnections();
+        OpaquePeerIngressProxy.Snapshot b = proxies.get(B).snapshot();
+        OpaquePeerIngressProxy.Snapshot c = proxies.get(C).snapshot();
         require(proxies.get(B).mode() == OpaquePeerIngressProxy.Mode.DISCARD
                         && proxies.get(C).mode() == OpaquePeerIngressProxy.Mode.DISCARD
-                        && proxies.get(B).snapshot().retainedChunks() == 0
-                        && proxies.get(C).snapshot().retainedChunks() == 0,
-                "attempt connections or opaque chunks survived before restoration");
+                        && b.activeConnections() == 0 && c.activeConnections() == 0
+                        && b.retainedChunks() == 0 && c.retainedChunks() == 0,
+                "attempt connections or opaque chunks survived before restoration: B="
+                        + b + ", C=" + c);
         attemptTransportDrained = true;
     }
 
