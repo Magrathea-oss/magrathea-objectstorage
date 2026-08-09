@@ -169,10 +169,22 @@ final class MatchedMinioComparisonValidation {
         List<String> docker = containerPrefix(name, uid, gid, root);
         docker.addAll(List.of(
             "-v", projectRoot + ":" + projectRoot + ":ro",
-            "-v", mavenRepository + ":" + mavenRepository + ":ro",
+            "-v", mavenRepository + ":" + mavenRepository + ":ro"));
+        boolean diagnosticJfr = Boolean.getBoolean("matched.magrathea.jfr");
+        if (diagnosticJfr) {
+            docker.addAll(List.of("-v", resultDirectory.toAbsolutePath()
+                + ":/diagnostics:rw"));
+        }
+        docker.addAll(List.of(
             "-w", projectRoot.resolve("s3-reactive-api-adapter").toString(),
             JAVA_IMAGE,
-            "java", "-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4",
+            "java", "-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4"));
+        if (diagnosticJfr) {
+            docker.add("-XX:StartFlightRecording=name=matched-put-profile,settings=profile,"
+                + "duration=185s,filename=/diagnostics/magrathea-put-profile.jfr,"
+                + "disk=true,maxsize=512m");
+        }
+        docker.addAll(List.of(
             "-XX:+ExitOnOutOfMemoryError", "-cp", classpath,
             RequirementsTestApp.class.getName(),
             "--spring.profiles.active=storage-engine",
@@ -445,6 +457,8 @@ final class MatchedMinioComparisonValidation {
     private static void writeEvidence(
             Result result, FileStore fileStore, String accessKey, String secretKey)
             throws Exception {
+        require(!Boolean.getBoolean("matched.magrathea.jfr"),
+            "diagnostic JFR runs are profiling-only and cannot publish comparison evidence");
         Path directory = result.resultDirectory();
         Map<String, Object> manifest = new LinkedHashMap<>();
         manifest.put("schemaVersion", 1);
