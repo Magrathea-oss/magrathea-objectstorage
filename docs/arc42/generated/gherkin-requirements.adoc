@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 685
+* Scenarios discovered: 690
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |394
+|`@implemented-and-validated` |399
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -42,12 +42,13 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@admin-api-contract-required` |13
-|`@admin-server-contract-required` |7
+|`@admin-api-contract-required` |15
+|`@admin-server-contract-required` |8
 |`@awscli-required` |81
+|`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |18
+|`@component-spec-required` |19
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -80,8 +81,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |435
-|`@non-functional-requirement` |339
+|`@functional-requirement` |440
+|`@non-functional-requirement` |343
 |`unknown/not-tagged` |205
 |===
 
@@ -4839,6 +4840,93 @@ request path, response, and audit evidence for a diagnostic request.
   And no route exposes a storage-engine object, chunk, manifest, filesystem, or private repository API
 ----
 
+===== REQ-ADMIN-045
+
+====== Scenario: Administrator rotates the local S3 encryption key without exposing key material
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:179`
+|Rule |Admin API contracts expose truthful control-plane evidence without a frontend
+|Requirement ID(s) |`REQ-ADMIN-045`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@security`, `@admin-api`, `@key-management`, `@key-rotation`, `@durability`, `@restart-safety`
+|Validation mode tags |`@admin-api-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-045`, `@functional-requirement`, `@non-functional-requirement`, `@security`, `@admin-api`, `@key-management`, `@key-rotation`, `@durability`, `@restart-safety`, `@admin-api-contract-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+        {
+          "storageClassId": "ARCHIVE_EC",
+          "erasureCoding": { "dataBlocks": 4, "parityBlocks": 2 },
+          "replication": { "factor": 1 }
+        }
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the Admin API has a local S3 key-management provider backed by "target/ep7-admin-api/security/s3-keyring.key"
+  And its initial status reports rotation generation 0 with one decrypt-capable key
+  When an Admin API client requests GET "/admin/security/s3-keys"
+  Then the Admin API response status is 200 with content type "application/json"
+  And the key status identifies provider "local-keyring", algorithm "AES-256-GCM", a non-secret current key id, rotation generation 0, and one decrypt-capable key
+  When an Admin API client requests POST "/admin/security/s3-keys/rotate"
+  Then the Admin API response status is 200 with content type "application/json"
+  And the rotated key status has a different current key id, rotation generation 1, and two decrypt-capable keys
+  And neither key-status response contains raw key material or the key-ring filesystem path
+  When the local key-management provider restarts from the same durable key ring
+  Then GET "/admin/security/s3-keys" preserves the rotated current key id, generation 1, and two decrypt-capable keys
+----
+
+====== Scenario Outline: Key-management routes fail closed when no real provider is configured
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:193`
+|Rule |Admin API contracts expose truthful control-plane evidence without a frontend
+|Requirement ID(s) |`REQ-ADMIN-045`
+|Classification |`@functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@security`, `@admin-api`, `@key-management`, `@fail-closed`
+|Validation mode tags |`@admin-api-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-045`, `@functional-requirement`, `@security`, `@admin-api`, `@key-management`, `@fail-closed`, `@admin-api-contract-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+        {
+          "storageClassId": "ARCHIVE_EC",
+          "erasureCoding": { "dataBlocks": 4, "parityBlocks": 2 },
+          "replication": { "factor": 1 }
+        }
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given no local S3 key-management provider is configured
+  When an Admin API client requests <method> "<path>"
+  Then the Admin API response status is 503 with content type "application/json"
+  And the response error code is "s3-key-management-provider-not-configured"
+  And the response error path is "<path>"
+  And no key identifier, generation, decrypt-key count, or key material is returned
+----
+
+.Examples
+[cols="1,1",options="header"]
+|===
+| method | path
+| GET | /admin/security/s3-keys
+| POST | /admin/security/s3-keys/rotate
+|===
+
 ===== REQ-ADMIN-038
 
 ====== Scenario: Disabling the Admin Control Plane leaves S3 available without an Admin listener
@@ -4846,7 +4934,7 @@ request path, response, and audit evidence for a diagnostic request.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:183`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:213`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-038`
 |Classification |`@functional-requirement`
@@ -4882,7 +4970,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:191`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:221`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-041`
 |Classification |`@functional-requirement`
@@ -4918,7 +5006,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:199`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:229`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-043`
 |Classification |`@functional-requirement`
@@ -4954,7 +5042,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:207`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:237`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-044`
 |Classification |`@functional-requirement`
@@ -4992,7 +5080,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:217`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:247`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-039`
 |Classification |`@functional-requirement`
@@ -5031,7 +5119,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:228`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:258`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-040`
 |Classification |`@functional-requirement`
@@ -5068,6 +5156,48 @@ authentication framework.
   Then the Admin response status is 200 and quota bytes are 21474836480
 ----
 
+===== REQ-ADMIN-046
+
+====== Scenario: Admin read and write scopes separate key status from key rotation
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:274`
+|Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
+|Requirement ID(s) |`REQ-ADMIN-046`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@security`, `@admin-api`, `@oauth2`, `@jwt`, `@authorization`, `@least-privilege`, `@key-management`, `@key-rotation`
+|Validation mode tags |`@admin-server-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-046`, `@functional-requirement`, `@non-functional-requirement`, `@security`, `@admin-api`, `@oauth2`, `@jwt`, `@authorization`, `@least-privilege`, `@key-management`, `@key-rotation`, `@admin-server-contract-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+Operators must be able to disable either external boundary without exposing its routes
+through the other server. When Admin security is enabled, the dedicated listener must
+use Spring Security Reactive OAuth2 Resource Server semantics rather than a parallel
+authentication framework.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the Admin Control Plane is enabled with Spring Security Reactive JWT authentication and local S3 key management
+  And JWT principal "ops-reader" has scope "magrathea.admin.read"
+  And JWT principal "ops-operator" has scopes "magrathea.admin.read magrathea.admin.write"
+  When the application starts with secured S3 key-management status
+  And principal "ops-reader" requests GET "/admin/security/s3-keys" on the Admin port
+  Then the Admin response status is 200 with key rotation generation 0 and one decrypt-capable key
+  When principal "ops-reader" requests POST "/admin/security/s3-keys/rotate" on the Admin port
+  Then the Admin response status is 403
+  When principal "ops-operator" requests POST "/admin/security/s3-keys/rotate" on the Admin port
+  Then the Admin response status is 200 with key rotation generation 1 and two decrypt-capable keys
+  And no Admin key status or rotation response is exposed on the S3 listener
+----
+
 ===== REQ-ADMIN-042
 
 ====== Scenario: Secured Admin mode refuses startup without a JWT decoder configuration
@@ -5075,7 +5205,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:244`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:288`
 |Rule |Data Plane and Admin Control Plane activation remain independent Spring boundaries
 |Requirement ID(s) |`REQ-ADMIN-042`
 |Classification |`@functional-requirement`
@@ -5111,7 +5241,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:254`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:298`
 |Rule |The dashboard reports only observable Admin Control Plane state
 |Requirement ID(s) |`REQ-ADMIN-001`
 |Classification |`@functional-requirement`
@@ -5141,7 +5271,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:264`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:308`
 |Rule |The dashboard reports only observable Admin Control Plane state
 |Requirement ID(s) |`REQ-ADMIN-002`
 |Classification |`@functional-requirement`
@@ -5171,7 +5301,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:276`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:320`
 |Rule |Storage policy administration preserves configuration-as-code semantics
 |Requirement ID(s) |`REQ-ADMIN-003`
 |Classification |`@functional-requirement`
@@ -5201,7 +5331,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:286`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:330`
 |Rule |Storage policy administration preserves configuration-as-code semantics
 |Requirement ID(s) |`REQ-ADMIN-004`
 |Classification |`@functional-requirement`
@@ -5231,7 +5361,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:296`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:340`
 |Rule |Storage policy administration preserves configuration-as-code semantics
 |Requirement ID(s) |`REQ-ADMIN-005`
 |Classification |`@functional-requirement`
@@ -5260,7 +5390,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:307`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:351`
 |Rule |Devices and disk-set topology are read-only operational catalogs
 |Requirement ID(s) |`REQ-ADMIN-006`
 |Classification |`@functional-requirement`
@@ -5289,7 +5419,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:316`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:360`
 |Rule |Devices and disk-set topology are read-only operational catalogs
 |Requirement ID(s) |`REQ-ADMIN-007`
 |Classification |`@functional-requirement`
@@ -5317,7 +5447,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:326`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:370`
 |Rule |Operational views never fabricate unsupported Admin API evidence
 |Requirement ID(s) |`REQ-ADMIN-008`
 |Classification |`@functional-requirement`
@@ -5345,7 +5475,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:334`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:378`
 |Rule |Operational views never fabricate unsupported Admin API evidence
 |Requirement ID(s) |`REQ-ADMIN-009`
 |Classification |`@functional-requirement`
@@ -5373,7 +5503,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:342`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:386`
 |Rule |Operational views never fabricate unsupported Admin API evidence
 |Requirement ID(s) |`REQ-ADMIN-010`
 |Classification |`@functional-requirement`
@@ -5401,7 +5531,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:352`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:396`
 |Rule |S3 diagnostics remain ordinary S3 Data Plane requests
 |Requirement ID(s) |`REQ-ADMIN-011`
 |Classification |`@functional-requirement`
@@ -5431,7 +5561,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:364`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:408`
 |Rule |Navigation remains usable across routes, input methods, and viewports
 |Requirement ID(s) |`REQ-ADMIN-012`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5469,7 +5599,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:379`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:423`
 |Rule |Navigation remains usable across routes, input methods, and viewports
 |Requirement ID(s) |`REQ-ADMIN-013`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5509,7 +5639,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:398`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:442`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-032`
 |Classification |`@functional-requirement`
@@ -5540,7 +5670,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:409`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:453`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5571,7 +5701,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:420`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:464`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5600,7 +5730,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:429`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:473`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-035`
 |Classification |`@non-functional-requirement`
@@ -5639,7 +5769,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:445`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:489`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5668,7 +5798,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:454`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:498`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13020,6 +13150,73 @@ spike components.
   And the original credential ciphertext decrypts after key-management restart
 ----
 
+===== REQ-SEC-019
+
+====== Scenario: Durable key rotation preserves old object and credential decryption across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:77`
+|Rule |SSE uses durable key-management material instead of embedded constants
+|Requirement ID(s) |`REQ-SEC-019`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@sse`, `@key-management`, `@key-rotation`, `@durability`, `@restart-safety`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@REQ-SEC-019`, `@functional-requirement`, `@non-functional-requirement`, `@sse`, `@key-management`, `@key-rotation`, `@durability`, `@restart-safety`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a local security master key file "target/security-services-spec/rotation-master.key"
+  And version-1 object and credential ciphertext are committed before rotation
+  When the local key-management service rotates its current encryption key
+  Then key status changes from generation 0 with one decrypt-capable key to generation 1 with two decrypt-capable keys
+  And the durable key ring is atomically published with owner-only permissions and no plaintext fixture
+  And new object ciphertext uses envelope "MAGSSE2" with the rotated non-secret key id
+  And new credential ciphertext uses envelope "MAGSEC2" with the rotated non-secret key id
+  And a restarted key-management service decrypts both pre-rotation and post-rotation object and credential ciphertext
+  When an object envelope names an unknown key id
+  Then decryption fails closed without returning any plaintext
+----
+
+===== REQ-SEC-020
+
+====== Scenario Outline: Bootstrap exposes local rotation only outside cluster profile
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:90`
+|Rule |SSE uses durable key-management material instead of embedded constants
+|Requirement ID(s) |`REQ-SEC-020`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@key-management`, `@key-rotation`, `@cluster`, `@fail-closed`
+|Validation mode tags |`@bootstrap-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@REQ-SEC-020`, `@functional-requirement`, `@non-functional-requirement`, `@key-management`, `@key-rotation`, `@cluster`, `@fail-closed`, `@bootstrap-contract-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given bootstrap key-management composition uses active profile "<profile>"
+  When local S3 security key management is configured
+  Then the Admin local-key rotation provider is "<availability>"
+----
+
+.Examples
+[cols="1,1",options="header"]
+|===
+| profile | availability
+| storage-engine | available
+| cluster | absent
+|===
+
 ===== REQ-SEC-016
 
 ====== Scenario: Selected-route IAM metadata does not create a second HTTP method-path classifier
@@ -13027,7 +13224,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:79`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:103`
 |Rule |IAM authorization consumes metadata from the authoritative selected route
 |Requirement ID(s) |`REQ-SEC-016`
 |Classification |`@functional-requirement`
@@ -13056,7 +13253,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:90`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:114`
 |Rule |AWS trailer-framed request bodies remain bounded and checksum authenticated
 |Requirement ID(s) |`REQ-SEC-014`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

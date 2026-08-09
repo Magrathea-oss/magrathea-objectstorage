@@ -16,7 +16,8 @@ plaintext was absent at rest and readable after restart.
 
 The local key service remains a bounded built-in provider. It is not an external KMS,
 and the SSE filter still retains complete PUT and GET bodies. Those separate rotation,
-streaming, bulkhead, and provider risks must not be hidden by this decision.
+streaming, bulkhead, and provider risks were not closed by this decision; ADR 0061
+subsequently adds bounded additive local-key rotation.
 
 ## Decision
 
@@ -51,7 +52,7 @@ streaming, bulkhead, and provider risks must not be hidden by this decision.
 - A ciphertext integrity or resource-binding failure is a typed fail-closed
   `S3EncryptionException`; messages contain no plaintext.
 - The raw 256-bit local master-key file format remains compatible across this change.
-- Complete-body SSE buffering, synchronous inspection-copy I/O, local-key rotation,
-  external KMS/HSM integration, online re-encryption, and explicit legacy-object migration
-  remain open production-hardening work. This ADR makes no streaming, rotation, or
-  external-provider completion claim.
+- Complete-body SSE buffering, synchronous inspection-copy I/O, external KMS/HSM
+  integration, online re-encryption, key retirement, and explicit legacy-object migration
+  remain open production-hardening work. ADR 0061 separately governs additive local-key
+  rotation; this ADR itself makes no streaming or external-provider completion claim.

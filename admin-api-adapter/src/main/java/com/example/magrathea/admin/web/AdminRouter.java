@@ -2,6 +2,7 @@ package com.example.magrathea.admin.web;
 
 import com.example.magrathea.admin.application.port.AdminBackendStatusProvider;
 import com.example.magrathea.admin.application.port.AdminOperationalReportProvider;
+import com.example.magrathea.admin.application.port.AdminS3KeyManagementProvider;
 import com.example.magrathea.storageengine.application.port.BucketCapacityPort;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
@@ -42,12 +43,13 @@ public class AdminRouter {
     private final ObjectProvider<BucketCapacityPort> bucketCapacity;
     private final ObjectProvider<AdminBackendStatusProvider> backendStatusProvider;
     private final ObjectProvider<AdminOperationalReportProvider> reportProviders;
+    private final ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider;
 
     public AdminRouter(
             ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
             ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
             ObjectProvider<DiskSetCatalog> diskSetCatalog) {
-        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, null, null, null);
+        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, null, null, null, null);
     }
 
     public AdminRouter(
@@ -55,7 +57,18 @@ public class AdminRouter {
             ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
             ObjectProvider<DiskSetCatalog> diskSetCatalog,
             ObjectProvider<BucketCapacityPort> bucketCapacity) {
-        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity, null, null);
+        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity, null, null, null);
+    }
+
+    public AdminRouter(
+            ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
+            ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
+            ObjectProvider<DiskSetCatalog> diskSetCatalog,
+            ObjectProvider<BucketCapacityPort> bucketCapacity,
+            ObjectProvider<AdminBackendStatusProvider> backendStatusProvider,
+            ObjectProvider<AdminOperationalReportProvider> reportProviders) {
+        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity,
+            backendStatusProvider, reportProviders, null);
     }
 
     @Autowired
@@ -65,13 +78,15 @@ public class AdminRouter {
             ObjectProvider<DiskSetCatalog> diskSetCatalog,
             ObjectProvider<BucketCapacityPort> bucketCapacity,
             ObjectProvider<AdminBackendStatusProvider> backendStatusProvider,
-            ObjectProvider<AdminOperationalReportProvider> reportProviders) {
+            ObjectProvider<AdminOperationalReportProvider> reportProviders,
+            ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider) {
         this.storagePolicyCatalog = storagePolicyCatalog;
         this.storageDeviceCatalog = storageDeviceCatalog;
         this.diskSetCatalog = diskSetCatalog;
         this.bucketCapacity = bucketCapacity;
         this.backendStatusProvider = backendStatusProvider;
         this.reportProviders = reportProviders;
+        this.keyManagementProvider = keyManagementProvider;
     }
 
     public RouterFunction<ServerResponse> adminRoutes() {
@@ -96,7 +111,9 @@ public class AdminRouter {
             .andRoute(GET("/admin/reports/scrub"), request -> operationalReport(request, "scrub"))
             .andRoute(GET("/admin/reports/audit"), request -> operationalReport(request, "audit"))
             .andRoute(GET("/admin/reports/metrics"), request -> operationalReport(request, "metrics"))
-            .andRoute(GET("/admin/reports/traces"), request -> operationalReport(request, "traces"));
+            .andRoute(GET("/admin/reports/traces"), request -> operationalReport(request, "traces"))
+            .andRoute(GET("/admin/security/s3-keys"), this::s3KeyStatus)
+            .andRoute(POST("/admin/security/s3-keys/rotate"), this::rotateS3Key);
     }
 
     /** The production Admin Control Plane route boundary, grouped by path family. */
@@ -120,7 +137,9 @@ public class AdminRouter {
             new AdminRoute("GET", "/admin/reports/scrub", "scrub report or unavailable"),
             new AdminRoute("GET", "/admin/reports/audit", "audit report or unavailable"),
             new AdminRoute("GET", "/admin/reports/metrics", "metrics report or unavailable"),
-            new AdminRoute("GET", "/admin/reports/traces", "trace report or unavailable"));
+            new AdminRoute("GET", "/admin/reports/traces", "trace report or unavailable"),
+            new AdminRoute("GET", "/admin/security/s3-keys", "local S3 key status or unavailable"),
+            new AdminRoute("POST", "/admin/security/s3-keys/rotate", "rotate local S3 key or unavailable"));
     }
 
     private Mono<ServerResponse> backendStatus(ServerRequest request) {
@@ -151,6 +170,55 @@ public class AdminRouter {
                     adminLinks()));
         }
         return provider.report().flatMap(this::ok);
+    }
+
+    private Mono<ServerResponse> s3KeyStatus(ServerRequest request) {
+        AdminS3KeyManagementProvider provider = keyManagementProvider == null
+            ? null : keyManagementProvider.getIfAvailable();
+        if (provider == null) {
+            return keyManagementUnavailable(request.path());
+        }
+        return provider.status().flatMap(status -> ok(toKeyStatusMap(status)))
+            .onErrorResume(error -> keyManagementError(error, request.path()));
+    }
+
+    private Mono<ServerResponse> rotateS3Key(ServerRequest request) {
+        AdminS3KeyManagementProvider provider = keyManagementProvider == null
+            ? null : keyManagementProvider.getIfAvailable();
+        if (provider == null) {
+            return keyManagementUnavailable(request.path());
+        }
+        return provider.rotate().flatMap(status -> ok(toKeyStatusMap(status)))
+            .onErrorResume(error -> keyManagementError(error, request.path()));
+    }
+
+    private Map<String, Object> toKeyStatusMap(AdminS3KeyManagementProvider.KeyStatus status) {
+        return Map.of(
+            "provider", status.provider(),
+            "algorithm", status.algorithm(),
+            "envelopeVersion", status.envelopeVersion(),
+            "currentKeyId", status.currentKeyId(),
+            "decryptKeyCount", status.decryptKeyCount(),
+            "rotationGeneration", status.rotationGeneration(),
+            "rotationSupported", status.rotationSupported(),
+            "_links", Map.of(
+                "self", link("/admin/security/s3-keys"),
+                "rotate", link("/admin/security/s3-keys/rotate", "POST")));
+    }
+
+    private Mono<ServerResponse> keyManagementUnavailable(String path) {
+        return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(errorBody("s3-key-management-provider-not-configured",
+                "Local S3 key-management provider is not configured", path, adminLinks()));
+    }
+
+    private Mono<ServerResponse> keyManagementError(Throwable error, String path) {
+        return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+            .contentType(MediaType.APPLICATION_JSON)
+            .bodyValue(errorBody("s3-key-management-unavailable",
+                "Local S3 key-management operation failed", path,
+                Map.of("availability", "unavailable"), adminLinks()));
     }
 
     private Mono<ServerResponse> health(ServerRequest request) {
@@ -481,7 +549,9 @@ public class AdminRouter {
             "policies", link("/admin/storage-policies"),
             "devices", link("/admin/storage-devices"),
             "diskSets", link("/admin/disk-sets"),
-            "validation", link("/admin/storage-policies/validate", "POST"));
+            "validation", link("/admin/storage-policies/validate", "POST"),
+            "s3KeyStatus", link("/admin/security/s3-keys"),
+            "s3KeyRotate", link("/admin/security/s3-keys/rotate", "POST"));
     }
 
     private Map<String, Object> link(String href) {

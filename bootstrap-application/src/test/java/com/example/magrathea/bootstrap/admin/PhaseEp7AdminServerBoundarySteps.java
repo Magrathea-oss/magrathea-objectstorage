@@ -37,6 +37,7 @@ public class PhaseEp7AdminServerBoundarySteps {
     private boolean adminEnabled;
     private boolean adminSecurityEnabled;
     private boolean standaloneAdmin;
+    private boolean localS3KeyManagement;
     private int configuredS3Port;
     private int configuredAdminPort;
     private int s3Port;
@@ -98,6 +99,12 @@ public class PhaseEp7AdminServerBoundarySteps {
         configuredAdminPort = 0;
     }
 
+    @Given("the Admin Control Plane is enabled with Spring Security Reactive JWT authentication and local S3 key management")
+    public void enableSecuredAdminWithLocalS3KeyManagement() {
+        enableSecuredAdminBoundary();
+        localS3KeyManagement = true;
+    }
+
     @Given("the standalone Admin application is enabled with Spring Security Reactive JWT authentication")
     public void enableSecuredStandaloneAdmin() {
         standaloneAdmin = true;
@@ -138,6 +145,12 @@ public class PhaseEp7AdminServerBoundarySteps {
     @When("the application starts with Admin security disabled for the trusted test boundary")
     public void startTrustedAdminBoundary() {
         assertThat(adminSecurityEnabled).isFalse();
+        startApplication();
+    }
+
+    @When("the application starts with secured S3 key-management status")
+    public void startWithSecuredS3KeyManagementStatus() {
+        assertThat(localS3KeyManagement).isTrue();
         startApplication();
     }
 
@@ -197,6 +210,14 @@ public class PhaseEp7AdminServerBoundarySteps {
     @When("principal {string} repeats the quota request on the Admin port")
     public void principalRepeatsQuotaRequest(String principal) {
         principalAdminPutQuota(principal, "/admin/buckets/enterprise-archive/quota", 21_474_836_480L);
+    }
+
+    @When("principal {string} requests POST {string} on the Admin port")
+    public void principalAdminPost(String principal, String path) {
+        ensureStarted();
+        response = adminClient().post().uri(path)
+            .header(HttpHeaders.AUTHORIZATION, bearer(principal))
+            .exchange().expectBody().returnResult();
     }
 
     @Then("startup fails before the Admin listener binds")
@@ -318,6 +339,30 @@ public class PhaseEp7AdminServerBoundarySteps {
         assertThat(response.getResponseHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isNull();
     }
 
+    @Then("the Admin response status is {int} with key rotation generation {long} and one decrypt-capable key")
+    public void adminKeyStatusWithOneKey(int status, long generation) {
+        assertKeyStatus(status, generation, 1);
+    }
+
+    @Then("the Admin response status is {int} with key rotation generation {long} and two decrypt-capable keys")
+    public void adminKeyStatusWithTwoKeys(int status, long generation) {
+        assertKeyStatus(status, generation, 2);
+    }
+
+    @Then("no Admin key status or rotation response is exposed on the S3 listener")
+    public void noKeyManagementResponseOnS3Listener() {
+        EntityExchangeResult<byte[]> status = s3Client().get().uri("/admin/security/s3-keys")
+            .exchange().expectBody().returnResult();
+        EntityExchangeResult<byte[]> rotation = s3Client().post()
+            .uri("/admin/security/s3-keys/rotate")
+            .exchange().expectBody().returnResult();
+        for (EntityExchangeResult<byte[]> result : java.util.List.of(status, rotation)) {
+            String body = new String(result.getResponseBody(), StandardCharsets.UTF_8);
+            assertThat(result.getStatus().is2xxSuccessful()).isFalse();
+            assertThat(body).doesNotContain("currentKeyId", "rotationGeneration", "decryptKeyCount");
+        }
+    }
+
     @Then("the Admin response status is {int} and quota bytes are {long}")
     public void adminResponseStatusAndQuota(int status, long quotaBytes) {
         assertThat(response.getStatus().value()).isEqualTo(status);
@@ -343,6 +388,8 @@ public class PhaseEp7AdminServerBoundarySteps {
         context = application.run(
                 "--server.port=" + (standaloneAdmin ? configuredAdminPort : configuredS3Port),
                 "--s3.api.enabled=" + s3Enabled,
+                "--s3.security.enabled=" + localS3KeyManagement,
+                "--s3.security.key-file=" + storageRoot + "/security/s3-keyring.key",
                 "--admin.api.enabled=" + adminEnabled,
                 "--admin.server.port=" + configuredAdminPort,
                 "--admin.security.enabled=" + adminSecurityEnabled,
@@ -370,6 +417,16 @@ public class PhaseEp7AdminServerBoundarySteps {
             adminPort = admin.getPort();
             assertThat(adminPort).isPositive();
         }
+    }
+
+    private void assertKeyStatus(int status, long generation, int decryptKeyCount) {
+        assertThat(response.getStatus().value()).isEqualTo(status);
+        String body = new String(response.getResponseBody(), StandardCharsets.UTF_8);
+        assertThat(((Number) JsonPath.read(body, "$.rotationGeneration")).longValue())
+            .isEqualTo(generation);
+        assertThat(((Number) JsonPath.read(body, "$.decryptKeyCount")).intValue())
+            .isEqualTo(decryptKeyCount);
+        assertThat((String) JsonPath.read(body, "$.currentKeyId")).matches("[0-9a-f]{32}");
     }
 
     private void ensureStarted() {

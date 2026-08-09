@@ -248,4 +248,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0060-versioned-authenticated-local-s3-encryption-envelopes.md[0060]
 |Versioned authenticated local S3 encryption envelopes
 |✅ Accepted — `REQ-SEC-017/018` validate randomized AES-256-GCM object and credential envelopes, resource binding, tamper rejection, and restart decryption
+
+|link:../../adr/0061-durable-local-s3-key-ring-rotation-through-admin-control-plane.md[0061]
+|Durable local S3 key-ring rotation through the Admin Control Plane
+|✅ Accepted — `REQ-SEC-019` and `REQ-ADMIN-045/046` validate additive rotation, old/new envelope restart decryption, metadata-only status, JWT read/write separation, and S3-listener isolation
 |===

@@ -13,8 +13,10 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 
@@ -38,6 +40,13 @@ public class Ep1SecurityServicesSpecSteps {
     private String encryptedCredential;
     private String credentialPlaintext;
     private S3EncryptionException credentialDecryptionFailure;
+    private byte[] preRotationObject;
+    private byte[] postRotationObject;
+    private String preRotationCredential;
+    private String postRotationCredential;
+    private LocalS3KeyManagementService.KeyStatus preRotationStatus;
+    private LocalS3KeyManagementService.KeyStatus postRotationStatus;
+    private String rotatedKeyId;
     private byte[] streamingPayload;
     private byte[] decodedStreamingPayload;
     private S3AwsChunkedBodyDecoder.Decoding streamingDecoding;
@@ -302,6 +311,109 @@ public class Ep1SecurityServicesSpecSteps {
     public void originalCredentialCiphertextDecryptsAfterRestart() {
         LocalS3KeyManagementService restarted = new LocalS3KeyManagementService(keyManagementService.keyFile());
         assertEquals(credentialPlaintext, restarted.decryptSecret(encryptedCredential));
+    }
+
+    @Given("version-1 object and credential ciphertext are committed before rotation")
+    public void versionOneCiphertextIsCommittedBeforeRotation() {
+        bucket = "secure-rotation";
+        key = "records/2026/rotation.bin";
+        authenticatedPlaintext = "before rotation object";
+        preRotationObject = keyManagementService.encryptObject(bucket, key,
+            authenticatedPlaintext.getBytes(StandardCharsets.UTF_8));
+        preRotationCredential = keyManagementService.encryptSecret("before rotation credential");
+        preRotationStatus = keyManagementService.status();
+        assertTrue(startsWith(preRotationObject,
+            LocalS3KeyManagementService.OBJECT_ENVELOPE_MAGIC));
+        assertTrue(preRotationCredential.startsWith("gcm1:"));
+    }
+
+    @When("the local key-management service rotates its current encryption key")
+    public void rotateCurrentEncryptionKey() {
+        postRotationStatus = keyManagementService.rotate();
+        rotatedKeyId = postRotationStatus.currentKeyId();
+    }
+
+    @Then("key status changes from generation {long} with one decrypt-capable key to generation {long} with two decrypt-capable keys")
+    public void keyStatusChangesAcrossRotation(long oldGeneration, long newGeneration) {
+        assertEquals(oldGeneration, preRotationStatus.rotationGeneration());
+        assertEquals(1, preRotationStatus.decryptKeyCount());
+        assertEquals(newGeneration, postRotationStatus.rotationGeneration());
+        assertEquals(2, postRotationStatus.decryptKeyCount());
+        assertFalse(preRotationStatus.currentKeyId().equals(postRotationStatus.currentKeyId()));
+    }
+
+    @Then("the durable key ring is atomically published with owner-only permissions and no plaintext fixture")
+    public void durableKeyRingIsOwnerOnlyAndContainsNoPlaintext() throws Exception {
+        Path ring = keyManagementService.keyFile();
+        assertTrue(Files.isRegularFile(ring));
+        String raw = Files.readString(ring);
+        assertTrue(raw.startsWith("MAGKEY1\n"));
+        assertFalse(raw.contains("before rotation object"));
+        assertFalse(raw.contains("before rotation credential"));
+        try {
+            assertEquals(java.util.Set.of(PosixFilePermission.OWNER_READ,
+                PosixFilePermission.OWNER_WRITE), Files.getPosixFilePermissions(ring));
+        } catch (UnsupportedOperationException ignored) {
+            // Native ACL evidence is platform-specific outside POSIX runners.
+        }
+        try (var siblings = Files.list(ring.toAbsolutePath().getParent())) {
+            assertTrue(siblings.noneMatch(path -> path.getFileName().toString()
+                .startsWith(ring.getFileName().toString())
+                && path.getFileName().toString().endsWith(".tmp")));
+        }
+    }
+
+    @Then("new object ciphertext uses envelope {string} with the rotated non-secret key id")
+    public void newObjectUsesRotatedEnvelope(String magic) {
+        postRotationObject = keyManagementService.encryptObject(bucket, key,
+            "after rotation object".getBytes(StandardCharsets.UTF_8));
+        assertTrue(startsWith(postRotationObject, magic.getBytes(StandardCharsets.US_ASCII)));
+        assertEquals(rotatedKeyId, v2KeyId(postRotationObject, magic));
+    }
+
+    @Then("new credential ciphertext uses envelope {string} with the rotated non-secret key id")
+    public void newCredentialUsesRotatedEnvelope(String magic) {
+        postRotationCredential = keyManagementService.encryptSecret("after rotation credential");
+        assertTrue(postRotationCredential.startsWith("gcm2:"));
+        byte[] envelope = Base64.getDecoder().decode(postRotationCredential.substring("gcm2:".length()));
+        assertTrue(startsWith(envelope, magic.getBytes(StandardCharsets.US_ASCII)));
+        assertEquals(rotatedKeyId, v2KeyId(envelope, magic));
+    }
+
+    @Then("a restarted key-management service decrypts both pre-rotation and post-rotation object and credential ciphertext")
+    public void restartedServiceDecryptsBothKeyGenerations() {
+        LocalS3KeyManagementService restarted = new LocalS3KeyManagementService(keyManagementService.keyFile());
+        assertArrayEquals("before rotation object".getBytes(StandardCharsets.UTF_8),
+            restarted.decryptObject(bucket, key, preRotationObject));
+        assertArrayEquals("after rotation object".getBytes(StandardCharsets.UTF_8),
+            restarted.decryptObject(bucket, key, postRotationObject));
+        assertEquals("before rotation credential", restarted.decryptSecret(preRotationCredential));
+        assertEquals("after rotation credential", restarted.decryptSecret(postRotationCredential));
+        assertEquals(rotatedKeyId, restarted.status().currentKeyId());
+        assertEquals(2, restarted.status().decryptKeyCount());
+    }
+
+    @When("an object envelope names an unknown key id")
+    public void objectEnvelopeNamesUnknownKeyId() {
+        byte[] unknownKeyEnvelope = postRotationObject.clone();
+        int keyIdLength = Byte.toUnsignedInt(unknownKeyEnvelope[
+            LocalS3KeyManagementService.OBJECT_ENVELOPE_MAGIC_V2.length]);
+        Arrays.fill(unknownKeyEnvelope,
+            LocalS3KeyManagementService.OBJECT_ENVELOPE_MAGIC_V2.length + 1,
+            LocalS3KeyManagementService.OBJECT_ENVELOPE_MAGIC_V2.length + 1 + keyIdLength,
+            (byte) '0');
+        try {
+            keyManagementService.decryptObject(bucket, key, unknownKeyEnvelope);
+            throw new AssertionError("Unknown object-envelope key id was accepted");
+        } catch (S3EncryptionException expected) {
+            authenticatedDecryptionFailure = expected;
+        }
+    }
+
+    private static String v2KeyId(byte[] envelope, String magic) {
+        int magicLength = magic.getBytes(StandardCharsets.US_ASCII).length;
+        int keyIdLength = Byte.toUnsignedInt(envelope[magicLength]);
+        return new String(envelope, magicLength + 1, keyIdLength, StandardCharsets.US_ASCII);
     }
 
     private static boolean startsWith(byte[] value, byte[] prefix) {

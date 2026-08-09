@@ -169,9 +169,39 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
         | GET               | /admin/reports/audit                      | audit report or unavailable          |
         | GET               | /admin/reports/metrics                    | metrics report or unavailable        |
         | GET               | /admin/reports/traces                     | trace report or unavailable          |
+        | GET               | /admin/security/s3-keys                   | local S3 key status or unavailable   |
+        | POST              | /admin/security/s3-keys/rotate            | rotate local S3 key or unavailable   |
       And no route creates, lists, reads, writes, or deletes buckets or objects
       And no route exposes multipart, metadata, tagging, ACL, versioning, or other S3 object semantics
       And no route exposes a storage-engine object, chunk, manifest, filesystem, or private repository API
+
+    @REQ-ADMIN-045 @functional-requirement @non-functional-requirement @security @admin-api @key-management @key-rotation @durability @restart-safety @admin-api-contract-required @implemented-and-validated
+    Scenario: Administrator rotates the local S3 encryption key without exposing key material
+      Given the Admin API has a local S3 key-management provider backed by "target/ep7-admin-api/security/s3-keyring.key"
+      And its initial status reports rotation generation 0 with one decrypt-capable key
+      When an Admin API client requests GET "/admin/security/s3-keys"
+      Then the Admin API response status is 200 with content type "application/json"
+      And the key status identifies provider "local-keyring", algorithm "AES-256-GCM", a non-secret current key id, rotation generation 0, and one decrypt-capable key
+      When an Admin API client requests POST "/admin/security/s3-keys/rotate"
+      Then the Admin API response status is 200 with content type "application/json"
+      And the rotated key status has a different current key id, rotation generation 1, and two decrypt-capable keys
+      And neither key-status response contains raw key material or the key-ring filesystem path
+      When the local key-management provider restarts from the same durable key ring
+      Then GET "/admin/security/s3-keys" preserves the rotated current key id, generation 1, and two decrypt-capable keys
+
+    @REQ-ADMIN-045 @functional-requirement @security @admin-api @key-management @fail-closed @admin-api-contract-required @implemented-and-validated
+    Scenario Outline: Key-management routes fail closed when no real provider is configured
+      Given no local S3 key-management provider is configured
+      When an Admin API client requests <method> "<path>"
+      Then the Admin API response status is 503 with content type "application/json"
+      And the response error code is "s3-key-management-provider-not-configured"
+      And the response error path is "<path>"
+      And no key identifier, generation, decrypt-key count, or key material is returned
+
+      Examples:
+        | method | path                           |
+        | GET    | /admin/security/s3-keys        |
+        | POST   | /admin/security/s3-keys/rotate |
 
   Rule: Data Plane and Admin Control Plane activation remain independent Spring boundaries
     Operators must be able to disable either external boundary without exposing its routes
@@ -239,6 +269,20 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       Then the Admin response status is 403
       When principal "ops-operator" repeats the quota request on the Admin port
       Then the Admin response status is 200 and quota bytes are 21474836480
+
+    @REQ-ADMIN-046 @functional-requirement @non-functional-requirement @security @admin-api @oauth2 @jwt @authorization @least-privilege @key-management @key-rotation @admin-server-contract-required @implemented-and-validated
+    Scenario: Admin read and write scopes separate key status from key rotation
+      Given the Admin Control Plane is enabled with Spring Security Reactive JWT authentication and local S3 key management
+      And JWT principal "ops-reader" has scope "magrathea.admin.read"
+      And JWT principal "ops-operator" has scopes "magrathea.admin.read magrathea.admin.write"
+      When the application starts with secured S3 key-management status
+      And principal "ops-reader" requests GET "/admin/security/s3-keys" on the Admin port
+      Then the Admin response status is 200 with key rotation generation 0 and one decrypt-capable key
+      When principal "ops-reader" requests POST "/admin/security/s3-keys/rotate" on the Admin port
+      Then the Admin response status is 403
+      When principal "ops-operator" requests POST "/admin/security/s3-keys/rotate" on the Admin port
+      Then the Admin response status is 200 with key rotation generation 1 and two decrypt-capable keys
+      And no Admin key status or rotation response is exposed on the S3 listener
 
     @REQ-ADMIN-042 @functional-requirement @security @admin-api @oauth2 @jwt @configuration @fail-closed @admin-server-contract-required @implemented-and-validated
     Scenario: Secured Admin mode refuses startup without a JWT decoder configuration

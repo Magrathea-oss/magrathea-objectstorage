@@ -2,8 +2,10 @@ package com.example.magrathea.s3api.cucumber.ep7;
 
 import com.example.magrathea.admin.application.port.AdminBackendStatusProvider;
 import com.example.magrathea.admin.application.port.AdminOperationalReportProvider;
+import com.example.magrathea.admin.application.port.AdminS3KeyManagementProvider;
 import com.example.magrathea.admin.infrastructure.ConfiguredAdminBackendStatusProvider;
 import com.example.magrathea.admin.web.AdminRouter;
+import com.example.magrathea.s3api.security.LocalS3KeyManagementService;
 import com.example.magrathea.storageengine.application.port.BucketCapacityPort;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
@@ -42,6 +44,7 @@ public class PhaseEp7AdminApiSteps {
     private static final Path DEVICE_DIR = CONFIG_ROOT.resolve("storage-devices");
     private static final Path DISK_SET_DIR = CONFIG_ROOT.resolve("disk-sets");
     private static final Path STORAGE_ROOT = Path.of("target/ep7-admin-api/storage-engine");
+    private static final Path KEY_RING = Path.of("target/ep7-admin-api/security/s3-keyring.key");
 
     private WebTestClient client;
     private EntityExchangeResult<byte[]> response;
@@ -51,6 +54,11 @@ public class PhaseEp7AdminApiSteps {
     private BucketCapacityPort capacity;
     private String profile = "storage-engine";
     private String backendProperty = "storage-engine";
+    private LocalS3KeyManagementService keyManagementService;
+    private String initialKeyId;
+    private String rotatedKeyId;
+    private String initialKeyStatusBody;
+    private String rotatedKeyStatusBody;
 
     @Given("the Admin API runs with profile {string}")
     public void adminApiRunsWithProfile(String value) {
@@ -183,9 +191,30 @@ public class PhaseEp7AdminApiSteps {
         client = client(null, null, null, capacity, null);
     }
 
+    @Given("no local S3 key-management provider is configured")
+    public void noLocalS3KeyManagementProvider() {
+        client = client(null, null, null, null, null, null);
+    }
+
     @Given("the production AdminRouter is the Admin Control Plane route source")
     public void productionAdminRouterIsRouteSource() {
         assertThat(AdminRouter.routeInventory()).isNotEmpty();
+    }
+
+    @Given("the Admin API has a local S3 key-management provider backed by {string}")
+    public void adminApiHasLocalKeyManagementProvider(String keyRing) {
+        assertThat(keyRing).isEqualTo(KEY_RING.toString());
+        resetDirectory(KEY_RING.getParent());
+        keyManagementService = new LocalS3KeyManagementService(KEY_RING);
+        useKeyManagementRouter();
+    }
+
+    @Given("its initial status reports rotation generation {long} with one decrypt-capable key")
+    public void initialKeyStatus(long generation) {
+        var status = keyManagementService.status();
+        assertThat(status.rotationGeneration()).isEqualTo(generation);
+        assertThat(status.decryptKeyCount()).isOne();
+        initialKeyId = status.currentKeyId();
     }
 
     @When("an Admin API client requests GET {string}")
@@ -217,7 +246,7 @@ public class PhaseEp7AdminApiSteps {
 
     @When("the Admin API contract runner inventories its HTTP methods and path predicates")
     public void inventoryRoutes() {
-        assertThat(AdminRouter.routeInventory()).hasSize(19);
+        assertThat(AdminRouter.routeInventory()).hasSize(21);
     }
 
     @Then("the Admin API response status is {int} with content type {string}")
@@ -229,6 +258,56 @@ public class PhaseEp7AdminApiSteps {
     @Then("the response status is {int} with content type {string}")
     public void responseStatusAndType(int status, String contentType) {
         responseStatusAndContentType(status, contentType);
+    }
+
+    @Then("the key status identifies provider {string}, algorithm {string}, a non-secret current key id, rotation generation {long}, and one decrypt-capable key")
+    public void keyStatusIdentifiesProvider(String provider, String algorithm, long generation) {
+        assertJson("provider", provider);
+        assertJson("algorithm", algorithm);
+        assertJson("rotationGeneration", Long.toString(generation));
+        assertJson("decryptKeyCount", "1");
+        initialKeyId = JsonPath.read(body(), "$.currentKeyId");
+        assertThat(initialKeyId).matches("[0-9a-f]{32}");
+        initialKeyStatusBody = body();
+    }
+
+    @Then("the rotated key status has a different current key id, rotation generation {long}, and two decrypt-capable keys")
+    public void rotatedKeyStatus(long generation) {
+        assertJson("rotationGeneration", Long.toString(generation));
+        assertJson("decryptKeyCount", "2");
+        rotatedKeyId = JsonPath.read(body(), "$.currentKeyId");
+        assertThat(rotatedKeyId).matches("[0-9a-f]{32}").isNotEqualTo(initialKeyId);
+        rotatedKeyStatusBody = body();
+    }
+
+    @Then("neither key-status response contains raw key material or the key-ring filesystem path")
+    public void keyStatusContainsNoRawMaterialOrPath() {
+        assertThat(initialKeyStatusBody).doesNotContain(KEY_RING.toString(), "key.", "MAGKEY1", "Base64");
+        assertThat(rotatedKeyStatusBody).doesNotContain(KEY_RING.toString(), "key.", "MAGKEY1", "Base64");
+        rawKeyValues().forEach(rawKey -> {
+            assertThat(initialKeyStatusBody).doesNotContain(rawKey);
+            assertThat(rotatedKeyStatusBody).doesNotContain(rawKey);
+        });
+    }
+
+    @When("the local key-management provider restarts from the same durable key ring")
+    public void restartKeyManagementProvider() {
+        keyManagementService = new LocalS3KeyManagementService(KEY_RING);
+        useKeyManagementRouter();
+    }
+
+    @Then("GET {string} preserves the rotated current key id, generation {long}, and two decrypt-capable keys")
+    public void getPreservesRotatedKeyStatus(String path, long generation) {
+        requestGet(path);
+        assertJson("currentKeyId", rotatedKeyId);
+        assertJson("rotationGeneration", Long.toString(generation));
+        assertJson("decryptKeyCount", "2");
+    }
+
+    @Then("no key identifier, generation, decrypt-key count, or key material is returned")
+    public void noKeyManagementEvidenceIsReturned() {
+        assertThat(body()).doesNotContain("currentKeyId", "rotationGeneration", "decryptKeyCount",
+            "MAGKEY1", "key.", "AES-256-GCM");
     }
 
     @Then("the response status is {int} and preserves the configured path, capacities, health, and eligibility")
@@ -469,6 +548,11 @@ public class PhaseEp7AdminApiSteps {
         diskSets = null;
     }
 
+    private void useKeyManagementRouter() {
+        client = client(null, null, null, null, null,
+            new TestS3KeyManagementProvider(keyManagementService));
+    }
+
     private void useConfiguredRouter() {
         MockEnvironment environment = new MockEnvironment()
             .withProperty(ConfiguredAdminBackendStatusProvider.BACKEND_PROPERTY, backendProperty)
@@ -491,13 +575,24 @@ public class PhaseEp7AdminApiSteps {
             DiskSetCatalog diskSets,
             BucketCapacityPort capacity,
             AdminBackendStatusProvider status) {
+        return client(policies, devices, diskSets, capacity, status, null);
+    }
+
+    private static WebTestClient client(
+            StoragePolicyCatalog policies,
+            StorageDeviceCatalog devices,
+            DiskSetCatalog diskSets,
+            BucketCapacityPort capacity,
+            AdminBackendStatusProvider status,
+            AdminS3KeyManagementProvider keyManagement) {
         AdminRouter router = new AdminRouter(
             provider(StoragePolicyCatalog.class, policies),
             provider(StorageDeviceCatalog.class, devices),
             provider(DiskSetCatalog.class, diskSets),
             provider(BucketCapacityPort.class, capacity),
             provider(AdminBackendStatusProvider.class, status),
-            provider(AdminOperationalReportProvider.class, null));
+            provider(AdminOperationalReportProvider.class, null),
+            provider(AdminS3KeyManagementProvider.class, keyManagement));
         return WebTestClient.bindToRouterFunction(router.adminRoutes()).build();
     }
 
@@ -561,6 +656,42 @@ public class PhaseEp7AdminApiSteps {
             health: %s
             failureDomain: DISK
             """.formatted(id, path, total, available, health);
+    }
+
+    private static final class TestS3KeyManagementProvider implements AdminS3KeyManagementProvider {
+        private final LocalS3KeyManagementService service;
+
+        private TestS3KeyManagementProvider(LocalS3KeyManagementService service) {
+            this.service = service;
+        }
+
+        @Override
+        public reactor.core.publisher.Mono<KeyStatus> status() {
+            return reactor.core.publisher.Mono.fromSupplier(() -> map(service.status()));
+        }
+
+        @Override
+        public reactor.core.publisher.Mono<KeyStatus> rotate() {
+            return reactor.core.publisher.Mono.fromCallable(() -> map(service.rotate()));
+        }
+
+        private static KeyStatus map(LocalS3KeyManagementService.KeyStatus status) {
+            return new KeyStatus(status.provider(), status.algorithm(),
+                status.rotationGeneration() == 0 ? "MAGSSE1" : "MAGSSE2",
+                status.currentKeyId(), status.decryptKeyCount(), status.rotationGeneration(),
+                status.rotationSupported());
+        }
+    }
+
+    private static List<String> rawKeyValues() {
+        try {
+            return Files.readAllLines(KEY_RING).stream()
+                .filter(line -> line.startsWith("key."))
+                .map(line -> line.substring(line.indexOf('=') + 1))
+                .toList();
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
     }
 
     private static void resetDirectory(Path root) {

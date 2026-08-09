@@ -73,6 +73,30 @@ Ability: EP-1 production security backing services
       And changing one credential ciphertext byte makes decryption fail closed
       And the original credential ciphertext decrypts after key-management restart
 
+    @REQ-SEC-019 @functional-requirement @non-functional-requirement @security @encryption @sse @key-management @key-rotation @durability @restart-safety @component-spec-required @implemented-and-validated
+    Scenario: Durable key rotation preserves old object and credential decryption across restart
+      Given a local security master key file "target/security-services-spec/rotation-master.key"
+      And version-1 object and credential ciphertext are committed before rotation
+      When the local key-management service rotates its current encryption key
+      Then key status changes from generation 0 with one decrypt-capable key to generation 1 with two decrypt-capable keys
+      And the durable key ring is atomically published with owner-only permissions and no plaintext fixture
+      And new object ciphertext uses envelope "MAGSSE2" with the rotated non-secret key id
+      And new credential ciphertext uses envelope "MAGSEC2" with the rotated non-secret key id
+      And a restarted key-management service decrypts both pre-rotation and post-rotation object and credential ciphertext
+      When an object envelope names an unknown key id
+      Then decryption fails closed without returning any plaintext
+
+    @REQ-SEC-020 @functional-requirement @non-functional-requirement @security @encryption @key-management @key-rotation @cluster @fail-closed @bootstrap-contract-required @implemented-and-validated
+    Scenario Outline: Bootstrap exposes local rotation only outside cluster profile
+      Given bootstrap key-management composition uses active profile "<profile>"
+      When local S3 security key management is configured
+      Then the Admin local-key rotation provider is "<availability>"
+
+      Examples:
+        | profile        | availability |
+        | storage-engine | available    |
+        | cluster        | absent       |
+
   Rule: IAM authorization consumes metadata from the authoritative selected route
 
     @REQ-SEC-016 @functional-requirement @security @authorization @iam @architecture @component-spec-required @implemented-and-validated
