@@ -27,7 +27,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Durability / Capacity
 |Process-local capacity reservations
 |Keep in-flight quota reservations authoritative only for the current process; publish only committed usage, quota, and rejection telemetry through ADR 0070
-|`REQ-PERF-020` is `implemented-and-validated`: capacity-store tests pass 3/3; current static Phase 3 passes 12 applicable scenarios; EP-4 WebTestClient/AWS CLI capacity pass 3/3 each; storage migration 7/7, single-node WebTestClient 234 applicable, and bootstrap capacity protection 1/1 remain green. Successful PutObject retains one committed-capacity publication instead of three reserve/resize/commit publications
+|`REQ-PERF-020` is `implemented-and-validated`: capacity-store tests pass 3/3; current static Phase 3 passes 12 applicable scenarios; EP-4 WebTestClient/AWS CLI capacity pass 3/3 each; storage migration 7/7, single-node WebTestClient 234 applicable, and bootstrap capacity protection 1/1 remain green. Successful PutObject retains one committed-capacity publication instead of three reserve/resize/commit publications. The clean post-change packet passes; PUT moves +19.6% to +44.5% with lower p99 versus ADR 0070, but one run provides no causal magnitude
 
 |Reliability / Consistency / Integrity
 |Bounded fixed-cluster durability and failover
@@ -42,7 +42,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Security
 |Signed single-node whole-object characterization without EC
 |Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
-|`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0070 revision `dc982e2`: 275,360 measured one-MiB operations / 268.906 GiB, zero response/timeout/rejection/corruption failures, 273,046 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 110,760,960 B (20.63% of `-Xmx512m`) before returning to 28,923,904 B; RSS reached 722,567,168 B without a cgroup limit. Versus ADR 0069, PUT moved -28.6% to -58.2%, GET -0.6% to +70.4%, and aggregate operations +21.8%; this is consistent with added synchronous durability work but provides no causal magnitude or aggregate throughput claim. The packet is not saturation, cold-read, disk-media, sizing, statistical, causal, or comparative evidence
+|`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0071 revision `73c64dd`: 267,741 measured one-MiB operations / 261.466 GiB, zero response/timeout/rejection/corruption failures, 263,040 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 105,190,400 B (19.59% of `-Xmx512m`) before returning to 29,031,424 B; RSS reached 706,859,008 B without a cgroup limit. Versus ADR 0070, PUT moved +19.6% to +44.5% with lower p99, GET -18.5% to +7.6%, and aggregate operations -2.8%; no causal magnitude or aggregate throughput claim is attributed. The packet is not saturation, cold-read, disk-media, sizing, statistical, causal, or comparative evidence
 
 |Performance / Bounded memory / Testability
 |Isolated performance-child observation

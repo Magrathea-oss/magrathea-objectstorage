@@ -417,18 +417,48 @@ causal magnitude nor a throughput distribution. Aggregate movement is especially
 because GET dominates operation count. Do not disable payload/manifest/reference/metadata
 force operations to recover benchmark throughput.
 
+The historical ADR 0070 result was bound by SHA-256
+`0618c579aca21480381024a4546991fa4e554cd634d6a37c963bf888e8966ee7` before
+the current evidence path advanced to ADR 0071.
+
+#### ADR 0071 process-local capacity reservation observation recorded on 2026-08-09
+
+Clean revision `73c64dd100b99de28c2733c823577c8f2ded8919` passed the selected
+Cucumber scenario in 212.0 seconds and the focused reactor in 3:38. The child retained the
+same exact no-EC mode and completed 267,741 one-MiB operations (261.466 GiB), with zero
+unexpected responses, timeouts, admission rejections, or corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 830.60 / 1 ms | 782.80 / 1 ms |
+| cache-hot GET | 4 | 2,652.45 / 1 ms | 2,296.04 / 2 ms |
+| cache-hot GET | 8 | 3,789.98 / 3 ms | 3,483.66 / 3 ms |
+| cache-hot GET | 16 | 4,142.69 / 5 ms | 3,298.72 / 6 ms |
+| PUT | 1 | 61.28 / 20 ms | 61.69 / 19 ms |
+| PUT | 4 | 139.77 / 40 ms | 144.10 / 38 ms |
+| PUT | 8 | 150.63 / 83 ms | 149.43 / 82 ms |
+| PUT | 16 | 151.80 / 195 ms | 147.77 / 197 ms |
+
+The run checksum-verified 263,040 GET bodies including warm-up and 248 final PUT slots,
+inspected 249 manifests / whole-object references / payloads with zero EC layouts, chunks,
+or temporary files, and verified 276,107 audit decisions / 81,383,258 bytes. Heap reached
+105,190,400 bytes (19.59% of `-Xmx512m`) and returned to 29,031,424 bytes after GC;
+sampled RSS reached 706,859,008 bytes without a cgroup limit. Runtime credentials, key
+material, audit, payload root, and the empty runtime directory were removed.
+
+Versus ADR 0070, every PUT observation moved +19.6% to +44.5% with lower p99, GET moved
+-18.5% to +7.6%, and aggregate operations moved -2.8%. The PUT direction is consistent with
+removing two forced capacity-ledger publications, but this one ordered run provides neither a
+causal magnitude nor a throughput distribution. Required committed-capacity and ADR 0070
+payload/manifest/reference durability remain enabled.
+
 The current checksummed packet is under
 `s3-reactive-api-adapter/target/ep6/results/single-node-no-ec-performance/`.
 `result.json` is SHA-256
-`0618c579aca21480381024a4546991fa4e554cd634d6a37c963bf888e8966ee7`;
+`731b9f0d6fbda007c85840d6c15b72a0615cbf965dfdfeb9a1b729450fb1e124`;
 `evidence.sha256` has SHA-256
-`e37052be7462db19950adf1e27010e40d7e56f34e6e1e677752d8fbc39e4dbee` and verifies every
+`064108a0ccf77ae5e6ef62f38e89fa376bee8ea1da746e280cb25331530b93ef` and verifies every
 published file.
-
-ADR 0071 subsequently makes successful capacity reserve/resize/release process-local. Only
-committed used bytes, quota, and rejection telemetry retain strict ADR 0070 ledger publication.
-The ADR 0070 packet therefore predates that deterministic work correction; rerun before treating
-its PUT phases as current.
 
 ## Evidence format
 

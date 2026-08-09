@@ -48,6 +48,17 @@ received a reservation handle.
   applicable scenarios; and packaged bootstrap capacity protection passes 1/1.
 - The existing strict ADR 0070 capacity-ledger publication and filesystem utility tests remain
   unchanged. Module layering and whitespace guards pass.
+- Clean revision `73c64dd100b99de28c2733c823577c8f2ded8919` passes the exact signed
+  no-EC process gate: 267,741 measured one-MiB operations / 261.466 GiB, zero unexpected
+  responses, timeouts, admission rejections, or corruptions; 263,040 checksum-verified GET
+  bodies including warm-up; 248 sampled PUT slots; and exact 249-manifest whole-object
+  representation. Heap reached 105,190,400 bytes and returned to 29,031,424 bytes; sampled
+  RSS reached 706,859,008 bytes without a cgroup limit. Result SHA-256 is
+  `731b9f0d6fbda007c85840d6c15b72a0615cbf965dfdfeb9a1b729450fb1e124`.
+- Versus ADR 0070, all eight PUT observations moved +19.6% to +44.5% with lower p99, GET moved
+  -18.5% to +7.6%, and aggregate operations moved -2.8%. This one ordered observation is
+  consistent with removing two forced ledger publications, but it does not establish a causal
+  throughput magnitude or distribution.
 
 ## Consequences
 
@@ -60,5 +71,5 @@ received a reservation handle.
   requests hold reservations, but restart correctly reads `reservedBytes=0` because those
   request lifetimes ended with the process.
 - Removing non-authoritative writes is a deterministic work correction, not a throughput claim.
-  Current performance requires a clean post-change characterization and remains subject to the
-  ordered single-run caveats in the performance runbook.
+  The first post-change observation now records uniformly higher PUT rates/lower p99, but remains
+  subject to the ordered single-run caveats in the performance runbook.
