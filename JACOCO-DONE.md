@@ -19,12 +19,12 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
 
 The current validated run passes all 19 reactor projects. Its aggregate totals are:
 
-- instructions: 75.82%;
-- branches: 57.26%;
-- lines: 73.80%;
-- complexity: 54.96%;
-- methods: 73.23%; and
-- classes: 88.47%.
+- instructions: 75.79%;
+- branches: 57.15%;
+- lines: 73.81%;
+- complexity: 54.93%;
+- methods: 73.25%; and
+- classes: 88.44%.
 
 The report is threshold-free and must not be interpreted as a production-readiness claim. Coverage integrity, semantic Cucumber requirements, packaged acceptance, and security evidence remain separate gates.
 
