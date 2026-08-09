@@ -770,6 +770,22 @@ Ability: Phase 3 staged reactive read and write pipeline
       And durable JSON metadata, capacity-ledger, and multipart-part publication use the same strict ordering
       And unsupported atomic move or directory force cannot fall back to a weaker acknowledged commit
 
+  Rule: Transient logical-capacity reservations remain process-local
+    Capacity reservations exist only to serialize and bound in-flight requests inside one
+    process. They MUST disappear on restart and MUST NOT synchronously rewrite the durable
+    capacity ledger on reserve, resize, or release. Only committed logical usage, configured
+    quota, and rejection counters are durable; a successful commit MUST persist the new used
+    bytes through the strict ADR 0070 publication boundary.
+
+    @implemented-and-validated @REQ-PERF-020 @non-functional-requirement @performance @durability @capacity @filesystem @static-architecture-required
+    Scenario: In-flight capacity bookkeeping does not add three durable ledger commits to PutObject
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-020"
+      And the production filesystem capacity-ledger source
+      When the static architecture runner inspects reservation persistence boundaries
+      Then successful reserve, resize, and release operations mutate process memory without calling durable persist
+      And successful commit, quota mutation, and rejection accounting retain durable ledger publication
+      And the persisted ledger records zero transient reserved bytes for restart recovery
+
   Rule: HTTP reads validate metadata and stream persisted bytes once
     Upload commit owns durable-byte verification. GetObject MUST validate the manifest and
     artifact references before response commitment, then stream filesystem bytes exactly once

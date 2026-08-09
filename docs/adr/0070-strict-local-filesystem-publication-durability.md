@@ -72,6 +72,18 @@ replace that integrity barrier.
   8 applicable, single-node WebTestClient 234 applicable, Phase 2 filesystem WebTestClient/AWS
   CLI 7/4 applicable, EP-4 space management 11/11, and runtime backpressure 1/1.
 - Module layering and whitespace guards pass.
+- Clean revision `dc982e2bb130d2157449d8cdfcfa12f6402de046` passes the exact signed
+  no-EC process gate after this change: 275,360 measured one-MiB operations / 268.906 GiB,
+  zero unexpected responses, timeouts, admission rejections, or corruptions; 273,046
+  checksum-verified GET bodies including warm-up; 248 sampled PUT slots; and exact
+  249-manifest whole-object representation. Heap reached 110,760,960 bytes and returned to
+  28,923,904 bytes; sampled RSS reached 722,567,168 bytes without a cgroup limit. The result
+  is bound by SHA-256 `0618c579aca21480381024a4546991fa4e554cd634d6a37c963bf888e8966ee7`.
+- Versus ADR 0069, all eight PUT observations moved -28.6% to -58.2%, all PUT p99 values
+  increased, GET moved -0.6% to +70.4%, and aggregate operations moved +21.8%. The direction
+  is consistent with newly required synchronous publication work, but one ordered run cannot
+  establish causal magnitude or a throughput distribution; aggregate movement is especially
+  misleading because GET dominates operation count.
 - No controlled power-loss/dm-flakey or equivalent storage-cache crash rehearsal has yet run.
   `REQ-FS-007` is therefore `implemented-not-e2e-validated`, not
   `implemented-and-validated`.
@@ -82,10 +94,12 @@ replace that integrity barrier.
   only complete-file and atomic-reader semantics.
 - A provider lacking the required primitives fails the affected operation. Portability to a
   weaker provider is not silently exchanged for a false durability claim.
-- PUT, metadata mutation, multipart part, capacity, and foreground reclamation can incur
-  additional filesystem synchronization. This cost protects the declared crash boundary and
-  must not be removed as a hot-path optimization. ADR 0069 performance evidence predates this
-  change; current PUT performance must be recharacterized before cross-revision interpretation.
+- PUT, metadata mutation, multipart part, committed capacity, and foreground reclamation incur
+  additional filesystem synchronization. ADR 0071 subsequently removes ledger publication
+  from process-local reserve/resize/release while preserving committed-capacity durability. This cost protects the declared crash boundary and
+  must not be removed as a hot-path optimization. The first post-change characterization now
+  records uniformly lower PUT rates than ADR 0069, but it is a single ordered observation—not
+  a causal estimate, saturation result, or justification to weaken durability.
 - A post-move force failure is not rolled back destructively. Clients receive an error and may
   retry; visible authoritative state, liveness, and capacity are reconciled so a retry cannot
   race cleanup of its referenced payload.

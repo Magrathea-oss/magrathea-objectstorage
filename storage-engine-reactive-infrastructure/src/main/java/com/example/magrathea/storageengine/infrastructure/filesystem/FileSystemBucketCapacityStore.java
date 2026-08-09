@@ -60,7 +60,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 Reservation reservation = new Reservation(
                         UUID.randomUUID().toString(), bucket, objectKey, requestedBytes, credit);
                 reservations.put(reservation.id(), reservation);
-                persist();
+                // In-flight reservations are process-local and intentionally vanish on restart.
                 return reservation;
             }
         });
@@ -91,7 +91,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                         requestedBytes, active.replacedBytes());
                 reservations.put(resized.id(), resized);
                 state.reservedBytes = projectedReserved;
-                persist();
+                // Resize changes only process-local admission state.
                 return resized;
             }
         });
@@ -159,7 +159,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 if (active != null) {
                     MutableCapacity state = capacities.get(active.bucket());
                     state.reservedBytes -= Math.max(0, active.requestedBytes() - active.replacedBytes());
-                    persist();
+                    // Release changes only process-local admission state.
                 }
                 return null;
             }
@@ -243,7 +243,8 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
             properties.setProperty(SCHEMA_VERSION_PROPERTY, Integer.toString(CURRENT_SCHEMA_VERSION));
             capacities.forEach((bucket, state) -> {
                 properties.setProperty(bucket + ".usedBytes", Long.toString(state.usedBytes));
-                properties.setProperty(bucket + ".reservedBytes", Long.toString(state.reservedBytes));
+                // Reservations have no restart authority and are never persisted by new writers.
+                properties.setProperty(bucket + ".reservedBytes", "0");
                 properties.setProperty(bucket + ".quotaBytes", Long.toString(state.quotaBytes));
                 properties.setProperty(bucket + ".rejectedReservations", Long.toString(state.rejectedReservations));
                 properties.setProperty(bucket + ".lastRejectedBytes", Long.toString(state.lastRejectedBytes));

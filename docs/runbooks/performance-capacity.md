@@ -381,16 +381,54 @@ four named `storage-file-reader-*` workers were visible. These estimates are dir
 architecture evidence, not exact allocation totals or a statistical comparison; raw
 recordings are not published.
 
+The historical ADR 0069 result was bound by SHA-256
+`d46951ca8d5674f1b73a1a95efa30b61e6ead23f196814f2e94ad563f2cb8b11` before
+the current evidence path advanced to ADR 0070.
+
+#### ADR 0070 strict local publication observation recorded on 2026-08-09
+
+Clean revision `dc982e2bb130d2157449d8cdfcfa12f6402de046` passed the selected
+Cucumber scenario in 212.1 seconds and the focused reactor in 3:38. The child retained the
+same exact no-EC mode and completed 275,360 one-MiB operations (268.906 GiB), with zero
+unexpected responses, timeouts, admission rejections, or corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 819.76 / 1 ms | 837.09 / 1 ms |
+| cache-hot GET | 4 | 2,612.14 / 1 ms | 2,699.11 / 1 ms |
+| cache-hot GET | 8 | 3,520.90 / 3 ms | 3,687.17 / 3 ms |
+| cache-hot GET | 16 | 3,915.37 / 5 ms | 4,045.08 / 5 ms |
+| PUT | 1 | 49.37 / 27 ms | 46.80 / 30 ms |
+| PUT | 4 | 116.85 / 45 ms | 99.73 / 64 ms |
+| PUT | 8 | 119.67 / 96 ms | 116.74 / 108 ms |
+| PUT | 16 | 118.51 / 237 ms | 113.11 / 252 ms |
+
+The run checksum-verified 273,046 GET bodies including warm-up and 248 final PUT slots,
+inspected 249 manifests / whole-object references / payloads with zero EC layouts, chunks,
+or temporary files, and verified 283,255 audit decisions / 83,439,038 bytes. Heap reached
+110,760,960 bytes (20.63% of `-Xmx512m`) and returned to 28,923,904 bytes after GC;
+sampled RSS reached 722,567,168 bytes without a cgroup limit. Runtime credentials, key
+material, audit, payload root, and the empty runtime directory were removed.
+
+Versus ADR 0069, all eight PUT observations moved -28.6% to -58.2% with higher p99, GET moved
+-0.6% to +70.4%, and aggregate operations moved +21.8%. The PUT direction is consistent with
+the newly required synchronous publication work, but this one ordered run provides neither a
+causal magnitude nor a throughput distribution. Aggregate movement is especially misleading
+because GET dominates operation count. Do not disable payload/manifest/reference/metadata
+force operations to recover benchmark throughput.
+
 The current checksummed packet is under
 `s3-reactive-api-adapter/target/ep6/results/single-node-no-ec-performance/`.
 `result.json` is SHA-256
-`d46951ca8d5674f1b73a1a95efa30b61e6ead23f196814f2e94ad563f2cb8b11`;
-`evidence.sha256` verifies every published file.
+`0618c579aca21480381024a4546991fa4e554cd634d6a37c963bf888e8966ee7`;
+`evidence.sha256` has SHA-256
+`e37052be7462db19950adf1e27010e40d7e56f34e6e1e677752d8fbc39e4dbee` and verifies every
+published file.
 
-ADR 0070 postdates this packet and adds required file and parent-directory synchronization to
-the local publication chain. Treat all ADR 0069 PUT phases as pre-ADR-0070 history; rerun the
-exact characterization before making any statement about current PUT rate or latency. Do not
-disable payload/manifest/reference/metadata force operations to recover benchmark throughput.
+ADR 0071 subsequently makes successful capacity reserve/resize/release process-local. Only
+committed used bytes, quota, and rejection telemetry retain strict ADR 0070 ledger publication.
+The ADR 0070 packet therefore predates that deterministic work correction; rerun before treating
+its PUT phases as current.
 
 ## Evidence format
 

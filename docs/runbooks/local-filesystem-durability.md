@@ -51,5 +51,7 @@ normal restart/recovery validation before taking destructive action.
 
 `REQ-FS-007` is `implemented-not-e2e-validated`. Static ordering, real-filesystem mechanism,
 post-move failure reconciliation, process restart, WebTestClient, and AWS CLI regressions pass.
+The first clean post-change no-EC packet also passes with zero request/integrity failures; its
+uniformly lower PUT observations are characterization, not authority to weaken the protocol.
 A controlled dm-flakey, VM power-cut, or equivalent storage-cache rehearsal is still required
 before claiming end-to-end power-loss durability.

@@ -288,4 +288,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0070-strict-local-filesystem-publication-durability.md[0070]
 |Strict local filesystem publication durability
 |✅ Accepted — `REQ-FS-007` forces files before strict same-directory atomic replacement and forces final parent directories across local payload, manifest, reference, metadata, capacity, multipart, and reclamation boundaries; implementation/mechanism gates pass, while controlled power-loss validation remains pending
+
+|link:../../adr/0071-process-local-capacity-reservations.md[0071]
+|Process-local capacity reservations
+|✅ Accepted — `REQ-PERF-020` removes durable ledger rewrites from successful reserve/resize/release while preserving in-process quota admission and strict publication of committed usage, quota, and rejection telemetry
 |===

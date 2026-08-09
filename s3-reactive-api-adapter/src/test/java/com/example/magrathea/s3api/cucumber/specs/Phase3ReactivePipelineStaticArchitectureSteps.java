@@ -207,6 +207,56 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "throw new IOException(\"Filesystem provider cannot force directory metadata"));
     }
 
+    @Given("the production filesystem capacity-ledger source")
+    public void productionFilesystemCapacityLedgerSource() throws IOException {
+        capacityStoreSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemBucketCapacityStore.java"));
+    }
+
+    @When("the static architecture runner inspects reservation persistence boundaries")
+    public void inspectReservationPersistenceBoundaries() {
+        assertTrue(capacityStoreSource != null);
+    }
+
+    @Then("successful reserve, resize, and release operations mutate process memory without calling durable persist")
+    public void transientCapacityChangesRemainInMemory() {
+        String reserve = methodBody(capacityStoreSource,
+            "public Mono<Reservation> reserve(");
+        String resize = methodBody(capacityStoreSource,
+            "public Mono<Reservation> resize(");
+        String release = methodBody(capacityStoreSource,
+            "public Mono<Void> release(");
+        assertFalse(reserve.substring(reserve.indexOf("reservations.put(")).contains("persist()"));
+        assertFalse(resize.substring(resize.indexOf("reservations.put(")).contains("persist()"));
+        assertFalse(release.contains("persist()"));
+    }
+
+    @Then("successful commit, quota mutation, and rejection accounting retain durable ledger publication")
+    public void authoritativeCapacityChangesRemainDurable() {
+        String reserve = methodBody(capacityStoreSource,
+            "public Mono<Reservation> reserve(");
+        String resize = methodBody(capacityStoreSource,
+            "public Mono<Reservation> resize(");
+        String commit = methodBody(capacityStoreSource,
+            "public Mono<BucketCapacity> commit(");
+        String quota = methodBody(capacityStoreSource,
+            "public Mono<BucketCapacity> configureQuota(");
+        assertTrue(reserve.substring(0, reserve.indexOf("reservations.put(")).contains("persist()"));
+        assertTrue(resize.substring(0, resize.indexOf("reservations.put(")).contains("persist()"));
+        assertTrue(commit.contains("persist()"));
+        assertTrue(quota.contains("persist()"));
+    }
+
+    @Then("the persisted ledger records zero transient reserved bytes for restart recovery")
+    public void persistedLedgerExcludesReservations() {
+        String persist = methodBody(capacityStoreSource, "private void persist()");
+        assertTrue(persist.contains("bucket + \".reservedBytes\", \"0\""));
+        assertFalse(persist.contains(
+            "bucket + \".reservedBytes\", Long.toString(state.reservedBytes)"));
+        assertTrue(capacityStoreSource.contains(
+            "In-flight reservations are deliberately not durable across process lifetime"));
+    }
+
     @Given("the production local GetObject preparation boundary sources")
     public void productionLocalGetObjectPreparationSources() throws IOException {
         objectServiceSource = Files.readString(sourcePath(

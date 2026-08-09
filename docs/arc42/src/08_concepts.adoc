@@ -25,6 +25,8 @@ Every durable document written by the Storage Engine backend follows the same cr
 
 This guarantees readers never observe a torn document and closes the filesystem directory-entry durability boundary on the required Linux provider. If parent-directory force fails after the atomic move, ADR 0070 treats the outcome as commit-uncertain: it re-reads the visible latest reference, reconciles derived liveness/capacity, preserves both payload generations, and returns an error. Actual controller/media power-loss behavior still requires controlled end-to-end validation. Concurrent writers to the **same** key are serialized through a striped `ReentrantLock` array (typically 64 stripes, selected by `Math.floorMod(key.hashCode(), stripes)`); writers to **different** keys proceed independently. At process startup, each store's constructor performs a `loadAll()` pass over its directory to repopulate an in-memory cache from the durable files, so restart-safety in storage-engine mode does not depend on incremental replay of events.
 
+ADR 0071 distinguishes capacity authority from admission lifetime. `usedBytes`, quota, and rejection telemetry are durable; reservation IDs and `reservedBytes` exist only while requests are active in one process. Successful reserve/resize/release performs no ledger I/O, every new ledger writes `reservedBytes=0`, and restart clears compatible historical non-zero values. Successful committed usage still crosses the complete ADR 0070 boundary.
+
 === Fixed-Cluster Publication, Identity, and Transport (EP-10 first slice)
 
 [NOTE]

@@ -24,6 +24,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Force completed files, require same-directory atomic replacement, and force final parent directories before acknowledging local payload, manifest, reference, metadata, capacity, multipart-part, or reclamation mutation; reconcile post-move uncertainty without deleting visible payload
 |`REQ-FS-007` is `implemented-not-e2e-validated`: strict utility tests pass 3/3 + 2/2; the reference concurrency suite passes 6/6 including injected post-move force failure/liveness reconciliation; affected modules pass 83/83 and 26/26; static Phase 3 passes 11 applicable scenarios and shared WebTestClient/AWS CLI regressions remain green. Controlled power-loss/storage-cache validation is pending
 
+|Performance / Durability / Capacity
+|Process-local capacity reservations
+|Keep in-flight quota reservations authoritative only for the current process; publish only committed usage, quota, and rejection telemetry through ADR 0070
+|`REQ-PERF-020` is `implemented-and-validated`: capacity-store tests pass 3/3; current static Phase 3 passes 12 applicable scenarios; EP-4 WebTestClient/AWS CLI capacity pass 3/3 each; storage migration 7/7, single-node WebTestClient 234 applicable, and bootstrap capacity protection 1/1 remain green. Successful PutObject retains one committed-capacity publication instead of three reserve/resize/commit publications
+
 |Reliability / Consistency / Integrity
 |Bounded fixed-cluster durability and failover
 |For fixed A/B/C, publish unconditional whole-object writes only after `W=2` checksum-valid durable acknowledgements and control commit; preserve exact reads after coordinator loss and complete restart
@@ -37,7 +42,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Security
 |Signed single-node whole-object characterization without EC
 |Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
-|`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0069 revision `4a57368`: 226,097 measured one-MiB operations / 220.798 GiB, zero response/timeout/rejection/corruption failures, 213,301 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 108,789,760 B (20.26% of `-Xmx512m`) before returning to 29,003,776 B; RSS reached 683,196,416 B without a cgroup limit. Total operations moved +2.0% from ADR 0068 and GET remained highly variable, so no throughput or causal memory improvement is attributed. This latest pre-ADR-0070 packet is not saturation, cold-read, disk-media, sizing, statistical, causal, or comparative evidence; ADR 0070 adds required PUT-side directory synchronization and requires recharacterization
+|`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0070 revision `dc982e2`: 275,360 measured one-MiB operations / 268.906 GiB, zero response/timeout/rejection/corruption failures, 273,046 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 110,760,960 B (20.63% of `-Xmx512m`) before returning to 28,923,904 B; RSS reached 722,567,168 B without a cgroup limit. Versus ADR 0069, PUT moved -28.6% to -58.2%, GET -0.6% to +70.4%, and aggregate operations +21.8%; this is consistent with added synchronous durability work but provides no causal magnitude or aggregate throughput claim. The packet is not saturation, cold-read, disk-media, sizing, statistical, causal, or comparative evidence
 
 |Performance / Bounded memory / Testability
 |Isolated performance-child observation
