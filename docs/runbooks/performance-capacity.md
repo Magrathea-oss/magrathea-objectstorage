@@ -529,6 +529,30 @@ The current `result.json` SHA-256 is
 No MinIO ratio is published until both products run the same pinned-image, resource, filesystem,
 SigV4, payload, concurrency, warm-up, and phase-order harness.
 
+### Pinned same-host MinIO comparison (KA-6 opt-in)
+
+Run only from clean source with Docker available:
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
+  mvn -B --no-transfer-progress \
+  -Pka6-matched-minio-comparison \
+  -pl s3-reactive-api-adapter -am \
+  -Dtest=MatchedMinioComparisonCucumberIT \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+The profile runs current Magrathea and pinned MinIO sequentially in host-network containers.
+Each receives exactly 4 CPUs, 768 MiB memory/swap ceiling, and 512 PIDs; both use one transient
+bucket-scoped SigV4 credential, compiled client, deterministic payload set, warm-up, phase order,
+and integrity checks. Magrathea uses `PLAIN`, replication 1 and no EC; MinIO uses one standalone
+drive and parity zero. The local host-network fallback is mandatory on this kernel because `veth`
+creation is unavailable and is applied identically to both products.
+
+Evidence is written to `target/ka6/results/matched-minio-comparison/`. Publish only ratios pairing
+the same operation, repetition, and concurrency. The first clean execution is pending; public
+MinIO numbers and the earlier provisional local diagnostic are not evidence for this gate.
+
 ## Evidence format
 
 Each load run writes under:

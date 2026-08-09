@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 706
+* Scenarios discovered: 707
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -32,7 +32,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@implemented-and-validated` |414
 |`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
-|`@partial` |5
+|`@partial` |6
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -61,6 +61,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@full-process-restart-required` |1
 |`@live-monitoring-required` |1
 |`@log-inspection-required` |3
+|`@matched-minio-comparison-required` |1
 |`@metrics-inspection-required` |3
 |`@packaged-process-required` |4
 |`@pipeline-unit-required` |32
@@ -82,8 +83,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |445
-|`@non-functional-requirement` |359
+|`@functional-requirement` |446
+|`@non-functional-requirement` |360
 |`unknown/not-tagged` |205
 |===
 
@@ -23503,6 +23504,47 @@ Connection-limit behavior is owned by the separate real-socket connection valida
   And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 ----
 
+===== REQ-PERF-022
+
+====== Scenario: Magrathea and pinned standalone MinIO expose a phase-by-phase matched one-MiB curve
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:64`
+|Rule |Same-host MinIO observations use one matched signed workload
+|Requirement ID(s) |`REQ-PERF-022`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`
+|Validation mode tags |`@matched-minio-comparison-required`
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@partial`, `@REQ-PERF-022`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`, `@matched-minio-comparison-required`
+|===
+
+.Rule description
+----
+A product ratio is publishable only when both servers run sequentially from clean roots on
+the same host and filesystem with the same cgroup limits, signed payloads, client, phase
+schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given clean Magrathea source and pinned MinIO image digest "sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e"
+  And each server runs alone with 4 CPUs, 768 MiB memory, 512 PIDs, one clean root on the same filesystem, and no replication or erasure coding
+  And one scoped transient SigV4 principal, one compiled HTTP client, deterministic one-MiB payloads, and byte-exact integrity checks are used for both products
+  When the same client runs a 10 second warm-up and two 12 second closed-loop PUT and cache-hot GET repetitions at concurrency 1, 4, 8, and 16 in the recorded product and phase order
+  Then every phase records operations, MiB per second, p50, p95, p99, maximum latency, failures, cgroup CPU and memory observations, and the exact product version or source revision
+  And both products complete with zero unexpected response, timeout, admission rejection, or checksum corruption
+  And Magrathea reaches exact latest-reference, manifest, payload, and pending-retirement convergence after its measured phases
+  And MinIO records standalone single-drive representation without a distributed peer or erasure parity set
+  And the result reports every PUT and GET ratio by matching operation, repetition, and concurrency rather than using one mixed aggregate ratio
+  And transient credentials, roots, containers, and raw authorization data are removed before checksummed evidence publication
+  And the report states that one paired cache-hot loopback observation is not statistical parity, saturation, cold-media, production sizing, or a general competitive claim
+----
+
 ===== REQ-PERF-017
 
 ====== Scenario: The no-EC child does not activate the Phase 3 scenario event recorder
@@ -23510,7 +23552,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:61`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:80`
 |Rule |Performance evidence excludes scenario-only event capture
 |Requirement ID(s) |`REQ-PERF-017`
 |Classification |`@non-functional-requirement`
@@ -23538,7 +23580,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:71`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:90`
 |Rule |Plain PutObject does not duplicate payload measurement or reference publication
 |Requirement ID(s) |`REQ-PERF-015`
 |Classification |`@non-functional-requirement`
@@ -23566,7 +23608,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:81`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:100`
 |Rule |Capacity controls expose useful metrics without leaking client data
 |Requirement ID(s) |`REQ-PERF-011`
 |Classification |`@non-functional-requirement`
@@ -23594,7 +23636,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:91`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:110`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-001`
 |Classification |unknown/not-tagged
@@ -23621,7 +23663,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:98`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:117`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-002`
 |Classification |unknown/not-tagged
@@ -23649,7 +23691,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:106`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:125`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -23681,7 +23723,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:120`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:139`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -23724,7 +23766,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:139`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:158`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`

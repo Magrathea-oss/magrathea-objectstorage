@@ -299,5 +299,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0073-fenced-background-local-artifact-retirement.md[0073]
 |Fenced background local artifact retirement
-|✅ Accepted — `REQ-GC-006` removes marker/deletion work from S3 acknowledgement, uses a finite lifecycle-owned worker, fences prepared/active reads and active publications, and recovers queue loss from durable reference/manifests
+|✅ Accepted — `REQ-GC-006` removes marker/deletion work from S3 acknowledgement, uses finite lifecycle-owned workers, fences prepared/active reads and active publications, and recovers queue loss from durable reference/manifests
+
+|link:../../adr/0074-pinned-same-host-magrathea-minio-comparison.md[0074]
+|Pinned same-host Magrathea/MinIO comparison
+|✅ Accepted methodology / pending execution — `REQ-PERF-022` pairs only identical signed one-MiB operation/repetition/concurrency phases under pinned images and equal cgroup limits; no ratio is published before the clean opt-in gate passes
 |===

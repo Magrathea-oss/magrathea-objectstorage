@@ -74,6 +74,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Acknowledge after authoritative reference/capacity commit; retire obsolete physical generations through a finite lifecycle-owned queue without invalidating prepared reads or racing unpublished manifests
 |`REQ-GC-006` is `implemented-and-validated`: repository infrastructure passes 31/31, storage-engine infrastructure 87/87, EP-4 11/11, Phase 3 WebTestClient 8/8 applicable, static Phase 3 13 applicable, filesystem WebTestClient/AWS CLI 7/4 applicable, capacity modes 3/3 each, and EP-2 metadata durability 3/3. Clean revision `ad44f5d` passes 260,478 operations / 254.373 GiB with zero failures and exact physical convergence in 22,166 ms; all PUT observations move +9.7% to +313.5% versus ADR 0072, without a causal magnitude
 
+|Performance / Reproducibility / Comparative evidence
+|Pinned matched Magrathea/MinIO curve
+|Run both products sequentially on one host/filesystem under equal cgroup limits with one scoped SigV4 client, payload set, phase order, integrity checks, physical-mode inspection, redaction, and phase-specific ratios
+|`REQ-PERF-022` is `partial`: the opt-in profile, pinned-image orchestration, shared curve, cgroup/resource inspection, representation validation, cleanup, and checksummed reporting compile. A clean paired execution is pending, so no MinIO ratio is yet publishable
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup

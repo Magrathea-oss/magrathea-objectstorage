@@ -55,6 +55,25 @@ Ability: Reproducible EP-6 resource-bound validation
       And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
       And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 
+  Rule: Same-host MinIO observations use one matched signed workload
+    A product ratio is publishable only when both servers run sequentially from clean roots on
+    the same host and filesystem with the same cgroup limits, signed payloads, client, phase
+    schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
+
+    @partial @REQ-PERF-022 @functional-requirement @non-functional-requirement @performance-characterization @comparative @minio @same-host @sigv4 @real-process @opt-in @matched-minio-comparison-required
+    Scenario: Magrathea and pinned standalone MinIO expose a phase-by-phase matched one-MiB curve
+      Given clean Magrathea source and pinned MinIO image digest "sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e"
+      And each server runs alone with 4 CPUs, 768 MiB memory, 512 PIDs, one clean root on the same filesystem, and no replication or erasure coding
+      And one scoped transient SigV4 principal, one compiled HTTP client, deterministic one-MiB payloads, and byte-exact integrity checks are used for both products
+      When the same client runs a 10 second warm-up and two 12 second closed-loop PUT and cache-hot GET repetitions at concurrency 1, 4, 8, and 16 in the recorded product and phase order
+      Then every phase records operations, MiB per second, p50, p95, p99, maximum latency, failures, cgroup CPU and memory observations, and the exact product version or source revision
+      And both products complete with zero unexpected response, timeout, admission rejection, or checksum corruption
+      And Magrathea reaches exact latest-reference, manifest, payload, and pending-retirement convergence after its measured phases
+      And MinIO records standalone single-drive representation without a distributed peer or erasure parity set
+      And the result reports every PUT and GET ratio by matching operation, repetition, and concurrency rather than using one mixed aggregate ratio
+      And transient credentials, roots, containers, and raw authorization data are removed before checksummed evidence publication
+      And the report states that one paired cache-hot loopback observation is not statistical parity, saturation, cold-media, production sizing, or a general competitive claim
+
   Rule: Performance evidence excludes scenario-only event capture
 
     @implemented-and-validated @REQ-PERF-017 @non-functional-requirement @performance-characterization @test-isolation @bounded-memory @component-spec-required
