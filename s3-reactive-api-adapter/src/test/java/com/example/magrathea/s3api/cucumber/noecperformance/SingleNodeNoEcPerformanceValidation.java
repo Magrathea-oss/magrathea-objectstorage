@@ -9,6 +9,7 @@ import tools.jackson.databind.ObjectMapper;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -439,6 +440,13 @@ final class SingleNodeNoEcPerformanceValidation {
                 last = inspectRepresentation(root);
                 pendingMarkers = pendingMarkerCount(root);
             } catch (java.nio.file.NoSuchFileException concurrentRetirement) {
+                Thread.sleep(100);
+                continue;
+            } catch (UncheckedIOException concurrentRetirement) {
+                if (!(concurrentRetirement.getCause()
+                        instanceof java.nio.file.NoSuchFileException)) {
+                    throw concurrentRetirement;
+                }
                 Thread.sleep(100);
                 continue;
             }
