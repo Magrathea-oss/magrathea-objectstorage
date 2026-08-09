@@ -150,8 +150,45 @@ Reference mutation now shares a lifecycle read lock and live-manifest reachabili
 takes the exclusive lock; successful moves no longer perform a second temp delete.
 The concurrent reference-store regression and the clean S3 curve both pass.
 
-Evidence is under
+#### ADR 0064 bounded-reclamation observation recorded on 2026-08-09
+
+Clean revision `93055dea370f434608acc1290c30507bc3646ce6` passed the selected
+Cucumber scenario in 213.5 seconds and the 16-module focused reactor in 3:40. The
+16 phases completed 34,335 one-MiB operations (33.530 GiB), with zero unexpected
+responses, timeouts, admission rejections, or corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 260.91 / 23 ms | 79.41 / 60 ms |
+| cache-hot GET | 4 | 236.20 / 47 ms | 92.01 / 147 ms |
+| cache-hot GET | 8 | 198.48 / 76 ms | 130.60 / 116 ms |
+| cache-hot GET | 16 | 146.99 / 207 ms | 140.19 / 206 ms |
+| PUT | 1 | 81.85 / 18 ms | 86.60 / 15 ms |
+| PUT | 4 | 213.07 / 24 ms | 226.50 / 23 ms |
+| PUT | 8 | 238.14 / 52 ms | 244.55 / 49 ms |
+| PUT | 16 | 238.84 / 110 ms | 239.73 / 109 ms |
+
+The run checksum-verified 20,385 GET bodies and 248 final acknowledged PUT slots,
+inspected 249 manifests / whole-object references / payloads with zero EC layouts,
+chunks, or temporary files, and verified 40,484 audit decisions / 12,223,644 bytes.
+Observed heap reached 499,456,000 bytes (93.03% of `-Xmx512m`) and returned to
+51,243,008 bytes after GC; sampled RSS reached 884,133,888 bytes without a cgroup
+limit. Runtime credentials, key material, audit, payload root, and the empty runtime
+directory were removed.
+
+Against the immediately preceding ADR 0063 observation, all eight matched PUT
+points improved by 10.6% to 96.7% and all eight PUT p99 values decreased. GET was
+mixed from -21.5% to +6.9%, including a slower repetition-2 concurrency-4 point.
+Total operations increased from 28,158 to 34,335 (+21.9%), but this is one ordered
+before/after pair: it supports the expected removal of namespace amplification and
+does not establish statistical causality, saturation throughput, or competitive
+performance.
+
+The current checksummed packet is under
 `s3-reactive-api-adapter/target/ep6/results/single-node-no-ec-performance/`.
+`result.json` is SHA-256
+`ddd916119f6ef292c95d105025c89aadb58aba6c1cf7c46e726277bdfc7d7b58`;
+`evidence.sha256` verifies every published file.
 
 ## Evidence format
 
@@ -160,8 +197,11 @@ Each load run writes under:
 ```text
 s3-reactive-api-adapter/target/ep6/results/<mode>/
 ├── child.log
+├── representation-evidence.json
 ├── result.json
-└── summary.md
+├── rss-samples.jsonl
+├── summary.md
+└── evidence.sha256
 ```
 
 `result.json` records revision, dirty-tree state, seed, runtime, operating system, processor count, configured bounds, operation/error counts, latency summary, heap samples, resource counts, redaction vocabulary, and artifact checksums. CI uploads this directory even when a gate fails.

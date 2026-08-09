@@ -61,8 +61,13 @@ an authoritative reachability lifecycle rather than merely changing schedulers.
   its owning reference and verifies that constructing the restarted repository removes the
   obsolete manifest, whole-object payload, and marker.
 - Existing repository, filesystem-concurrency, `REQ-GC-001..004`, and scrub scenarios remain
-  regression gates. A fresh `REQ-PERF-014` run is required before attributing any measured
-  throughput or latency change to this decision.
+  regression gates.
+- Clean revision `93055dea370f434608acc1290c30507bc3646ce6` passes `REQ-PERF-014`:
+  34,335 measured one-MiB operations / 33.530 GiB, zero request or integrity failures,
+  exact no-EC representation, and complete runtime cleanup. Against the immediately preceding
+  ADR 0063 observation, all eight matched PUT rates improved by 10.6% to 96.7% and all PUT
+  p99 values decreased; GET moved between -21.5% and +6.9%. This one ordered before/after pair
+  supports removal of namespace amplification but is not statistical or causal proof.
 
 ## Consequences
 
@@ -80,3 +85,5 @@ an authoritative reachability lifecycle rather than merely changing schedulers.
 - The foreground marker synchronization and artifact deletion can still dominate PUT latency;
   this slice removes namespace amplification without claiming to remove all synchronous
   reclamation work.
+- The observed PUT movement is material enough to retain as regression evidence, but it is not
+  a MinIO comparison, saturation result, or production-sizing basis.

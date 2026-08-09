@@ -263,5 +263,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0064-startup-reachability-index-and-bounded-whole-object-reclamation.md[0064]
 |Startup reachability index and bounded whole-object reclamation
-|✅ Accepted — `REQ-GC-005` validates one startup reference-index rebuild/pending-marker recovery, per-commit index maintenance, exact request-time liveness lookup, and whole-object cleanup without cross-manifest scans while shared-capable layouts remain conservative
+|✅ Accepted — `REQ-GC-005` validates one startup reference-index rebuild/pending-marker recovery, per-commit index maintenance, exact request-time liveness lookup, and whole-object cleanup without cross-manifest scans while shared-capable layouts remain conservative; clean `REQ-PERF-014` passes 34,335 measured operations with zero request/integrity failures
 |===
