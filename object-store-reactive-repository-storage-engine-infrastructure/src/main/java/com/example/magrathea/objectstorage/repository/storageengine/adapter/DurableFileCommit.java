@@ -15,6 +15,8 @@ import java.util.Map;
 final class DurableFileCommit {
 
     private static final int VERIFIED_DIRECTORY_CACHE_LIMIT = 256;
+    private static final DirectoryForceBatcher DIRECTORY_FORCE_BATCHER =
+        new DirectoryForceBatcher();
     private static final Map<Path, Boolean> DIRECTORY_FORCE_VERIFIED =
         Collections.synchronizedMap(new LinkedHashMap<>(32, 0.75f, true) {
             @Override
@@ -64,7 +66,7 @@ final class DurableFileCommit {
         Files.move(temporary, target,
             StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         try {
-            forceDirectory(targetParent);
+            forceDirectoryAfterChange(targetParent);
         } catch (Exception directoryFailure) {
             throw new DurableCommitUncertainException(target, directoryFailure);
         }
@@ -80,11 +82,15 @@ final class DurableFileCommit {
             return false;
         }
         try {
-            forceDirectory(parent);
+            forceDirectoryAfterChange(parent);
         } catch (Exception directoryFailure) {
             throw new DurableCommitUncertainException(path, directoryFailure);
         }
         return true;
+    }
+
+    static void forceDirectoryAfterChange(Path directory) throws IOException {
+        DIRECTORY_FORCE_BATCHER.force(directory, DurableFileCommit::forceDirectory);
     }
 
     static void forceDirectory(Path directory) throws IOException {

@@ -308,4 +308,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0075-manifest-backed-unmarked-artifact-retirement.md[0075]
 |Manifest-backed unmarked artifact retirement
 |✅ Accepted / pending clean S3 rerun — `REQ-GC-007` removes one redundant marker file force and two marker-directory forces from routine post-acknowledgement retirement while keeping ordered payload/manifest directory force, restart orphan discovery, and legacy-marker recovery
+
+|link:../../adr/0076-generation-batched-directory-force.md[0076]
+|Generation-batched directory force
+|✅ Accepted / pending clean S3 rerun — `REQ-FS-008` lets callers share a parent-directory force only when their namespace changes precede that generation; later arrivals wait for the next force and failures remain commit-uncertain
 |===

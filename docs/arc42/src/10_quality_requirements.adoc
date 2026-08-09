@@ -84,6 +84,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Use the obsolete unreferenced manifest as the durable retry record; force payload/checksum deletion before manifest deletion, create no new routine marker, and retain legacy-marker resume
 |`REQ-GC-007` is `partial`: collector 5/5, retirement service 2/2, and EP-4 Cucumber 11 applicable scenarios pass; clean S3/restart and matched performance reruns remain pending
 
+|Performance / Durability / Concurrency
+|Generation-batched same-directory force
+|Register only after namespace mutation, complete only the caller's force generation, route arrivals during a force to the next generation, and fan out failure as commit uncertainty
+|`REQ-FS-008` is `partial`: module-local batcher tests pass 2/2 each, storage infrastructure 89/89, repository infrastructure 36/36, and static Phase 3 14 applicable; clean S3/restart and matched reruns remain pending
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup

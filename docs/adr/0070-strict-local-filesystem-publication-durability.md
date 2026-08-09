@@ -29,7 +29,9 @@ replace that integrity barrier.
    no acknowledged non-atomic or best-effort directory-force fallback.
 2. Newly created directory entries are created from the nearest existing ancestor and both
    the new directory and its parent are forced. Directory-force capability preflight is
-   retained in a bounded 256-entry cache; every completed publication still forces its parent.
+   retained in a bounded 256-entry cache; every completed publication still waits for its parent
+   force. ADR 0076 may let concurrent same-directory callers share an ordered force generation,
+   but no caller completes from a force that began before its own namespace mutation.
 3. Payload/checksum publication keeps the existing ordering: force payload temp, verify its
    persisted bytes, force checksum temp, atomically rename checksum, atomically rename payload
    as the commit point, then force the shared parent directory before returning.

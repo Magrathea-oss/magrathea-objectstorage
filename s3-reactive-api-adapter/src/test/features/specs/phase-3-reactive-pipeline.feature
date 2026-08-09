@@ -770,6 +770,25 @@ Ability: Phase 3 staged reactive read and write pipeline
       And durable JSON metadata, capacity-ledger, and multipart-part publication use the same strict ordering
       And unsupported atomic move or directory force cannot fall back to a weaker acknowledged commit
 
+  Rule: Concurrent directory-force callers share only a completed durability generation
+    A force coordinator MAY group callers for the same directory only after every caller has
+    completed its own atomic namespace mutation. The leader MUST snapshot one registered generation,
+    force that directory once, and complete only those callers. Arrivals during the force belong to
+    the next generation. Failure, interruption, or saturation after a visible rename is commit-uncertain;
+    no caller may receive success from an earlier or failed generation.
+
+    @partial @REQ-FS-008 @non-functional-requirement @performance @durability @restart-safety @concurrency @filesystem @static-architecture-required
+    Scenario: Same-directory publications coalesce concurrent force syscalls without weakening acknowledgement
+      Given validation mode "static-architecture" is selected for requirement "REQ-FS-008"
+      And the production local filesystem directory-force coordinator sources
+      When the static architecture runner inspects concurrent payload, manifest, latest-reference, and retirement directory forcing
+      Then each caller registers only after its atomic rename or destructive namespace change
+      And one leader forces a snapshot generation while arrivals during that force wait for a later generation
+      And successful callers return only after their own generation force completes
+      And one force failure is propagated to every caller in that generation as commit uncertainty
+      And coordinator waiters and directory entries remain explicitly bounded without a background executor
+      And focused concurrency tests prove same-generation coalescing, next-generation arrival, and failure fan-out
+
   Rule: Transient logical-capacity reservations remain process-local
     Capacity reservations exist only to serialize and bound in-flight requests inside one
     process. They MUST disappear on restart and MUST NOT synchronously rewrite the durable

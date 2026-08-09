@@ -47,6 +47,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String capacityStoreSource;
     private String capacityStoreTestSource;
     private String multipartPartStoreSource;
+    private String storageDirectoryForceBatcherSource;
+    private String repositoryDirectoryForceBatcherSource;
+    private String garbageCollectorSource;
+    private String storageDirectoryForceBatcherTestSource;
+    private String repositoryDirectoryForceBatcherTestSource;
 
     @Before
     public void resetStaticArchitectureState() {
@@ -76,6 +81,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         capacityStoreSource = null;
         capacityStoreTestSource = null;
         multipartPartStoreSource = null;
+        storageDirectoryForceBatcherSource = null;
+        repositoryDirectoryForceBatcherSource = null;
+        garbageCollectorSource = null;
+        storageDirectoryForceBatcherTestSource = null;
+        repositoryDirectoryForceBatcherTestSource = null;
     }
 
     @Given("the S3 API is configured with profile {string} and backend {string}")
@@ -155,7 +165,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(commit.indexOf("atomicReplace(pending.tempChecksum(), pending.finalChecksum())")
             < commit.indexOf("atomicReplace(pending.tempData(), pending.finalData())"));
         assertTrue(commit.indexOf("atomicReplace(pending.tempData(), pending.finalData())")
-            < commit.lastIndexOf("forceDirectory(parent)"));
+            < commit.lastIndexOf("forceDirectoryAfterChange(parent)"));
     }
 
     @Then("manifest and latest-object-reference publication force their final parent directories")
@@ -207,6 +217,103 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "throw new IOException(\"Filesystem provider cannot force directory metadata"));
         assertTrue(durableFileCommitSource.contains(
             "throw new IOException(\"Filesystem provider cannot force directory metadata"));
+    }
+
+    @Given("the production local filesystem directory-force coordinator sources")
+    public void productionDirectoryForceCoordinatorSources() throws IOException {
+        productionLocalFilesystemPublicationSources();
+        storageDirectoryForceBatcherSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/DirectoryForceBatcher.java"));
+        repositoryDirectoryForceBatcherSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DirectoryForceBatcher.java"));
+        garbageCollectorSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/FileSystemArtifactGarbageCollector.java"));
+        storageDirectoryForceBatcherTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/DirectoryForceBatcherTest.java"));
+        repositoryDirectoryForceBatcherTestSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DirectoryForceBatcherTest.java"));
+    }
+
+    @When("the static architecture runner inspects concurrent payload, manifest, latest-reference, and retirement directory forcing")
+    public void inspectDirectoryForceCoordination() {
+        assertTrue(storageDirectoryForceBatcherSource != null
+            && repositoryDirectoryForceBatcherSource != null
+            && garbageCollectorSource != null
+            && storageDirectoryForceBatcherTestSource != null
+            && repositoryDirectoryForceBatcherTestSource != null);
+    }
+
+    @Then("each caller registers only after its atomic rename or destructive namespace change")
+    public void forceRegistrationFollowsNamespaceMutation() {
+        String payloadCommit = methodBody(atomicChunkWriteSource,
+            "public static void commit(PendingWrite pending, String checksumHex)");
+        assertTrue(payloadCommit.indexOf(
+            "atomicReplace(pending.tempData(), pending.finalData())")
+            < payloadCommit.indexOf("forceDirectoryAfterChange(parent)"));
+        String strictReplace = methodBody(storageDurabilitySource,
+            "public static void atomicReplaceAndForceParent(Path temporary, Path target)");
+        assertTrue(strictReplace.indexOf("atomicReplace(temporary, target)")
+            < strictReplace.indexOf("forceDirectoryAfterChange(parent)"));
+        String repositoryReplace = methodBody(durableFileCommitSource,
+            "static void atomicReplaceAndForceParent(Path temporary, Path target)");
+        assertTrue(repositoryReplace.indexOf("Files.move(temporary, target")
+            < repositoryReplace.indexOf("forceDirectoryAfterChange(targetParent)"));
+        assertTrue(garbageCollectorSource.contains(
+            "Files.deleteIfExists(data)"));
+        assertTrue(garbageCollectorSource.contains(
+            "DurableFileCommit.forceDirectoryAfterChange(directory)"));
+    }
+
+    @Then("one leader forces a snapshot generation while arrivals during that force wait for a later generation")
+    public void arrivalsUseLaterForceGeneration() {
+        for (String source : java.util.List.of(
+                storageDirectoryForceBatcherSource,
+                repositoryDirectoryForceBatcherSource)) {
+            assertTrue(source.contains(
+                "long generation = forcing ? activeGeneration + 1 : completedGeneration + 1"));
+            assertTrue(source.contains("registration.generation() == completedGeneration + 1"));
+            assertTrue(source.indexOf("operation.force(directory)")
+                < source.indexOf("complete(registration.generation(), failure)"));
+        }
+    }
+
+    @Then("successful callers return only after their own generation force completes")
+    public void callersWaitForOwnCompletedGeneration() {
+        assertTrue(storageDirectoryForceBatcherSource.contains("if (batch.completed)"));
+        assertTrue(storageDirectoryForceBatcherSource.contains("if (failure == null)"));
+        assertTrue(repositoryDirectoryForceBatcherSource.contains("if (batch.completed)"));
+    }
+
+    @Then("one force failure is propagated to every caller in that generation as commit uncertainty")
+    public void forceFailureFansOutAsUncertainty() {
+        assertTrue(storageDirectoryForceBatcherSource.contains("batch.failure = failure"));
+        assertTrue(repositoryDirectoryForceBatcherSource.contains("batch.failure = failure"));
+        assertTrue(storageDurabilitySource.contains(
+            "throw new FileSystemCommitUncertainException(target, directoryFailure)"));
+        assertTrue(durableFileCommitSource.contains(
+            "throw new DurableCommitUncertainException(target, directoryFailure)"));
+    }
+
+    @Then("coordinator waiters and directory entries remain explicitly bounded without a background executor")
+    public void coordinatorStateIsBoundedAndCallerOwned() {
+        for (String source : java.util.List.of(
+                storageDirectoryForceBatcherSource,
+                repositoryDirectoryForceBatcherSource)) {
+            assertTrue(source.contains("MAX_WAITERS_PER_DIRECTORY = 1024"));
+            assertTrue(source.contains("gates.remove(absolute, gate)"));
+            assertFalse(source.contains("ExecutorService"));
+            assertFalse(source.contains("new Thread("));
+        }
+    }
+
+    @Then("focused concurrency tests prove same-generation coalescing, next-generation arrival, and failure fan-out")
+    public void focusedForceGenerationTestsExist() {
+        for (String source : java.util.List.of(
+                storageDirectoryForceBatcherTestSource,
+                repositoryDirectoryForceBatcherTestSource)) {
+            assertTrue(source.contains("arrivalsDuringAForceShareExactlyOneLaterGeneration"));
+            assertTrue(source.contains("oneGenerationFailureFansOutToEveryRegisteredCaller"));
+        }
     }
 
     @Given("the production filesystem capacity-ledger source")

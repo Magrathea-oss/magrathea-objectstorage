@@ -55,16 +55,20 @@ acknowledged object is prohibited; removing a redundant post-acknowledgement tra
   drain.
 - `PhaseEp4SpaceManagementSpecsCucumberTest`: 11 applicable scenarios pass (13 discovered, 2
   skipped), including the new `REQ-GC-007` architecture and restart-order contract.
-- Clean S3/restart regression and matched ADR 0074 rerun are pending. `REQ-GC-007` remains
-  `partial` until those outcomes pass.
+- Clean revision `800e017` passed the matched ADR 0074 gate in 430 seconds with zero
+  failures/corruptions/OOMs/restarts and exact 249-object convergence in 76 ms. Magrathea completed
+  241,983 operations and MinIO 330,537; PUT ratios were 1.817–3.978 and GET 0.907–1.769. Movement
+  versus `f84ffdc` was inconsistent, so no causal magnitude is attributed. Result SHA-256:
+  `269aceed8e262701d11a12407ade58f584762707899b23564799a5070e41e5ff`.
+- Clean S3/restart regression remains pending. `REQ-GC-007` remains `partial` until it passes.
 
 ## Consequences
 
 - One marker file force and two marker-directory forces disappear per routine obsolete generation;
   the two ordered payload/manifest directory forces needed for exact crash-recoverable cleanup
   remain.
-- The change should reduce background fsync contention but does not predetermine a throughput or
-  p99 improvement. Only a clean matched rerun can quantify movement.
+- The change removes background fsync work, but the clean matched rerun did not show consistent
+  throughput or p99 improvement. ADR 0076 addresses the separately profiled concurrent force storm.
 - Operators may continue to observe `.pending` files after upgrade when an older process created
   them. New steady-state retirements should converge with zero such files.
 - A future batched deleter may amortize directory forces only if it preserves the same crash-order

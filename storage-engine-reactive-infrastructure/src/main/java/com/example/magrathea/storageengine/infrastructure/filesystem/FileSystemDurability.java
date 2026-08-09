@@ -21,6 +21,8 @@ import java.util.Map;
 public final class FileSystemDurability {
 
     private static final int VERIFIED_DIRECTORY_CACHE_LIMIT = 256;
+    private static final DirectoryForceBatcher DIRECTORY_FORCE_BATCHER =
+        new DirectoryForceBatcher();
     private static final Map<Path, Boolean> DIRECTORY_FORCE_VERIFIED =
         Collections.synchronizedMap(new LinkedHashMap<>(32, 0.75f, true) {
             @Override
@@ -75,7 +77,7 @@ public final class FileSystemDurability {
         ensureDirectoryForceSupported(parent);
         atomicReplace(temporary, target);
         try {
-            forceDirectory(parent);
+            forceDirectoryAfterChange(parent);
         } catch (Exception directoryFailure) {
             throw new FileSystemCommitUncertainException(target, directoryFailure);
         }
@@ -91,11 +93,15 @@ public final class FileSystemDurability {
             return false;
         }
         try {
-            forceDirectory(parent);
+            forceDirectoryAfterChange(parent);
         } catch (Exception directoryFailure) {
             throw new FileSystemCommitUncertainException(path, directoryFailure);
         }
         return true;
+    }
+
+    static void forceDirectoryAfterChange(Path directory) throws IOException {
+        DIRECTORY_FORCE_BATCHER.force(directory, FileSystemDurability::forceDirectory);
     }
 
     public static void forceDirectory(Path directory) throws IOException {

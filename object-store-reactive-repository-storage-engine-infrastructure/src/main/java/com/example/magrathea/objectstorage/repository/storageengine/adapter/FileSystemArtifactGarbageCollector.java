@@ -239,7 +239,7 @@ public final class FileSystemArtifactGarbageCollector {
                     changed = true;
                 }
                 if (changed) {
-                    DurableFileCommit.forceDirectory(directory);
+                    DurableFileCommit.forceDirectoryAfterChange(directory);
                 }
             }
             return new DeletionCount(deleted, sidecars);
@@ -260,7 +260,7 @@ public final class FileSystemArtifactGarbageCollector {
                     Path directory = entry.toAbsolutePath().normalize().getParent();
                     DurableFileCommit.verifyDirectoryForceSupported(directory);
                     if (Files.deleteIfExists(entry)) {
-                        DurableFileCommit.forceDirectory(directory);
+                        DurableFileCommit.forceDirectoryAfterChange(directory);
                         deleted++;
                     }
                 }
@@ -280,7 +280,7 @@ public final class FileSystemArtifactGarbageCollector {
                 deleted++;
             }
             if (deleted > 0) {
-                DurableFileCommit.forceDirectory(directory);
+                DurableFileCommit.forceDirectoryAfterChange(directory);
             }
             return deleted;
         } catch (IOException error) {

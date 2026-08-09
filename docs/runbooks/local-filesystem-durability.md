@@ -35,6 +35,12 @@ published. Under ADR 0075, routine background reclamation uses the obsolete mani
 restart record: it directory-forces payload/checksum deletion before directory-forcing manifest
 deletion. Only legacy retirements have a durable pending marker.
 
+ADR 0076 preserves every parent-directory durability boundary while coalescing overlapping callers.
+A caller registers only after its atomic rename or deletion; callers already registered share one
+force generation, arrivals during that force wait for the next, and any generation failure remains
+commit-uncertain for every member. The coordinator has no executor, retains at most 1,024 waiters
+per directory, and removes idle directory gates. It is not permission to skip or defer a force.
+
 ## Background obsolete-generation retirement
 
 ADR 0073 allows overwrite/delete acknowledgement after latest-reference and logical-capacity

@@ -338,7 +338,8 @@ public class PhaseEp4SpaceManagementSteps {
     public void deletionOrderKeepsManifestAsRetryRecord() {
         assertTrue(garbageCollectorSource.indexOf("deleteArtifact(artifact)")
             < garbageCollectorSource.indexOf("deleteManifestFiles(manifestId)"));
-        assertTrue(garbageCollectorSource.contains("DurableFileCommit.forceDirectory(directory)"));
+        assertTrue(garbageCollectorSource.contains(
+            "DurableFileCommit.forceDirectoryAfterChange(directory)"));
         assertTrue(garbageCollectorSource.contains(
             "int manifestsDeleted = deleteManifestFiles(manifestId)"));
     }

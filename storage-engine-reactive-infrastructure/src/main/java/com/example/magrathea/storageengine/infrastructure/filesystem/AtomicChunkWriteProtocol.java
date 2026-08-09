@@ -50,7 +50,7 @@ public final class AtomicChunkWriteProtocol {
             FileSystemDurability.atomicReplace(pending.tempChecksum(), pending.finalChecksum());
             FileSystemDurability.atomicReplace(pending.tempData(), pending.finalData());
             try {
-                FileSystemDurability.forceDirectory(parent);
+                FileSystemDurability.forceDirectoryAfterChange(parent);
             } catch (Exception directoryFailure) {
                 throw new FileSystemCommitUncertainException(
                     pending.finalData(), directoryFailure);

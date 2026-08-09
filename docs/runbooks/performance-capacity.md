@@ -557,6 +557,20 @@ representation, PUT ratios 1.553–2.999, and GET ratios 0.905–1.807. Result S
 is `3ad564b6fc2cbe65a09753bb5722d85895466ced1662082eaa3aa09837c464fa`. Public MinIO numbers and
 the earlier provisional local diagnostic are not evidence for this gate.
 
+The clean ADR 0075 follow-up at revision `800e017` also passed with zero failures and exact
+convergence, but movement was inconsistent: 241,983 Magrathea versus 330,537 MinIO operations,
+PUT ratios 1.817–3.978, and GET ratios 0.907–1.769. Result SHA-256 was
+`269aceed8e262701d11a12407ade58f584762707899b23564799a5070e41e5ff`; evidence-manifest SHA-256
+was `0b7793ea795e686e95634a5fbecf1eabff27ffad103571944f71909391a35a99`. Do not attribute a
+single-run magnitude to marker removal.
+
+A separate 185-second profiling-only Magrathea run at `d4909df` was deliberately blocked from
+evidence publication. It observed 1,228 threshold-crossing `FileForce` events, 10.700 seconds of
+slow manifest-directory force, 10.678 seconds of slow payload-directory force, 40.4 seconds of
+cgroup throttling, 2,093 garbage collections, and 67.867 GiB sampled allocation weight. ADR 0076
+addresses only concurrent directory-force storms. The raw JFR is transient and must be deleted
+after sanitized aggregates are recorded.
+
 ## Evidence format
 
 Each load run writes under:
