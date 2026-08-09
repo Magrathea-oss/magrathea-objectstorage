@@ -29,6 +29,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Sustain a reproducible mixed signed S3 workload through the one TLS endpoint for 900 seconds under explicit per-node container/JVM limits while fixed member B gracefully restarts, then verify acknowledged bytes and N=3 convergence
 |`REQ-CLUSTER-055` is `implemented-and-validated`: 3,240 cycles / 4,455 signed attempts / 45 exact sampled writes / zero retries, terminal failures, corruptions, OOM kills, or unexpected restarts. B converged in 10,768 ms; p99 was 693 ms. Peak A/B/C memory was 523,134,566 / 708,522,803 / 794,925,465 bytes under 805,306,368. This is finite regression evidence, not saturation, longer-soak, scale, or sizing guidance
 
+|Performance / Integrity / Security
+|Signed single-node whole-object characterization without EC
+|Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and fsync-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
+|`REQ-PERF-014` is `implemented-and-validated` for the exact loopback closed-loop mode: 21,790 measured one-MiB operations / 21.279 GiB across two repetitions at concurrency 1/4/8/16, zero response/timeout/rejection/corruption failures, 14,720 exact GETs, 248 sampled PUTs, and 249 manifests with zero EC layouts/chunks/temp files. Heap reached 366,328,832 B and returned to 44,570,624 B; RSS reached 907,874,304 B without a cgroup limit. Later-phase degradation remains visible and the result is not saturation, cold-read, sizing, or comparative evidence
+
 |Reliability / Consistency / Integrity / Testability
 |Bounded split control/data lifecycle resilience
 |For fixed A/B/C, independently stop/restart a selected control voter or replica-data server; preserve exact `N=3/W=2` data and consensus authority; distinguish no proposal from uncertain submission; and reconcile authoritative state after restart without inventing a commit

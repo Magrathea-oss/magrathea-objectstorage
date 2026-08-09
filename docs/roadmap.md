@@ -43,7 +43,7 @@
 - [x] EP-3: Declared storage-engine GetObject and multipart paths stream with bounded memory; later static review items do not interrupt active EP-10 work or revoke the validated scope
 - [x] EP-4: Typed GC, dedup reachability, quotas, ENOSPC, and scrubbing validated for single-node scope
 - [x] EP-5: `0.1.0` preview CI/delivery gates, backup/restore, probes, shutdown, and persistent-volume replacement validated
-- [x] EP-6: Single-node load/soak limits documented and reproducibly validated under `-Xmx256m` (non-benchmark scope)
+- [x] EP-6: Single-node load/soak limits validated under `-Xmx256m`; signed no-EC `PLAIN` whole-object concurrency characterization separately validated under `-Xmx512m` with ordered degradation and RSS risk retained (non-benchmark scope)
 - [ ] EP-7: Complete authoritative scope delivered and validated — `REQ-ADMIN-001..037` is complete, but credential/tenant administration and real operational report providers remain
 - [x] EP-8: ADR 0027 accepted as target architecture; supply-chain evidence/CI wiring validated without publication. OWASP remains unknown/error.
 - [ ] EP-10: Overall cluster capability complete — fixed-HA3 `REQ-CLUSTER-050..055` is validated, while dynamic membership, broad topology/EC/scale, saturation/longer soak, trust rotation, and generalized recovery remain explicitly outside the completed scope.

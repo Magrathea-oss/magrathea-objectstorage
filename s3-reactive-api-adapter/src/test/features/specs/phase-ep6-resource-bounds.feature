@@ -39,7 +39,7 @@ Ability: Reproducible EP-6 resource-bound validation
 
   Rule: Single-node whole-object performance is characterized separately from EC
 
-    @partial @REQ-PERF-014 @functional-requirement @non-functional-requirement @performance-characterization @single-node @no-ec @whole-object @integrity @streaming @sigv4 @real-process @opt-in @single-node-no-ec-performance-required
+    @implemented-and-validated @REQ-PERF-014 @functional-requirement @non-functional-requirement @performance-characterization @single-node @no-ec @whole-object @integrity @streaming @sigv4 @real-process @opt-in @single-node-no-ec-performance-required
     Scenario: Signed one-MiB PUT and cache-hot GET phases expose a bounded no-EC concurrency curve
       Given one storage-engine S3 child process uses real loopback TCP with "-Xmx512m" and JVM active processor count 4
       And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
