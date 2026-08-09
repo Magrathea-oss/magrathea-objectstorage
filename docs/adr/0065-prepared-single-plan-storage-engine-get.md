@@ -64,8 +64,12 @@ clustered single-pass corruption/repair path.
   prove client-visible payload integrity metadata and pre-response manifest rejection.
 - The 260-execution single-node WebTestClient requirement runner remains green, including exact
   Content-MD5 metadata and hexadecimal ETag behavior.
-- A fresh `REQ-PERF-014` run is required before attributing any GET throughput, latency, CPU, or
-  allocation movement to this decision.
+- Clean revision `c90e46eeaece8365a2991883557ff85276879502` passes `REQ-PERF-014`:
+  33,111 measured one-MiB operations / 32.335 GiB, zero request or integrity failures,
+  exact no-EC representation, and complete runtime cleanup. Compared with ADR 0064, matched
+  GET rates moved from -10.5% to +34.6%, PUT from -15.3% to +0.6%, and total operations fell
+  3.6%; the run therefore provides no measured throughput improvement. Heap peak was lower by
+  7.9%, but one ordered sample cannot establish an allocation effect.
 
 ## Consequences
 
@@ -80,5 +84,7 @@ clustered single-pass corruption/repair path.
 - The filesystem stream still allocates fresh 64 KiB arrays and copies partial final blocks.
   Buffer pooling, zero-copy, range-aware file access, and per-stage allocation telemetry remain
   separate work.
+- Removing duplicated planning is retained as a deterministic work/integrity-boundary
+  correction, not as a throughput claim. The first rerun did not improve the measured curve.
 - No MinIO comparison or same-order performance claim follows until the exact controlled
   comparison methodology is executed.

@@ -186,10 +186,47 @@ before/after pair: it supports the expected removal of namespace amplification a
 does not establish statistical causality, saturation throughput, or competitive
 performance.
 
+The ADR 0064 result was bound by SHA-256
+`ddd916119f6ef292c95d105025c89aadb58aba6c1cf7c46e726277bdfc7d7b58` before
+the current evidence path advanced to ADR 0065.
+
+#### ADR 0065 prepared-read observation recorded on 2026-08-09
+
+Clean revision `c90e46eeaece8365a2991883557ff85276879502` passed the selected
+Cucumber scenario in 213.2 seconds and the focused reactor in 3:39. The 16 phases
+completed 33,111 one-MiB operations (32.335 GiB), with zero unexpected responses,
+timeouts, admission rejections, or corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 233.46 / 31 ms | 72.35 / 70 ms |
+| cache-hot GET | 4 | 217.31 / 53 ms | 123.85 / 73 ms |
+| cache-hot GET | 8 | 188.97 / 89 ms | 130.69 / 116 ms |
+| cache-hot GET | 16 | 132.46 / 259 ms | 143.89 / 212 ms |
+| PUT | 1 | 81.43 / 19 ms | 83.52 / 16 ms |
+| PUT | 4 | 180.44 / 32 ms | 220.70 / 23 ms |
+| PUT | 8 | 228.86 / 55 ms | 244.60 / 50 ms |
+| PUT | 16 | 229.81 / 113 ms | 241.05 / 109 ms |
+
+The run checksum-verified 20,250 GET bodies including warm-up and 248 final PUT
+slots, inspected 249 manifests / whole-object references / payloads with zero EC
+layouts, chunks, or temporary files, and verified 39,710 audit decisions /
+11,985,880 bytes. Heap reached 459,848,704 bytes (85.65% of `-Xmx512m`) and
+returned to 51,131,392 bytes after GC; sampled RSS reached 880,455,680 bytes without
+a cgroup limit. Runtime credentials, key material, audit, payload root, and the empty
+runtime directory were removed.
+
+Against ADR 0064, matched GET rates moved from -10.5% to +34.6%, PUT from -15.3%
+to +0.6%, and total operations fell from 34,335 to 33,111 (-3.6%). The lower sampled
+heap peak (-7.9%) is likewise one observation. This run provides no throughput or
+allocation attribution to prepared reads; it retains the deterministic removal of a
+duplicate metadata plan while exposing that residual CPU/copy work dominates this
+curve.
+
 The current checksummed packet is under
 `s3-reactive-api-adapter/target/ep6/results/single-node-no-ec-performance/`.
 `result.json` is SHA-256
-`ddd916119f6ef292c95d105025c89aadb58aba6c1cf7c46e726277bdfc7d7b58`;
+`24f9196e179aaa3585ad6a3a58b73d4063127fa566f2720f889e73e796934ab2`;
 `evidence.sha256` verifies every published file.
 
 ## Evidence format

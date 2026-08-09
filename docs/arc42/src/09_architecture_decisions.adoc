@@ -267,5 +267,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0065-prepared-single-plan-storage-engine-get.md[0065]
 |Prepared single-plan storage-engine GET
-|✅ Accepted — `REQ-PERF-016` validates one manifest load/check, one metadata-selection pass, deferred payload open, and reuse of prepared artifact handles while `REQ-PIPELINE-003` and `REQ-FS-003/004` retain single-pass payload and integrity outcomes
+|✅ Accepted — `REQ-PERF-016` validates one manifest load/check, one metadata-selection pass, deferred payload open, and reuse of prepared artifact handles while `REQ-PIPELINE-003` and `REQ-FS-003/004` retain single-pass payload and integrity outcomes; clean `REQ-PERF-014` passes 33,111 operations but shows no throughput improvement over ADR 0064
 |===
