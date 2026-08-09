@@ -15,11 +15,15 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.ZonedDateTime;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,6 +31,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.UnaryOperator;
 
 /**
@@ -35,7 +40,10 @@ import java.util.function.UnaryOperator;
  *
  * <p>Concurrency contract: every mutation of the latest-reference record for a given
  * bucket/key is serialized through a striped per-key lock (see {@link #commitLatest}).
- * A committed reference is always written as one complete, self-consistent record
+ * Mutations share a lifecycle read lock, while the garbage-collection reachability
+ * snapshot takes the write lock; the scanner therefore cannot traverse temp names while
+ * concurrent atomic publication consumes them. A committed reference is always written
+ * as one complete, self-consistent record
  * (manifestId + versionId + metadata from a single upload) via a temp-file write
  * followed by an atomic rename, so readers and crash recovery never observe a torn
  * or partially written reference.</p>
@@ -50,6 +58,7 @@ final class S3ObjectManifestReferenceStore {
 
     private final Path referencesRoot;
     private final ReentrantLock[] keyLocks;
+    private final ReentrantReadWriteLock referencesLifecycleLock;
 
     S3ObjectManifestReferenceStore(Path referencesRoot) {
         this.referencesRoot = java.util.Objects.requireNonNull(
@@ -58,6 +67,7 @@ final class S3ObjectManifestReferenceStore {
         for (int i = 0; i < LOCK_STRIPES; i++) {
             keyLocks[i] = new ReentrantLock();
         }
+        this.referencesLifecycleLock = new ReentrantReadWriteLock(true);
         try {
             Files.createDirectories(referencesRoot);
         } catch (IOException e) {
@@ -83,7 +93,9 @@ final class S3ObjectManifestReferenceStore {
     Mono<Void> commitLatest(String bucket, String key,
                             UnaryOperator<Optional<Reference>> mutation) {
         return Mono.fromRunnable(() -> {
+                var lifecycle = referencesLifecycleLock.readLock();
                 ReentrantLock lock = lockFor(bucket, key);
+                lifecycle.lock();
                 lock.lock();
                 try {
                     Optional<Reference> current = readReference(bucket, key);
@@ -98,6 +110,7 @@ final class S3ObjectManifestReferenceStore {
                     }
                 } finally {
                     lock.unlock();
+                    lifecycle.unlock();
                 }
             })
             .subscribeOn(Schedulers.boundedElastic())
@@ -124,26 +137,33 @@ final class S3ObjectManifestReferenceStore {
         if (!Files.isDirectory(referencesRoot)) {
             return Set.of();
         }
-        try (var paths = Files.walk(referencesRoot)) {
-            return paths.filter(Files::isRegularFile)
-                .filter(path -> path.getFileName().toString().endsWith(".properties"))
-                .map(path -> {
-                    try {
-                        Properties properties = new Properties();
-                        properties.load(new StringReader(Files.readString(path)));
-                        String manifestId = properties.getProperty("manifestId");
-                        if (manifestId == null || manifestId.isBlank()) {
-                            throw new IllegalArgumentException(
-                                "Object reference is missing manifestId: " + path);
-                        }
-                        return UUID.fromString(manifestId);
-                    } catch (IOException error) {
-                        throw new UncheckedIOException("Failed to read S3 object reference", error);
+        Set<UUID> live = new HashSet<>();
+        var lifecycle = referencesLifecycleLock.writeLock();
+        lifecycle.lock();
+        try {
+            Files.walkFileTree(referencesRoot, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path path, BasicFileAttributes attributes)
+                        throws IOException {
+                    if (!path.getFileName().toString().endsWith(".properties")) {
+                        return FileVisitResult.CONTINUE;
                     }
-                })
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+                    Properties properties = new Properties();
+                    properties.load(new StringReader(Files.readString(path)));
+                    String manifestId = properties.getProperty("manifestId");
+                    if (manifestId == null || manifestId.isBlank()) {
+                        throw new IllegalArgumentException(
+                            "Object reference is missing manifestId: " + path);
+                    }
+                    live.add(UUID.fromString(manifestId));
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+            return Set.copyOf(live);
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to list S3 object references", error);
+        } finally {
+            lifecycle.unlock();
         }
     }
 
@@ -178,8 +198,16 @@ final class S3ObjectManifestReferenceStore {
                 } catch (AtomicMoveNotSupportedException e) {
                     Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
                 }
-            } finally {
-                Files.deleteIfExists(temp);
+                // A successful move consumes the source name. Do not run a second
+                // delete against that now-absent path: cleanup failure must never turn
+                // an already-published reference into an HTTP 500 response.
+            } catch (IOException | RuntimeException failure) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                }
+                throw failure;
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to save S3 object reference", e);

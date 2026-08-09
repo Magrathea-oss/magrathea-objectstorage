@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -144,6 +145,63 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
         long finalSize = store.find(BUCKET, HOT_KEY).block().orElseThrow().size();
         assertEquals((long) THREADS * increments, finalSize,
             "read-compose-write must be serialized per key: no increment may be lost");
+    }
+
+    @Test
+    void liveManifestScanToleratesConcurrentAtomicPublicationNames() throws Exception {
+        S3ObjectManifestReferenceStore store = newStore();
+        int writers = 8;
+        int iterations = 200;
+        ExecutorService executor = Executors.newFixedThreadPool(writers + 1);
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(writers);
+        List<Future<?>> futures = new ArrayList<>();
+        try {
+            for (int writer = 0; writer < writers; writer++) {
+                int writerId = writer;
+                String key = "concurrent/live-scan/object-" + writerId + ".bin";
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    try {
+                        for (int iteration = 0; iteration < iterations; iteration++) {
+                            int commitIteration = iteration;
+                            store.commitLatest(BUCKET, key, current -> Optional.of(
+                                    selfConsistentReference(BUCKET, key, writerId,
+                                            commitIteration))).block();
+                        }
+                    } finally {
+                        done.countDown();
+                    }
+                    return null;
+                }));
+            }
+            Future<Integer> scanner = executor.submit(() -> {
+                start.await();
+                int scans = 0;
+                while (done.getCount() > 0) {
+                    store.liveManifestIdsBlocking();
+                    scans++;
+                }
+                return scans;
+            });
+            start.countDown();
+            for (Future<?> future : futures) {
+                future.get(120, TimeUnit.SECONDS);
+            }
+            assertTrue(scanner.get(30, TimeUnit.SECONDS) > 0,
+                    "reachability must be sampled while temp names are consumed by publication");
+        } finally {
+            executor.shutdownNow();
+        }
+
+        Set<UUID> finalLive = store.liveManifestIdsBlocking();
+        assertEquals(writers, finalLive.size());
+        for (int writer = 0; writer < writers; writer++) {
+            String key = "concurrent/live-scan/object-" + writer + ".bin";
+            ManifestId committed = store.find(BUCKET, key).block().orElseThrow().manifestId();
+            assertTrue(finalLive.contains(committed.value()),
+                    "live=" + finalLive + " missing=" + committed + " key=" + key);
+        }
     }
 
     @Test

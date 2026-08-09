@@ -64,6 +64,40 @@ mvn -B --no-transfer-progress \
 
 The soak runs the same deterministic family for 15 minutes and requires at least 1,800 operations, zero corruption/unexpected responses, bounded retained heap, and zero idle leaks. It is scheduled weekly in CI and can be started manually.
 
+### Signed single-node no-EC characterization
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk mvn -B --no-transfer-progress \
+  -Pep6-single-node-no-ec-performance \
+  -pl s3-reactive-api-adapter -am \
+  -Dtest=SingleNodeNoEcPerformanceCucumberIT \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+This opt-in runner is separate from the historical EP-6 mixed-load profile, whose
+`STANDARD` catalog enables EC 4+2. It starts one real-TCP child JVM with `-Xmx512m`
+and `-XX:ActiveProcessorCount=4`, enables SigV4 using transient credentials, and
+selects the `PLAIN` storage class: replication factor 1 with deduplication,
+compression, encryption, and erasure coding disabled.
+
+SigV4 decisions use the fsync-backed tamper-evident file audit rather than the
+unbounded in-memory test fallback; the runtime audit is integrity-checked, counted,
+and removed rather than copied into evidence.
+
+After a ten-second warm-up, the runner executes two deterministic twelve-second
+closed-loop repetitions of one-MiB PutObject and cache-hot GetObject at concurrency
+1, 4, 8, and 16. Each phase records operation and byte rates, p50/p95/p99/maximum
+latency, process CPU/I/O observations, heap, and RSS. It checks every GET body,
+samples every final acknowledged PUT slot, and inspects committed manifests and
+physical namespaces before cleanup. Accepted evidence requires only `PLAIN` /
+`WHOLE_OBJECT` references, zero EC layouts, zero chunk payloads, and zero temporary
+artifacts.
+
+Runtime credentials, local key material, and the inspected payload root are removed
+before evidence publication. The result is a loopback closed-loop characterization;
+it is not saturation proof, a cold-read result, production sizing guidance, or a
+comparative benchmark.
+
 ## Evidence format
 
 Each load run writes under:
