@@ -417,13 +417,17 @@ public class PhaseEp5StorageMigrationSteps {
             .hasMessageContaining(unsupportedVersion);
     }
 
-    @Given("a bucket capacity ledger contains committed usage, a configured quota, and a rejected reservation")
+    @Given("a bucket capacity ledger contains cached usage, a configured quota, and a rejected reservation alongside a durable latest reference")
     public void bucketCapacityLedgerContainsAccountingState() throws IOException {
         capacityRoot = Files.createTempDirectory("magrathea-ep5-capacity-schema-");
         capacityBucket = "ep5-capacity-schema-bucket";
         FileSystemBucketCapacityStore store = new FileSystemBucketCapacityStore(capacityRoot);
         store.configureQuota(capacityBucket, 1_000).block();
         var committed = store.reserve(capacityBucket, "objects/committed.bin", 400, 0).block();
+        Path reference = capacityRoot.resolve("metadata/s3-object-references")
+            .resolve("fixture").resolve("committed.properties");
+        Files.createDirectories(reference.getParent());
+        Files.writeString(reference, "bucket=" + capacityBucket + "\nsize=400\n");
         store.commit(committed, 400).block();
         assertThatThrownBy(() -> store.reserve(
                 capacityBucket, "objects/rejected.bin", 700, 0).block())
@@ -480,7 +484,7 @@ public class PhaseEp5StorageMigrationSteps {
             .hasMessageContaining(malformedVersion);
     }
 
-    @Then("reopening the current ledger preserves used bytes, quota bytes, and rejected accounting while clearing stale reservations")
+    @Then("reopening the current ledger reconstructs used bytes from latest references while preserving quota and rejected accounting and clearing stale reservations")
     public void reopeningCurrentLedgerPreservesAccountingAndClearsReservations() throws IOException {
         Files.writeString(capacityLedgerFile, committedCapacityContent);
 

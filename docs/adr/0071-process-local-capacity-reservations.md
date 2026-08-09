@@ -4,6 +4,7 @@
 - Date: 2026-08-09
 - Requirement: `REQ-PERF-020`
 - Extends: ADR 0070
+- Superseded for committed `usedBytes` authority by: ADR 0072
 
 ## Context
 
@@ -23,8 +24,9 @@ received a reservation handle.
 1. Reservation identities and `reservedBytes` are process-local admission state. Successful
    `reserve`, `resize`, and `release` mutate only the in-memory maps/counters and perform no
    ledger publication.
-2. A successful capacity `commit` remains authoritative: it consumes the reservation, updates
-   committed `usedBytes`, and publishes the ledger through the complete ADR 0070 protocol.
+2. At this decision point, a successful capacity `commit` consumed the reservation, updated
+   committed `usedBytes`, and published the ledger through ADR 0070. ADR 0072 now makes durable
+   latest references authoritative and keeps successful commit process-local.
 3. Configured quota, rejected-reservation count, and last-rejected byte count remain durable.
    Rejection paths still publish these operator-visible facts.
 4. New ledger writers always serialize `reservedBytes=0`. On restart, schema-compatible legacy
@@ -62,9 +64,9 @@ received a reservation handle.
 
 ## Consequences
 
-- Successful PutObject performs one authoritative capacity-ledger publication instead of three.
-  It still pays the required payload, manifest, latest-reference, committed-capacity, and any
-  reclamation durability costs.
+- At this decision point, successful PutObject performed one capacity-ledger publication instead
+  of three. ADR 0072 subsequently removes that final request-time ledger publication and rebuilds
+  committed usage from authoritative latest references.
 - Process crash releases all reservations by construction. The durable ledger describes
   committed logical usage and configuration, not in-flight intent.
 - Operators retain durable quota-rejection telemetry. A rejection can publish while other

@@ -27,7 +27,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Durability / Capacity
 |Process-local capacity reservations
 |Keep in-flight quota reservations authoritative only for the current process; publish only committed usage, quota, and rejection telemetry through ADR 0070
-|`REQ-PERF-020` is `implemented-and-validated`: capacity-store tests pass 3/3; current static Phase 3 passes 12 applicable scenarios; EP-4 WebTestClient/AWS CLI capacity pass 3/3 each; storage migration 7/7, single-node WebTestClient 234 applicable, and bootstrap capacity protection 1/1 remain green. Successful PutObject retains one committed-capacity publication instead of three reserve/resize/commit publications. The clean post-change packet passes; PUT moves +19.6% to +44.5% with lower p99 versus ADR 0070, but one run provides no causal magnitude
+|`REQ-PERF-020` is `implemented-and-validated`: it established process-local reserve/resize/release; ADR 0072 supersedes its committed-used-byte authority. Its historical clean packet passes, with PUT +19.6% to +44.5% and lower p99 versus ADR 0070, but one run provides no causal magnitude
+
+|Performance / Durability / Capacity
+|Reference-derived committed usage
+|Use durable latest references as the sole restart authority for logical used bytes; avoid a second request-time filesystem transaction while retaining strict quota/rejection publication
+|`REQ-PERF-021` is `implemented-and-validated`: capacity-store tests pass 4/4, static Phase 3 passes 13 applicable scenarios, migration 7/7, EP-4 WebTestClient/AWS CLI capacity 3/3 each, shared single-node WebTestClient 234 applicable, and bootstrap capacity protection 1/1. Post-change performance characterization is pending
 
 |Reliability / Consistency / Integrity
 |Bounded fixed-cluster durability and failover

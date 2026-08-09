@@ -94,9 +94,10 @@ replace that integrity barrier.
   only complete-file and atomic-reader semantics.
 - A provider lacking the required primitives fails the affected operation. Portability to a
   weaker provider is not silently exchanged for a false durability claim.
-- PUT, metadata mutation, multipart part, committed capacity, and foreground reclamation incur
-  additional filesystem synchronization. ADR 0071 subsequently removes ledger publication
-  from process-local reserve/resize/release while preserving committed-capacity durability. This cost protects the declared crash boundary and
+- PUT, metadata mutation, multipart part, capacity control-plane mutation, and foreground
+  reclamation incur additional filesystem synchronization. ADR 0071 removes reserve/resize/release
+  publication; ADR 0072 also derives committed used bytes from latest references, so successful
+  object commits no longer publish the capacity ledger. This cost protects the declared crash boundary and
   must not be removed as a hot-path optimization. The first post-change characterization now
   records uniformly lower PUT rates than ADR 0069, but it is a single ordered observation—not
   a causal estimate, saturation result, or justification to weaken durability.

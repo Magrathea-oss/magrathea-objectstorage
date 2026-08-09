@@ -45,6 +45,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String durableFileCommitSource;
     private String durableJsonSource;
     private String capacityStoreSource;
+    private String capacityStoreTestSource;
     private String multipartPartStoreSource;
 
     @Before
@@ -73,6 +74,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         durableFileCommitSource = null;
         durableJsonSource = null;
         capacityStoreSource = null;
+        capacityStoreTestSource = null;
         multipartPartStoreSource = null;
     }
 
@@ -231,19 +233,16 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertFalse(release.contains("persist()"));
     }
 
-    @Then("successful commit, quota mutation, and rejection accounting retain durable ledger publication")
-    public void authoritativeCapacityChangesRemainDurable() {
+    @Then("quota mutation and rejection accounting retain durable ledger publication")
+    public void authoritativeCapacityConfigurationAndTelemetryRemainDurable() {
         String reserve = methodBody(capacityStoreSource,
             "public Mono<Reservation> reserve(");
         String resize = methodBody(capacityStoreSource,
             "public Mono<Reservation> resize(");
-        String commit = methodBody(capacityStoreSource,
-            "public Mono<BucketCapacity> commit(");
         String quota = methodBody(capacityStoreSource,
             "public Mono<BucketCapacity> configureQuota(");
         assertTrue(reserve.substring(0, reserve.indexOf("reservations.put(")).contains("persist()"));
         assertTrue(resize.substring(0, resize.indexOf("reservations.put(")).contains("persist()"));
-        assertTrue(commit.contains("persist()"));
         assertTrue(quota.contains("persist()"));
     }
 
@@ -254,7 +253,73 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertFalse(persist.contains(
             "bucket + \".reservedBytes\", Long.toString(state.reservedBytes)"));
         assertTrue(capacityStoreSource.contains(
-            "In-flight reservations are deliberately not durable across process lifetime"));
+            "Reservations are process-local"));
+    }
+
+    @Given("the production filesystem capacity-ledger and latest-reference sources")
+    public void productionCapacityAndReferenceSources() throws IOException {
+        productionFilesystemCapacityLedgerSource();
+        referenceStoreSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java"));
+        capacityStoreTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemBucketCapacityStoreTest.java"));
+    }
+
+    @When("the static architecture runner inspects commit, rejection, and startup reconciliation boundaries")
+    public void inspectCapacityAuthorityBoundaries() {
+        assertTrue(capacityStoreSource != null && referenceStoreSource != null
+            && capacityStoreTestSource != null);
+    }
+
+    @Then("successful reserve, resize, commit, and release operations mutate process memory without calling durable persist")
+    public void successfulCapacityHotPathStaysInMemory() {
+        String reserve = methodBody(capacityStoreSource,
+            "public Mono<Reservation> reserve(");
+        String resize = methodBody(capacityStoreSource,
+            "public Mono<Reservation> resize(");
+        String commit = methodBody(capacityStoreSource,
+            "public Mono<BucketCapacity> commit(");
+        String release = methodBody(capacityStoreSource,
+            "public Mono<Void> release(");
+        assertFalse(reserve.substring(reserve.indexOf("reservations.put(")).contains("persist()"));
+        assertFalse(resize.substring(resize.indexOf("reservations.put(")).contains("persist()"));
+        assertFalse(commit.substring(commit.indexOf("reservations.remove(")).contains("persist()"));
+        assertFalse(release.contains("persist()"));
+    }
+
+    @Then("quota mutation and rejection accounting retain strict durable ledger publication")
+    public void durableCapacityControlPlaneRemainsStrict() {
+        authoritativeCapacityConfigurationAndTelemetryRemainDurable();
+        String persist = methodBody(capacityStoreSource, "private void persist()");
+        assertTrue(persist.contains("FileSystemDurability.forceFile(temporary)"));
+        assertTrue(persist.contains(
+            "FileSystemDurability.atomicReplaceAndForceParent(temporary, ledger)"));
+    }
+
+    @Then("every startup clears cached used bytes and reconstructs them from all durable latest references even when a ledger exists")
+    public void startupReconstructsUsageFromReferences() {
+        String constructor = methodBody(capacityStoreSource,
+            "public FileSystemBucketCapacityStore(Path storageRoot)");
+        assertTrue(constructor.indexOf("clearDerivedUsageBeforeReconciliation()")
+            < constructor.indexOf("reconcileExistingReferences("));
+        String clear = methodBody(capacityStoreSource,
+            "private void clearDerivedUsageBeforeReconciliation()");
+        assertTrue(clear.contains("state.usedBytes = 0"));
+        String reconcile = methodBody(capacityStoreSource,
+            "private void reconcileExistingReferences(Path referencesRoot)");
+        assertTrue(reconcile.contains("Files.walk(referencesRoot)"));
+        assertTrue(reconcile.contains(".usedBytes += size"));
+        assertTrue(referenceStoreSource.contains("latest\", LATEST_MARKER"));
+    }
+
+    @Then("restart cannot retain stale usage from a crash between latest-reference publication and process-local capacity commit")
+    public void crashBoundaryUsesReferenceAuthority() {
+        assertTrue(capacityStoreTestSource.contains(
+            "restartUsesPublishedReferencesWhenProcessLocalCommitNeverRan"));
+        assertTrue(capacityStoreTestSource.contains(
+            "overwriteLedgerUsedBytes(\"bucket\", 999)"));
+        assertTrue(capacityStoreTestSource.contains(
+            "assertEquals(145, restarted.capacity(\"bucket\").block().usedBytes())"));
     }
 
     @Given("the production local GetObject preparation boundary sources")

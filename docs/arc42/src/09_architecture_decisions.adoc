@@ -291,5 +291,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0071-process-local-capacity-reservations.md[0071]
 |Process-local capacity reservations
-|✅ Accepted — `REQ-PERF-020` removes durable ledger rewrites from successful reserve/resize/release while preserving in-process quota admission and strict publication of committed usage, quota, and rejection telemetry
+|✅ Accepted — `REQ-PERF-020` removes durable ledger rewrites from successful reserve/resize/release while preserving in-process quota admission; ADR 0072 supersedes its committed-used-byte authority
+
+|link:../../adr/0072-reference-derived-committed-capacity.md[0072]
+|Reference-derived committed capacity
+|✅ Accepted — `REQ-PERF-021` makes durable latest references the restart authority for used bytes, removes request-time capacity-ledger commit, and retains strict ledger publication for quota and rejection telemetry
 |===

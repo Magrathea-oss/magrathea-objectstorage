@@ -15,7 +15,13 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 
-/** Filesystem-backed, process-atomic bucket quota ledger. */
+/**
+ * Filesystem-backed bucket quota and rejection ledger with reference-derived used bytes.
+ *
+ * <p>Durable latest-object references are the commit authority for logical usage. The ledger
+ * persists quota and rejection telemetry; its used-byte field is only a compatible snapshot and
+ * is cleared and reconstructed from references on every process start.</p>
+ */
 public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
     static final int LEGACY_SCHEMA_VERSION = 0;
     static final int CURRENT_SCHEMA_VERSION = 1;
@@ -28,14 +34,16 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
 
     public FileSystemBucketCapacityStore(Path storageRoot) {
         this.ledger = storageRoot.resolve("metadata").resolve("bucket-capacity.properties");
-        if (!load()) {
-            reconcileExistingReferences(storageRoot.resolve("metadata").resolve("s3-object-references"));
-            if (!capacities.isEmpty()) {
-                persist();
-            }
+        boolean staleReservations = load();
+        clearDerivedUsageBeforeReconciliation();
+        reconcileExistingReferences(storageRoot.resolve("metadata").resolve("s3-object-references"));
+        if (staleReservations) {
+            // Rewrite only a legacy transient-reservation snapshot. The write also records the
+            // freshly reconstructed usage, but future object commits do not publish this cache.
+            persist();
         }
-        // In-flight reservations are deliberately not durable across process lifetime.
-        // Only committed logical usage survives restart; abandoned reservations are released.
+        // Reservations are process-local. Committed usage survives through authoritative latest
+        // references, including a crash after reference publication but before commit() returns.
     }
 
     @Override
@@ -145,7 +153,8 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 reservations.remove(reservation.id());
                 state.reservedBytes -= ownReservation;
                 state.usedBytes = projectedUsed;
-                persist();
+                // Latest object references are already durable before this call. Used bytes are
+                // derived process state and are reconstructed from those references on restart.
                 return snapshot(active.bucket(), state);
             }
         });
@@ -175,6 +184,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 state.quotaBytes, state.rejectedReservations, state.lastRejectedBytes);
     }
 
+    /** Returns whether a legacy non-zero reservation snapshot must be rewritten. */
     private boolean load() {
         synchronized (monitor) {
             if (!Files.isRegularFile(ledger)) {
@@ -198,13 +208,19 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                             number(properties, bucket + ".quotaBytes", -1),
                             number(properties, bucket + ".rejectedReservations", 0),
                             number(properties, bucket + ".lastRejectedBytes", 0))));
-            boolean staleReservations = properties.stringPropertyNames().stream()
+            return properties.stringPropertyNames().stream()
                     .filter(name -> name.endsWith(".reservedBytes"))
                     .anyMatch(name -> number(properties, name, 0) != 0);
-            if (staleReservations) {
-                persist();
-            }
-            return true;
+        }
+    }
+
+    private void clearDerivedUsageBeforeReconciliation() {
+        synchronized (monitor) {
+            capacities.values().forEach(state -> {
+                state.usedBytes = 0;
+                state.reservedBytes = 0;
+            });
+            reservations.clear();
         }
     }
 

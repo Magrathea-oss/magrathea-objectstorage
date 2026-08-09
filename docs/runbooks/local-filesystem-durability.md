@@ -26,12 +26,11 @@ For an acknowledged local PutObject, the relevant order is:
 4. atomically publish checksum then payload and force their parent;
 5. force and atomically publish the manifest, then force its parent;
 6. force and atomically replace the latest S3 reference, then force its parent;
-7. reconcile and durably commit logical capacity.
+7. commit logical capacity in process; durable latest references reconstruct exact usage after restart.
 
-Supporting JSON metadata, committed capacity records, multipart part bodies, and reclamation
-markers use the same file/rename/directory ordering. ADR 0071 keeps in-flight capacity
-reserve/resize/release process-local; committed usage, quota, and rejection records remain
-strictly published. Reclamation forces changed directories before clearing
+Supporting JSON metadata, capacity quota/rejection records, multipart part bodies, and reclamation
+markers use the same file/rename/directory ordering. ADRs 0071–0072 keep successful
+reserve/resize/commit/release process-local; quota and rejection records remain strictly published. Reclamation forces changed directories before clearing
 its durable marker.
 
 ## Commit-uncertain response

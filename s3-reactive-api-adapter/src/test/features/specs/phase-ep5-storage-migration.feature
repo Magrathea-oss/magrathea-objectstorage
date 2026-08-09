@@ -49,10 +49,10 @@ Ability: EP-5 storage-engine manifest schema versioning
       And the ACL store rejects a sidecar that declares unsupported schema version "999"
 
     @REQ-OPS-024 @capacity-ledger-versioning @migration @durability @restart-safety @implemented-and-validated
-    Scenario: Bucket capacity ledger declares its schema and preserves existing quota accounting
-      Given a bucket capacity ledger contains committed usage, a configured quota, and a rejected reservation
+    Scenario: Bucket capacity ledger declares its schema while latest references restore committed usage
+      Given a bucket capacity ledger contains cached usage, a configured quota, and a rejected reservation alongside a durable latest reference
       Then the committed capacity ledger declares schema version "1"
       And the capacity store can read a legacy ledger that omits the schema version as compatibility version "0"
       And the capacity store rejects a ledger that declares unsupported schema version "999"
       And the capacity store rejects a ledger with malformed schema version "not-a-version"
-      And reopening the current ledger preserves used bytes, quota bytes, and rejected accounting while clearing stale reservations
+      And reopening the current ledger reconstructs used bytes from latest references while preserving quota and rejected accounting and clearing stale reservations

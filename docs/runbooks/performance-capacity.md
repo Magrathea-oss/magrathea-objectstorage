@@ -460,6 +460,12 @@ The current checksummed packet is under
 `064108a0ccf77ae5e6ef62f38e89fa376bee8ea1da746e280cb25331530b93ef` and verifies every
 published file.
 
+ADR 0072 subsequently makes committed used bytes reference-derived and removes the final
+successful request-time capacity-ledger publication. The ADR 0071 packet therefore predates this
+work correction; a clean ADR 0072 characterization is required before its PUT phases are current.
+No MinIO ratio is published until both products run the same pinned-image, resource, filesystem,
+SigV4, payload, concurrency, warm-up, and phase-order harness.
+
 ## Evidence format
 
 Each load run writes under:

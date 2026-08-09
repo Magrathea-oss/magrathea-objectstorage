@@ -773,18 +773,32 @@ Ability: Phase 3 staged reactive read and write pipeline
   Rule: Transient logical-capacity reservations remain process-local
     Capacity reservations exist only to serialize and bound in-flight requests inside one
     process. They MUST disappear on restart and MUST NOT synchronously rewrite the durable
-    capacity ledger on reserve, resize, or release. Only committed logical usage, configured
-    quota, and rejection counters are durable; a successful commit MUST persist the new used
-    bytes through the strict ADR 0070 publication boundary.
+    capacity ledger on reserve, resize, or release. Committed logical usage MUST remain
+    restart-safe; the durable-reference authority in REQ-PERF-021 owns how it is reconstructed.
 
     @implemented-and-validated @REQ-PERF-020 @non-functional-requirement @performance @durability @capacity @filesystem @static-architecture-required
-    Scenario: In-flight capacity bookkeeping does not add three durable ledger commits to PutObject
+    Scenario: In-flight capacity bookkeeping does not add durable ledger commits to PutObject
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-020"
       And the production filesystem capacity-ledger source
       When the static architecture runner inspects reservation persistence boundaries
       Then successful reserve, resize, and release operations mutate process memory without calling durable persist
-      And successful commit, quota mutation, and rejection accounting retain durable ledger publication
+      And quota mutation and rejection accounting retain durable ledger publication
       And the persisted ledger records zero transient reserved bytes for restart recovery
+
+  Rule: Durable latest references own committed logical usage
+    The capacity ledger owns configured quota and operator-visible rejection telemetry. Its
+    used-byte value is a reconstructible snapshot, not a second commit authority: every startup
+    MUST calculate exact committed usage from durable latest references before admitting work.
+
+    @implemented-and-validated @REQ-PERF-021 @functional-requirement @non-functional-requirement @performance @durability @capacity @restart-safety @filesystem @static-architecture-required
+    Scenario: Successful capacity commit updates derived usage without another filesystem publication
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-021"
+      And the production filesystem capacity-ledger and latest-reference sources
+      When the static architecture runner inspects commit, rejection, and startup reconciliation boundaries
+      Then successful reserve, resize, commit, and release operations mutate process memory without calling durable persist
+      And quota mutation and rejection accounting retain strict durable ledger publication
+      And every startup clears cached used bytes and reconstructs them from all durable latest references even when a ledger exists
+      And restart cannot retain stale usage from a crash between latest-reference publication and process-local capacity commit
 
   Rule: HTTP reads validate metadata and stream persisted bytes once
     Upload commit owns durable-byte verification. GetObject MUST validate the manifest and
