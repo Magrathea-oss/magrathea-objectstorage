@@ -119,6 +119,15 @@ public class SingleNodeNoEcPerformanceSteps {
             "\"filesystemReadQueueCapacity\" : " + queueCapacity));
     }
 
+    @And("it records retirement queue capacity {int} plus physical convergence after the measured phases")
+    public void retirementConvergence(int queueCapacity) throws Exception {
+        String manifest = Files.readString(result().resultDirectory().resolve("result.json"));
+        assertTrue(manifest.contains(
+            "\"filesystemRetirementQueueCapacity\" : " + queueCapacity));
+        assertTrue(result().retirementConvergenceMillis() >= 0);
+        assertTrue(manifest.contains("\"pendingMarkersAfterConvergence\" : 0"));
+    }
+
     @And("a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition")
     public void manifestFields() throws Exception {
         String manifest = Files.readString(result().resultDirectory().resolve("result.json"));

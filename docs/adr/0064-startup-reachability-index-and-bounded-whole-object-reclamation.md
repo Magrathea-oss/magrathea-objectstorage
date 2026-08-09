@@ -78,10 +78,9 @@ an authoritative reachability lifecycle rather than merely changing schedulers.
 - The in-memory index is derived state, not a new authority. Durable atomic references remain
   authoritative and reconstruct it after restart.
 - Non-whole-object cleanup remains conservative and may still incur namespace-wide manifest
-  scans. Background retirement, bounded cleanup admission, and shared-artifact indexing are
-  future decisions.
-- The foreground marker synchronization and artifact deletion can still dominate PUT latency;
-  this slice removes namespace amplification without claiming to remove all synchronous
-  reclamation work.
+  scans. Shared-artifact indexing remains a future decision.
+- This decision retained foreground marker synchronization and artifact deletion. ADR 0073 now
+  supplies the durable-reference, publication, and read fencing contract and moves physical
+  retirement to a finite lifecycle-owned worker.
 - The deterministic removal of namespace amplification remains validated, but pre-ADR 0067
   throughput and memory movement is not retained as product regression evidence.

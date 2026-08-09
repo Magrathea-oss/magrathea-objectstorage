@@ -67,7 +67,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Reliability / Restart safety
 |Bounded plain overwrite reclamation
 |Reconstruct live-manifest reachability and pending work once at startup, maintain exact reachability with committed reference changes, and reclaim uniquely owned whole-object generations without namespace-wide reference or manifest scans while preserving conservative shared-artifact checks
-|`REQ-GC-005` is `implemented-and-validated` by its component Ability plus 22 repository-module executions: exact request lookup remains available without reference-directory access, a malformed unrelated manifest cannot block unique whole-object cleanup, and dedup cleanup fails closed when cross-manifest reachability is unavailable. Durable marker preparation and foreground deletion remain in scope and are not claimed non-blocking
+|`REQ-GC-005` is `implemented-and-validated`: exact liveness lookup remains available without reference-directory access, a malformed unrelated manifest cannot block unique whole-object cleanup, and dedup cleanup fails closed when cross-manifest reachability is unavailable. ADR 0073 supersedes its foreground-retirement boundary
+
+|Performance / Reliability / Durability
+|Fenced background local artifact retirement
+|Acknowledge after authoritative reference/capacity commit; retire obsolete physical generations through a finite lifecycle-owned queue without invalidating prepared reads or racing unpublished manifests
+|`REQ-GC-006` is currently `partial`: repository infrastructure passes 31/31, storage-engine infrastructure 87/87, EP-4 11/11, Phase 3 WebTestClient 8/8 applicable, static Phase 3 13 applicable, filesystem WebTestClient/AWS CLI 7/4 applicable, capacity modes 3/3 each, and EP-2 metadata durability 3/3. Clean real-process no-EC performance/convergence evidence is pending
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

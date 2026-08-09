@@ -30,8 +30,23 @@ For an acknowledged local PutObject, the relevant order is:
 
 Supporting JSON metadata, capacity quota/rejection records, multipart part bodies, and reclamation
 markers use the same file/rename/directory ordering. ADRs 0071–0072 keep successful
-reserve/resize/commit/release process-local; quota and rejection records remain strictly published. Reclamation forces changed directories before clearing
-its durable marker.
+reserve/resize/commit/release process-local; quota and rejection records remain strictly
+published. Reclamation forces changed directories before clearing its durable marker.
+
+## Background obsolete-generation retirement
+
+ADR 0073 allows overwrite/delete acknowledgement after latest-reference and logical-capacity
+commit; it does not wait for physical byte deletion. One `storage-artifact-retirer-*` worker uses
+a finite queue, default 256 (`STORAGE_ENGINE_FILESYSTEM_RETIREMENT_QUEUE_CAPACITY`). A prepared
+or active read lease defers deletion. Queue rejection is recovered from durable manifests only
+when no PutObject publication is active, and restart resumes legacy markers plus every unmarked
+manifest absent from latest-reference liveness before serving requests.
+
+Temporary physical amplification is therefore expected. Do not manually remove manifests,
+whole-object payloads, checksum files, or pending markers. On graceful shutdown accepted work
+drains for up to 30 seconds; anything remaining is restart-recoverable. A clean performance run
+must report the post-phase time to exact reference/manifest/payload convergence and zero pending
+markers separately from measured request phases.
 
 ## Commit-uncertain response
 

@@ -375,8 +375,10 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     public void localRepositoryRequestsOnePreparedRead() {
         String method = methodBody(localRepositorySource,
             "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(");
-        assertTrue(occurrences(method, "resolveManifestId(key)") == 1);
+        assertTrue(occurrences(method, "acquireCurrentManifest(key)") == 1);
         assertTrue(occurrences(method, "orchestrator.prepareReadBuffers(") == 1);
+        assertTrue(method.contains("lease.manifestId()"));
+        assertTrue(method.contains("doFinally(ignored -> lease.close())"));
         assertTrue(method.contains("responseBufferFactory"));
         assertFalse(method.contains("validateReadable("));
         assertFalse(method.contains("orchestrator::read"));

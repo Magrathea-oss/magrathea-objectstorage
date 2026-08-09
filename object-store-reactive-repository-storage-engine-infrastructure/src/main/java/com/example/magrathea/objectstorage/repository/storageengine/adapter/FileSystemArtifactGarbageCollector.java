@@ -99,6 +99,55 @@ public final class FileSystemArtifactGarbageCollector {
         }
     }
 
+    /**
+     * Reclaims manifests that have no latest-reference owner even when a process stopped before
+     * writing a pending marker. Startup calls this after rebuilding reference liveness; the
+     * background worker uses bounded batches after a queue rejection or deferred active reader.
+     */
+    public synchronized ReclamationReport reconcileOrphans(
+            Set<UUID> liveManifestIds, int maximumManifests) {
+        if (maximumManifests <= 0) {
+            throw new IllegalArgumentException("maximumManifests must be positive");
+        }
+        ReclamationReport total = ReclamationReport.empty();
+        for (UUID manifestId : orphanManifestIds(liveManifestIds, maximumManifests)) {
+            total = total.plus(reclaim(manifestId, liveManifestIds));
+        }
+        return total;
+    }
+
+    synchronized List<UUID> orphanManifestIds(Set<UUID> liveManifestIds, int limit) {
+        try (var paths = Files.list(manifestsRoot)) {
+            return paths.filter(Files::isRegularFile)
+                    .filter(FileSystemArtifactGarbageCollector::isManifest)
+                    .map(path -> manifestId(path.getFileName().toString()))
+                    .distinct()
+                    .filter(id -> !liveManifestIds.contains(id))
+                    .sorted()
+                    .limit(limit)
+                    .toList();
+        } catch (IOException error) {
+            throw new UncheckedIOException("Failed to discover unreferenced manifests", error);
+        }
+    }
+
+    synchronized long pendingMarkerCount() {
+        try (var paths = Files.list(pendingRoot)) {
+            return paths.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".pending"))
+                    .count();
+        } catch (IOException error) {
+            throw new UncheckedIOException("Failed to count pending reclamation markers", error);
+        }
+    }
+
+    private static UUID manifestId(String name) {
+        int suffix = name.endsWith(".properties")
+                ? name.length() - ".properties".length()
+                : name.length() - ".json".length();
+        return UUID.fromString(name.substring(0, suffix));
+    }
+
     private Set<UUID> referencedArtifactsExcept(UUID excludedManifestId) {
         Set<UUID> referenced = new HashSet<>();
         try (var paths = Files.list(manifestsRoot)) {

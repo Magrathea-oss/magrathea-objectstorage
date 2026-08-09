@@ -94,8 +94,9 @@ replace that integrity barrier.
   only complete-file and atomic-reader semantics.
 - A provider lacking the required primitives fails the affected operation. Portability to a
   weaker provider is not silently exchanged for a false durability claim.
-- PUT, metadata mutation, multipart part, capacity control-plane mutation, and foreground
-  reclamation incur additional filesystem synchronization. ADR 0071 removes reserve/resize/release
+- PUT, metadata mutation, multipart part, capacity control-plane mutation, and physical
+  reclamation incur additional filesystem synchronization. ADR 0073 moves reclamation after
+  acknowledgement while retaining this strict deletion protocol. ADR 0071 removes reserve/resize/release
   publication; ADR 0072 also derives committed used bytes from latest references, so successful
   object commits no longer publish the capacity ledger. This cost protects the declared crash boundary and
   must not be removed as a hot-path optimization. The first post-change characterization now

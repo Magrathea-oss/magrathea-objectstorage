@@ -62,6 +62,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StorageEngineReactiveS3ObjectRepositoryTest {
@@ -158,7 +159,7 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
     }
 
     @Test
-    void overwriteAndDeleteReclaimObsoleteFilesystemManifestAndWholeObject() {
+    void overwriteAndDeleteReclaimObsoleteFilesystemManifestAndWholeObject() throws Exception {
         Path storageRoot = tempDir.resolve("gc-storage-engine");
         StorageEngineReactiveS3ObjectRepository repository = realFilesystemRepository(storageRoot);
         ObjectKey key = ObjectKey.of("bucket", "gc/replace-me.txt");
@@ -175,6 +176,7 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
                 object, Flux.just(BUFFER_FACTORY.wrap("second".getBytes(StandardCharsets.UTF_8))), "TEST"))
             .expectNextCount(1)
             .verifyComplete();
+        assertTrue(repository.awaitRetirement(java.time.Duration.ofSeconds(10)));
         assertFalse(Files.exists(firstManifest));
         assertFalse(Files.exists(firstWholeObject));
         assertEquals(1, regularFileCount(storageRoot.resolve("metadata/manifests")));
@@ -183,6 +185,7 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
         StepVerifier.create(repository.findByBucketAndKey(key).flatMap(repository::delete))
             .expectNextCount(1)
             .verifyComplete();
+        assertTrue(repository.awaitRetirement(java.time.Duration.ofSeconds(10)));
         assertEquals(0, regularFileCount(storageRoot.resolve("metadata/manifests")));
         assertEquals(0, regularFileCountWithoutSidecars(storageRoot.resolve("nodes/node-001/whole-objects")));
         assertTrue(Files.exists(storageRoot.resolve("metadata/gc/pending")));
@@ -220,6 +223,78 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
         assertFalse(Files.exists(manifest));
         assertFalse(Files.exists(artifact));
         assertFalse(Files.exists(storageRoot.resolve("metadata/gc/pending/" + manifestId + ".pending")));
+    }
+
+    @Test
+    void repositoryStartupReconcilesUnmarkedOrphanAfterReferenceLoss() throws Exception {
+        Path storageRoot = tempDir.resolve("startup-unmarked-gc-storage-engine");
+        StorageEngineReactiveS3ObjectRepository writer = realFilesystemRepository(storageRoot);
+        ObjectKey key = ObjectKey.of("bucket", "gc/unmarked-restart.txt");
+        S3Object object = S3Object.createPending(key, "TEST", Map.of(), null);
+
+        StepVerifier.create(writer.saveWithContent(
+                object, Flux.just(BUFFER_FACTORY.wrap("orphan".getBytes(StandardCharsets.UTF_8))), "TEST"))
+            .expectNextCount(1)
+            .verifyComplete();
+        Path manifest = onlyRegularFile(storageRoot.resolve("metadata/manifests"));
+        Path artifact = onlyRegularFileWithoutSidecar(
+            storageRoot.resolve("nodes/node-001/whole-objects"));
+        try (var references = Files.walk(storageRoot.resolve("metadata/s3-object-references"))) {
+            references.filter(Files::isRegularFile).forEach(path -> {
+                try {
+                    Files.delete(path);
+                } catch (IOException error) {
+                    throw new UncheckedIOException(error);
+                }
+            });
+        }
+        writer.close();
+
+        StorageEngineReactiveS3ObjectRepository restarted = realFilesystemRepository(storageRoot);
+        try {
+            assertFalse(Files.exists(manifest));
+            assertFalse(Files.exists(artifact));
+        } finally {
+            restarted.close();
+        }
+    }
+
+    @Test
+    void preparedReadLeaseDefersObsoleteGenerationRetirementUntilBodyTerminates()
+            throws Exception {
+        Path storageRoot = tempDir.resolve("prepared-read-retirement-fence");
+        StorageEngineReactiveS3ObjectRepository repository = realFilesystemRepository(storageRoot);
+        ObjectKey key = ObjectKey.of("bucket", "gc/prepared-read.txt");
+        S3Object object = S3Object.createPending(key, "TEST", Map.of(), null);
+        byte[] first = "first-generation".getBytes(StandardCharsets.UTF_8);
+
+        StepVerifier.create(repository.saveWithContent(
+                object, Flux.just(BUFFER_FACTORY.wrap(first)), "TEST"))
+            .expectNextCount(1)
+            .verifyComplete();
+        Path firstManifest = onlyRegularFile(storageRoot.resolve("metadata/manifests"));
+        Path firstArtifact = onlyRegularFileWithoutSidecar(
+            storageRoot.resolve("nodes/node-001/whole-objects"));
+        Flux<DataBuffer> prepared = repository.prepareIntegrityVerifiedContent(key).block();
+        assertNotNull(prepared);
+
+        StepVerifier.create(repository.saveWithContent(
+                object, Flux.just(BUFFER_FACTORY.wrap(
+                    "second-generation".getBytes(StandardCharsets.UTF_8))), "TEST"))
+            .expectNextCount(1)
+            .verifyComplete();
+
+        assertTrue(Files.exists(firstManifest));
+        assertTrue(Files.exists(firstArtifact));
+        assertFalse(repository.awaitRetirement(java.time.Duration.ofMillis(200)));
+        StepVerifier.create(prepared.reduce(new byte[0], this::append))
+            .assertNext(actual -> assertArrayEquals(first, actual))
+            .verifyComplete();
+        assertTrue(repository.awaitRetirement(java.time.Duration.ofSeconds(10)));
+        assertFalse(Files.exists(firstManifest));
+        assertFalse(Files.exists(firstArtifact));
+        assertTrue(repository.retirementStatus().deferredReaders() > 0);
+        repository.close();
     }
 
     @Test

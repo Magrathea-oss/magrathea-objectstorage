@@ -62,6 +62,10 @@ public class PhaseEp4SpaceManagementSteps {
     private String referenceStoreSource;
     private String repositorySource;
     private String garbageCollectorSource;
+    private String accessFenceSource;
+    private String retirementServiceSource;
+    private String repositoryTestSource;
+    private String retirementServiceTestSource;
 
     @Before
     public void reset() {
@@ -165,6 +169,9 @@ public class PhaseEp4SpaceManagementSteps {
             adapterRoot.resolve("StorageEngineReactiveS3ObjectRepository.java"));
         garbageCollectorSource = Files.readString(
             adapterRoot.resolve("FileSystemArtifactGarbageCollector.java"));
+        accessFenceSource = Files.readString(adapterRoot.resolve("ManifestAccessFence.java"));
+        retirementServiceSource = Files.readString(
+            adapterRoot.resolve("FileSystemArtifactRetirementService.java"));
     }
 
     @When("the maintainer inspects startup recovery and a committed reference replacement")
@@ -176,8 +183,9 @@ public class PhaseEp4SpaceManagementSteps {
     @Then("startup reconstructs live manifest reachability once and resumes pending markers once")
     public void startupBuildsIndexAndResumesOnce() {
         assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.putAll("));
+        assertTrue(repositorySource.contains("garbageCollector.resume(liveAtStartup)"));
         assertTrue(repositorySource.contains(
-            "garbageCollector.resume(referenceStore.liveManifestIdsSnapshot())"));
+            "garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE)"));
         assertEquals(1, occurrences(repositorySource, "garbageCollector.resume("));
     }
 
@@ -188,15 +196,13 @@ public class PhaseEp4SpaceManagementSteps {
         assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.merge"));
     }
 
-    @Then("request-time obsolete-manifest cleanup reads the live index without walking every S3 reference")
-    public void requestCleanupUsesLiveIndex() {
+    @Then("obsolete-manifest retirement reads the live index without walking every S3 reference")
+    public void retirementUsesLiveIndex() {
         assertTrue(referenceStoreSource.contains(
             "boolean isManifestLive(UUID manifestId)"));
-        assertTrue(repositorySource.contains(
-            "referenceStore.isManifestLive(manifestId.value())"));
-        assertFalse(repositorySource.substring(
-            repositorySource.indexOf("private Mono<Void> reclaimObsoleteManifest"))
-            .contains("garbageCollector.resume("));
+        assertTrue(retirementServiceSource.contains(
+            "references.isManifestLive(manifestId)"));
+        assertFalse(retirementServiceSource.contains("liveManifestIdsBlocking()"));
     }
 
     @Then("a uniquely owned whole-object artifact is reclaimed without scanning unrelated manifests")
@@ -209,6 +215,97 @@ public class PhaseEp4SpaceManagementSteps {
     @Then("shared dedup or legacy artifacts retain cross-manifest reachability checks")
     public void sharedArtifactsRetainReachabilityScan() {
         assertTrue(garbageCollectorSource.contains("referencedArtifactsExcept(manifestId)"));
+    }
+
+    @Given("the production S3 repository, manifest-access fence, retirement worker, and artifact collector sources")
+    public void backgroundRetirementSources() throws Exception {
+        productionReclamationSources();
+        Path testRoot = Path.of(
+            "../object-store-reactive-repository-storage-engine-infrastructure/src/test/java/"
+                + "com/example/magrathea/objectstorage/repository/storageengine/adapter");
+        repositoryTestSource = Files.readString(
+            testRoot.resolve("StorageEngineReactiveS3ObjectRepositoryTest.java"));
+        retirementServiceTestSource = Files.readString(
+            testRoot.resolve("FileSystemArtifactRetirementServiceTest.java"));
+    }
+
+    @When("the maintainer inspects overwrite, delete, read, saturation, shutdown, and restart recovery boundaries")
+    public void inspectBackgroundRetirementBoundaries() {
+        assertTrue(repositorySource != null && accessFenceSource != null
+            && retirementServiceSource != null && garbageCollectorSource != null
+            && repositoryTestSource != null && retirementServiceTestSource != null);
+    }
+
+    @Then("the acknowledgement path neither writes a reclamation marker nor deletes obsolete payload bytes")
+    public void acknowledgementDoesNotPerformPhysicalRetirement() {
+        assertFalse(repositorySource.contains("garbageCollector.prepare("));
+        assertFalse(repositorySource.contains("garbageCollector.reclaim("));
+        assertTrue(repositorySource.contains("retirementService.retire(previous)"));
+        assertTrue(repositorySource.contains("retirementService.retire(obsoleteManifest)"));
+    }
+
+    @Then("it offers the obsolete manifest identity to one named finite lifecycle-owned retirement queue")
+    public void retirementQueueIsFiniteAndLifecycleOwned() {
+        assertTrue(retirementServiceSource.contains("new ThreadPoolExecutor("));
+        assertTrue(retirementServiceSource.contains("new ArrayBlockingQueue<>(queueCapacity)"));
+        assertTrue(retirementServiceSource.contains("1, 1, 30, TimeUnit.SECONDS"));
+        assertTrue(retirementServiceSource.contains("storage-artifact-retirer-"));
+        assertTrue(repositorySource.contains("implements S3ObjectCommandRepository, S3ObjectQueryRepository, DisposableBean, AutoCloseable"));
+        assertTrue(repositorySource.contains("retirementService.close()"));
+    }
+
+    @Then("physical retirement rechecks latest-reference liveness under an exclusive manifest fence")
+    public void retirementRechecksLivenessUnderFence() {
+        assertTrue(retirementServiceSource.contains("accessFence.beginRetirement(manifestId)"));
+        assertTrue(retirementServiceSource.contains("references.isManifestLive(manifestId)"));
+        assertTrue(retirementServiceSource.contains("accessFence.finishRetirement(manifestId)"));
+    }
+
+    @Then("a prepared or active read lease defers deletion until every reader releases it")
+    public void readLeaseFencesRetirement() {
+        assertTrue(accessFenceSource.contains("readers.merge(id, 1, Integer::sum)"));
+        assertTrue(accessFenceSource.contains("readers.containsKey(manifestId)"));
+        assertTrue(repositorySource.contains("acquireCurrentManifest(key)"));
+        assertTrue(repositorySource.contains("doFinally(ignored -> lease.close())"));
+        assertTrue(repositoryTestSource.contains(
+            "preparedReadLeaseDefersObsoleteGenerationRetirementUntilBodyTerminates"));
+    }
+
+    @Then("queue saturation leaves no unbounded process state because startup and bounded retry scans rediscover every unreferenced manifest only when no publication is active")
+    public void saturationFallsBackToBoundedOrphanDiscovery() {
+        assertTrue(retirementServiceSource.contains("new ArrayBlockingQueue<>(queueCapacity)"));
+        assertTrue(retirementServiceSource.contains("collector.orphanManifestIds(live, reconcileBatch)"));
+        assertTrue(retirementServiceSource.contains("!orphanScanAllowed.getAsBoolean()"));
+        assertTrue(repositorySource.contains("activeManifestPublications.incrementAndGet()"));
+        assertTrue(repositorySource.contains("activeManifestPublications.decrementAndGet()"));
+        assertTrue(retirementServiceSource.contains("rejected.incrementAndGet()"));
+        assertTrue(retirementServiceTestSource.contains(
+            "saturatedQueueFallsBackToBoundedOrphanReconciliation"));
+    }
+
+    @Then("restart resumes legacy pending markers and reconciles unmarked orphan manifests before serving requests")
+    public void restartRecoversMarkedAndUnmarkedRetirement() {
+        assertTrue(repositorySource.indexOf("garbageCollector.resume(liveAtStartup)")
+            < repositorySource.indexOf("new FileSystemArtifactRetirementService("));
+        assertTrue(repositorySource.indexOf(
+            "garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE)")
+            < repositorySource.indexOf("new FileSystemArtifactRetirementService("));
+        assertTrue(repositoryTestSource.contains(
+            "repositoryStartupResumesPendingReclamationAfterReferenceLoss"));
+        assertTrue(repositoryTestSource.contains(
+            "repositoryStartupReconcilesUnmarkedOrphanAfterReferenceLoss"));
+    }
+
+    @Then("focused tests prove overwrite acknowledgement, read overlap, saturation recovery, restart recovery, and graceful shutdown convergence")
+    public void focusedRetirementTestsCoverLifecycle() {
+        assertTrue(repositoryTestSource.contains(
+            "overwriteAndDeleteReclaimObsoleteFilesystemManifestAndWholeObject"));
+        assertTrue(repositoryTestSource.contains(
+            "preparedReadLeaseDefersObsoleteGenerationRetirementUntilBodyTerminates"));
+        assertTrue(retirementServiceTestSource.contains(
+            "saturatedQueueFallsBackToBoundedOrphanReconciliation"));
+        assertTrue(retirementServiceTestSource.contains(
+            "gracefulCloseDrainsAcceptedRetirements"));
     }
 
     @Given("two committed objects reference the same dedup chunk fingerprint in one bucket scope")

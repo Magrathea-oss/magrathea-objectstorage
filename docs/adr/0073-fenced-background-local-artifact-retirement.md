@@ -1,0 +1,84 @@
+# ADR 0073: Fenced background local artifact retirement
+
+- Status: Accepted
+- Date: 2026-08-09
+- Requirement: `REQ-GC-006`
+- Extends: ADRs 0064, 0070, and 0072
+
+## Context
+
+A successful overwrite or delete previously wrote a forced pending-GC marker and synchronously
+reclaimed the obsolete payload, checksum, manifest, and marker before returning the S3 response.
+`FileSystemArtifactGarbageCollector` is intentionally serialized, so concurrent one-MiB PUTs
+queued behind global physical deletion and several parent-directory forces even though the new
+latest reference was already durable.
+
+Moving deletion after acknowledgement without a contract would be unsafe. A process can stop
+before enqueuing work, an in-flight GET can hold a prepared plan for the old generation, a finite
+queue can reject work, and a broad orphan scan can mistake a newly written manifest for an orphan
+in the interval before its latest reference is published.
+
+## Decision
+
+1. The durable latest-reference namespace remains visibility authority. Successful overwrite or
+   delete no longer writes a reclamation marker or deletes obsolete bytes on the acknowledgement
+   path. It performs an O(1) offer of the obsolete manifest ID after reference and process-local
+   capacity commit.
+2. One lifecycle-owned `storage-artifact-retirer-*` worker uses an `ArrayBlockingQueue` whose
+   packaged default is 256. The worker retains strict ADR 0070 deletion: it rechecks liveness,
+   writes the existing durable pending marker, deletes artifact/checksum files, deletes the
+   manifest last, forces changed directories, and clears the marker.
+3. `ManifestAccessFence` grants process-local read leases. Retirement becomes exclusive only when
+   a generation has no prepared or active reader. A reader that encounters a retiring generation
+   discards its stale cache entry and resolves the current latest reference again. Prepared body
+   streams release their lease on completion, error, or cancellation.
+4. Runtime fallback orphan scans run only while the global manifest-publication count is zero.
+   This closes the manifest-write/latest-reference gap: a broad scan can never delete a manifest
+   belonging to an active PutObject. Known obsolete IDs may be retired directly because their
+   reference replacement/delete already completed.
+5. Queue rejection creates no unbounded fallback collection. It increments a bounded status
+   counter and requests a 250-ms retry. One named retry trigger submits a batch of at most 64
+   unreferenced manifests to the same finite worker. Active readers or failures leave the durable
+   manifest discoverable and reschedule bounded reconciliation.
+6. Startup first rebuilds exact latest-reference liveness, resumes legacy pending markers, and
+   reconciles every unmarked orphan manifest before constructing the runtime retirement worker.
+   A stop after reference publication but before queue offer is therefore recoverable.
+7. A visible commit-uncertain replacement still schedules neither generation; both are preserved
+   for reconciliation. Ordinary pre-publication failure offers the unreferenced new manifest for
+   retirement.
+8. Spring owns shutdown through `DisposableBean`/`AutoCloseable`. Accepted queue entries drain for
+   up to 30 seconds; remaining durable manifests are recovered at next startup.
+9. The local no-EC performance harness records queue capacity and waits outside measured phases
+   for exact reference/manifest/payload convergence with zero pending marker before inspecting and
+   deleting evidence storage.
+
+## Validation
+
+- Repository-infrastructure tests pass 31/31. Focused coverage includes finite-queue saturation,
+  publication-idle scan fencing, prepared-read overlap, unmarked restart recovery, legacy marker
+  recovery, overwrite/delete convergence, and graceful accepted-task drain.
+- The storage-engine infrastructure dependency gate passes 87/87. Phase 3 WebTestClient passes
+  8/8 applicable scenarios; Phase 3 static architecture passes 13 applicable scenarios; shared
+  single-node WebTestClient passes 234 applicable scenarios.
+- EP-4 space-management passes 11/11. Filesystem WebTestClient/AWS CLI pass 7/4 applicable;
+  EP-4 capacity WebTestClient/AWS CLI pass 3/3 each; EP-2 metadata durability passes 3/3.
+- A clean real-process no-EC characterization and post-phase convergence observation remain
+  required before promoting `REQ-GC-006` or claiming performance movement.
+
+## Consequences
+
+- S3 acknowledgement no longer waits for globally serialized physical deletion or marker
+  publication. Visibility, payload/manifest/reference durability, capacity correctness, and
+  strict physical deletion are preserved.
+- Physical space can temporarily exceed logical space. Queue depth, rejection, failure, and
+  post-phase convergence are operational facts; capacity sizing must include bounded retirement
+  lag and cannot treat acknowledged deletion as immediate byte release.
+- A prepared stream that is never subscribed conservatively holds its generation until request
+  teardown or process restart. This favors read correctness over eager deletion and remains
+  bounded by request admission in the HTTP path.
+- Startup may take longer because it reconciles all unreferenced manifests. This replaces a lost
+  in-memory task with deterministic durable-state recovery.
+- This decision is local-filesystem-only. Cluster tombstone/replica retirement retains its own
+  consensus fencing contract.
+- Architecture change alone is not MinIO parity evidence. A competitive ratio requires the
+  pinned, matched same-host KA-6 harness.

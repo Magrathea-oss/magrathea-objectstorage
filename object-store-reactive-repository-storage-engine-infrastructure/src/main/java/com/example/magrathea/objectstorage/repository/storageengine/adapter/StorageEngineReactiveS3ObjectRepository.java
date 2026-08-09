@@ -33,6 +33,7 @@ import com.example.magrathea.storageengine.domain.valueobject.ObjectId;
 import com.example.magrathea.storageengine.domain.valueobject.ObjectManifest;
 import com.example.magrathea.storageengine.domain.valueobject.VersionId;
 
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -46,11 +47,13 @@ import reactor.core.publisher.Mono;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.context.annotation.Profile;
@@ -66,16 +69,19 @@ import org.springframework.context.annotation.Profile;
 @Repository
 @Profile("storage-engine & !cluster")
 public class StorageEngineReactiveS3ObjectRepository
-        implements S3ObjectCommandRepository, S3ObjectQueryRepository {
+        implements S3ObjectCommandRepository, S3ObjectQueryRepository, DisposableBean, AutoCloseable {
 
     private final ObjectStoreToStorageEngineTranslator translator;
     private final ReactiveStorageOrchestrator orchestrator;
     private final S3ObjectManifestReferenceStore referenceStore;
     private final FileSystemArtifactGarbageCollector garbageCollector;
+    private final ManifestAccessFence manifestAccessFence;
+    private final FileSystemArtifactRetirementService retirementService;
     private final BucketCapacityPort bucketCapacity;
     private final Map<String, S3Object> storeByKey = new ConcurrentHashMap<>();
     private final Map<String, ManifestId> manifestByKey = new ConcurrentHashMap<>();
     private final AtomicLong versionCounter = new AtomicLong(1);
+    private final AtomicInteger activeManifestPublications = new AtomicInteger();
     private static final String RESPONSE_BUFFER_FACTORY = "s3ResponseDataBufferFactory";
     private static final DataBufferFactory DEFAULT_RESPONSE_BUFFER_FACTORY =
         new DefaultDataBufferFactory();
@@ -95,7 +101,8 @@ public class StorageEngineReactiveS3ObjectRepository
             ReactiveStorageOrchestrator orchestrator,
             String storageRoot) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
-            DEFAULT_RESPONSE_BUFFER_FACTORY);
+            DEFAULT_RESPONSE_BUFFER_FACTORY,
+            FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY);
     }
 
     StorageEngineReactiveS3ObjectRepository(
@@ -104,7 +111,8 @@ public class StorageEngineReactiveS3ObjectRepository
             String storageRoot,
             DataBufferFactory responseBufferFactory) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
-            responseBufferFactory);
+            responseBufferFactory,
+            FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY);
     }
 
     @Autowired
@@ -114,9 +122,12 @@ public class StorageEngineReactiveS3ObjectRepository
             @Value("${storage.engine.filesystem.root:}") String storageRoot,
             BucketCapacityPort bucketCapacity,
             @Qualifier(RESPONSE_BUFFER_FACTORY)
-            ObjectProvider<DataBufferFactory> responseBufferFactories) {
+            ObjectProvider<DataBufferFactory> responseBufferFactories,
+            @Value("${storage.engine.filesystem.retirement-queue-capacity:256}")
+            int retirementQueueCapacity) {
         this(translator, orchestrator, storageRoot, bucketCapacity,
-            responseBufferFactories.getIfAvailable(() -> DEFAULT_RESPONSE_BUFFER_FACTORY));
+            responseBufferFactories.getIfAvailable(() -> DEFAULT_RESPONSE_BUFFER_FACTORY),
+            retirementQueueCapacity);
     }
 
     private StorageEngineReactiveS3ObjectRepository(
@@ -124,7 +135,8 @@ public class StorageEngineReactiveS3ObjectRepository
             ReactiveStorageOrchestrator orchestrator,
             String storageRoot,
             BucketCapacityPort bucketCapacity,
-            DataBufferFactory responseBufferFactory) {
+            DataBufferFactory responseBufferFactory,
+            int retirementQueueCapacity) {
         this.translator = translator;
         this.orchestrator = orchestrator;
         this.bucketCapacity = bucketCapacity;
@@ -135,7 +147,13 @@ public class StorageEngineReactiveS3ObjectRepository
         this.referenceStore = new S3ObjectManifestReferenceStore(
             metadataRoot.resolve("s3-object-references"));
         this.garbageCollector = new FileSystemArtifactGarbageCollector(resolvedStorageRoot);
-        this.garbageCollector.resume(referenceStore.liveManifestIdsSnapshot());
+        var liveAtStartup = referenceStore.liveManifestIdsSnapshot();
+        this.garbageCollector.resume(liveAtStartup);
+        this.garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE);
+        this.manifestAccessFence = new ManifestAccessFence();
+        this.retirementService = new FileSystemArtifactRetirementService(
+            referenceStore, garbageCollector, manifestAccessFence, retirementQueueCapacity,
+            () -> activeManifestPublications.get() == 0);
         this.objectConfigStore = new ObjectConfigMetadataStore(
             metadataRoot.resolve("object-config"));
     }
@@ -222,8 +240,8 @@ public class StorageEngineReactiveS3ObjectRepository
             long version = versionCounter.getAndIncrement();
             long removedBytes = reference.map(S3ObjectManifestReferenceStore.Reference::size)
                 .orElse(Math.max(0, removed.size()));
-            reference.map(S3ObjectManifestReferenceStore.Reference::manifestId)
-                .ifPresent(manifestId -> garbageCollector.prepare(manifestId.value()));
+            ManifestId obsoleteManifest = reference
+                .map(S3ObjectManifestReferenceStore.Reference::manifestId).orElse(null);
             return Mono.usingWhen(
                 bucketCapacity.reserve(bucket, key, 0, removedBytes),
                 reservation -> referenceStore.delete(bucket, key)
@@ -234,9 +252,12 @@ public class StorageEngineReactiveS3ObjectRepository
                             : Mono.error(uncertainty))
                     .then(Mono.fromRunnable(() -> objectConfigStore.delete(bucket, key))
                         .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic()))
-                    .then(reference.map(S3ObjectManifestReferenceStore.Reference::manifestId)
-                        .map(this::reclaimObsoleteManifest).orElseGet(Mono::empty))
                     .then(bucketCapacity.commit(reservation, 0))
+                    .then(Mono.fromRunnable(() -> {
+                        if (obsoleteManifest != null) {
+                            retirementService.retire(obsoleteManifest);
+                        }
+                    }))
                     .thenReturn((CommandResult<S3Object>) new CommandResult.Deleted<>(
                         removed, object.domainEvents(), version)),
                 ignored -> Mono.empty(),
@@ -290,7 +311,7 @@ public class StorageEngineReactiveS3ObjectRepository
         // Use orchestrator to store content. The upload's own bytes are measured while
         // streaming so the committed reference is composed entirely from THIS upload's
         // result (versionId + manifestId + etag + size) — single-writer compose.
-        return withCapacityReservation(
+        return withManifestPublication(withCapacityReservation(
                 object.key().bucket(), object.key().key(), object.size(),
                 reservation -> Mono.defer(() -> {
             UploadMeasurement measurement = new UploadMeasurement();
@@ -309,10 +330,7 @@ public class StorageEngineReactiveS3ObjectRepository
                             current -> {
                                 current.map(S3ObjectManifestReferenceStore.Reference::manifestId)
                                     .filter(previous -> !previous.equals(storedObject.manifestId()))
-                                    .ifPresent(previous -> {
-                                        garbageCollector.prepare(previous.value());
-                                        obsoleteManifest.set(previous);
-                                    });
+                                    .ifPresent(obsoleteManifest::set);
                                 storeByKey.put(storeKey, committed);
                                 manifestByKey.put(storeKey, storedObject.manifestId());
                                 return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
@@ -330,15 +348,19 @@ public class StorageEngineReactiveS3ObjectRepository
                                             .then(Mono.<Void>error(error))
                                         : Mono.error(error);
                                 }
-                                return reclaimObsoleteManifest(storedObject.manifestId())
-                                    .then(Mono.error(error));
+                                retirementService.retire(storedObject.manifestId());
+                                return Mono.error(error);
                             })
                             .then(bucketCapacity.commit(adjusted, measurement.size())))
-                        .then(Mono.defer(() -> obsoleteManifest.get() == null
-                            ? Mono.empty() : reclaimObsoleteManifest(obsoleteManifest.get())))
+                        .then(Mono.fromRunnable(() -> {
+                            ManifestId previous = obsoleteManifest.get();
+                            if (previous != null) {
+                                retirementService.retire(previous);
+                            }
+                        }))
                         .thenReturn(result);
                 });
-        })).onErrorMap(BucketQuotaExceededException.class,
+        }))).onErrorMap(BucketQuotaExceededException.class,
                 error -> capacityFailure(ObjectStorageCapacityException.Kind.QUOTA, error))
             .onErrorMap(StorageCapacityException.class,
                 error -> capacityFailure(ObjectStorageCapacityException.Kind.BACKEND, error));
@@ -358,7 +380,7 @@ public class StorageEngineReactiveS3ObjectRepository
             Optional.empty(),
             Optional.empty());
 
-        return withCapacityReservation(
+        return withManifestPublication(withCapacityReservation(
                 objectKey.bucket(), objectKey.key(), 0,
                 reservation -> Mono.defer(() -> {
             UploadMeasurement measurement = new UploadMeasurement();
@@ -390,10 +412,7 @@ public class StorageEngineReactiveS3ObjectRepository
                             current -> {
                                 current.map(S3ObjectManifestReferenceStore.Reference::manifestId)
                                     .filter(previous -> !previous.equals(storedObject.manifestId()))
-                                    .ifPresent(previous -> {
-                                        garbageCollector.prepare(previous.value());
-                                        obsoleteManifest.set(previous);
-                                    });
+                                    .ifPresent(obsoleteManifest::set);
                                 storeByKey.put(storeKey, committed);
                                 manifestByKey.put(storeKey, storedObject.manifestId());
                                 return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
@@ -408,15 +427,19 @@ public class StorageEngineReactiveS3ObjectRepository
                                             .then(Mono.<Void>error(error))
                                         : Mono.error(error);
                                 }
-                                return reclaimObsoleteManifest(storedObject.manifestId())
-                                    .then(Mono.error(error));
+                                retirementService.retire(storedObject.manifestId());
+                                return Mono.error(error);
                             })
                             .then(bucketCapacity.commit(adjusted, measurement.size())))
-                        .then(Mono.defer(() -> obsoleteManifest.get() == null
-                            ? Mono.empty() : reclaimObsoleteManifest(obsoleteManifest.get())))
+                        .then(Mono.fromRunnable(() -> {
+                            ManifestId previous = obsoleteManifest.get();
+                            if (previous != null) {
+                                retirementService.retire(previous);
+                            }
+                        }))
                         .thenReturn(result);
                 });
-        })).onErrorMap(BucketQuotaExceededException.class,
+        }))).onErrorMap(BucketQuotaExceededException.class,
                 error -> capacityFailure(ObjectStorageCapacityException.Kind.QUOTA, error))
             .onErrorMap(StorageCapacityException.class,
                 error -> capacityFailure(ObjectStorageCapacityException.Kind.BACKEND, error));
@@ -425,9 +448,12 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public Flux<DataBuffer> getContent(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
-        return resolveManifestId(key)
-            .flatMapMany(manifestId -> orchestrator.readBuffers(
-                manifestId, responseBufferFactory))
+        return Flux.defer(() -> acquireCurrentManifest(key)
+                .flatMapMany(lease -> Flux.using(
+                    () -> lease,
+                    acquired -> orchestrator.readBuffers(
+                        acquired.manifestId(), responseBufferFactory),
+                    ManifestAccessFence.ReadLease::close)))
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));
@@ -436,8 +462,12 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public Mono<Void> validateContentIntegrity(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
-        return resolveManifestId(key)
-            .flatMap(manifestId -> orchestrator.validateReadable(manifestId, key.bucket(), key.key()))
+        return acquireCurrentManifest(key)
+            .flatMap(lease -> Mono.using(
+                () -> lease,
+                acquired -> orchestrator.validateReadable(
+                    acquired.manifestId(), key.bucket(), key.key()),
+                ManifestAccessFence.ReadLease::close))
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));
@@ -446,13 +476,17 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
-        return resolveManifestId(key)
-            .flatMap(manifestId -> orchestrator.prepareReadBuffers(
-                manifestId, responseBufferFactory))
-            .map(content -> content.onErrorMap(
-                e -> e instanceof ChunkIntegrityException
-                    || e instanceof ManifestIntegrityException,
-                e -> new StorageObjectIntegrityException(e.getMessage(), e)))
+        return acquireCurrentManifest(key)
+            .flatMap(lease -> orchestrator.prepareReadBuffers(
+                    lease.manifestId(), responseBufferFactory)
+                .map(content -> content
+                    .onErrorMap(
+                        e -> e instanceof ChunkIntegrityException
+                            || e instanceof ManifestIntegrityException,
+                        e -> new StorageObjectIntegrityException(e.getMessage(), e))
+                    .doFinally(ignored -> lease.close()))
+                .doOnError(ignored -> lease.close())
+                .doOnCancel(lease::close))
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));
@@ -472,6 +506,29 @@ public class StorageEngineReactiveS3ObjectRepository
                         return Mono.just(reference.manifestId());
                     })
                     .orElseGet(Mono::empty));
+        });
+    }
+
+    private Mono<ManifestAccessFence.ReadLease> acquireCurrentManifest(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
+        return acquireCurrentManifest(key, 4);
+    }
+
+    private Mono<ManifestAccessFence.ReadLease> acquireCurrentManifest(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
+            int attemptsRemaining) {
+        return resolveManifestId(key).flatMap(manifestId -> {
+            Optional<ManifestAccessFence.ReadLease> lease =
+                manifestAccessFence.tryAcquire(manifestId);
+            if (lease.isPresent()) {
+                return Mono.just(lease.get());
+            }
+            manifestByKey.remove(storeKey(key.bucket(), key.key()), manifestId);
+            if (attemptsRemaining <= 1) {
+                return Mono.error(new IllegalStateException(
+                    "Object generation changed repeatedly while preparing a read"));
+            }
+            return acquireCurrentManifest(key, attemptsRemaining - 1);
         });
     }
 
@@ -647,6 +704,13 @@ public class StorageEngineReactiveS3ObjectRepository
         return new ObjectStorageCapacityException(kind, error.getMessage(), error);
     }
 
+    private <T> Mono<T> withManifestPublication(Mono<T> publication) {
+        return Mono.defer(() -> {
+            activeManifestPublications.incrementAndGet();
+            return publication.doFinally(ignored -> activeManifestPublications.decrementAndGet());
+        });
+    }
+
     private <T> Mono<T> withCapacityReservation(
             String bucket,
             String key,
@@ -662,14 +726,22 @@ public class StorageEngineReactiveS3ObjectRepository
                 bucketCapacity::release));
     }
 
-    private Mono<Void> reclaimObsoleteManifest(ManifestId manifestId) {
-        return Mono.fromRunnable(() -> {
-                boolean live = referenceStore.isManifestLive(manifestId.value());
-                garbageCollector.reclaim(manifestId.value(),
-                    live ? java.util.Set.of(manifestId.value()) : java.util.Set.of());
-            })
-            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
-            .then();
+    boolean awaitRetirement(Duration timeout) throws InterruptedException {
+        return retirementService.awaitQuiescence(timeout);
+    }
+
+    FileSystemArtifactRetirementService.RetirementStatus retirementStatus() {
+        return retirementService.status();
+    }
+
+    @Override
+    public void close() {
+        retirementService.close();
+    }
+
+    @Override
+    public void destroy() {
+        close();
     }
 
     private static Path resolveStorageRoot(String configuredRoot) {

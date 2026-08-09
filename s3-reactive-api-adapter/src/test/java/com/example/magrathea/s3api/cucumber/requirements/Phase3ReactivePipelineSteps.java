@@ -740,9 +740,10 @@ public class Phase3ReactivePipelineSteps {
         String storageEngineValidation = storageEngineRepository.substring(
                 storageEngineRepository.indexOf("public Mono<Void> validateContentIntegrity("),
                 storageEngineRepository.indexOf("private Mono<ManifestId> resolveManifestId("));
-        assertTrue(storageEngineValidation.contains("resolveManifestId(key)"));
+        assertTrue(storageEngineValidation.contains("acquireCurrentManifest(key)"));
+        assertTrue(storageEngineValidation.contains("orchestrator.validateReadable("));
         assertTrue(storageEngineValidation.contains(
-                "orchestrator.validateReadable(manifestId, key.bucket(), key.key())"));
+                "acquired.manifestId(), key.bucket(), key.key())"));
         assertTrue(storageEngineValidation.contains(
                 "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent("));
         assertTrue(storageEngineValidation.contains("orchestrator.prepareReadBuffers("));

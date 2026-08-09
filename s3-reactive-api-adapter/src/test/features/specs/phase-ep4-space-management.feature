@@ -24,7 +24,7 @@ Ability: Type-aware storage reclamation and integrity hygiene
       And no chunk reference count, dedup index entry, multipart part, or EC shard is created or decremented
       And an idempotent second reclamation run reports no additional deletion
 
-  Rule: Foreground overwrite reclamation does not rescan the complete namespace
+  Rule: Obsolete-generation retirement does not rescan the complete namespace per request
 
     @implemented-and-validated @REQ-GC-005 @non-functional-requirement @performance @garbage-collection @whole-object @restart-safety @component-spec-required
     Scenario: Startup reachability indexing keeps exact whole-object cleanup bounded per overwrite
@@ -32,9 +32,26 @@ Ability: Type-aware storage reclamation and integrity hygiene
       When the maintainer inspects startup recovery and a committed reference replacement
       Then startup reconstructs live manifest reachability once and resumes pending markers once
       And each successful reference replacement updates the in-memory live-manifest index
-      And request-time obsolete-manifest cleanup reads the live index without walking every S3 reference
+      And obsolete-manifest retirement reads the live index without walking every S3 reference
       And a uniquely owned whole-object artifact is reclaimed without scanning unrelated manifests
       But shared dedup or legacy artifacts retain cross-manifest reachability checks
+
+  Rule: Durable reference authority fences background physical retirement
+    The latest-reference namespace is authoritative for visibility. An overwrite or delete may
+    acknowledge after that reference and logical capacity are committed, but physical retirement
+    MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or active read.
+
+    @partial @REQ-GC-006 @functional-requirement @non-functional-requirement @performance @garbage-collection @durability @restart-safety @concurrency @bounded-memory @component-spec-required
+    Scenario: A finite lifecycle-owned worker retires obsolete generations after acknowledgement
+      Given the production S3 repository, manifest-access fence, retirement worker, and artifact collector sources
+      When the maintainer inspects overwrite, delete, read, saturation, shutdown, and restart recovery boundaries
+      Then the acknowledgement path neither writes a reclamation marker nor deletes obsolete payload bytes
+      And it offers the obsolete manifest identity to one named finite lifecycle-owned retirement queue
+      And physical retirement rechecks latest-reference liveness under an exclusive manifest fence
+      And a prepared or active read lease defers deletion until every reader releases it
+      And queue saturation leaves no unbounded process state because startup and bounded retry scans rediscover every unreferenced manifest only when no publication is active
+      And restart resumes legacy pending markers and reconciles unmarked orphan manifests before serving requests
+      And focused tests prove overwrite acknowledgement, read overlap, saturation recovery, restart recovery, and graceful shutdown convergence
 
   Rule: Dedup chunks remain until their final owner is deleted
     @REQ-GC-002 @functional-requirement @dedup @reference-counting @garbage-collection @implemented-and-validated

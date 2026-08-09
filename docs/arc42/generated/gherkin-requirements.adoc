@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 705
+* Scenarios discovered: 706
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -32,7 +32,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@implemented-and-validated` |413
 |`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
-|`@partial` |5
+|`@partial` |6
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -48,7 +48,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |26
+|`@component-spec-required` |27
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -82,8 +82,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |444
-|`@non-functional-requirement` |358
+|`@functional-requirement` |445
+|`@non-functional-requirement` |359
 |`unknown/not-tagged` |205
 |===
 
@@ -22858,7 +22858,7 @@ And the scenario starts with no pending reclamation or scrub findings
 |===
 |Metadata |Value
 |Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:30`
-|Rule |Foreground overwrite reclamation does not rescan the complete namespace
+|Rule |Obsolete-generation retirement does not rescan the complete namespace per request
 |Requirement ID(s) |`REQ-GC-005`
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@performance`, `@garbage-collection`, `@whole-object`, `@restart-safety`
@@ -22875,9 +22875,48 @@ And the scenario starts with no pending reclamation or scrub findings
   When the maintainer inspects startup recovery and a committed reference replacement
   Then startup reconstructs live manifest reachability once and resumes pending markers once
   And each successful reference replacement updates the in-memory live-manifest index
-  And request-time obsolete-manifest cleanup reads the live index without walking every S3 reference
+  And obsolete-manifest retirement reads the live index without walking every S3 reference
   And a uniquely owned whole-object artifact is reclaimed without scanning unrelated manifests
   But shared dedup or legacy artifacts retain cross-manifest reachability checks
+----
+
+===== REQ-GC-006
+
+====== Scenario: A finite lifecycle-owned worker retires obsolete generations after acknowledgement
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:45`
+|Rule |Durable reference authority fences background physical retirement
+|Requirement ID(s) |`REQ-GC-006`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@concurrency`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@partial`, `@REQ-GC-006`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@concurrency`, `@bounded-memory`, `@component-spec-required`
+|===
+
+.Rule description
+----
+The latest-reference namespace is authoritative for visibility. An overwrite or delete may
+acknowledge after that reference and logical capacity are committed, but physical retirement
+MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or active read.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the production S3 repository, manifest-access fence, retirement worker, and artifact collector sources
+  When the maintainer inspects overwrite, delete, read, saturation, shutdown, and restart recovery boundaries
+  Then the acknowledgement path neither writes a reclamation marker nor deletes obsolete payload bytes
+  And it offers the obsolete manifest identity to one named finite lifecycle-owned retirement queue
+  And physical retirement rechecks latest-reference liveness under an exclusive manifest fence
+  And a prepared or active read lease defers deletion until every reader releases it
+  And queue saturation leaves no unbounded process state because startup and bounded retry scans rediscover every unreferenced manifest only when no publication is active
+  And restart resumes legacy pending markers and reconciles unmarked orphan manifests before serving requests
+  And focused tests prove overwrite acknowledgement, read overlap, saturation recovery, restart recovery, and graceful shutdown convergence
 ----
 
 ===== REQ-GC-002
@@ -22887,7 +22926,7 @@ And the scenario starts with no pending reclamation or scrub findings
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:41`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:58`
 |Rule |Dedup chunks remain until their final owner is deleted
 |Requirement ID(s) |`REQ-GC-002`
 |Classification |`@functional-requirement`
@@ -22916,7 +22955,7 @@ And the scenario starts with no pending reclamation or scrub findings
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:51`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:68`
 |Rule |Multipart and EC artifacts have independent reclamation rules
 |Requirement ID(s) |`REQ-GC-003`
 |Classification |`@functional-requirement`
@@ -22952,7 +22991,7 @@ And the scenario starts with no pending reclamation or scrub findings
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:64`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:81`
 |Rule |Multipart and EC artifacts have independent reclamation rules
 |Requirement ID(s) |`REQ-GC-004`
 |Classification |`@functional-requirement`
@@ -22979,7 +23018,7 @@ And the scenario starts with no pending reclamation or scrub findings
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:77`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:94`
 |Rule |Periodic scrubbing verifies typed and transformed artifacts without changing valid data
 |Requirement ID(s) |`REQ-SCRUB-001`
 |Classification |`@non-functional-requirement`
@@ -23027,7 +23066,7 @@ without requiring plaintext or encryption keys in the background job.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:94`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:111`
 |Rule |Periodic scrubbing verifies typed and transformed artifacts without changing valid data
 |Requirement ID(s) |`REQ-SCRUB-002`
 |Classification |`@non-functional-requirement`
@@ -23459,6 +23498,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
   And committed manifests identify storage class "PLAIN" and only "WHOLE_OBJECT" artifacts with no EC layout or chunk artifact
   And the child process remains alive without an out-of-memory error or forced restart and reports the configured heap bound plus sampled process RSS observations
   And the machine-readable manifest records 4 filesystem read threads and queue capacity 128
+  And it records retirement queue capacity 256 plus physical convergence after the measured phases
   And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
   And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 ----
@@ -23470,7 +23510,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:60`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:61`
 |Rule |Performance evidence excludes scenario-only event capture
 |Requirement ID(s) |`REQ-PERF-017`
 |Classification |`@non-functional-requirement`
@@ -23498,7 +23538,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:70`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:71`
 |Rule |Plain PutObject does not duplicate payload measurement or reference publication
 |Requirement ID(s) |`REQ-PERF-015`
 |Classification |`@non-functional-requirement`
@@ -23526,7 +23566,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:80`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:81`
 |Rule |Capacity controls expose useful metrics without leaking client data
 |Requirement ID(s) |`REQ-PERF-011`
 |Classification |`@non-functional-requirement`
@@ -23554,7 +23594,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:90`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:91`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-001`
 |Classification |unknown/not-tagged
@@ -23581,7 +23621,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:97`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:98`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-002`
 |Classification |unknown/not-tagged
@@ -23609,7 +23649,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:105`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:106`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -23641,7 +23681,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:119`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:120`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -23684,7 +23724,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:138`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:139`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`

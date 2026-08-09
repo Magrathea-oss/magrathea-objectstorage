@@ -296,4 +296,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0072-reference-derived-committed-capacity.md[0072]
 |Reference-derived committed capacity
 |✅ Accepted — `REQ-PERF-021` makes durable latest references the restart authority for used bytes, removes request-time capacity-ledger commit, and retains strict ledger publication for quota and rejection telemetry
+
+|link:../../adr/0073-fenced-background-local-artifact-retirement.md[0073]
+|Fenced background local artifact retirement
+|✅ Accepted — `REQ-GC-006` removes marker/deletion work from S3 acknowledgement, uses a finite lifecycle-owned worker, fences prepared/active reads and active publications, and recovers queue loss from durable reference/manifests
 |===
