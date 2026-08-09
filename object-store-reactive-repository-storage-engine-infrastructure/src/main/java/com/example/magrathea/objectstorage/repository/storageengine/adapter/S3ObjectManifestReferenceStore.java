@@ -14,12 +14,10 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.ZonedDateTime;
 import java.util.Base64;
@@ -62,10 +60,17 @@ final class S3ObjectManifestReferenceStore {
     private final ReentrantLock[] keyLocks;
     private final ReentrantReadWriteLock referencesLifecycleLock;
     private final ConcurrentHashMap<UUID, Integer> liveManifestReferenceCounts;
+    private final ReferenceDurability durability;
 
     S3ObjectManifestReferenceStore(Path referencesRoot) {
+        this(referencesRoot, ReferenceDurability.strict());
+    }
+
+    S3ObjectManifestReferenceStore(Path referencesRoot, ReferenceDurability durability) {
         this.referencesRoot = java.util.Objects.requireNonNull(
             referencesRoot, "referencesRoot must not be null");
+        this.durability = java.util.Objects.requireNonNull(
+            durability, "durability must not be null");
         this.keyLocks = new ReentrantLock[LOCK_STRIPES];
         for (int i = 0; i < LOCK_STRIPES; i++) {
             keyLocks[i] = new ReentrantLock();
@@ -73,7 +78,7 @@ final class S3ObjectManifestReferenceStore {
         this.referencesLifecycleLock = new ReentrantReadWriteLock(true);
         this.liveManifestReferenceCounts = new ConcurrentHashMap<>();
         try {
-            Files.createDirectories(referencesRoot);
+            durability.createDirectories(referencesRoot);
             rebuildLiveManifestIndex();
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to initialize S3 object reference directory", e);
@@ -108,12 +113,21 @@ final class S3ObjectManifestReferenceStore {
                     if (next.equals(current)) {
                         return;
                     }
-                    if (next.isEmpty()) {
-                        deleteReferenceFile(bucket, key);
-                    } else {
-                        writeReference(next.get());
+                    try {
+                        if (next.isEmpty()) {
+                            deleteReferenceFile(bucket, key);
+                        } else {
+                            writeReference(next.get());
+                        }
+                        updateLiveManifestIndex(current, next);
+                    } catch (DurableCommitUncertainException uncertain) {
+                        // The namespace mutation is already visible. Reconcile derived liveness
+                        // before propagating uncertainty so cleanup cannot treat a referenced
+                        // replacement manifest as orphaned.
+                        Optional<Reference> observed = readReference(bucket, key);
+                        updateLiveManifestIndex(current, observed);
+                        throw uncertain.withReplacementVisible(observed.equals(next));
                     }
-                    updateLiveManifestIndex(current, next);
                 } finally {
                     lock.unlock();
                     lifecycle.unlock();
@@ -209,7 +223,7 @@ final class S3ObjectManifestReferenceStore {
 
     private void deleteReferenceFile(String bucket, String key) {
         try {
-            Files.deleteIfExists(referencePath(bucket, key));
+            durability.deleteAndForceParent(referencePath(bucket, key));
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to delete S3 object reference", e);
         }
@@ -217,23 +231,20 @@ final class S3ObjectManifestReferenceStore {
 
     /**
      * Durable, crash-safe reference write: the record is written to a temp file in the
-     * same directory (same filesystem) and then atomically moved over the target, so a
-     * reader or a crash never observes a half-written reference.
+     * same directory (same filesystem), forced, atomically moved over the target, and followed
+     * by a parent-directory force before success, so a reader or crash never observes a torn
+     * or acknowledged-but-unpersisted reference on the required Linux filesystem contract.
      */
     private void writeReference(Reference reference) {
         try {
             Path path = referencePath(reference.bucket(), reference.key());
-            Files.createDirectories(path.getParent());
+            durability.createDirectories(path.getParent());
             Path temp = Files.createTempFile(
                 path.getParent(), path.getFileName().toString() + ".", ".tmp");
             try {
                 Files.writeString(temp, serialize(reference));
-                try {
-                    Files.move(temp, path,
-                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException e) {
-                    Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
-                }
+                durability.forceFile(temp);
+                durability.atomicReplaceAndForceParent(temp, path);
                 // A successful move consumes the source name. Do not run a second
                 // delete against that now-absent path: cleanup failure must never turn
                 // an already-published reference into an HTTP 500 response.
@@ -398,6 +409,41 @@ final class S3ObjectManifestReferenceStore {
     private static String encode(String value) {
         return Base64.getUrlEncoder().withoutPadding()
             .encodeToString(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    interface ReferenceDurability {
+        void createDirectories(Path directory) throws IOException;
+
+        void forceFile(Path file) throws IOException;
+
+        void atomicReplaceAndForceParent(Path temporary, Path target) throws IOException;
+
+        boolean deleteAndForceParent(Path path) throws IOException;
+
+        static ReferenceDurability strict() {
+            return new ReferenceDurability() {
+                @Override
+                public void createDirectories(Path directory) throws IOException {
+                    DurableFileCommit.createDirectories(directory);
+                }
+
+                @Override
+                public void forceFile(Path file) throws IOException {
+                    DurableFileCommit.forceFile(file);
+                }
+
+                @Override
+                public void atomicReplaceAndForceParent(Path temporary, Path target)
+                        throws IOException {
+                    DurableFileCommit.atomicReplaceAndForceParent(temporary, target);
+                }
+
+                @Override
+                public boolean deleteAndForceParent(Path path) throws IOException {
+                    return DurableFileCommit.deleteAndForceParent(path);
+                }
+            };
+        }
     }
 
     record Reference(

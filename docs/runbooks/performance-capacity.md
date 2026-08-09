@@ -387,6 +387,11 @@ The current checksummed packet is under
 `d46951ca8d5674f1b73a1a95efa30b61e6ead23f196814f2e94ad563f2cb8b11`;
 `evidence.sha256` verifies every published file.
 
+ADR 0070 postdates this packet and adds required file and parent-directory synchronization to
+the local publication chain. Treat all ADR 0069 PUT phases as pre-ADR-0070 history; rerun the
+exact characterization before making any statement about current PUT rate or latency. Do not
+disable payload/manifest/reference/metadata force operations to recover benchmark throughput.
+
 ## Evidence format
 
 Each load run writes under:

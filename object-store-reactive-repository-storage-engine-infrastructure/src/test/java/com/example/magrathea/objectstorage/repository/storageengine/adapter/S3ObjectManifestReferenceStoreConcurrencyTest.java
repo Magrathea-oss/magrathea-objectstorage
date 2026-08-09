@@ -5,9 +5,11 @@ import com.example.magrathea.storageengine.domain.valueobject.VersionId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -26,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -302,6 +305,61 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
             "request-time reachability must use the committed in-memory index");
         assertEquals(Set.of(), store.liveManifestIdsBlocking(),
             "the physical inspection control must observe the unavailable directory");
+    }
+
+    @Test
+    void visibleReferenceIsReconciledWhenDirectoryForceFailsAfterAtomicMove() {
+        AtomicBoolean failAfterMove = new AtomicBoolean();
+        S3ObjectManifestReferenceStore.ReferenceDurability strict =
+            S3ObjectManifestReferenceStore.ReferenceDurability.strict();
+        S3ObjectManifestReferenceStore.ReferenceDurability fault =
+            new S3ObjectManifestReferenceStore.ReferenceDurability() {
+                @Override
+                public void createDirectories(Path directory) throws IOException {
+                    strict.createDirectories(directory);
+                }
+
+                @Override
+                public void forceFile(Path file) throws IOException {
+                    strict.forceFile(file);
+                }
+
+                @Override
+                public void atomicReplaceAndForceParent(Path temporary, Path target)
+                        throws IOException {
+                    if (!failAfterMove.compareAndSet(true, false)) {
+                        strict.atomicReplaceAndForceParent(temporary, target);
+                        return;
+                    }
+                    Files.move(temporary, target,
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    throw new DurableCommitUncertainException(
+                        target, new IOException("injected directory force failure"));
+                }
+
+                @Override
+                public boolean deleteAndForceParent(Path path) throws IOException {
+                    return strict.deleteAndForceParent(path);
+                }
+            };
+        S3ObjectManifestReferenceStore store = new S3ObjectManifestReferenceStore(
+            tempDir.resolve("metadata/s3-object-references"), fault);
+        S3ObjectManifestReferenceStore.Reference first =
+            selfConsistentReference(BUCKET, HOT_KEY, 1, 1);
+        S3ObjectManifestReferenceStore.Reference second =
+            selfConsistentReference(BUCKET, HOT_KEY, 2, 2);
+        store.commitLatest(BUCKET, HOT_KEY, ignored -> Optional.of(first)).block();
+
+        failAfterMove.set(true);
+        DurableCommitUncertainException uncertainty =
+            assertThrows(DurableCommitUncertainException.class, () ->
+                store.commitLatest(BUCKET, HOT_KEY, ignored -> Optional.of(second)).block());
+
+        assertTrue(uncertainty.replacementVisible());
+        assertEquals(second, store.find(BUCKET, HOT_KEY).block().orElseThrow());
+        assertFalse(store.isManifestLive(first.manifestId().value()));
+        assertTrue(store.isManifestLive(second.manifestId().value()),
+            "visible uncertain publication must remain live and ineligible for cleanup");
     }
 
     // ── helpers ──

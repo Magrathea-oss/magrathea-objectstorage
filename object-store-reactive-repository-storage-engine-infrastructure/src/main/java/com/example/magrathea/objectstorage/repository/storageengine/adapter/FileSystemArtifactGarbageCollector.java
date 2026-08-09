@@ -5,11 +5,8 @@ import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKin
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
-import java.nio.channels.FileChannel;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -38,8 +35,8 @@ public final class FileSystemArtifactGarbageCollector {
         this.manifestsRoot = root.resolve("metadata/manifests");
         this.pendingRoot = root.resolve("metadata/gc/pending");
         try {
-            Files.createDirectories(manifestsRoot);
-            Files.createDirectories(pendingRoot);
+            DurableFileCommit.createDirectories(manifestsRoot);
+            DurableFileCommit.createDirectories(pendingRoot);
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to initialize garbage collector", error);
         }
@@ -151,11 +148,22 @@ public final class FileSystemArtifactGarbageCollector {
             for (Path node : nodePaths.filter(Files::isDirectory).toList()) {
                 Path data = node.resolve(namespace).resolve(artifact.id().toString());
                 Path checksum = Path.of(data + ".sha256");
+                Path directory = data.toAbsolutePath().normalize().getParent();
+                if (!Files.isDirectory(directory)) {
+                    continue;
+                }
+                DurableFileCommit.verifyDirectoryForceSupported(directory);
+                boolean changed = false;
                 if (Files.deleteIfExists(data)) {
                     deleted++;
+                    changed = true;
                 }
                 if (Files.deleteIfExists(checksum)) {
                     sidecars++;
+                    changed = true;
+                }
+                if (changed) {
+                    DurableFileCommit.forceDirectory(directory);
                 }
             }
             return new DeletionCount(deleted, sidecars);
@@ -172,8 +180,13 @@ public final class FileSystemArtifactGarbageCollector {
         int deleted = 0;
         try (var paths = Files.walk(indexRoot)) {
             for (Path entry : paths.filter(Files::isRegularFile).toList()) {
-                if (Files.readString(entry).trim().equals(artifactId.toString()) && Files.deleteIfExists(entry)) {
-                    deleted++;
+                if (Files.readString(entry).trim().equals(artifactId.toString())) {
+                    Path directory = entry.toAbsolutePath().normalize().getParent();
+                    DurableFileCommit.verifyDirectoryForceSupported(directory);
+                    if (Files.deleteIfExists(entry)) {
+                        DurableFileCommit.forceDirectory(directory);
+                        deleted++;
+                    }
                 }
             }
             return deleted;
@@ -184,9 +197,14 @@ public final class FileSystemArtifactGarbageCollector {
 
     private int deleteManifestFiles(UUID manifestId) {
         try {
+            Path directory = manifestsRoot.toAbsolutePath().normalize();
+            DurableFileCommit.verifyDirectoryForceSupported(directory);
             int deleted = Files.deleteIfExists(manifestsRoot.resolve(manifestId + ".properties")) ? 1 : 0;
             if (Files.deleteIfExists(manifestsRoot.resolve(manifestId + ".json"))) {
                 deleted++;
+            }
+            if (deleted > 0) {
+                DurableFileCommit.forceDirectory(directory);
             }
             return deleted;
         } catch (IOException error) {
@@ -205,18 +223,18 @@ public final class FileSystemArtifactGarbageCollector {
             return;
         }
         try {
-            Files.createDirectories(pendingRoot);
+            DurableFileCommit.createDirectories(pendingRoot);
             Path temporary = Files.createTempFile(pendingRoot, manifestId + ".", ".tmp");
-            Files.writeString(temporary, manifestId.toString());
-            try (FileChannel channel = FileChannel.open(temporary, java.nio.file.StandardOpenOption.WRITE)) {
-                channel.force(true);
-            }
             try {
-                Files.move(temporary, marker, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException error) {
-                Files.move(temporary, marker);
+                Files.writeString(temporary, manifestId.toString());
+                DurableFileCommit.forceFile(temporary);
+                DurableFileCommit.atomicReplaceAndForceParent(temporary, marker);
             } finally {
-                Files.deleteIfExists(temporary);
+                try {
+                    Files.deleteIfExists(temporary);
+                } catch (IOException ignored) {
+                    // Recovery ignores temp names; preserve the primary marker outcome.
+                }
             }
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to commit reclamation marker", error);
@@ -225,7 +243,8 @@ public final class FileSystemArtifactGarbageCollector {
 
     private void deleteMarker(UUID manifestId) {
         try {
-            Files.deleteIfExists(pendingRoot.resolve(manifestId + ".pending"));
+            DurableFileCommit.deleteAndForceParent(
+                pendingRoot.resolve(manifestId + ".pending"));
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to clear reclamation marker", error);
         }

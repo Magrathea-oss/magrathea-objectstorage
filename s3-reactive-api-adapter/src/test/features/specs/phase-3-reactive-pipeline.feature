@@ -751,6 +751,25 @@ Ability: Phase 3 staged reactive read and write pipeline
       And cancellation closes the file channel and releases discarded buffers
       But cluster, range, and legacy byte-array read paths remain separate follow-up scopes
 
+  Rule: Acknowledged local filesystem publication includes durable directory entries
+    For the Linux production filesystem contract, forcing a temporary file is not sufficient:
+    its final directory entry can still be lost across power failure. Artifact, manifest,
+    latest-object-reference, durable JSON metadata, capacity-ledger, and multipart-part
+    publication MUST force the completed file before an atomic same-directory rename and MUST
+    force the parent directory after that rename before success is acknowledged. A provider
+    that cannot supply atomic rename or directory force MUST fail the operation rather than
+    silently claim crash durability. Destructive cleanup has a separate fencing requirement.
+
+    @implemented-not-e2e-validated @REQ-FS-007 @non-functional-requirement @durability @restart-safety @crash-consistency @filesystem @static-architecture-required
+    Scenario: Local publication forces each file and final directory entry before acknowledging success
+      Given validation mode "static-architecture" is selected for requirement "REQ-FS-007"
+      And the production local filesystem publication boundary sources
+      When the static architecture runner inspects the durable publication protocol
+      Then payload and checksum files are forced before same-directory atomic publication
+      And manifest and latest-object-reference publication force their final parent directories
+      And durable JSON metadata, capacity-ledger, and multipart-part publication use the same strict ordering
+      And unsupported atomic move or directory force cannot fall back to a weaker acknowledged commit
+
   Rule: HTTP reads validate metadata and stream persisted bytes once
     Upload commit owns durable-byte verification. GetObject MUST validate the manifest and
     artifact references before response commitment, then stream filesystem bytes exactly once

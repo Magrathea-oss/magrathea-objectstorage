@@ -10,6 +10,7 @@ import com.example.magrathea.storageengine.domain.valueobject.FingerprintAlgorit
 import com.example.magrathea.storageengine.domain.valueobject.NodeId;
 import com.example.magrathea.storageengine.infrastructure.filesystem.AtomicChunkWriteProtocol;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemCapacityErrors;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemDurability;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteInterruptedException;
 import com.example.magrathea.storageengine.fault.application.FaultInjectionException;
@@ -212,7 +213,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
      */
     private Mono<StorageTrace> streamToStore(StorageUnit unit, Path root, String kind) {
         return Mono.fromCallable(() -> {
-                    Files.createDirectories(root);
+                    FileSystemDurability.createDirectoriesDurably(root);
                     return AtomicChunkWriteProtocol.prepare(root, ChunkId.generate());
                 })
                 .subscribeOn(Schedulers.boundedElastic())

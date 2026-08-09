@@ -187,6 +187,11 @@ public class StorageEngineReactiveS3ObjectRepository
                             committed.versionId(),
                             clean.createdAt()));
                     })
+                .onErrorResume(error -> {
+                    storeByKey.remove(storeKey);
+                    manifestByKey.remove(storeKey);
+                    return Mono.error(error);
+                })
                 .thenReturn(result);
         });
     }
@@ -222,6 +227,11 @@ public class StorageEngineReactiveS3ObjectRepository
             return Mono.usingWhen(
                 bucketCapacity.reserve(bucket, key, 0, removedBytes),
                 reservation -> referenceStore.delete(bucket, key)
+                    .onErrorResume(DurableCommitUncertainException.class, uncertainty ->
+                        uncertainty.replacementVisible()
+                            ? bucketCapacity.commit(reservation, 0)
+                                .then(Mono.<Void>error(uncertainty))
+                            : Mono.error(uncertainty))
                     .then(Mono.fromRunnable(() -> objectConfigStore.delete(bucket, key))
                         .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic()))
                     .then(reference.map(S3ObjectManifestReferenceStore.Reference::manifestId)
@@ -311,6 +321,15 @@ public class StorageEngineReactiveS3ObjectRepository
                             .onErrorResume(error -> {
                                 storeByKey.remove(storeKey);
                                 manifestByKey.remove(storeKey);
+                                if (error instanceof DurableCommitUncertainException uncertain) {
+                                    // The exact reference was re-read and liveness reconciled.
+                                    // Preserve both generations; if the replacement is visible,
+                                    // reconcile logical capacity before returning retryable failure.
+                                    return uncertain.replacementVisible()
+                                        ? bucketCapacity.commit(adjusted, measurement.size())
+                                            .then(Mono.<Void>error(error))
+                                        : Mono.error(error);
+                                }
                                 return reclaimObsoleteManifest(storedObject.manifestId())
                                     .then(Mono.error(error));
                             })
@@ -383,6 +402,12 @@ public class StorageEngineReactiveS3ObjectRepository
                             .onErrorResume(error -> {
                                 storeByKey.remove(storeKey);
                                 manifestByKey.remove(storeKey);
+                                if (error instanceof DurableCommitUncertainException uncertain) {
+                                    return uncertain.replacementVisible()
+                                        ? bucketCapacity.commit(adjusted, measurement.size())
+                                            .then(Mono.<Void>error(error))
+                                        : Mono.error(error);
+                                }
                                 return reclaimObsoleteManifest(storedObject.manifestId())
                                     .then(Mono.error(error));
                             })

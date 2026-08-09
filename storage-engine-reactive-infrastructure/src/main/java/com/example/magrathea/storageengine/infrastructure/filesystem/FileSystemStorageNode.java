@@ -67,8 +67,8 @@ public class FileSystemStorageNode {
         this.chunksDir = nodePath.resolve("chunks");
         this.wholeObjectsDir = nodePath.resolve("whole-objects");
         try {
-            Files.createDirectories(chunksDir);
-            Files.createDirectories(wholeObjectsDir);
+            FileSystemDurability.createDirectoriesDurably(chunksDir);
+            FileSystemDurability.createDirectoriesDurably(wholeObjectsDir);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to create chunks directory: " + chunksDir, e);
         }

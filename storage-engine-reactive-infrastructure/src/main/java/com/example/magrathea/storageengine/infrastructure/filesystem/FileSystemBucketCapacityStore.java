@@ -7,10 +7,8 @@ import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.Map;
@@ -240,7 +238,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
 
     private void persist() {
         try {
-            Files.createDirectories(ledger.getParent());
+            FileSystemDurability.createDirectoriesDurably(ledger.getParent());
             Properties properties = new Properties();
             properties.setProperty(SCHEMA_VERSION_PROPERTY, Integer.toString(CURRENT_SCHEMA_VERSION));
             capacities.forEach((bucket, state) -> {
@@ -251,16 +249,18 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 properties.setProperty(bucket + ".lastRejectedBytes", Long.toString(state.lastRejectedBytes));
             });
             Path temporary = ledger.resolveSibling(ledger.getFileName() + ".tmp." + UUID.randomUUID());
-            try (var output = Files.newOutputStream(temporary, StandardOpenOption.CREATE_NEW)) {
-                properties.store(output, "Magrathea durable bucket logical-byte capacity ledger");
-            }
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
-                channel.force(true);
-            }
             try {
-                Files.move(temporary, ledger, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
-                Files.move(temporary, ledger, StandardCopyOption.REPLACE_EXISTING);
+                try (var output = Files.newOutputStream(temporary, StandardOpenOption.CREATE_NEW)) {
+                    properties.store(output, "Magrathea durable bucket logical-byte capacity ledger");
+                }
+                FileSystemDurability.forceFile(temporary);
+                FileSystemDurability.atomicReplaceAndForceParent(temporary, ledger);
+            } finally {
+                try {
+                    Files.deleteIfExists(temporary);
+                } catch (IOException ignored) {
+                    // Recovery ignores unpublished temp names; preserve the primary outcome.
+                }
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to persist bucket capacity ledger: " + ledger, e);

@@ -284,4 +284,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0069-direct-asynchronous-local-get-buffers.md[0069]
 |Direct asynchronous local GetObject buffers
 |✅ Accepted — `REQ-PERF-019` fills response-native buffers from deferred asynchronous file channels through four lifecycle-owned finite workers; semantic and clean no-EC gates pass, while throughput remains variable and unattributed
+
+|link:../../adr/0070-strict-local-filesystem-publication-durability.md[0070]
+|Strict local filesystem publication durability
+|✅ Accepted — `REQ-FS-007` forces files before strict same-directory atomic replacement and forces final parent directories across local payload, manifest, reference, metadata, capacity, multipart, and reclamation boundaries; implementation/mechanism gates pass, while controlled power-loss validation remains pending
 |===

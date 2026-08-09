@@ -37,6 +37,15 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String streamingBodySource;
     private String s3ApiConfigSource;
     private String responseBufferFactoryTestSource;
+    private String atomicChunkWriteSource;
+    private String storageDurabilitySource;
+    private String pipelineFileStoreSource;
+    private String manifestRepositorySource;
+    private String referenceStoreSource;
+    private String durableFileCommitSource;
+    private String durableJsonSource;
+    private String capacityStoreSource;
+    private String multipartPartStoreSource;
 
     @Before
     public void resetStaticArchitectureState() {
@@ -56,6 +65,15 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         streamingBodySource = null;
         s3ApiConfigSource = null;
         responseBufferFactoryTestSource = null;
+        atomicChunkWriteSource = null;
+        storageDurabilitySource = null;
+        pipelineFileStoreSource = null;
+        manifestRepositorySource = null;
+        referenceStoreSource = null;
+        durableFileCommitSource = null;
+        durableJsonSource = null;
+        capacityStoreSource = null;
+        multipartPartStoreSource = null;
     }
 
     @Given("the S3 API is configured with profile {string} and backend {string}")
@@ -84,8 +102,109 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue("static-architecture".equals(validationMode),
                 "This runner validates only static-architecture examples, not " + validationMode);
         assertTrue(requirementId.startsWith("REQ-PIPELINE-")
-                || requirementId.startsWith("REQ-PERF-"),
-                "Expected a Phase 3 pipeline/performance requirement id but got " + requirementId);
+                || requirementId.startsWith("REQ-PERF-")
+                || requirementId.startsWith("REQ-FS-"),
+                "Expected a Phase 3 pipeline/performance/filesystem requirement id but got "
+                    + requirementId);
+    }
+
+    @Given("the production local filesystem publication boundary sources")
+    public void productionLocalFilesystemPublicationSources() throws IOException {
+        atomicChunkWriteSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/AtomicChunkWriteProtocol.java"));
+        storageDurabilitySource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemDurability.java"));
+        pipelineFileStoreSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/FileSystemStorePort.java"));
+        manifestRepositorySource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepository.java"));
+        referenceStoreSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java"));
+        localRepositorySource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java"));
+        durableFileCommitSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DurableFileCommit.java"));
+        durableJsonSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DurableJson.java"));
+        capacityStoreSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemBucketCapacityStore.java"));
+        multipartPartStoreSource = Files.readString(sourcePath(
+            "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3MultipartPartStore.java"));
+    }
+
+    @When("the static architecture runner inspects the durable publication protocol")
+    public void inspectDurablePublicationProtocol() {
+        assertTrue(atomicChunkWriteSource != null && storageDurabilitySource != null
+            && pipelineFileStoreSource != null && manifestRepositorySource != null
+            && referenceStoreSource != null && localRepositorySource != null
+            && durableFileCommitSource != null
+            && durableJsonSource != null && capacityStoreSource != null
+            && multipartPartStoreSource != null);
+    }
+
+    @Then("payload and checksum files are forced before same-directory atomic publication")
+    public void payloadAndChecksumFilesAreForcedBeforePublication() {
+        String commit = methodBody(atomicChunkWriteSource,
+            "public static void commit(PendingWrite pending, String checksumHex)");
+        assertTrue(pipelineFileStoreSource.contains(
+            "AtomicChunkWriteProtocol.force(pending.tempData())"));
+        assertTrue(commit.indexOf("force(pending.tempChecksum())")
+            < commit.indexOf("atomicReplace(pending.tempChecksum(), pending.finalChecksum())"));
+        assertTrue(commit.indexOf("atomicReplace(pending.tempChecksum(), pending.finalChecksum())")
+            < commit.indexOf("atomicReplace(pending.tempData(), pending.finalData())"));
+        assertTrue(commit.indexOf("atomicReplace(pending.tempData(), pending.finalData())")
+            < commit.lastIndexOf("forceDirectory(parent)"));
+    }
+
+    @Then("manifest and latest-object-reference publication force their final parent directories")
+    public void manifestAndReferenceForceFinalDirectories() {
+        String manifestSave = methodBody(manifestRepositorySource,
+            "public Mono<Void> save(ObjectManifest manifest)");
+        String referenceWrite = methodBody(referenceStoreSource,
+            "private void writeReference(Reference reference)");
+        assertTrue(manifestSave.contains("FileSystemDurability.forceFile(tempPath)"));
+        assertTrue(manifestSave.contains(
+            "FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath)"));
+        assertTrue(referenceWrite.contains("durability.forceFile(temp)"));
+        assertTrue(referenceWrite.contains(
+            "durability.atomicReplaceAndForceParent(temp, path)"));
+        assertTrue(referenceStoreSource.contains(
+            "DurableFileCommit.atomicReplaceAndForceParent(temporary, target)"));
+        assertTrue(referenceStoreSource.contains("catch (DurableCommitUncertainException uncertain)"));
+        assertTrue(referenceStoreSource.contains("updateLiveManifestIndex(current, observed)"));
+        assertTrue(referenceStoreSource.contains(
+            "withReplacementVisible(observed.equals(next))"));
+        assertTrue(localRepositorySource.contains("uncertain.replacementVisible()"));
+        assertTrue(localRepositorySource.contains(
+            "bucketCapacity.commit(adjusted, measurement.size())"));
+    }
+
+    @Then("durable JSON metadata, capacity-ledger, and multipart-part publication use the same strict ordering")
+    public void supportingMetadataUsesStrictOrdering() {
+        assertTrue(durableJsonSource.contains("DurableFileCommit.forceFile(temp)"));
+        assertTrue(durableJsonSource.contains(
+            "DurableFileCommit.atomicReplaceAndForceParent(temp, path)"));
+        assertTrue(capacityStoreSource.contains("FileSystemDurability.forceFile(temporary)"));
+        assertTrue(capacityStoreSource.contains(
+            "FileSystemDurability.atomicReplaceAndForceParent(temporary, ledger)"));
+        String savePart = methodBody(multipartPartStoreSource,
+            "public Mono<StoredPart> savePart(UploadId uploadId, PartNumber partNumber, Flux<DataBuffer> content)");
+        assertTrue(savePart.contains("forceFile(tmp)"));
+        assertTrue(savePart.contains("moveAtomically(tmp, target)"));
+        assertTrue(multipartPartStoreSource.contains(
+            "forceDirectory(target.toAbsolutePath().normalize().getParent())"));
+    }
+
+    @Then("unsupported atomic move or directory force cannot fall back to a weaker acknowledged commit")
+    public void unsupportedDurabilityCannotFallBack() {
+        assertTrue(storageDurabilitySource.contains("StandardCopyOption.ATOMIC_MOVE"));
+        assertTrue(durableFileCommitSource.contains("StandardCopyOption.ATOMIC_MOVE"));
+        assertFalse(storageDurabilitySource.contains("AtomicMoveNotSupportedException"));
+        assertFalse(durableFileCommitSource.contains("AtomicMoveNotSupportedException"));
+        assertTrue(storageDurabilitySource.contains(
+            "throw new IOException(\"Filesystem provider cannot force directory metadata"));
+        assertTrue(durableFileCommitSource.contains(
+            "throw new IOException(\"Filesystem provider cannot force directory metadata"));
     }
 
     @Given("the production local GetObject preparation boundary sources")

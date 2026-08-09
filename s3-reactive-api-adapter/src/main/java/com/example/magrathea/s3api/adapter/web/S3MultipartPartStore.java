@@ -13,6 +13,8 @@ import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -63,6 +65,7 @@ public class S3MultipartPartStore {
                 .then(DataBufferUtils.write(measuredContent, tmp,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE))
                 .then(Mono.fromCallable(() -> {
+                    forceFile(tmp);
                     moveAtomically(tmp, target);
                     return new StoredPart("\"" + ETagComputer.toHex(digest.digest()) + "\"", size.get());
                 }).subscribeOn(Schedulers.boundedElastic()))
@@ -144,7 +147,8 @@ public class S3MultipartPartStore {
 
     private static void prepareTarget(Path uploadDir, Path tmp) {
         try {
-            Files.createDirectories(uploadDir);
+            createDirectoriesDurably(uploadDir);
+            forceDirectory(uploadDir);
             Files.deleteIfExists(tmp);
             Files.createFile(tmp);
         } catch (IOException e) {
@@ -155,9 +159,47 @@ public class S3MultipartPartStore {
     private static void moveAtomically(Path tmp, Path target) {
         try {
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            forceDirectory(target.toAbsolutePath().normalize().getParent());
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to commit multipart part body", e);
         }
+    }
+
+    private static void forceFile(Path file) throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            channel.force(true);
+        }
+    }
+
+    private static void forceDirectory(Path directory) throws IOException {
+        try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ)) {
+            channel.force(true);
+        } catch (UnsupportedOperationException unsupported) {
+            throw new IOException("Filesystem provider cannot force multipart directory " + directory,
+                unsupported);
+        }
+    }
+
+    private static void createDirectoriesDurably(Path directory) throws IOException {
+        Path absolute = directory.toAbsolutePath().normalize();
+        if (Files.isDirectory(absolute)) {
+            return;
+        }
+        Path parent = absolute.getParent();
+        if (parent == null) {
+            throw new IOException("Multipart directory has no parent: " + directory);
+        }
+        createDirectoriesDurably(parent);
+        try {
+            Files.createDirectory(absolute);
+        } catch (FileAlreadyExistsException concurrentCreation) {
+            if (!Files.isDirectory(absolute)) {
+                throw concurrentCreation;
+            }
+            return;
+        }
+        forceDirectory(absolute);
+        forceDirectory(parent);
     }
 
     private static void deleteIfExists(Path path) {

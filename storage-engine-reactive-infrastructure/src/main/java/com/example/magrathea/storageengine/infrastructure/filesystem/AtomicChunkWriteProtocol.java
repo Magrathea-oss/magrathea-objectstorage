@@ -3,11 +3,8 @@ package com.example.magrathea.storageengine.infrastructure.filesystem;
 import com.example.magrathea.storageengine.domain.valueobject.ChunkId;
 
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.UUID;
 
 /**
@@ -16,8 +13,9 @@ import java.util.UUID;
  * <p>Data is written and forced at {@link PendingWrite#tempData()}, then the checksum is
  * written and forced at {@link PendingWrite#tempChecksum()}. The checksum is atomically
  * renamed first and the data is atomically renamed last, making the data rename the commit
- * point. A recovery scan can therefore distinguish committed chunks from interrupted temp
- * files and a sidecar left in the narrow interval before the data commit.</p>
+ * point. The parent directory is forced after both renames and before commit returns. A
+ * recovery scan can therefore distinguish committed chunks from interrupted temp files and
+ * a sidecar left in the narrow interval before the data commit.</p>
  */
 public final class AtomicChunkWriteProtocol {
 
@@ -39,19 +37,24 @@ public final class AtomicChunkWriteProtocol {
     }
 
     public static void force(Path file) throws IOException {
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            channel.force(true);
-        }
+        FileSystemDurability.forceFile(file);
     }
 
     public static void commit(PendingWrite pending, String checksumHex) throws IOException {
         try {
-            Files.writeString(pending.tempChecksum(), checksumHex, StandardOpenOption.CREATE_NEW);
+            Files.writeString(pending.tempChecksum(), checksumHex,
+                    java.nio.file.StandardOpenOption.CREATE_NEW);
             force(pending.tempChecksum());
-            Files.move(pending.tempChecksum(), pending.finalChecksum(),
-                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            Files.move(pending.tempData(), pending.finalData(),
-                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            Path parent = pending.finalData().toAbsolutePath().normalize().getParent();
+            FileSystemDurability.verifyDirectoryForceSupported(parent);
+            FileSystemDurability.atomicReplace(pending.tempChecksum(), pending.finalChecksum());
+            FileSystemDurability.atomicReplace(pending.tempData(), pending.finalData());
+            try {
+                FileSystemDurability.forceDirectory(parent);
+            } catch (Exception directoryFailure) {
+                throw new FileSystemCommitUncertainException(
+                    pending.finalData(), directoryFailure);
+            }
         } catch (IOException | RuntimeException failure) {
             cleanupUncommitted(pending, false);
             throw failure;

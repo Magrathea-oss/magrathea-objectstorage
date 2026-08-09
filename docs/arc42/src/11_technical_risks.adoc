@@ -183,6 +183,12 @@ This chapter is the central mutable architecture risk and remediation-status sou
 |Preserve one-open/single-pass GET and `DataBuffer` ownership, explicitly distinguish committed checksum/client validation from optional late-failure online verification and at-rest scrub, and migrate cluster/range/legacy scopes only through separate requirements.
 |ADR 0069 / `REQ-PERF-019` (`implemented-and-validated` for local full-object GET; cluster/range/legacy and optional online checksum remain separate)
 
+|29A
+|**Strict local publication is not yet validated through controlled power loss** — ADR 0070 now forces completed files, requires same-directory atomic replacement, and forces final directories for the local S3 commit chain, with deterministic post-move uncertainty reconciliation. Unit/static/restart tests cannot prove kernel, mount, virtual-block-device, controller-cache, or media behavior when power disappears.
+|A deployment could satisfy Java-level calls yet lose an acknowledged name on unsuitable storage, or operators could infer that ordinary process restart equals a storage-cache crash rehearsal. Key-ring, cluster/Ratis, scrub/recovery moves, and broader external filesystems are separate scopes.
+|Require supported Linux filesystem/mount documentation and a reproducible dm-flakey, VM power-cut, or equivalent controlled storage-cache rehearsal that checks exact acknowledged/unacknowledged outcomes and recovery. Keep `REQ-FS-007` below implemented-and-validated until that evidence exists; never remove file/directory force as a performance optimization.
+|ADR 0070 / `REQ-FS-007` (`implemented-not-e2e-validated`; owners: storage filesystem, repository adapter, operations/evidence)
+
 |30
 |**Static audit counts can drift or be misclassified** — the dated audit now reproduces tracked Java, `byte[]`, `DataBuffer`, `collectList`, `join`, `block`, and `subscribe` counts, but the planner's broader filesystem/channel marker regex and machine-readable result set remain unavailable. Static occurrences are not automatically defects, and host `target/` output made the earlier 720-file total build-state-dependent rather than a source inventory.
 |Future readers could treat stale counts as current coverage, remove valid digest/frame/codecs, or close findings without reproducing the inventory and semantic evidence.

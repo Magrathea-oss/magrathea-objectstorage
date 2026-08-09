@@ -8,10 +8,8 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.Optional;
@@ -23,7 +21,9 @@ import java.util.Optional;
  * upload state, per-object configuration) uses the same crash-safe commit
  * discipline as {@link S3ObjectManifestReferenceStore}: the record is written
  * to a temp file in the target directory and atomically renamed over the final
- * path, so readers and restart recovery never observe a torn document.</p>
+ * path, then forces the parent directory before success, so readers and restart recovery
+ * never observe a torn document and acknowledged directory entries are crash-durable on the
+ * required Linux filesystem contract.</p>
  */
 final class DurableJson {
 
@@ -47,19 +47,19 @@ final class DurableJson {
     /** Crash-safe write: temp file in the same directory + atomic rename. */
     static void writeAtomic(Path path, Object value) {
         try {
-            Files.createDirectories(path.getParent());
+            DurableFileCommit.createDirectories(path.getParent());
             Path temp = Files.createTempFile(
                 path.getParent(), path.getFileName().toString() + ".", ".tmp");
             try {
                 Files.write(temp, MAPPER.writeValueAsBytes(value));
-                try {
-                    Files.move(temp, path,
-                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException e) {
-                    Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
-                }
+                DurableFileCommit.forceFile(temp);
+                DurableFileCommit.atomicReplaceAndForceParent(temp, path);
             } finally {
-                Files.deleteIfExists(temp);
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException ignored) {
+                    // Startup recovery ignores temp names; preserve the primary commit outcome.
+                }
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to write durable metadata: " + path, e);
@@ -79,7 +79,7 @@ final class DurableJson {
 
     static void delete(Path path) {
         try {
-            Files.deleteIfExists(path);
+            DurableFileCommit.deleteAndForceParent(path);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to delete durable metadata: " + path, e);
         }

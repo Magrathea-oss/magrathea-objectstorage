@@ -1,0 +1,55 @@
+# Local filesystem durability operations
+
+ADR 0070 applies to the single-node `storage-engine` profile. It does not describe Ratis or
+cluster replica durability.
+
+## Required storage contract
+
+The filesystem behind `storage.engine.filesystem.root` must run on Linux and support:
+
+- same-directory `StandardCopyOption.ATOMIC_MOVE`;
+- file `FileChannel.force(true)`;
+- opening and forcing directories through a read-only `FileChannel`;
+- storage/controller cache settings that honor those operations.
+
+Magrathea does not fall back to a non-atomic move or ignore a failed directory force on this
+path. Validate these primitives on the exact filesystem, mount, container volume, virtual block
+device, and host used for deployment. Ordinary process restart is not a power-loss test.
+
+## Publication order
+
+For an acknowledged local PutObject, the relevant order is:
+
+1. stream and force the unpublished payload;
+2. re-read its SHA-256 and compare it with the incoming-stream digest;
+3. force checksum metadata;
+4. atomically publish checksum then payload and force their parent;
+5. force and atomically publish the manifest, then force its parent;
+6. force and atomically replace the latest S3 reference, then force its parent;
+7. reconcile and durably commit logical capacity.
+
+Supporting JSON metadata, capacity records, multipart part bodies, and reclamation markers use
+the same file/rename/directory ordering. Reclamation forces changed directories before clearing
+its durable marker.
+
+## Commit-uncertain response
+
+A failure before atomic replacement is an ordinary failed commit. A directory-force failure
+after replacement may leave the new authoritative reference visible. Magrathea then:
+
+- re-reads the exact latest reference under the per-key/lifecycle lock;
+- reconciles live-manifest reachability;
+- reconciles logical capacity when the replacement/delete is visible;
+- preserves both payload generations and any pending reclamation marker; and
+- returns S3 HTTP 500 `InternalError` without exposing a filesystem path.
+
+Treat this response as retryable. Retry the identical idempotent operation through the S3 API;
+do not manually delete payload, manifest, reference, or GC-marker files. Inspect logs and run the
+normal restart/recovery validation before taking destructive action.
+
+## Validation status
+
+`REQ-FS-007` is `implemented-not-e2e-validated`. Static ordering, real-filesystem mechanism,
+post-move failure reconciliation, process restart, WebTestClient, and AWS CLI regressions pass.
+A controlled dm-flakey, VM power-cut, or equivalent storage-cache rehearsal is still required
+before claiming end-to-end power-loss durability.

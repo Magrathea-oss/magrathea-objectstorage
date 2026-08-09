@@ -37,11 +37,9 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -58,8 +56,8 @@ import java.util.UUID;
  *
  * <h2>Atomic write protocol (REQ-FS-002)</h2>
  * Manifest content is written to a uniquely-named temp file and atomically renamed
- * to the final committed manifest path. An interrupted write never leaves a partial
- * file at the committed path.
+ * to the final committed manifest path, then forces the parent directory before returning.
+ * An interrupted write never leaves a partial file at the committed path.
  *
  * <h2>Manifest checksum (REQ-FS-004)</h2>
  * A SHA-256 checksum of the serialized manifest is appended as a
@@ -96,7 +94,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
         this.manifestsRoot = java.util.Objects.requireNonNull(manifestsRoot, "manifestsRoot must not be null");
         this.faultInjector = java.util.Objects.requireNonNull(faultInjector, "faultInjector must not be null");
         try {
-            Files.createDirectories(manifestsRoot);
+            FileSystemDurability.createDirectoriesDurably(manifestsRoot);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to create manifests directory: " + manifestsRoot, e);
         }
@@ -118,15 +116,12 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
 
                         try {
                             Files.writeString(tempPath, finalContent, StandardOpenOption.CREATE_NEW);
-                            try (FileChannel channel = FileChannel.open(tempPath, StandardOpenOption.WRITE)) {
-                                channel.force(true);
-                            }
+                            FileSystemDurability.forceFile(tempPath);
                             faultInjector.afterManifestTempFileWritten(
                                     new FileSystemWriteFaultInjector.ManifestWriteContext(
                                             manifest.manifestId(), tempPath, finalPath,
                                             finalContent.getBytes(StandardCharsets.UTF_8).length));
-                            Files.move(tempPath, finalPath,
-                                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                            FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath);
                         } catch (Exception e) {
                             if (!preserveTemporaryArtifacts(e)) {
                                 try { Files.deleteIfExists(tempPath); } catch (Exception ignored) { /* best effort */ }
