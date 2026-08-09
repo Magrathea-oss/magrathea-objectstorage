@@ -715,6 +715,23 @@ Ability: Phase 3 staged reactive read and write pipeline
       And filesystem preparation selects each readable artifact once without opening payload bytes
       And response subscription reuses the prepared manifest descriptors without another manifest or artifact-metadata lookup
 
+  Rule: Local response buffers do not copy each prepared filesystem block
+    The local storage adapter MAY allocate one bounded filesystem read block, but it MUST wrap
+    that block with the response-native WebFlux buffer factory so Reactor Netty can reuse the
+    native ByteBuf. It MUST NOT pass persisted payload blocks through a static default buffer
+    factory that requires another complete block allocation and copy at response conversion.
+
+    @partial @REQ-PERF-018 @non-functional-requirement @performance @streaming @bounded-memory @allocation @static-architecture-required
+    Scenario: Storage-engine GetObject hands each bounded block to Reactor Netty without a conversion copy
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-018"
+      And the production local GetObject preparation boundary sources
+      When the static architecture runner inspects the local response-buffer handoff
+      Then the S3 WebFlux composition provides one named Netty response buffer factory
+      And the storage-engine repository wraps prepared payload blocks with that injected factory
+      And the persisted-payload GetObject path does not use a static default response buffer factory
+      And conversion of the configured response buffer reuses its native ByteBuf
+      But filesystem payload open remains deferred and each read allocation remains bounded to 64 KiB
+
   Rule: HTTP reads validate metadata and stream persisted bytes once
     Upload commit owns durable-byte verification. GetObject MUST validate the manifest and
     artifact references before response commitment, then stream filesystem bytes exactly once

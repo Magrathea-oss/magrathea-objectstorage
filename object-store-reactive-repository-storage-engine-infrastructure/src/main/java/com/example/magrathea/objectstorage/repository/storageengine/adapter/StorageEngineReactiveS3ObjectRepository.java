@@ -33,9 +33,12 @@ import com.example.magrathea.storageengine.domain.valueobject.ObjectId;
 import com.example.magrathea.storageengine.domain.valueobject.ObjectManifest;
 import com.example.magrathea.storageengine.domain.valueobject.VersionId;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferFactory;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
@@ -73,8 +76,10 @@ public class StorageEngineReactiveS3ObjectRepository
     private final Map<String, S3Object> storeByKey = new ConcurrentHashMap<>();
     private final Map<String, ManifestId> manifestByKey = new ConcurrentHashMap<>();
     private final AtomicLong versionCounter = new AtomicLong(1);
-    private static final DefaultDataBufferFactory DATA_BUFFER_FACTORY =
+    private static final String RESPONSE_BUFFER_FACTORY = "s3ResponseDataBufferFactory";
+    private static final DataBufferFactory DEFAULT_RESPONSE_BUFFER_FACTORY =
         new DefaultDataBufferFactory();
+    private final DataBufferFactory responseBufferFactory;
 
     // Durable per-object configuration (legal hold, encryption, lock, retention, restore)
     private final ObjectConfigMetadataStore objectConfigStore;
@@ -89,7 +94,17 @@ public class StorageEngineReactiveS3ObjectRepository
             ObjectStoreToStorageEngineTranslator translator,
             ReactiveStorageOrchestrator orchestrator,
             String storageRoot) {
-        this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity());
+        this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
+            DEFAULT_RESPONSE_BUFFER_FACTORY);
+    }
+
+    StorageEngineReactiveS3ObjectRepository(
+            ObjectStoreToStorageEngineTranslator translator,
+            ReactiveStorageOrchestrator orchestrator,
+            String storageRoot,
+            DataBufferFactory responseBufferFactory) {
+        this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
+            responseBufferFactory);
     }
 
     @Autowired
@@ -97,10 +112,24 @@ public class StorageEngineReactiveS3ObjectRepository
             ObjectStoreToStorageEngineTranslator translator,
             ReactiveStorageOrchestrator orchestrator,
             @Value("${storage.engine.filesystem.root:}") String storageRoot,
-            BucketCapacityPort bucketCapacity) {
+            BucketCapacityPort bucketCapacity,
+            @Qualifier(RESPONSE_BUFFER_FACTORY)
+            ObjectProvider<DataBufferFactory> responseBufferFactories) {
+        this(translator, orchestrator, storageRoot, bucketCapacity,
+            responseBufferFactories.getIfAvailable(() -> DEFAULT_RESPONSE_BUFFER_FACTORY));
+    }
+
+    private StorageEngineReactiveS3ObjectRepository(
+            ObjectStoreToStorageEngineTranslator translator,
+            ReactiveStorageOrchestrator orchestrator,
+            String storageRoot,
+            BucketCapacityPort bucketCapacity,
+            DataBufferFactory responseBufferFactory) {
         this.translator = translator;
         this.orchestrator = orchestrator;
         this.bucketCapacity = bucketCapacity;
+        this.responseBufferFactory = java.util.Objects.requireNonNull(
+            responseBufferFactory, "responseBufferFactory must not be null");
         Path resolvedStorageRoot = resolveStorageRoot(storageRoot);
         Path metadataRoot = resolvedStorageRoot.resolve("metadata");
         this.referenceStore = new S3ObjectManifestReferenceStore(
@@ -373,7 +402,7 @@ public class StorageEngineReactiveS3ObjectRepository
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
         return resolveManifestId(key)
             .flatMapMany(orchestrator::read)
-            .<DataBuffer>map(DATA_BUFFER_FACTORY::wrap)
+            .<DataBuffer>map(responseBufferFactory::wrap)
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));
@@ -395,7 +424,7 @@ public class StorageEngineReactiveS3ObjectRepository
         return resolveManifestId(key)
             .flatMap(orchestrator::prepareRead)
             .map(content -> content
-                .<DataBuffer>map(DATA_BUFFER_FACTORY::wrap)
+                .<DataBuffer>map(responseBufferFactory::wrap)
                 .onErrorMap(
                     e -> e instanceof ChunkIntegrityException
                         || e instanceof ManifestIntegrityException,
@@ -470,7 +499,7 @@ public class StorageEngineReactiveS3ObjectRepository
             .flatMapMany(obj -> {
                 var torrentContent = "Placeholder torrent file for %s/%s%nThis is a mock torrent response for S3 API compatibility."
                     .formatted(bucketName, key.key());
-                var dataBuffer = DATA_BUFFER_FACTORY.wrap(
+                var dataBuffer = responseBufferFactory.wrap(
                     torrentContent.getBytes(StandardCharsets.UTF_8));
                 return Flux.just(dataBuffer);
             });

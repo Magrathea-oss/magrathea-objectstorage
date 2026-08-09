@@ -30,6 +30,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String orchestratorSource;
     private String filesystemChunkStoreSource;
     private String filesystemNodeSource;
+    private String s3ApiConfigSource;
+    private String responseBufferFactoryTestSource;
 
     @Before
     public void resetStaticArchitectureState() {
@@ -42,6 +44,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         orchestratorSource = null;
         filesystemChunkStoreSource = null;
         filesystemNodeSource = null;
+        s3ApiConfigSource = null;
+        responseBufferFactoryTestSource = null;
     }
 
     @Given("the S3 API is configured with profile {string} and backend {string}")
@@ -88,6 +92,10 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemChunkStorePort.java"));
         filesystemNodeSource = Files.readString(sourcePath(
             "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStorageNode.java"));
+        s3ApiConfigSource = Files.readString(sourcePath(
+            "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java"));
+        responseBufferFactoryTestSource = Files.readString(sourcePath(
+            "s3-reactive-api-adapter/src/test/java/com/example/magrathea/s3api/config/S3ResponseDataBufferFactoryTest.java"));
     }
 
     @When("the static architecture runner inspects the prepared local read lifecycle")
@@ -161,6 +169,56 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertFalse(chunkReading.contains("chunkStorePort.readStream("));
         assertFalse(chunkReading.contains("objectManifestRepository.findBy("));
         assertTrue(occurrences(chunkReading, "prepareReadStream(") == 1);
+    }
+
+    @When("the static architecture runner inspects the local response-buffer handoff")
+    public void inspectLocalResponseBufferHandoff() {
+        assertTrue(localRepositorySource != null && filesystemNodeSource != null
+            && s3ApiConfigSource != null && responseBufferFactoryTestSource != null);
+    }
+
+    @Then("the S3 WebFlux composition provides one named Netty response buffer factory")
+    public void compositionProvidesNettyResponseBuffers() {
+        assertTrue(s3ApiConfigSource.contains(
+            "public DataBufferFactory s3ResponseDataBufferFactory()"));
+        assertTrue(s3ApiConfigSource.contains(
+            "new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT)"));
+    }
+
+    @Then("the storage-engine repository wraps prepared payload blocks with that injected factory")
+    public void repositoryUsesInjectedResponseBuffers() {
+        assertTrue(localRepositorySource.contains(
+            "@Qualifier(RESPONSE_BUFFER_FACTORY)"));
+        String preparation = methodBody(localRepositorySource,
+            "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(");
+        assertTrue(preparation.contains("map(responseBufferFactory::wrap)"));
+    }
+
+    @Then("the persisted-payload GetObject path does not use a static default response buffer factory")
+    public void payloadPathAvoidsDefaultResponseConversion() {
+        String preparation = methodBody(localRepositorySource,
+            "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(");
+        assertFalse(preparation.contains("DEFAULT_RESPONSE_BUFFER_FACTORY"));
+        assertFalse(preparation.contains("DefaultDataBufferFactory"));
+        assertFalse(localRepositorySource.contains("DATA_BUFFER_FACTORY::wrap"));
+    }
+
+    @Then("conversion of the configured response buffer reuses its native ByteBuf")
+    public void configuredResponseBufferReusesNativeByteBuf() {
+        assertTrue(responseBufferFactoryTestSource.contains(
+            "assertSame(bytes, buffer.getNativeBuffer().array())"));
+        assertTrue(responseBufferFactoryTestSource.contains(
+            "assertSame(buffer.getNativeBuffer(), NettyDataBufferFactory.toByteBuf(buffer))"));
+    }
+
+    @Then("filesystem payload open remains deferred and each read allocation remains bounded to 64 KiB")
+    public void filesystemReadAllocationRemainsDeferredAndBounded() {
+        String streamFrom = methodBody(filesystemNodeSource,
+            "private Flux<byte[]> streamFrom(");
+        assertTrue(streamFrom.contains("Flux.using("));
+        assertTrue(streamFrom.contains("() -> Files.newInputStream(dataFile)"));
+        assertTrue(streamFrom.contains("new byte[64 * 1024]"));
+        assertFalse(streamFrom.contains("Files.readAllBytes"));
     }
 
     @Given("production source path {string} implements the S3 PutObject route")

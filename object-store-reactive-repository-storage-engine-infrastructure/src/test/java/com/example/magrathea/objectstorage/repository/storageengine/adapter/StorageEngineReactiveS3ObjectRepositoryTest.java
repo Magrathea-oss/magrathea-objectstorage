@@ -38,6 +38,7 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.ZstdCompres
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferFactory;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import reactor.core.publisher.Flux;
@@ -46,14 +47,17 @@ import reactor.test.StepVerifier;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -216,6 +220,35 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
         assertFalse(Files.exists(manifest));
         assertFalse(Files.exists(artifact));
         assertFalse(Files.exists(storageRoot.resolve("metadata/gc/pending/" + manifestId + ".pending")));
+    }
+
+    @Test
+    void preparedContentUsesTheConfiguredResponseBufferFactory() {
+        FakeOrchestrator orchestrator = new FakeOrchestrator();
+        RecordingDataBufferFactory responseBuffers = new RecordingDataBufferFactory();
+        StorageEngineReactiveS3ObjectRepository repository =
+            new StorageEngineReactiveS3ObjectRepository(
+                new ObjectStoreToStorageEngineTranslator(), orchestrator,
+                tempDir.resolve("response-buffers").toString(), responseBuffers);
+        ObjectKey key = ObjectKey.of("bucket", "prepared-response-buffer");
+        byte[] content = "prepared native response buffer".getBytes(StandardCharsets.UTF_8);
+        S3Object object = S3Object.createPending(key, "TEST", Map.of(), null);
+
+        StepVerifier.create(repository.saveWithContent(
+                object, Flux.just(BUFFER_FACTORY.wrap(content)), "TEST"))
+            .expectNextCount(1)
+            .verifyComplete();
+
+        StepVerifier.create(repository.prepareIntegrityVerifiedContent(key)
+                .flatMapMany(java.util.function.Function.identity()))
+            .assertNext(buffer -> {
+                assertEquals(1, responseBuffers.byteArrayWraps.get());
+                byte[] actual = new byte[buffer.readableByteCount()];
+                buffer.read(actual);
+                DataBufferUtils.release(buffer);
+                assertArrayEquals(content, actual);
+            })
+            .verifyComplete();
     }
 
     @Test
@@ -385,6 +418,47 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
         @Override
         public Flux<byte[]> read(ManifestId manifestId) {
             return Flux.just(contentByManifestId.get(manifestId));
+        }
+
+        @Override
+        public Mono<Flux<byte[]>> prepareRead(ManifestId manifestId) {
+            return Mono.just(read(manifestId));
+        }
+    }
+
+    private static final class RecordingDataBufferFactory implements DataBufferFactory {
+        private final DefaultDataBufferFactory delegate = new DefaultDataBufferFactory();
+        private final AtomicInteger byteArrayWraps = new AtomicInteger();
+
+        @Override
+        public DataBuffer allocateBuffer() {
+            return delegate.allocateBuffer();
+        }
+
+        @Override
+        public DataBuffer allocateBuffer(int initialCapacity) {
+            return delegate.allocateBuffer(initialCapacity);
+        }
+
+        @Override
+        public DataBuffer wrap(ByteBuffer byteBuffer) {
+            return delegate.wrap(byteBuffer);
+        }
+
+        @Override
+        public DataBuffer wrap(byte[] bytes) {
+            byteArrayWraps.incrementAndGet();
+            return delegate.wrap(bytes);
+        }
+
+        @Override
+        public DataBuffer join(List<? extends DataBuffer> dataBuffers) {
+            return delegate.join(dataBuffers);
+        }
+
+        @Override
+        public boolean isDirect() {
+            return delegate.isDirect();
         }
     }
 }

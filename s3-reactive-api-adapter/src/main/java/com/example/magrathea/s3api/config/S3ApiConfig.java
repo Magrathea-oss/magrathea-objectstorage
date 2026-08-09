@@ -20,6 +20,7 @@ import com.example.magrathea.s3api.capacity.S3CapacityWebFilter;
 import com.example.magrathea.s3api.capacity.S3ConnectionTracker;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.netty.buffer.PooledByteBufAllocator;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -30,6 +31,8 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.io.buffer.DataBufferFactory;
+import org.springframework.core.io.buffer.NettyDataBufferFactory;
 
 import java.nio.file.Path;
 import org.springframework.web.reactive.function.server.RouterFunction;
@@ -50,6 +53,11 @@ import reactor.netty.ConnectionObserver;
 @ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(S3CapacityProperties.class)
 public class S3ApiConfig {
+
+    @Bean
+    public DataBufferFactory s3ResponseDataBufferFactory() {
+        return new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT);
+    }
 
     @Bean
     @ConditionalOnMissingBean(MeterRegistry.class)
