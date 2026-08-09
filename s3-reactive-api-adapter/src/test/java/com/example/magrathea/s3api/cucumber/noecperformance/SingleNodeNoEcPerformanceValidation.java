@@ -541,7 +541,7 @@ final class SingleNodeNoEcPerformanceValidation {
         manifest.put("security", Map.of(
                 "mode", "AWS SigV4",
                 "credentialScope", "one test bucket",
-                "auditMode", "tamper-evident-file-force-true",
+                "auditMode", "tamper-evident-buffered-file-append",
                 "auditEvents", result.auditEvents(),
                 "auditBytes", result.auditBytes(),
                 "transientCredentialsAndAuditRemoved", result.credentialsRemoved(),
@@ -592,7 +592,7 @@ final class SingleNodeNoEcPerformanceValidation {
                 - Mode: signed S3 over real loopback TCP; `PLAIN` whole-object persistence
                 - Curve: two repetitions of one-MiB PUT and cache-hot GET at concurrency 1, 4, 8, and 16
                 - Integrity: %,d checked GET responses and %,d sampled acknowledged PUTs; zero corruption
-                - Security audit: %,d fsync-backed tamper-evident decisions / %,d bytes; runtime file removed
+                - Security audit: %,d buffered file-backed tamper-evident decisions / %,d bytes; runtime file removed
                 - Resources: observed heap %,d B; post-GC heap %,d B; observed process RSS %,d B
                 - Representation: %,d manifests / %,d whole-object references / 0 EC layouts / 0 chunk payload files
                 - Cleanup: transient credentials, local key material, and inspected payload root removed

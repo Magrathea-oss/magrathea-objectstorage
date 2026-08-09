@@ -31,8 +31,8 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 |Performance / Integrity / Security
 |Signed single-node whole-object characterization without EC
-|Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and fsync-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
-|`REQ-PERF-014` is `implemented-and-validated` for the exact loopback closed-loop mode: 21,790 measured one-MiB operations / 21.279 GiB across two repetitions at concurrency 1/4/8/16, zero response/timeout/rejection/corruption failures, 14,720 exact GETs, 248 sampled PUTs, and 249 manifests with zero EC layouts/chunks/temp files. Heap reached 366,328,832 B and returned to 44,570,624 B; RSS reached 907,874,304 B without a cgroup limit. Later-phase degradation remains visible and the result is not saturation, cold-read, sizing, or comparative evidence
+|Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
+|`REQ-PERF-014` is `implemented-not-e2e-validated`: its 21,790-operation observation used an unrequested per-event audit fsync and O(n) history scan, so ADR 0062 classifies those numbers as historical and requires a corrected clean rerun. `REQ-SEC-021` separately validates one startup tail recovery, cached hash chaining, and no per-event disk synchronization
 
 |Reliability / Consistency / Integrity / Testability
 |Bounded split control/data lifecycle resilience
@@ -163,7 +163,7 @@ Status: *partly activated by EP-10 dependency / needs-validation, with ADR 0030'
 The quality tree for this roadmap is:
 
 - *resource boundedness*: maximum frame bytes, demand/prefetch, concurrent stages, queued tasks/bytes, residual/cache state, retries, and fault delays are finite and compose into one reviewed budget;
-- *thread responsiveness*: no filesystem/channel access, credential/policy reload, durable audit fsync, ACL access, cleanup, replica sink write, or unbounded CPU transform runs on a Reactor event-loop or gRPC callback thread;
+- *thread responsiveness*: no filesystem/channel access, credential/policy reload, buffered audit append, ACL access, cleanup, replica sink write, or unbounded CPU transform runs on a Reactor event-loop or gRPC callback thread;
 - *resource safety*: every pooled buffer and file/channel lifecycle closes exactly once across success, error, cancellation, discard, over-limit, ignored-body, and injected-fault paths;
 - *integrity truthfulness*: source, transformed, persisted, published, response-time, and at-rest integrity are named separately; one-open/single-pass GET remains explicit and no payload preflight is inferred;
 - *determinism*: the same canonical plan and logical event sequence produce the same bounded decision trace despite concurrent scheduling; and
@@ -400,7 +400,7 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 ==== Scenario 20 — Reactive and gRPC Callback Thread Isolation
 
 - **Status:** `planned / needs-validation`.
-- **Context:** Credential/policy snapshots, audit append/fsync, ACL access, encrypted inspection output, filesystem cleanup, repair reception, and transform/EC work are active.
+- **Context:** Credential/policy snapshots, buffered audit append, ACL access, encrypted inspection output, filesystem cleanup, repair reception, and transform/EC work are active.
 - **Stimulus:** Run each path while its dedicated finite executor is both healthy and deliberately saturated.
 - **Response:** Reactor event-loop and gRPC callback threads perform no blocking file/channel operation; per-resource ordering is preserved; saturation produces a typed bounded failure rather than unbounded queuing, callback starvation, or a false success.
 - **Metric:** Thread-affinity assertions cover every named call site; executor manifests state thread and task/byte queue limits; saturation and shutdown/cancellation outcomes are observed. No such complete gate has run.

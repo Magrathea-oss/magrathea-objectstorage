@@ -19,6 +19,7 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
     private static final String GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000";
 
     private final Path file;
+    private String lastHash;
 
     public FileS3SecurityAuditSink(Path file) {
         this.file = file;
@@ -27,22 +28,24 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
             if (parent != null) {
                 Files.createDirectories(parent);
             }
+            lastHash = readLastHash();
         } catch (IOException e) {
-            throw new UncheckedIOException("Failed to create audit directory " + file.getParent(), e);
+            throw new UncheckedIOException("Failed to initialize audit file " + file, e);
         }
     }
 
     @Override
     public synchronized void record(AuditEvent event) {
-        try {
-            String previousHash = lastHash();
-            String serializedFields = serializeFields(event);
-            String line = serializedFields + "\t" + chainHash(previousHash, serializedFields) + System.lineSeparator();
-            try (FileChannel channel = FileChannel.open(file,
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
-                channel.write(ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)));
-                channel.force(true);
+        String serializedFields = serializeFields(event);
+        String nextHash = chainHash(lastHash, serializedFields);
+        String line = serializedFields + "\t" + nextHash + System.lineSeparator();
+        try (FileChannel channel = FileChannel.open(file,
+            StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
+            ByteBuffer bytes = ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8));
+            while (bytes.hasRemaining()) {
+                channel.write(bytes);
             }
+            lastHash = nextHash;
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to append S3 security audit event", e);
         }
@@ -101,6 +104,7 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
     public synchronized void clear() {
         try {
             Files.deleteIfExists(file);
+            lastHash = GENESIS_HASH;
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to clear S3 security audit events", e);
         }
@@ -110,7 +114,7 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
         return file;
     }
 
-    private String lastHash() throws IOException {
+    private String readLastHash() throws IOException {
         if (!Files.exists(file)) {
             return GENESIS_HASH;
         }

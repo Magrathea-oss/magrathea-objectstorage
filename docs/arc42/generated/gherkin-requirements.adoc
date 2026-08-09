@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 693
+* Scenarios discovered: 694
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -30,7 +30,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@absent` |3
 |`@config-only` |69
 |`@implemented-and-validated` |402
-|`@implemented-not-e2e-validated` |22
+|`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
 |`@partial` |5
 |`@placeholder` |9
@@ -48,7 +48,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |20
+|`@component-spec-required` |21
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -83,7 +83,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@functional-requirement` |442
-|`@non-functional-requirement` |346
+|`@non-functional-requirement` |347
 |`unknown/not-tagged` |205
 |===
 
@@ -13091,6 +13091,34 @@ spike components.
   Then the durable audit file integrity check fails
 ----
 
+===== REQ-SEC-021
+
+====== Scenario: File-backed audit append reuses the recovered chain tail without forcing each event to disk
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:45`
+|Rule |Audit persistence avoids per-event disk barriers and history rescans
+|Requirement ID(s) |`REQ-SEC-021`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@performance`, `@reactive`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@implemented-and-validated`, `@REQ-SEC-021`, `@non-functional-requirement`, `@performance`, `@reactive`, `@component-spec-required`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the production file-backed audit sink implementation
+  When the maintainer inspects the audit append hot path
+  Then the current chain tail is recovered once when the sink opens
+  And each later append derives from the cached chain tail without rereading audit history
+  And no per-event file or directory synchronization is invoked
+----
+
 ===== REQ-SEC-013
 
 ====== Scenario: Durable key-management service encrypts and decrypts object bytes after restart
@@ -13098,7 +13126,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:45`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:55`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-013`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13125,7 +13153,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:52`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:62`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13163,7 +13191,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:69`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:79`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13191,7 +13219,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:77`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:87`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13222,7 +13250,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:90`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:100`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-019`
 |Classification |`@non-functional-requirement`
@@ -13249,7 +13277,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:97`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:107`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-020`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13283,7 +13311,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:110`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:120`
 |Rule |IAM authorization consumes metadata from the authoritative selected route
 |Requirement ID(s) |`REQ-SEC-016`
 |Classification |`@functional-requirement`
@@ -13312,7 +13340,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:121`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:131`
 |Rule |AWS trailer-framed request bodies remain bounded and checksum authenticated
 |Requirement ID(s) |`REQ-SEC-014`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23085,9 +23113,9 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@no-ec`, `@whole-object`, `@integrity`, `@streaming`, `@sigv4`, `@real-process`, `@opt-in`
 |Validation mode tags |`@single-node-no-ec-performance-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-014`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@no-ec`, `@whole-object`, `@integrity`, `@streaming`, `@sigv4`, `@real-process`, `@opt-in`, `@single-node-no-ec-performance-required`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-not-e2e-validated`, `@REQ-PERF-014`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@no-ec`, `@whole-object`, `@integrity`, `@streaming`, `@sigv4`, `@real-process`, `@opt-in`, `@single-node-no-ec-performance-required`
 |===
 
 .Gherkin steps
@@ -23095,7 +23123,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 ----
   Given one storage-engine S3 child process uses real loopback TCP with "-Xmx512m" and JVM active processor count 4
   And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
-  And transient SigV4 credentials authorize only the performance bucket while a transient fsync-backed tamper-evident audit file records signed decisions, and both are removed before evidence publication
+  And transient SigV4 credentials authorize only the performance bucket while a transient file-backed tamper-evident audit records signed decisions without a per-event disk synchronization contract, and both are removed before evidence publication
   When the runner completes a 10 second warm-up and two 12 second closed-loop repetitions of one-MiB PutObject and cache-hot GetObject at concurrency 1, 4, 8, and 16
   Then every measured phase completes at least 12 successful operations without an unexpected response, timeout, or admission rejection
   And every GetObject body and every sampled acknowledged PutObject remains byte-exact

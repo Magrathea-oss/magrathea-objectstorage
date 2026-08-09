@@ -90,8 +90,9 @@ are denied by default; explicit deny overrides allow; PublicAccessBlock blocks
 public ACL reads; expected bucket owner mismatch denies the request; durable
 redacted audit is recorded; and an SSE-S3 encrypted-at-rest inspection slice
 passes. Additional EP-1 service specs validate encrypted durable access-key
-storage with revocation, durable policy reload, append/fsync tamper-evident audit
-logging, and durable local key-management material. Future external identity
+storage with revocation, durable policy reload, file-backed tamper-evident audit
+logging, and durable local key-management material. ADR 0062 later removed the
+unrequested per-event audit fsync while preserving reload and integrity behavior. Future external identity
 federation (OIDC/LDAP/Kerberos/STS) remains KA-4 scope rather than an EP-1
 blocker.
 

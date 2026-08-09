@@ -37,13 +37,13 @@ public class SingleNodeNoEcPerformanceSteps {
         assertEquals(0, representation.chunkPayloadFiles());
     }
 
-    @And("transient SigV4 credentials authorize only the performance bucket while a transient fsync-backed tamper-evident audit file records signed decisions, and both are removed before evidence publication")
+    @And("transient SigV4 credentials authorize only the performance bucket while a transient file-backed tamper-evident audit records signed decisions without a per-event disk synchronization contract, and both are removed before evidence publication")
     public void transientCredentials() throws Exception {
         assertTrue(result().credentialsRemoved());
         String evidence = Files.readString(result().resultDirectory().resolve("result.json"));
         assertTrue(evidence.contains("\"mode\" : \"AWS SigV4\""));
         assertTrue(evidence.contains("\"credentialValuesRecorded\" : false"));
-        assertTrue(evidence.contains("\"auditMode\" : \"tamper-evident-file-force-true\""));
+        assertTrue(evidence.contains("\"auditMode\" : \"tamper-evident-buffered-file-append\""));
         assertTrue(result().auditEvents() > 0);
         assertTrue(result().auditBytes() > 0);
     }

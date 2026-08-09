@@ -80,9 +80,10 @@ and `-XX:ActiveProcessorCount=4`, enables SigV4 using transient credentials, and
 selects the `PLAIN` storage class: replication factor 1 with deduplication,
 compression, encryption, and erasure coding disabled.
 
-SigV4 decisions use the fsync-backed tamper-evident file audit rather than the
-unbounded in-memory test fallback; the runtime audit is integrity-checked, counted,
-and removed rather than copied into evidence.
+SigV4 decisions use the buffered file-backed tamper-evident audit rather than the
+unbounded in-memory test fallback. ADR 0062 explicitly forbids an unrequested
+per-event file/directory synchronization contract. The runtime audit is
+integrity-checked, counted, and removed rather than copied into evidence.
 
 After a ten-second warm-up, the runner executes two deterministic twelve-second
 closed-loop repetitions of one-MiB PutObject and cache-hot GetObject at concurrency
@@ -100,7 +101,11 @@ while RSS is an observation only. The result is a loopback closed-loop
 characterization; it is not saturation proof, a cold-read result, production sizing
 guidance, or a comparative benchmark.
 
-#### Clean no-EC observation recorded on 2026-08-09
+#### Superseded per-event-fsync observation recorded on 2026-08-09
+
+This observation is retained only to explain the defect and must not be presented as
+the current no-EC product curve. ADR 0062 superseded its unrequested per-event fsync;
+`REQ-PERF-014` is `implemented-not-e2e-validated` until the corrected mode is rerun.
 
 Clean revision `090c97238046fd8c79417cca0d0abba2e44e2728` passed the selected
 Cucumber scenario in 215.0 seconds and the 16-module focused reactor in 3:41.
@@ -129,10 +134,10 @@ removing the audit, credentials, key material, and payload root.
 Observed heap reached 366,328,832 bytes and returned to 44,570,624 bytes after
 GC; sampled process RSS reached 907,874,304 bytes. The RSS value has no cgroup
 denominator and is not a sizing result. The lower later-phase rates are visible,
-not normalized away. They are consistent with the known audit implementation
-reading the complete growing audit file to obtain the previous hash before every
-forced append; isolating and bounding that synchronous audit cost remains a
-security/performance hardening requirement.
+not normalized away. They captured an implementation that reread the complete growing
+audit file and forced every append to disk even though no product requirement asked
+for that barrier. ADR 0062 removes both behaviors; these numbers are not a baseline for
+the corrected implementation.
 
 The first RED execution also exposed a concurrent reachability-scan race: GC could
 walk a reference temp name while atomic publication consumed it, returning HTTP 500.

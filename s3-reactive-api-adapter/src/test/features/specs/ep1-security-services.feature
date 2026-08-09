@@ -39,6 +39,16 @@ Ability: EP-1 production security backing services
       When the durable audit file is tampered with
       Then the durable audit file integrity check fails
 
+  Rule: Audit persistence avoids per-event disk barriers and history rescans
+
+    @implemented-and-validated @REQ-SEC-021 @non-functional-requirement @security @audit @performance @reactive @component-spec-required
+    Scenario: File-backed audit append reuses the recovered chain tail without forcing each event to disk
+      Given the production file-backed audit sink implementation
+      When the maintainer inspects the audit append hot path
+      Then the current chain tail is recovered once when the sink opens
+      And each later append derives from the cached chain tail without rereading audit history
+      And no per-event file or directory synchronization is invoked
+
   Rule: SSE uses durable key-management material instead of embedded constants
 
     @REQ-SEC-013 @functional-requirement @non-functional-requirement @security @encryption @sse @key-management @component-spec-required @implemented-and-validated

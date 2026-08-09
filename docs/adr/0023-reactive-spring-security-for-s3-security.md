@@ -4,7 +4,7 @@ Date: 2026-07-09
 
 ## Status
 
-Accepted — first implementation slice started on 2026-07-10.
+Accepted — first implementation slice started on 2026-07-10. ADR 0062 supersedes only the later per-event audit-fsync choice; the Spring Security Reactive decision remains accepted.
 
 ## Context
 
@@ -100,8 +100,8 @@ object API.
    manager backed by durable local policy services.
 5. [x] Move XML authentication/access-denied responses into Spring Security handlers.
 6. [x] Move audit from in-memory spike sink to a durable redacted audit service.
-   File-backed audit appends with fsync and hash-chain integrity; in-memory audit
-   remains test fallback only.
+   File-backed audit retains hash-chain integrity and reload behavior; ADR 0062 removes
+   the unrequested per-event fsync barrier. In-memory audit remains test fallback only.
 7. [x] Re-run WebTestClient Cucumber scenarios and add AWS CLI/e2e EP-1 runners
    before upgrading scenario status tags. All current REQ-SEC-001..009
    WebTestClient and AWS CLI/e2e scenarios pass. REQ-SEC-010..013 component

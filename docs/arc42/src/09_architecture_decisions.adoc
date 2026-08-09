@@ -252,4 +252,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0061-durable-local-s3-key-ring-rotation-through-admin-control-plane.md[0061]
 |Durable local S3 key-ring rotation through the Admin Control Plane
 |✅ Accepted — `REQ-SEC-019` and `REQ-ADMIN-045/046` validate additive rotation, old/new envelope restart decryption, metadata-only status, JWT read/write separation, and S3-listener isolation
+
+|link:../../adr/0062-file-backed-audit-without-per-event-fsync.md[0062]
+|File-backed audit without per-event fsync
+|✅ Accepted — ADR 0023's unrequested per-event disk barrier is superseded; `REQ-SEC-021` requires one tail recovery scan, cached hash chaining, and no per-event file/directory synchronization
 |===

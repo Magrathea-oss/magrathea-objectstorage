@@ -58,6 +58,8 @@ public class Ep1SecurityServicesSpecSteps {
     private String corruptedTrailerError;
     private String s3RouteSource;
     private String reactiveAuthorizationSource;
+    private String fileAuditSinkSource;
+    private String auditAppendSource;
 
     @Before
     public void cleanSpecState() throws Exception {
@@ -104,6 +106,39 @@ public class Ep1SecurityServicesSpecSteps {
     public void unclassifiedHandlerFailsClosed(String action) {
         assertEquals(S3RouteAuthorization.UNCLASSIFIED_ACTION, action);
         assertTrue(reactiveAuthorizationSource.contains("S3RouteAuthorization.UNCLASSIFIED_ACTION"));
+    }
+
+    @Given("the production file-backed audit sink implementation")
+    public void productionFileBackedAuditSinkImplementation() throws Exception {
+        fileAuditSinkSource = Files.readString(Path.of(
+            "src/main/java/com/example/magrathea/s3api/security/FileS3SecurityAuditSink.java"));
+    }
+
+    @When("the maintainer inspects the audit append hot path")
+    public void inspectAuditAppendHotPath() {
+        int appendStart = fileAuditSinkSource.indexOf("public synchronized void record(AuditEvent event)");
+        int appendEnd = fileAuditSinkSource.indexOf("public synchronized List<AuditEvent> events()", appendStart);
+        assertTrue(appendStart >= 0 && appendEnd > appendStart, "audit append method not found");
+        auditAppendSource = fileAuditSinkSource.substring(appendStart, appendEnd);
+    }
+
+    @Then("the current chain tail is recovered once when the sink opens")
+    public void auditTailRecoveredWhenSinkOpens() {
+        assertTrue(fileAuditSinkSource.contains("lastHash = readLastHash();"));
+    }
+
+    @Then("each later append derives from the cached chain tail without rereading audit history")
+    public void auditAppendUsesCachedChainTail() {
+        assertTrue(auditAppendSource.contains("chainHash(lastHash, serializedFields)"));
+        assertFalse(auditAppendSource.contains("readLastHash("));
+        assertFalse(auditAppendSource.contains("readAllLines("));
+    }
+
+    @Then("no per-event file or directory synchronization is invoked")
+    public void noPerEventAuditSynchronization() {
+        assertFalse(auditAppendSource.contains(".force("));
+        assertFalse(auditAppendSource.contains("SYNC"));
+        assertFalse(auditAppendSource.contains("DSYNC"));
     }
 
     @Given("a local security master key file {string}")
