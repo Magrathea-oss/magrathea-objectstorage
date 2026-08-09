@@ -54,8 +54,17 @@ mutation while retaining a crash boundary between the two authorities.
 - EP-4 WebTestClient and AWS CLI capacity modes pass 3/3 applicable scenarios each; the shared
   single-node WebTestClient runner passes 234 applicable scenarios; packaged bootstrap capacity
   protection passes 1/1.
-- Module layering and whitespace guards pass. Clean post-change no-EC characterization remains
-  required before making any movement statement.
+- Module layering and whitespace guards pass.
+- Clean revision `f8281243aebc57506e682e223c19329aa71109bb` passes the exact signed
+  no-EC gate: 241,046 measured one-MiB operations / 235.396 GiB, zero unexpected responses,
+  timeouts, admission rejections, or corruptions; 235,590 checksum-verified GET bodies including
+  warm-up; 248 sampled PUT slots; and exact 249-manifest whole-object representation. Heap reached
+  106,718,208 bytes and returned to 29,018,112 bytes; sampled RSS reached 656,674,816 bytes without
+  a cgroup limit. Result SHA-256 is
+  `d8bd3cc01102f6bd359777f700d856127b622e8c98c1aa3f2b8c7a8e03e498a0`.
+- Versus ADR 0071, PUT observations moved -8.6% to +10.3%, GET -39.6% to +19.3%, and
+  aggregate operations -10.0%. The deterministic filesystem transaction was removed, but this
+  single run shows no consistent throughput movement and supplies no causal magnitude.
 
 ## Consequences
 
@@ -66,4 +75,5 @@ mutation while retaining a crash boundary between the two authorities.
 - The on-disk `usedBytes` field can be stale by design. Admin responses use exact process state
   after startup reconciliation; offline inspection must treat the field as a snapshot.
 - Removing a redundant commit is deterministic work elimination, not proof of MinIO parity or a
-  causal throughput magnitude. Comparative claims require the matched same-host KA-6 harness.
+  causal throughput magnitude. The first clean run showed no consistent PUT movement.
+  Comparative claims require the matched same-host KA-6 harness.

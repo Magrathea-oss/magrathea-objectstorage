@@ -460,9 +460,38 @@ The current checksummed packet is under
 `064108a0ccf77ae5e6ef62f38e89fa376bee8ea1da746e280cb25331530b93ef` and verifies every
 published file.
 
-ADR 0072 subsequently makes committed used bytes reference-derived and removes the final
-successful request-time capacity-ledger publication. The ADR 0071 packet therefore predates this
-work correction; a clean ADR 0072 characterization is required before its PUT phases are current.
+#### ADR 0072 reference-derived committed-capacity observation recorded on 2026-08-09
+
+Clean revision `f8281243aebc57506e682e223c19329aa71109bb` passed the selected
+scenario in 212.0 seconds and the focused reactor in 3:38. It completed 241,046 one-MiB
+operations (235.396 GiB), with zero unexpected responses, timeouts, admission rejections, or
+corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 638.16 / 2 ms | 846.99 / 1 ms |
+| cache-hot GET | 4 | 1,601.48 / 3 ms | 2,738.84 / 1 ms |
+| cache-hot GET | 8 | 2,542.04 / 4 ms | 3,650.11 / 3 ms |
+| cache-hot GET | 16 | 3,265.24 / 6 ms | 3,777.94 / 5 ms |
+| PUT | 1 | 61.45 / 21 ms | 68.03 / 18 ms |
+| PUT | 4 | 138.94 / 43 ms | 151.51 / 37 ms |
+| PUT | 8 | 144.49 / 90 ms | 150.77 / 88 ms |
+| PUT | 16 | 138.76 / 239 ms | 146.39 / 212 ms |
+
+The run checksum-verified 235,590 GET bodies including warm-up and 248 final PUT slots,
+inspected 249 manifests / whole-object references / payloads with zero EC layouts, chunks,
+or temporary files. Heap reached 106,718,208 bytes (19.88% of `-Xmx512m`) and returned
+to 29,018,112 bytes after GC; sampled RSS reached 656,674,816 bytes without a cgroup limit.
+
+Versus ADR 0071, PUT moved -8.6% to +10.3%, GET -39.6% to +19.3%, and aggregate
+operations -10.0%. Removing the request-time capacity publication is deterministic work
+elimination, but the observation has no consistent throughput direction and supplies no causal
+magnitude.
+
+The current `result.json` SHA-256 is
+`d8bd3cc01102f6bd359777f700d856127b622e8c98c1aa3f2b8c7a8e03e498a0`;
+`evidence.sha256` is
+`7c5b9ba8366eaf30f37144f485f6cb83d1dc96f1e60084d1391f31e8dd599bb8`.
 No MinIO ratio is published until both products run the same pinned-image, resource, filesystem,
 SigV4, payload, concurrency, warm-up, and phase-order harness.
 
