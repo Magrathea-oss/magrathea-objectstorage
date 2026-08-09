@@ -13,12 +13,15 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,6 +50,8 @@ public class Ep1SecurityServicesSpecSteps {
     private LocalS3KeyManagementService.KeyStatus preRotationStatus;
     private LocalS3KeyManagementService.KeyStatus postRotationStatus;
     private String rotatedKeyId;
+    private Path existingOwnerOnlyKeyFile;
+    private FileTime ownerOnlyKeyChangeTime;
     private byte[] streamingPayload;
     private byte[] decodedStreamingPayload;
     private S3AwsChunkedBodyDecoder.Decoding streamingDecoding;
@@ -104,6 +109,37 @@ public class Ep1SecurityServicesSpecSteps {
     @Given("a local security master key file {string}")
     public void aLocalSecurityMasterKeyFile(String keyFile) {
         keyManagementService = new LocalS3KeyManagementService(Path.of(keyFile));
+    }
+
+    @Given("an existing local security master key file {string} has owner-only permissions")
+    public void existingOwnerOnlyMasterKeyFile(String keyFile) throws Exception {
+        existingOwnerOnlyKeyFile = Path.of(keyFile);
+        Files.createDirectories(existingOwnerOnlyKeyFile.getParent());
+        byte[] keyBytes = new byte[32];
+        new SecureRandom().nextBytes(keyBytes);
+        Files.writeString(existingOwnerOnlyKeyFile, Base64.getEncoder().encodeToString(keyBytes));
+        Files.setPosixFilePermissions(existingOwnerOnlyKeyFile, Set.of(
+            PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+        ownerOnlyKeyChangeTime = (FileTime) Files.getAttribute(existingOwnerOnlyKeyFile, "unix:ctime");
+        Thread.sleep(20);
+    }
+
+    @When("the key-management service loads the existing owner-only key file")
+    public void loadExistingOwnerOnlyMasterKeyFile() {
+        keyManagementService = new LocalS3KeyManagementService(existingOwnerOnlyKeyFile);
+    }
+
+    @Then("the key file metadata change time is unchanged")
+    public void keyFileMetadataChangeTimeIsUnchanged() throws Exception {
+        assertEquals(ownerOnlyKeyChangeTime,
+            (FileTime) Files.getAttribute(existingOwnerOnlyKeyFile, "unix:ctime"));
+    }
+
+    @Then("the key-management service reports one decrypt-capable key without rotating it")
+    public void keyServiceReportsUnrotatedSingleKey() {
+        LocalS3KeyManagementService.KeyStatus status = keyManagementService.status();
+        assertEquals(0L, status.rotationGeneration());
+        assertEquals(1, status.decryptKeyCount());
     }
 
     @Given("a durable credential store file {string} contains access key {string} for principal {string} with secret {string}")

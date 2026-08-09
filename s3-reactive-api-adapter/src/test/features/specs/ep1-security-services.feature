@@ -86,6 +86,13 @@ Ability: EP-1 production security backing services
       When an object envelope names an unknown key id
       Then decryption fails closed without returning any plaintext
 
+    @REQ-SEC-019 @non-functional-requirement @security @encryption @key-management @immutable-secret @component-spec-required @implemented-and-validated
+    Scenario: An existing owner-only key file loads without a metadata write
+      Given an existing local security master key file "target/security-services-spec/immutable-master.key" has owner-only permissions
+      When the key-management service loads the existing owner-only key file
+      Then the key file metadata change time is unchanged
+      And the key-management service reports one decrypt-capable key without rotating it
+
     @REQ-SEC-020 @functional-requirement @non-functional-requirement @security @encryption @key-management @key-rotation @cluster @fail-closed @bootstrap-contract-required @implemented-and-validated
     Scenario Outline: Bootstrap exposes local rotation only outside cluster profile
       Given bootstrap key-management composition uses active profile "<profile>"

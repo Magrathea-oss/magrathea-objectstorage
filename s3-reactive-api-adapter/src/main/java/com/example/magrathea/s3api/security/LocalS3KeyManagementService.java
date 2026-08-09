@@ -441,6 +441,12 @@ public final class LocalS3KeyManagementService {
 
     private static void tightenPermissions(Path file) throws IOException {
         try {
+            Set<PosixFilePermission> current = Files.getPosixFilePermissions(file);
+            if (OWNER_ONLY.containsAll(current)) {
+                // Deployment secrets are commonly mounted read-only. Avoid a metadata
+                // write when the file is already no broader than owner read/write.
+                return;
+            }
             Files.setPosixFilePermissions(file, OWNER_ONLY);
         } catch (UnsupportedOperationException ignored) {
             // Non-POSIX filesystems rely on their native ACL implementation.

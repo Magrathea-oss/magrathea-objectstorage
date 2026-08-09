@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 690
+* Scenarios discovered: 691
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |399
+|`@implemented-and-validated` |400
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -48,7 +48,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |19
+|`@component-spec-required` |20
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -82,7 +82,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@functional-requirement` |440
-|`@non-functional-requirement` |343
+|`@non-functional-requirement` |344
 |`unknown/not-tagged` |205
 |===
 
@@ -13183,6 +13183,31 @@ spike components.
   Then decryption fails closed without returning any plaintext
 ----
 
+====== Scenario: An existing owner-only key file loads without a metadata write
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:90`
+|Rule |SSE uses durable key-management material instead of embedded constants
+|Requirement ID(s) |`REQ-SEC-019`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@key-management`, `@immutable-secret`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@REQ-SEC-019`, `@non-functional-requirement`, `@key-management`, `@immutable-secret`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given an existing local security master key file "target/security-services-spec/immutable-master.key" has owner-only permissions
+  When the key-management service loads the existing owner-only key file
+  Then the key file metadata change time is unchanged
+  And the key-management service reports one decrypt-capable key without rotating it
+----
+
 ===== REQ-SEC-020
 
 ====== Scenario Outline: Bootstrap exposes local rotation only outside cluster profile
@@ -13190,7 +13215,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:90`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:97`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-020`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13224,7 +13249,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:103`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:110`
 |Rule |IAM authorization consumes metadata from the authoritative selected route
 |Requirement ID(s) |`REQ-SEC-016`
 |Classification |`@functional-requirement`
@@ -13253,7 +13278,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:114`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:121`
 |Rule |AWS trailer-framed request bodies remain bounded and checksum authenticated
 |Requirement ID(s) |`REQ-SEC-014`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
