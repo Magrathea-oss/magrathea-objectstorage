@@ -26,7 +26,7 @@
 |---|---|---|---|
 | **EP-2** Complete Metadata Durability | Blocker | `@implemented-and-validated` | Declared storage-engine metadata families survive restart; handler-local configuration state moved behind durable repositories |
 | **EP-3** Reactive Streaming Completion | Blocker | `@implemented-and-validated` for its declared local storage-engine pipeline scope | Bounded single-pass upload/read, multipart assembly, conditional chunking, whole-object units, physical EC shards, schema-3 reconstruction facts, and output-only bounded EC decoding are validated. Focused `REQ-PIPELINE-017/018` pass **5 / 46** and **10 / 53**. Local deterministic fault Slice A `REQ-PIPELINE-019` separately passes **26 / 303** through production filesystem persistence; no S3, distributed, generalized-chaos, or production-readiness claim follows. |
-| **EP-1** Security & Identity | Blocker | `@implemented-and-validated` for built-in scope | SigV4, deny-by-default authorization, durable audit, SSE-S3, credentials, policy and key services |
+| **EP-1** Security & Identity | Blocker | `@implemented-and-validated` for built-in authenticated-envelope scope | SigV4, route-owned deny-by-default authorization, durable audit, and randomized resource-bound AES-256-GCM SSE-S3/credential envelopes. Local-key rotation, explicit legacy-object migration, external KMS/HSM integration, and bounded SSE body streaming remain pending. |
 | **EP-4** Space Management & Data Hygiene | High | `@implemented-and-validated` for single-node scope | Typed GC, dedup reachability, quotas, ENOSPC behavior, and transform-aware periodic scrubbing |
 | **EP-5** Operability & Delivery | High | `@implemented-and-validated` for `0.1.0` preview | Full CI gate, SemVer/OCI release workflow, persistent-volume replacement, backup/DR, schema compatibility, SLOs, probes, and graceful shutdown. JVM/native Docker build contexts now mirror all 18 reactor modules, including the EP-10 cluster modules; the JVM image build and runtime smoke pass, while full native-image recompilation was not rerun for the 2026-07-14 context-only correction. Bare and packaged single-node launches now share Storage Engine as the validated default (`REQ-PKG-005`). |
 | **EP-6** Performance & Capacity Validation | High | `@implemented-and-validated` for single-node envelope | Enforced object/admission/timeout/connection limits, deterministic 45-second CI load, 15-minute soak, bounded-memory and reproducible result manifests |
@@ -38,7 +38,7 @@
 
 **Enterprise readiness exit criteria:**
 
-- [x] EP-1: SigV4 authentication, deny-by-default authorization, audit logging, and real SSE validated for built-in scope
+- [x] EP-1: SigV4 authentication, deny-by-default authorization, audit logging, and authenticated randomized SSE validated for the built-in envelope scope; rotation, external KMS, migration, and bounded SSE streaming remain production-hardening gates
 - [x] EP-2: Declared metadata families survive restart in storage-engine mode
 - [x] EP-3: Declared storage-engine GetObject and multipart paths stream with bounded memory; later static review items do not interrupt active EP-10 work or revoke the validated scope
 - [x] EP-4: Typed GC, dedup reachability, quotas, ENOSPC, and scrubbing validated for single-node scope

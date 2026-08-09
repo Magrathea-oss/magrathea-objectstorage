@@ -33,6 +33,11 @@ public class Ep1SecurityServicesSpecSteps {
     private byte[] encryptedBytes;
     private String bucket;
     private String key;
+    private String authenticatedPlaintext;
+    private S3EncryptionException authenticatedDecryptionFailure;
+    private String encryptedCredential;
+    private String credentialPlaintext;
+    private S3EncryptionException credentialDecryptionFailure;
     private byte[] streamingPayload;
     private byte[] decodedStreamingPayload;
     private S3AwsChunkedBodyDecoder.Decoding streamingDecoding;
@@ -213,6 +218,7 @@ public class Ep1SecurityServicesSpecSteps {
     public void objectBytesAreEncryptedForBucketKey(String plaintext, String bucket, String key) {
         this.bucket = bucket;
         this.key = key;
+        authenticatedPlaintext = plaintext;
         encryptedBytes = keyManagementService.encryptObject(bucket, key, plaintext.getBytes(StandardCharsets.UTF_8));
     }
 
@@ -225,6 +231,89 @@ public class Ep1SecurityServicesSpecSteps {
     public void aRestartedKeyManagementServiceDecryptsTheBytesTo(String plaintext) {
         LocalS3KeyManagementService restarted = new LocalS3KeyManagementService(keyManagementService.keyFile());
         assertArrayEquals(plaintext.getBytes(StandardCharsets.UTF_8), restarted.decryptObject(bucket, key, encryptedBytes));
+    }
+
+    @When("authenticated ciphertext input {string} is presented for decryption")
+    public void authenticatedCiphertextInputIsPresentedForDecryption(String mutation) {
+        byte[] candidate = encryptedBytes.clone();
+        String candidateBucket = bucket;
+        String candidateKey = key;
+        switch (mutation) {
+            case "envelope-magic" -> candidate[LocalS3KeyManagementService.OBJECT_ENVELOPE_MAGIC.length - 1] ^= 0x01;
+            case "random-nonce" -> candidate[LocalS3KeyManagementService.OBJECT_ENVELOPE_MAGIC.length] ^= 0x01;
+            case "ciphertext-byte" -> candidate[
+                LocalS3KeyManagementService.OBJECT_ENVELOPE_MAGIC.length + 12] ^= 0x01;
+            case "authentication-tag" -> candidate[candidate.length - 1] ^= 0x01;
+            case "bucket-binding" -> candidateBucket = bucket + "-different";
+            case "object-key-binding" -> candidateKey = key + ".different";
+            default -> throw new AssertionError("Unknown authenticated ciphertext mutation " + mutation);
+        }
+        try {
+            keyManagementService.decryptObject(candidateBucket, candidateKey, candidate);
+            throw new AssertionError("Authenticated ciphertext mutation was accepted: " + mutation);
+        } catch (S3EncryptionException expected) {
+            authenticatedDecryptionFailure = expected;
+        }
+    }
+
+    @Then("decryption fails closed without returning any plaintext")
+    public void decryptionFailsClosedWithoutReturningAnyPlaintext() {
+        assertTrue(authenticatedDecryptionFailure != null);
+        assertFalse(authenticatedDecryptionFailure.getMessage().contains(authenticatedPlaintext));
+    }
+
+    @Then("the unmodified envelope remains decryptable after key-management restart")
+    public void unmodifiedEnvelopeRemainsDecryptableAfterRestart() {
+        LocalS3KeyManagementService restarted = new LocalS3KeyManagementService(keyManagementService.keyFile());
+        assertArrayEquals(authenticatedPlaintext.getBytes(StandardCharsets.UTF_8),
+            restarted.decryptObject(bucket, key, encryptedBytes));
+    }
+
+    @When("credential secret {string} is encrypted")
+    public void credentialSecretIsEncrypted(String plaintext) {
+        credentialPlaintext = plaintext;
+        encryptedCredential = keyManagementService.encryptSecret(plaintext);
+    }
+
+    @Then("the credential ciphertext uses versioned envelope {string}")
+    public void credentialCiphertextUsesVersionedEnvelope(String magic) {
+        assertTrue(encryptedCredential.startsWith("gcm1:"));
+        byte[] envelope = Base64.getDecoder().decode(encryptedCredential.substring("gcm1:".length()));
+        assertTrue(startsWith(envelope, magic.getBytes(StandardCharsets.US_ASCII)));
+        assertFalse(encryptedCredential.contains(credentialPlaintext));
+    }
+
+    @Then("changing one credential ciphertext byte makes decryption fail closed")
+    public void changingCredentialCiphertextMakesDecryptionFailClosed() {
+        byte[] envelope = Base64.getDecoder().decode(encryptedCredential.substring("gcm1:".length()));
+        envelope[envelope.length - 1] ^= 0x01;
+        String tampered = "gcm1:" + Base64.getEncoder().encodeToString(envelope);
+        try {
+            keyManagementService.decryptSecret(tampered);
+            throw new AssertionError("Tampered credential ciphertext was accepted");
+        } catch (S3EncryptionException expected) {
+            credentialDecryptionFailure = expected;
+        }
+        assertTrue(credentialDecryptionFailure != null);
+        assertFalse(credentialDecryptionFailure.getMessage().contains(credentialPlaintext));
+    }
+
+    @Then("the original credential ciphertext decrypts after key-management restart")
+    public void originalCredentialCiphertextDecryptsAfterRestart() {
+        LocalS3KeyManagementService restarted = new LocalS3KeyManagementService(keyManagementService.keyFile());
+        assertEquals(credentialPlaintext, restarted.decryptSecret(encryptedCredential));
+    }
+
+    private static boolean startsWith(byte[] value, byte[] prefix) {
+        if (value.length < prefix.length) {
+            return false;
+        }
+        for (int index = 0; index < prefix.length; index++) {
+            if (value[index] != prefix[index]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Given("a deterministic {int}-byte AWS streaming payload announced by headers {string} and {string}")

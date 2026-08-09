@@ -48,6 +48,31 @@ Ability: EP-1 production security backing services
       Then the encrypted bytes differ from plaintext "sensitive production payload"
       And a restarted key-management service decrypts the bytes to "sensitive production payload"
 
+    @REQ-SEC-018 @functional-requirement @non-functional-requirement @security @encryption @sse @confidentiality @integrity @key-management @component-spec-required @implemented-and-validated
+    Scenario Outline: Authenticated local encryption rejects a modified envelope or resource binding
+      Given a local security master key file "target/security-services-spec/authenticated-master.key"
+      And object bytes "regulated production payload" are encrypted for bucket "secure-prod" key "records/2026/report.csv"
+      When authenticated ciphertext input "<mutation>" is presented for decryption
+      Then decryption fails closed without returning any plaintext
+      And the unmodified envelope remains decryptable after key-management restart
+
+      Examples:
+        | mutation        |
+        | envelope-magic  |
+        | random-nonce    |
+        | ciphertext-byte |
+        | authentication-tag |
+        | bucket-binding  |
+        | object-key-binding |
+
+    @REQ-SEC-018 @functional-requirement @non-functional-requirement @security @encryption @credential-store @integrity @key-management @component-spec-required @implemented-and-validated
+    Scenario: Durable credential ciphertext is authenticated and rejects tampering
+      Given a local security master key file "target/security-services-spec/authenticated-credential-master.key"
+      When credential secret "credential-secret-that-must-not-leak" is encrypted
+      Then the credential ciphertext uses versioned envelope "MAGSEC1"
+      And changing one credential ciphertext byte makes decryption fail closed
+      And the original credential ciphertext decrypts after key-management restart
+
   Rule: IAM authorization consumes metadata from the authoritative selected route
 
     @REQ-SEC-016 @functional-requirement @security @authorization @iam @architecture @component-spec-required @implemented-and-validated

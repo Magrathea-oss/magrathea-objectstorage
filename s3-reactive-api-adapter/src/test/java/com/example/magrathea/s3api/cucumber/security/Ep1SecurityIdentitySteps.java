@@ -24,7 +24,9 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -60,6 +62,8 @@ public class Ep1SecurityIdentitySteps {
     private String currentKey;
     private String currentBody;
     private String retrievedBody;
+    private final List<byte[]> ciphertextSamples = new ArrayList<>();
+    private final List<Integer> encryptedPutStatuses = new ArrayList<>();
 
     @Before
     public void resetSecurityState() {
@@ -72,6 +76,8 @@ public class Ep1SecurityIdentitySteps {
                     || "s3:PutObjectTagging".equals(rule.getAction()));
         }
         deleteRecursively(Path.of("target/storage-engine-it/REQ-SEC-009-sse"));
+        ciphertextSamples.clear();
+        encryptedPutStatuses.clear();
     }
 
     @Given("secured S3 mode is enabled")
@@ -341,6 +347,50 @@ public class Ep1SecurityIdentitySteps {
         sigV4SignedS3PutObjectRequestStoresObjectWithBody(key, body);
     }
 
+    @When("the same signed PutObject request stores object {string} with body {string} twice and captures each committed ciphertext")
+    public void sameSignedPutObjectStoresTwiceAndCapturesCiphertext(String key, String body) throws Exception {
+        currentKey = key;
+        currentBody = body;
+        Path ciphertext = Path.of(securityProperties.getEncryptedInspectionRoot())
+            .resolve(currentBucket).resolve(key);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            EntityExchangeResult<String> response = signedRequest("PUT", objectPath(key),
+                    ACCESS_KEY, SECRET_KEY, REQUEST_TIME)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(body)
+                .exchange()
+                .expectBody(String.class)
+                .returnResult();
+            encryptedPutStatuses.add(response.getStatus().value());
+            assertTrue(Files.isRegularFile(ciphertext), "Expected committed ciphertext " + ciphertext);
+            ciphertextSamples.add(Files.readAllBytes(ciphertext));
+            lastResponse = response;
+        }
+    }
+
+    @Then("both encrypted PutObject responses have status {int}")
+    public void bothEncryptedPutObjectResponsesHaveStatus(int expectedStatus) {
+        assertEquals(List.of(expectedStatus, expectedStatus), encryptedPutStatuses);
+    }
+
+    @Then("both ciphertext samples use versioned envelope {string}")
+    public void bothCiphertextSamplesUseVersionedEnvelope(String magic) {
+        byte[] prefix = magic.getBytes(StandardCharsets.US_ASCII);
+        assertEquals(2, ciphertextSamples.size());
+        assertTrue(ciphertextSamples.stream().allMatch(sample -> startsWith(sample, prefix)));
+    }
+
+    @Then("the ciphertext samples differ even though bucket, key, and plaintext are identical")
+    public void ciphertextSamplesDifferForIdenticalResourceAndPlaintext() {
+        assertFalse(java.util.Arrays.equals(ciphertextSamples.get(0), ciphertextSamples.get(1)));
+    }
+
+    @Then("neither ciphertext sample contains plaintext {string}")
+    public void neitherCiphertextSampleContainsPlaintext(String plaintext) {
+        assertTrue(ciphertextSamples.stream().noneMatch(sample ->
+            new String(sample, StandardCharsets.UTF_8).contains(plaintext)));
+    }
+
     @When("principal {string} sends a correctly signed PutObject request for {string} with body {string}")
     public void principalSendsCorrectlySignedPutObjectRequestForWithBody(String principal, String key, String body) {
         assertEquals("tenant-a-writer", principal);
@@ -494,6 +544,18 @@ public class Ep1SecurityIdentitySteps {
         );
         assertTrue(found, "Expected audit event decision=" + decision + " reason=" + reason
             + " for " + currentBucket + "/" + currentKey + ", events=" + auditSink.events());
+    }
+
+    private static boolean startsWith(byte[] value, byte[] prefix) {
+        if (value.length < prefix.length) {
+            return false;
+        }
+        for (int index = 0; index < prefix.length; index++) {
+            if (value[index] != prefix[index]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String rawAuditText() throws Exception {

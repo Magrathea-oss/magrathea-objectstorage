@@ -28,6 +28,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,6 +59,8 @@ public class Ep1SecurityIdentityAwsCliSteps {
     private String currentKey;
     private int lastStatus;
     private String lastBody = "";
+    private final List<byte[]> ciphertextSamples = new ArrayList<>();
+    private final List<Integer> encryptedPutStatuses = new ArrayList<>();
 
     @Before
     public void resetSecurityState() {
@@ -71,6 +74,8 @@ public class Ep1SecurityIdentityAwsCliSteps {
         currentKey = null;
         lastStatus = -1;
         lastBody = "";
+        ciphertextSamples.clear();
+        encryptedPutStatuses.clear();
     }
 
     @Given("secured S3 mode is enabled")
@@ -287,6 +292,53 @@ public class Ep1SecurityIdentityAwsCliSteps {
         sigV4SignedS3PutObjectRequestStoresObjectWithBody(key, body);
     }
 
+    @When("the same signed PutObject request stores object {string} with body {string} twice and captures each committed ciphertext")
+    public void sameSignedPutObjectStoresTwiceAndCapturesCiphertext(String key, String body) throws Exception {
+        currentKey = key;
+        Path source = Files.createTempFile("ep1-authenticated-sse-", ".json");
+        Path ciphertext = Path.of(securityProperties.getEncryptedInspectionRoot())
+            .resolve(currentBucket).resolve(key);
+        try {
+            Files.writeString(source, body);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                AwsResult result = runAws(ACCESS_KEY, SECRET_KEY, "put-object", "--bucket",
+                    currentBucket, "--key", key, "--body", source.toString(),
+                    "--content-type", "application/json");
+                encryptedPutStatuses.add(result.exitCode() == 0 ? 200 : 500);
+                assertEquals(0, result.exitCode(), result.combined());
+                assertTrue(Files.isRegularFile(ciphertext), "Expected committed ciphertext " + ciphertext);
+                ciphertextSamples.add(Files.readAllBytes(ciphertext));
+                lastStatus = result.exitCode() == 0 ? 200 : 500;
+                lastBody = result.combined();
+            }
+        } finally {
+            Files.deleteIfExists(source);
+        }
+    }
+
+    @Then("both encrypted PutObject responses have status {int}")
+    public void bothEncryptedPutObjectResponsesHaveStatus(int expectedStatus) {
+        assertEquals(List.of(expectedStatus, expectedStatus), encryptedPutStatuses);
+    }
+
+    @Then("both ciphertext samples use versioned envelope {string}")
+    public void bothCiphertextSamplesUseVersionedEnvelope(String magic) {
+        byte[] prefix = magic.getBytes(StandardCharsets.US_ASCII);
+        assertEquals(2, ciphertextSamples.size());
+        assertTrue(ciphertextSamples.stream().allMatch(sample -> startsWith(sample, prefix)));
+    }
+
+    @Then("the ciphertext samples differ even though bucket, key, and plaintext are identical")
+    public void ciphertextSamplesDifferForIdenticalResourceAndPlaintext() {
+        assertFalse(java.util.Arrays.equals(ciphertextSamples.get(0), ciphertextSamples.get(1)));
+    }
+
+    @Then("neither ciphertext sample contains plaintext {string}")
+    public void neitherCiphertextSampleContainsPlaintext(String plaintext) {
+        assertTrue(ciphertextSamples.stream().noneMatch(sample ->
+            new String(sample, StandardCharsets.UTF_8).contains(plaintext)));
+    }
+
     @Then("the response status is {int}")
     public void theResponseStatusIs(int status) {
         assertEquals(status, lastStatus, lastBody);
@@ -389,6 +441,18 @@ public class Ep1SecurityIdentityAwsCliSteps {
     public void auditEventRecordsEncryptionMode(String encryptionMode) {
         assertTrue(auditSink.events().stream().anyMatch(event -> encryptionMode.equals(event.encryptionMode())
             && currentBucket.equals(event.bucket()) && currentKey.equals(event.key())), "events=" + auditSink.events());
+    }
+
+    private static boolean startsWith(byte[] value, byte[] prefix) {
+        if (value.length < prefix.length) {
+            return false;
+        }
+        for (int index = 0; index < prefix.length; index++) {
+            if (value[index] != prefix[index]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private AwsResult runAws(String accessKey, String secretKey, String... args) throws Exception {

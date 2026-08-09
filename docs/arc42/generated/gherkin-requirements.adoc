@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 682
+* Scenarios discovered: 685
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |391
+|`@implemented-and-validated` |394
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -44,10 +44,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@admin-api-contract-required` |13
 |`@admin-server-contract-required` |7
-|`@awscli-required` |80
+|`@awscli-required` |81
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |16
+|`@component-spec-required` |18
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -71,7 +71,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@static-architecture-required` |10
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
-|`@webclient-required` |317
+|`@webclient-required` |318
 |`unknown/not-tagged` |220
 |===
 
@@ -80,8 +80,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |432
-|`@non-functional-requirement` |336
+|`@functional-requirement` |435
+|`@non-functional-requirement` |339
 |`unknown/not-tagged` |205
 |===
 
@@ -1867,6 +1867,36 @@ exposed to untrusted networks or claim production S3 compatibility.
   And a signed GetObject request returns body "{\"ssn\":\"123-45-6789\"}"
   And filesystem inspection under storage root "target/storage-engine-it/REQ-SEC-009-sse" finds no plaintext occurrence of "123-45-6789"
   And an audit event records encryption mode "SSE-S3"
+----
+
+===== REQ-SEC-017
+
+====== Scenario: Repeated SSE-S3 overwrites use distinct authenticated ciphertext envelopes
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep1-security-identity.feature:139`
+|Rule |Security side effects are observable and safe
+|Requirement ID(s) |`REQ-SEC-017`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@encryption`, `@sse`, `@confidentiality`, `@nonce-safety`
+|Validation mode tags |`@webclient-required`, `@awscli-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-017`, `@functional-requirement`, `@non-functional-requirement`, `@encryption`, `@sse`, `@confidentiality`, `@nonce-safety`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given secured S3 mode is enabled with SSE-S3 default encryption for bucket "secure-encrypted"
+  When the same signed PutObject request stores object "records/rotation-safe.json" with body "{\"account\":\"acct-production-4711\"}" twice and captures each committed ciphertext
+  Then both encrypted PutObject responses have status 200
+  And both ciphertext samples use versioned envelope "MAGSSE1"
+  And the ciphertext samples differ even though bucket, key, and plaintext are identical
+  And neither ciphertext sample contains plaintext "acct-production-4711"
+  And a signed GetObject request returns body "{\"account\":\"acct-production-4711\"}"
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature
@@ -12924,6 +12954,72 @@ spike components.
   And a restarted key-management service decrypts the bytes to "sensitive production payload"
 ----
 
+===== REQ-SEC-018
+
+====== Scenario Outline: Authenticated local encryption rejects a modified envelope or resource binding
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:52`
+|Rule |SSE uses durable key-management material instead of embedded constants
+|Requirement ID(s) |`REQ-SEC-018`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@sse`, `@confidentiality`, `@integrity`, `@key-management`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@REQ-SEC-018`, `@functional-requirement`, `@non-functional-requirement`, `@sse`, `@confidentiality`, `@integrity`, `@key-management`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a local security master key file "target/security-services-spec/authenticated-master.key"
+  And object bytes "regulated production payload" are encrypted for bucket "secure-prod" key "records/2026/report.csv"
+  When authenticated ciphertext input "<mutation>" is presented for decryption
+  Then decryption fails closed without returning any plaintext
+  And the unmodified envelope remains decryptable after key-management restart
+----
+
+.Examples
+[cols="1",options="header"]
+|===
+| mutation
+| envelope-magic
+| random-nonce
+| ciphertext-byte
+| authentication-tag
+| bucket-binding
+| object-key-binding
+|===
+
+====== Scenario: Durable credential ciphertext is authenticated and rejects tampering
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:69`
+|Rule |SSE uses durable key-management material instead of embedded constants
+|Requirement ID(s) |`REQ-SEC-018`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@credential-store`, `@integrity`, `@key-management`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@REQ-SEC-018`, `@functional-requirement`, `@non-functional-requirement`, `@credential-store`, `@integrity`, `@key-management`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a local security master key file "target/security-services-spec/authenticated-credential-master.key"
+  When credential secret "credential-secret-that-must-not-leak" is encrypted
+  Then the credential ciphertext uses versioned envelope "MAGSEC1"
+  And changing one credential ciphertext byte makes decryption fail closed
+  And the original credential ciphertext decrypts after key-management restart
+----
+
 ===== REQ-SEC-016
 
 ====== Scenario: Selected-route IAM metadata does not create a second HTTP method-path classifier
@@ -12931,7 +13027,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:54`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:79`
 |Rule |IAM authorization consumes metadata from the authoritative selected route
 |Requirement ID(s) |`REQ-SEC-016`
 |Classification |`@functional-requirement`
@@ -12960,7 +13056,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:65`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:90`
 |Rule |AWS trailer-framed request bodies remain bounded and checksum authenticated
 |Requirement ID(s) |`REQ-SEC-014`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

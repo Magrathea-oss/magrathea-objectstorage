@@ -15,6 +15,7 @@ import com.example.magrathea.objectstore.reactive.repository.application.Storage
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectStorageCapacityException;
 import com.example.magrathea.s3api.dto.command.DeleteObjectsCommand;
 import com.example.magrathea.s3api.security.S3PayloadHashMismatchException;
+import com.example.magrathea.s3api.security.S3ServerSideEncryptionWebFilter;
 import com.example.magrathea.s3api.security.S3StreamingPayloadException;
 import com.example.magrathea.s3api.dto.command.RestoreObjectCommand;
 import com.example.magrathea.s3api.dto.command.SelectObjectContentCommand;
@@ -75,9 +76,16 @@ public class S3ObjectOperationsHandler {
         var effectiveStorageClass = storageClass == null || storageClass.isBlank() ? "STANDARD" : storageClass;
         var userMetadata = S3RequestExtractor.extractUserMetadata(request);
         var uploadDigest = new UploadDigest();
+        var plaintextMeasurements = request.attribute(
+                S3ServerSideEncryptionWebFilter.PLAINTEXT_MEASUREMENTS_ATTRIBUTE)
+            .filter(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::isInstance)
+            .map(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::cast)
+            .orElse(null);
         var content = S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class))
             .doOnNext(uploadDigest::update);
-        var initialLength = request.headers().contentLength().orElse(0L);
+        var initialLength = plaintextMeasurements != null
+            ? plaintextMeasurements.length()
+            : request.headers().contentLength().orElse(0L);
         var active = ActiveS3Object.create(
                 objectKey,
                 effectiveStorageClass,
@@ -86,7 +94,8 @@ public class S3ObjectOperationsHandler {
                 S3RequestExtractor.extractChecksum(request),
                 initialLength);
         return objectService.saveObjectWithContent(active, content, effectiveStorageClass)
-            .flatMap(result -> persistComputedUploadMeasurements(result.aggregate(), uploadDigest))
+            .flatMap(result -> persistComputedUploadMeasurements(
+                result.aggregate(), uploadDigest, plaintextMeasurements))
             .flatMap(saved -> {
                 if (!inlineTags.isEmpty() && saved instanceof ActiveS3Object) {
                     // Persist inline tags from x-amz-tagging header
@@ -111,21 +120,30 @@ public class S3ObjectOperationsHandler {
                 e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR, "InternalError", e.getMessage()));
     }
 
-    private Mono<S3Object> persistComputedUploadMeasurements(S3Object saved, UploadDigest uploadDigest) {
+    private Mono<S3Object> persistComputedUploadMeasurements(
+            S3Object saved,
+            UploadDigest uploadDigest,
+            S3ServerSideEncryptionWebFilter.PlaintextMeasurements plaintextMeasurements) {
         if (!(saved instanceof ActiveS3Object active)) {
             return Mono.just(saved);
         }
         var checksum = active.checksum() != null ? active.checksum() : ObjectChecksum.of(Set.of());
+        long measuredLength = plaintextMeasurements != null
+            ? plaintextMeasurements.length()
+            : uploadDigest.length();
+        String measuredEtag = plaintextMeasurements != null
+            ? plaintextMeasurements.etag()
+            : uploadDigest.etag();
         var measured = ActiveS3Object.restoreActive(
                 active.key(),
                 active.storageClass(),
                 active.userMetadata(),
                 active.encryption(),
                 checksum,
-                uploadDigest.length(),
+                measuredLength,
                 active.createdAt(),
                 active.domainEvents())
-            .withEtag(uploadDigest.etag())
+            .withEtag(measuredEtag)
             .withObjectTags(active.objectTags());
         return objectService.saveObject(measured)
             .map(result -> result.aggregate());

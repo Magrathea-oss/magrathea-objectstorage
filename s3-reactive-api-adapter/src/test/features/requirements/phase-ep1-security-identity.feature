@@ -134,3 +134,13 @@ Business Need: EP-1 S3 security and identity
       And a signed GetObject request returns body "{\"ssn\":\"123-45-6789\"}"
       And filesystem inspection under storage root "target/storage-engine-it/REQ-SEC-009-sse" finds no plaintext occurrence of "123-45-6789"
       And an audit event records encryption mode "SSE-S3"
+
+    @REQ-SEC-017 @functional-requirement @non-functional-requirement @security @encryption @sse @confidentiality @nonce-safety @webclient-required @awscli-required @implemented-and-validated
+    Scenario: Repeated SSE-S3 overwrites use distinct authenticated ciphertext envelopes
+      Given secured S3 mode is enabled with SSE-S3 default encryption for bucket "secure-encrypted"
+      When the same signed PutObject request stores object "records/rotation-safe.json" with body "{\"account\":\"acct-production-4711\"}" twice and captures each committed ciphertext
+      Then both encrypted PutObject responses have status 200
+      And both ciphertext samples use versioned envelope "MAGSSE1"
+      And the ciphertext samples differ even though bucket, key, and plaintext are identical
+      And neither ciphertext sample contains plaintext "acct-production-4711"
+      And a signed GetObject request returns body "{\"account\":\"acct-production-4711\"}"

@@ -225,7 +225,27 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Bounded established-stream Ratis peer response-path loss and uncertain commit reconciliation
 |✅ Accepted — implementation-informed for internal `REQ-CLUSTER-048`: 6 source scenarios / 147 expanded steps (two actual passes) on the accepted test-only proxy-addressed cluster of three real continuously running RaftServer voters. In-place target-wide B/C `PEER_TO_SOURCE` opaque TCP chunk discard only on established peer connections while upstream and A remain forwarding; one exact A-pinned command; diagnostic A/B/C term/index correlation without apply/reference/success; ordinary A stepdown; one sole higher-term B-or-C leader through A; actual uncertain client non-success; pending generation-1 commit through new-leader+A; lossy restoration, fresh TLS/Ratis convergence, and committed-state-first continuation with PRESENT generation 1, no recopy, generation 2, or duplicate authority. Combined exact 28-runner current-tree local selector through `048` passed under a user-confirmed systemd sleep inhibitor with BUILD SUCCESS in 17:25 (`target/ci-ep10/req-cluster-008-015-021-048-focused-mechanisms-local-retry.log`). Production/C4 remain unchanged. Broad `018` remains not implemented; `017` and EP-10 remain partial
 
+|link:../../adr/0055-bounded-test-only-source-pair-ratis-appendentries-pre-send-delay.md[0055]
+|Bounded test-only source-pair Ratis AppendEntries pre-send delay
+|❌ Rejected — mechanism-only internal hook did not provide admissible outcome-sized evidence
+
 |link:../../adr/0056-independent-spring-security-reactive-admin-boundary.md[0056]
 |Independently switchable Spring Security Reactive Admin boundary
 |✅ Accepted — implemented and validated for `REQ-ADMIN-038..044`: all four combined-bootstrap activation combinations bind only enabled listeners, standalone Admin mode binds no S3 listener, Admin routes, security challenges, and static assets remain isolated to the Admin boundary, OAuth2 Resource Server JWT scopes protect read/write authority, and missing decoder configuration fails startup without trusted-mode downgrade
+
+|link:../../adr/0057-fixed-ha3-single-endpoint-consensus-multipart-and-reconstruction.md[0057]
+|Fixed HA3 single endpoint, consensus multipart, and reconstruction
+|✅ Accepted — `REQ-CLUSTER-050..052` pass packaged AWS CLI and WebTestClient on two independent production Docker bridge hosts
+
+|link:../../adr/0058-route-owned-iam-operation-and-resource-metadata.md[0058]
+|Route-owned IAM operation and resource metadata
+|✅ Accepted — `REQ-SEC-015/016` implemented and validated without a second HTTP classifier
+
+|link:../../adr/0059-bounded-aws-streaming-crc64nvme-authentication.md[0059]
+|Bounded AWS streaming CRC64NVME authentication
+|✅ Accepted — `REQ-SEC-014` incrementally decodes framing and fails closed on checksum mismatch
+
+|link:../../adr/0060-versioned-authenticated-local-s3-encryption-envelopes.md[0060]
+|Versioned authenticated local S3 encryption envelopes
+|✅ Accepted — `REQ-SEC-017/018` validate randomized AES-256-GCM object and credential envelopes, resource binding, tamper rejection, and restart decryption
 |===

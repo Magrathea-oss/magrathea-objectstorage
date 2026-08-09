@@ -4,7 +4,9 @@ import org.reactivestreams.Publisher;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
 import org.springframework.http.server.reactive.ServerHttpResponseDecorator;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
@@ -21,10 +23,15 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Arrays;
 
 public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered {
+
+    public static final String PLAINTEXT_MEASUREMENTS_ATTRIBUTE =
+        S3ServerSideEncryptionWebFilter.class.getName() + ".plaintextMeasurements";
 
     private final S3SecurityProperties properties;
     private final S3SecurityAuditSink auditSink;
@@ -49,11 +56,14 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         if (!isEncryptedBucket(resource.bucket())) {
             return chain.filter(exchange);
         }
-        if (HttpMethod.PUT.equals(exchange.getRequest().getMethod()) && !resource.key().isBlank()) {
+        boolean objectRoute = !resource.key().isBlank()
+            && exchange.getRequest().getURI().getRawQuery() == null;
+        if (HttpMethod.PUT.equals(exchange.getRequest().getMethod()) && objectRoute
+                && exchange.getRequest().getHeaders().getFirst("x-amz-copy-source") == null) {
             return encryptPut(exchange, chain, resource);
         }
-        if (HttpMethod.GET.equals(exchange.getRequest().getMethod()) && !resource.key().isBlank()) {
-            return decryptGet(exchange, chain);
+        if (HttpMethod.GET.equals(exchange.getRequest().getMethod()) && objectRoute) {
+            return decryptGet(exchange, chain, resource);
         }
         return chain.filter(exchange);
     }
@@ -63,7 +73,10 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
             .flatMap(plainBody -> {
                 byte[] encrypted = keyManagementService.encryptObject(resource.bucket(), resource.key(), plainBody);
                 writeInspectionCopy(resource, encrypted);
+                PlaintextMeasurements measurements = new PlaintextMeasurements(
+                    plainBody.length, quotedMd5(plainBody));
                 var originalRequest = exchange.getRequest().mutate()
+                    .headers(headers -> headers.setContentLength(encrypted.length))
                     .header("x-amz-server-side-encryption", "AES256")
                     .build();
                 var decoratedRequest = new ServerHttpRequestDecorator(originalRequest) {
@@ -73,26 +86,45 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
                     }
                 };
                 ServerWebExchange securedExchange = exchange.mutate().request(decoratedRequest).build();
+                securedExchange.getAttributes().put(PLAINTEXT_MEASUREMENTS_ATTRIBUTE, measurements);
                 return chain.filter(securedExchange)
                     .then(recordEncryptionAudit(resource));
             });
     }
 
-    private Mono<Void> decryptGet(ServerWebExchange exchange, WebFilterChain chain) {
+    private Mono<Void> decryptGet(ServerWebExchange exchange, WebFilterChain chain,
+                                  RequestResource resource) {
         var decoratedResponse = new ServerHttpResponseDecorator(exchange.getResponse()) {
             @Override
             public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
-                Flux<DataBuffer> decrypted = Flux.from(body).map(buffer -> {
-                    byte[] encrypted = new byte[buffer.readableByteCount()];
-                    buffer.read(encrypted);
-                    DataBufferUtils.release(buffer);
-                    RequestResource resource = RequestResource.from(exchange);
-                    return bufferFactory().wrap(keyManagementService.decryptObject(resource.bucket(), resource.key(), encrypted));
-                });
-                return super.writeWith(decrypted);
+                if (getStatusCode() == null || !getStatusCode().is2xxSuccessful()
+                        || !"AES256".equalsIgnoreCase(getHeaders().getFirst(
+                            "x-amz-server-side-encryption"))) {
+                    return super.writeWith(body);
+                }
+                return DataBufferUtils.join(Flux.from(body))
+                    .flatMap(buffer -> {
+                        byte[] encrypted = new byte[buffer.readableByteCount()];
+                        try {
+                            buffer.read(encrypted);
+                        } finally {
+                            DataBufferUtils.release(buffer);
+                        }
+                        byte[] plaintext = keyManagementService.decryptObject(
+                            resource.bucket(), resource.key(), encrypted);
+                        getHeaders().setContentLength(plaintext.length);
+                        getHeaders().remove(HttpHeaders.TRANSFER_ENCODING);
+                        return super.writeWith(Mono.just(bufferFactory().wrap(plaintext)));
+                    });
             }
         };
-        return chain.filter(exchange.mutate().response(decoratedResponse).build());
+        ServerWebExchange securedExchange = exchange.mutate().response(decoratedResponse).build();
+        return chain.filter(securedExchange)
+            .onErrorResume(S3EncryptionException.class, failure ->
+                securedExchange.getResponse().isCommitted()
+                    ? Mono.error(failure)
+                    : S3XmlErrorResponse.write(securedExchange, HttpStatus.INTERNAL_SERVER_ERROR,
+                        "InvalidObjectState", "Encrypted object authentication failed"));
     }
 
     private Mono<Void> recordEncryptionAudit(RequestResource resource) {
@@ -135,6 +167,15 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         }
     }
 
+    private static String quotedMd5(byte[] plaintext) {
+        try {
+            return "\"" + java.util.HexFormat.of().formatHex(
+                MessageDigest.getInstance("MD5").digest(plaintext)) + "\"";
+        } catch (NoSuchAlgorithmException failure) {
+            throw new IllegalStateException("MD5 unavailable", failure);
+        }
+    }
+
     private static Mono<byte[]> bufferBody(ServerWebExchange exchange) {
         return exchange.getRequest().getBody()
             .collectList()
@@ -148,6 +189,9 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
                 }
                 return output.toByteArray();
             });
+    }
+
+    public record PlaintextMeasurements(long length, String etag) {
     }
 
     private record RequestResource(String bucket, String key) {
