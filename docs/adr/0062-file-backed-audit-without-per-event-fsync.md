@@ -37,8 +37,8 @@ therefore an unjustified architecture expansion rather than evidence of requeste
    RPO, or transaction protocol. Any such guarantee requires a separate explicit requirement
    and decision.
 6. Performance evidence created with per-event `force(true)` remains historical evidence for
-   that superseded implementation only. Current no-EC characterization must be rerun and bound
-   to the corrected revision before replacing it.
+   that superseded implementation only. ADR 0067 also supersedes quantitative interpretation
+   of every pre-isolation no-EC packet.
 
 ## Validation
 
@@ -46,9 +46,10 @@ therefore an unjustified architecture expansion rather than evidence of requeste
 - `REQ-SEC-021` inspects the production append boundary and rejects history rescans or
   per-event file/directory synchronization.
 - `REQ-PERF-014` exercises the corrected audit mode through signed real-TCP S3 requests and
-  records the exact mode in its evidence manifest. Clean revision
-  `f6b5909643ebbff7ab103622cad26ded4e4faa91` completed 27,731 measured one-MiB
-  operations with zero request/integrity failures and removed all transient security state.
+  records the exact mode in its evidence manifest. Its clean packet passed request,
+  integrity, and cleanup gates. ADR 0067 later proved every earlier no-EC packet contained a
+  scenario-only copy-on-write read observer; the quantitative performance and memory
+  interpretation is superseded while this semantic evidence remains valid.
 
 ## Consequences
 

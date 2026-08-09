@@ -63,12 +63,11 @@ guaranteed to consume the complete object body.
   executions, including exact-hash success, HTTP 403 mismatch, and absence of the rejected object.
 - Existing AWS trailer-streaming, audit, authorization, SSE, ETag, and storage cleanup tests remain
   regression gates.
-- Clean revision `c522651c6d81a1d2295bbce23f0c4d6c47f670dc` passes `REQ-PERF-014`:
-  35,358 measured one-MiB operations / 34.529 GiB, zero request or integrity failures,
-  exact no-EC representation, and complete runtime cleanup. All eight matched PUT rates
-  improved 1.8%–34.4% versus ADR 0065 and 1.8%–13.8% versus ADR 0064; total operations
-  improved 6.8% and 3.0%, respectively. GET remains mixed. This single ordered observation
-  supports the expected PUT-path reduction but is not statistical or causal proof.
+- The original clean ADR 0066 packet passed all semantic, integrity, and representation
+  gates. ADR 0067 subsequently proved that the shared performance child installed a
+  scenario-only copy-on-write read recorder. Its 35,358-operation aggregate, memory values,
+  and cross-run throughput interpretation are therefore retained only as contaminated
+  historical observations; performance attribution to this decision is withdrawn.
 
 ## Consequences
 
@@ -83,7 +82,7 @@ guaranteed to consume the complete object body.
 - The fallback remains intentionally aggregating and is a boundedness risk for exact-hash routes
   outside the eligible PutObject contract. Separate route-owned streaming contracts are required
   before broadening eligibility.
-- Observed heap reached 512,102,400 bytes (95.39% of `-Xmx512m`) and sampled RSS reached
-  1,020,760,064 bytes without a cgroup limit. The 15.5% RSS increase versus ADR 0064 is a
-  visible risk, not evidence of memory improvement or headroom.
+- Clean isolated ADR 0067 evidence retains the single-pass verifier and passes 277,872
+  operations with zero failures, but is the first usable baseline and is not compared
+  numerically with contaminated predecessors.
 - No MinIO ratio or parity claim follows from the architecture change alone.

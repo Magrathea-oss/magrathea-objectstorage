@@ -32,7 +32,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Security
 |Signed single-node whole-object characterization without EC
 |Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
-|`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0066 revision `c522651`: 35,358 measured one-MiB operations / 34.529 GiB, zero response/timeout/rejection/corruption failures, 20,456 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 512,102,400 B (95.39% of `-Xmx512m`) before returning to 51,212,288 B; RSS reached 1,020,760,064 B without a cgroup limit. Every matched PUT rate improved 1.8%–34.4% versus ADR 0065 and 1.8%–13.8% versus ADR 0064; GET remained mixed and total operations improved 6.8% / 3.0%. This is one ordered observation, not saturation, cold-read, sizing, statistical, causal, or comparative evidence; the 15.5% RSS increase versus ADR 0064 is a risk, not headroom
+|`REQ-PERF-014` is `implemented-and-validated` for clean isolated ADR 0067 revision `b7ce685`: 277,872 measured one-MiB operations / 271.359 GiB, zero response/timeout/rejection/corruption failures, 263,728 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 174,401,536 B (32.48% of `-Xmx512m`) before returning to 28,805,120 B; RSS reached 813,576,192 B without a cgroup limit. Every pre-ADR 0067 no-EC packet is superseded because a scenario-only copy-on-write read observer contaminated GET, memory, aggregate, and cross-run interpretation. This first current baseline is not saturation, cold-read, disk-media, sizing, statistical, causal, or comparative evidence
+
+|Performance / Bounded memory / Testability
+|Isolated performance-child observation
+|Keep scenario-only event capture absent from the real-process no-EC workload while retaining explicit append-scalable capture for in-process pipeline scenarios
+|`REQ-PERF-017` is `implemented-and-validated`: the component Ability passes, focused dormant/active recorder tests pass 2/2, the performance child records `scenarioEventRecorderEnabled=false`, and the clean no-EC process gate passes. Raw diagnostic JFR is not published because it can capture environment and process arguments
 
 |Performance / Reliability / Restart safety
 |Bounded plain overwrite reclamation

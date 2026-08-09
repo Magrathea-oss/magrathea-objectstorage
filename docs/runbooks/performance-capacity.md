@@ -98,6 +98,8 @@ physical namespaces before cleanup. Accepted evidence requires only `PLAIN` /
 artifacts. ADR 0065 prepares one checksum-verified local manifest plan and one deferred
 handle per artifact before response commitment; payload `InputStream` open remains on
 response demand, and the response does not repeat manifest or artifact-metadata lookup.
+ADR 0067 explicitly disables the scenario-only Phase 3 event recorder in this child and
+records that isolation state in the result manifest.
 
 Runtime credentials, local key material, and the inspected payload root are removed
 before evidence publication. No container/cgroup memory or CPU limit is applied in
@@ -105,6 +107,11 @@ this mode: `-Xmx512m` and `-XX:ActiveProcessorCount=4` constrain JVM configurati
 while RSS is an observation only. The result is a loopback closed-loop
 characterization; it is not saturation proof, a cold-read result, production sizing
 guidance, or a comparative benchmark.
+
+> **Superseded evidence warning:** every no-EC packet before ADR 0067 installed a
+> scenario-only copy-on-write read observer. All pre-ADR 0067 values below are retained
+> only for historical traceability. Their GET, aggregate, heap/RSS, and cross-run
+> interpretation must not be used as product-performance evidence.
 
 #### ADR 0063 reactive-hot-path observation recorded on 2026-08-09
 
@@ -255,17 +262,52 @@ returned to 51,212,288 bytes after GC; sampled RSS reached 1,020,760,064 bytes
 without a cgroup limit. Runtime credentials, key material, audit, payload root, and
 the empty runtime directory were removed.
 
-All eight matched PUT rates improved 1.8%–34.4% versus ADR 0065 and 1.8%–13.8%
-versus ADR 0064; PUT p99 remained lower in seven of eight phases versus each prior run. GET remained mixed. Total operations rose from
-33,111 / 34,335 to 35,358 (+6.8% / +3.0%). This single ordered run supports the
-expected removal of exact-PUT replay aggregation but is not statistical or causal
-proof. RSS rose 15.5% over ADR 0064; without a cgroup denominator this is a visible
-risk, not evidence of memory efficiency or headroom.
+At the time, matched PUT rates were reported as higher than ADR 0064/0065 and GET remained
+mixed. ADR 0067 withdraws that performance attribution because read-observer allocation and
+GC could affect the ordered process phases. The semantic single-pass verification evidence
+remains valid.
+
+The historical ADR 0066 result was bound by SHA-256
+`0ef8526c356912a9eec663660334e4d5ab48a58758a2474094abc83268c4a58c` before
+the current evidence path advanced to ADR 0067.
+
+#### ADR 0067 isolated-observer baseline recorded on 2026-08-09
+
+Clean revision `b7ce6857a9715a948a81fef59a47d7c78475a970` passed the selected
+Cucumber scenario in 212.4 seconds and the focused reactor in 3:39. The child explicitly
+recorded `scenarioEventRecorderEnabled=false`. The 16 phases completed 277,872 one-MiB
+operations (271.359 GiB), with zero unexpected responses, timeouts, admission rejections,
+or corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 677.83 / 2 ms | 732.58 / 1 ms |
+| cache-hot GET | 4 | 2,410.69 / 2 ms | 2,561.97 / 1 ms |
+| cache-hot GET | 8 | 3,329.52 / 3 ms | 3,570.29 / 3 ms |
+| cache-hot GET | 16 | 4,065.89 / 5 ms | 4,104.50 / 5 ms |
+| PUT | 1 | 89.59 / 14 ms | 93.85 / 14 ms |
+| PUT | 4 | 220.62 / 24 ms | 251.58 / 21 ms |
+| PUT | 8 | 253.22 / 49 ms | 255.51 / 57 ms |
+| PUT | 16 | 252.92 / 103 ms | 255.57 / 105 ms |
+
+The run checksum-verified 263,728 GET bodies including warm-up and 248 final PUT slots,
+inspected 249 manifests / whole-object references / payloads with zero EC layouts, chunks,
+or temporary files, and verified 285,030 audit decisions / 84,138,436 bytes. Heap reached
+174,401,536 bytes (32.48% of `-Xmx512m`) and returned to 28,805,120 bytes after GC;
+sampled RSS reached 813,576,192 bytes without a cgroup limit. Runtime credentials, key
+material, audit, payload root, and the empty runtime directory were removed.
+
+No numerical product improvement is calculated against the contaminated historical
+packets. This is the first current cache-hot loopback baseline, not saturation, cold-read,
+disk-media, sizing, statistical, causal, or competitive evidence. Corrected diagnostic
+profiling now identifies the filesystem byte array and response conversion copy as the
+principal sampled GET allocation boundary; the raw JFR is not published because it can
+capture process arguments and environment values.
 
 The current checksummed packet is under
 `s3-reactive-api-adapter/target/ep6/results/single-node-no-ec-performance/`.
 `result.json` is SHA-256
-`0ef8526c356912a9eec663660334e4d5ab48a58758a2474094abc83268c4a58c`;
+`6f1244481591a85db1aab5ca0181c6ed3b6bbffffeb0327c9f7d9413b4b122a2`;
 `evidence.sha256` verifies every published file.
 
 ## Evidence format

@@ -55,7 +55,7 @@ Ability: Reproducible EP-6 resource-bound validation
 
   Rule: Performance evidence excludes scenario-only event capture
 
-    @partial @REQ-PERF-017 @non-functional-requirement @performance-characterization @test-isolation @bounded-memory @component-spec-required
+    @implemented-and-validated @REQ-PERF-017 @non-functional-requirement @performance-characterization @test-isolation @bounded-memory @component-spec-required
     Scenario: The no-EC child does not activate the Phase 3 scenario event recorder
       Given the no-EC child application and Phase 3 recorder configuration sources
       When the maintainer inspects the scenario event-capture boundary

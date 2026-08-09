@@ -62,12 +62,10 @@ an authoritative reachability lifecycle rather than merely changing schedulers.
   obsolete manifest, whole-object payload, and marker.
 - Existing repository, filesystem-concurrency, `REQ-GC-001..004`, and scrub scenarios remain
   regression gates.
-- Clean revision `93055dea370f434608acc1290c30507bc3646ce6` passes `REQ-PERF-014`:
-  34,335 measured one-MiB operations / 33.530 GiB, zero request or integrity failures,
-  exact no-EC representation, and complete runtime cleanup. Against the immediately preceding
-  ADR 0063 observation, all eight matched PUT rates improved by 10.6% to 96.7% and all PUT
-  p99 values decreased; GET moved between -21.5% and +6.9%. This one ordered before/after pair
-  supports removal of namespace amplification but is not statistical or causal proof.
+- Its clean `REQ-PERF-014` packet passed request, integrity, representation, and cleanup
+  gates. ADR 0067 later proved every earlier no-EC packet contained a scenario-only
+  copy-on-write read observer; the quantitative performance and memory interpretation is
+  superseded while this semantic evidence remains valid.
 
 ## Consequences
 
@@ -85,5 +83,5 @@ an authoritative reachability lifecycle rather than merely changing schedulers.
 - The foreground marker synchronization and artifact deletion can still dominate PUT latency;
   this slice removes namespace amplification without claiming to remove all synchronous
   reclamation work.
-- The observed PUT movement is material enough to retain as regression evidence, but it is not
-  a MinIO comparison, saturation result, or production-sizing basis.
+- The deterministic removal of namespace amplification remains validated, but pre-ADR 0067
+  throughput and memory movement is not retained as product regression evidence.

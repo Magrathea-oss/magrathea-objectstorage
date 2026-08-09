@@ -67,12 +67,10 @@ silently weakening audit behavior would not be an acceptable correction.
   accept repository-returned size/ETag without a second save, and retain the SSE plaintext
   overlay boundary. The existing Content-MD5 requirement additionally verifies that the
   repository-returned ETag is the quoted hexadecimal MD5 of stored bytes.
-- Clean revision `e1d89c64e3b93b771f1cb47d0b8145dde3d820d5` passes
-  `REQ-PERF-014`: 28,158 measured one-MiB operations / 27.498 GiB, zero request or
-  integrity failures, exact no-EC physical representation, and complete runtime-secret
-  cleanup. The preceding ADR 0062 run completed 27,731 operations, so this single
-  before/after observation is +1.5%, not statistical evidence and not evidence that the
-  corrected security path was the dominant bottleneck.
+- Its clean `REQ-PERF-014` packet passed request, integrity, representation, and cleanup
+  gates. ADR 0067 later proved every earlier no-EC packet contained a scenario-only
+  copy-on-write read observer; the quantitative performance and memory interpretation is
+  superseded while this semantic evidence remains valid.
 
 ## Consequences
 
