@@ -32,7 +32,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Security
 |Signed single-node whole-object characterization without EC
 |Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
-|`REQ-PERF-014` is `implemented-not-e2e-validated`: its 21,790-operation observation used an unrequested per-event audit fsync and O(n) history scan, so ADR 0062 classifies those numbers as historical and requires a corrected clean rerun. `REQ-SEC-021` separately validates one startup tail recovery, cached hash chaining, and no per-event disk synchronization
+|`REQ-PERF-014` is `implemented-and-validated` for the corrected exact loopback mode: 27,731 measured one-MiB operations / 27.081 GiB, zero response/timeout/rejection/corruption failures, 20,462 exact GETs, 248 sampled PUTs, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 477,164,544 B and returned to 51,205,120 B; RSS reached 870,637,568 B without a cgroup limit. `REQ-SEC-021` validates one tail recovery scan, cached hash chaining, and no per-event disk synchronization. Ordered-phase variation remains visible; this is not saturation, cold-read, sizing, statistical, or comparative evidence
 
 |Reliability / Consistency / Integrity / Testability
 |Bounded split control/data lifecycle resilience

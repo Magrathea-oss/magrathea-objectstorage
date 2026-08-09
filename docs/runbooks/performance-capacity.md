@@ -101,43 +101,44 @@ while RSS is an observation only. The result is a loopback closed-loop
 characterization; it is not saturation proof, a cold-read result, production sizing
 guidance, or a comparative benchmark.
 
-#### Superseded per-event-fsync observation recorded on 2026-08-09
+#### Corrected buffered-audit observation recorded on 2026-08-09
 
-This observation is retained only to explain the defect and must not be presented as
-the current no-EC product curve. ADR 0062 superseded its unrequested per-event fsync;
-`REQ-PERF-014` is `implemented-not-e2e-validated` until the corrected mode is rerun.
-
-Clean revision `090c97238046fd8c79417cca0d0abba2e44e2728` passed the selected
-Cucumber scenario in 215.0 seconds and the 16-module focused reactor in 3:41.
-The 16 measured phases completed 21,790 one-MiB operations (21.279 GiB) with
+Clean revision `f6b5909643ebbff7ab103622cad26ded4e4faa91` passed the selected
+Cucumber scenario in 213.1 seconds and the 16-module focused reactor in 3:39.
+The 16 measured phases completed 27,731 one-MiB operations (27.081 GiB) with
 zero unexpected responses, timeouts, admission rejections, or corruptions. Because
 each operation transfers exactly one MiB, operations/s and MiB/s are numerically
 equal in this run.
 
 | Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
 |---|---:|---:|---:|
-| cache-hot GET | 1 | 195.10 / 6 ms | 51.51 / 35 ms |
-| cache-hot GET | 4 | 193.31 / 46 ms | 64.98 / 94 ms |
-| cache-hot GET | 8 | 145.36 / 90 ms | 71.95 / 156 ms |
-| cache-hot GET | 16 | 128.69 / 152 ms | 82.15 / 223 ms |
-| PUT | 1 | 47.46 / 29 ms | 32.53 / 38 ms |
-| PUT | 4 | 163.04 / 36 ms | 99.84 / 56 ms |
-| PUT | 8 | 129.39 / 95 ms | 121.94 / 111 ms |
-| PUT | 16 | 161.13 / 279 ms | 118.29 / 336 ms |
+| cache-hot GET | 1 | 247.44 / 24 ms | 77.37 / 63 ms |
+| cache-hot GET | 4 | 229.12 / 49 ms | 122.23 / 67 ms |
+| cache-hot GET | 8 | 189.02 / 95 ms | 132.30 / 116 ms |
+| cache-hot GET | 16 | 139.86 / 284 ms | 141.57 / 207 ms |
+| PUT | 1 | 69.11 / 20 ms | 46.86 / 26 ms |
+| PUT | 4 | 159.29 / 32 ms | 117.62 / 46 ms |
+| PUT | 8 | 183.63 / 53 ms | 132.78 / 84 ms |
+| PUT | 16 | 174.10 / 127 ms | 142.96 / 150 ms |
 
-The run checksum-verified 14,720 GET responses and 248 final acknowledged PUT
+The run checksum-verified 20,462 GET responses and 248 final acknowledged PUT
 slots. Filesystem inspection found 249 `PLAIN` manifests, 249 `WHOLE_OBJECT`
 references and payloads, zero EC layouts, zero chunk payloads, and zero temporary
-files. It verified 26,326 tamper-evident audit decisions (7,925,392 bytes) before
-removing the audit, credentials, key material, and payload root.
+files. It verified 33,899 buffered file-backed tamper-evident audit decisions
+(10,181,106 bytes) before removing the audit, credentials, key material, and payload
+root.
 
-Observed heap reached 366,328,832 bytes and returned to 44,570,624 bytes after
-GC; sampled process RSS reached 907,874,304 bytes. The RSS value has no cgroup
-denominator and is not a sizing result. The lower later-phase rates are visible,
-not normalized away. They captured an implementation that reread the complete growing
-audit file and forced every append to disk even though no product requirement asked
-for that barrier. ADR 0062 removes both behaviors; these numbers are not a baseline for
-the corrected implementation.
+Observed heap reached 477,164,544 bytes and returned to 51,205,120 bytes after
+GC; sampled process RSS reached 870,637,568 bytes. The RSS value has no cgroup
+denominator and is not a sizing result. Substantial ordered-phase variation remains:
+for example concurrency-1 GET moved from 247.44 to 77.37 MiB/s. The test reverses
+operation and concurrency order in repetition two, so one run cannot isolate the
+cause or establish steady-state throughput.
+
+The superseded `force(true)` run completed 21,790 operations; the corrected run
+completed 27,731 (+27.3%) in the same configured phase durations. This is a single
+before/after observation, not statistically repeated comparative evidence, and it
+must not be used as a MinIO or other cross-product comparison.
 
 The first RED execution also exposed a concurrent reachability-scan race: GC could
 walk a reference temp name while atomic publication consumed it, returning HTTP 500.

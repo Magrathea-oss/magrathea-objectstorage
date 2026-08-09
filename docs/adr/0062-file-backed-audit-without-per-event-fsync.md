@@ -46,7 +46,9 @@ therefore an unjustified architecture expansion rather than evidence of requeste
 - `REQ-SEC-021` inspects the production append boundary and rejects history rescans or
   per-event file/directory synchronization.
 - `REQ-PERF-014` exercises the corrected audit mode through signed real-TCP S3 requests and
-  records the exact mode in its evidence manifest.
+  records the exact mode in its evidence manifest. Clean revision
+  `f6b5909643ebbff7ab103622cad26ded4e4faa91` completed 27,731 measured one-MiB
+  operations with zero request/integrity failures and removed all transient security state.
 
 ## Consequences
 
