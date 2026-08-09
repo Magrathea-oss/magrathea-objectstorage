@@ -37,6 +37,10 @@ public class PhaseEp6CapacityComponentSteps {
     private long observedChunks;
     private String objectHandlerSource;
     private String storageRepositorySource;
+    private String requirementsAppSource;
+    private String requirementsConfigSource;
+    private String phase3RecorderSource;
+    private String noEcValidationSource;
 
     @Given("a default S3 capacity configuration")
     public void defaultConfiguration() { properties = new S3CapacityProperties(); }
@@ -177,6 +181,49 @@ public class PhaseEp6CapacityComponentSteps {
         registry.getMeters().forEach(meter -> assertThat(meter.getId().getTags().stream()
             .map(tag -> tag.getKey()).collect(java.util.stream.Collectors.toSet()))
             .isSubsetOf(Set.of("operation", "outcome")));
+    }
+
+    @Given("the no-EC child application and Phase 3 recorder configuration sources")
+    public void performanceChildAndRecorderSources() throws Exception {
+        Path requirementsPackage = Path.of(
+            "src/test/java/com/example/magrathea/s3api/cucumber/requirements");
+        requirementsAppSource = Files.readString(requirementsPackage.resolve("RequirementsTestApp.java"));
+        requirementsConfigSource = Files.readString(
+            requirementsPackage.resolve("RequirementsCucumberConfig.java"));
+        phase3RecorderSource = Files.readString(
+            requirementsPackage.resolve("Phase3StorageEventRecorder.java"));
+        noEcValidationSource = Files.readString(Path.of(
+            "src/test/java/com/example/magrathea/s3api/cucumber/noecperformance/"
+                + "SingleNodeNoEcPerformanceValidation.java"));
+    }
+
+    @When("the maintainer inspects the scenario event-capture boundary")
+    public void inspectScenarioEventCaptureBoundary() {
+        assertThat(requirementsAppSource).contains("phase3StorageEventRecorder()");
+    }
+
+    @Then("the recorder bean is activated only by the in-process requirements context")
+    public void recorderIsActivatedOnlyForRequirementsContext() {
+        assertThat(requirementsAppSource).contains(
+            "@ConditionalOnProperty(name = \"test.phase3.storage-event-recorder.enabled\", havingValue = \"true\")");
+        assertThat(requirementsConfigSource).contains(
+            "\"test.phase3.storage-event-recorder.enabled=true\"");
+        assertThat(noEcValidationSource).contains(
+            "\"--test.phase3.storage-event-recorder.enabled=false\"");
+        assertThat(noEcValidationSource).contains(
+            "\"scenarioEventRecorderEnabled\", false");
+        assertThat(requirementsAppSource).doesNotContain("matchIfMissing = true");
+    }
+
+    @Then("an inactive recorder retains no read-demand or chunk observations")
+    public void inactiveRecorderDropsReadObservations() {
+        assertThat(phase3RecorderSource).contains("if (storageRoot != null)");
+    }
+
+    @Then("active scenario capture uses an append-scalable concurrent collection rather than copy-on-write retention")
+    public void recorderUsesAppendScalableCollection() {
+        assertThat(phase3RecorderSource).contains("ConcurrentLinkedQueue");
+        assertThat(phase3RecorderSource).doesNotContain("CopyOnWriteArrayList");
     }
 
     @Given("the production PutObject handler and storage-engine object repository sources")

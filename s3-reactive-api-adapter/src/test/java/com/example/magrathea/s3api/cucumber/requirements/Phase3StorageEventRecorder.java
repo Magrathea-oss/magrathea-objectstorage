@@ -12,15 +12,16 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 final class Phase3StorageEventRecorder implements StorageEventListener, ReadPipelineObserver {
 
-    private final List<StorageEvent> events = new CopyOnWriteArrayList<>();
-    private final List<ReadObservation> readObservations = new CopyOnWriteArrayList<>();
-    private final List<PublicationSnapshot> snapshots = new CopyOnWriteArrayList<>();
+    private final Queue<StorageEvent> events = new ConcurrentLinkedQueue<>();
+    private final Queue<ReadObservation> readObservations = new ConcurrentLinkedQueue<>();
+    private final Queue<PublicationSnapshot> snapshots = new ConcurrentLinkedQueue<>();
     private volatile Path storageRoot;
 
     void reset() {
@@ -54,22 +55,33 @@ final class Phase3StorageEventRecorder implements StorageEventListener, ReadPipe
 
     @Override
     public void chunkReadRequested(String correlationId, int ordinal, ChunkId chunkId) {
-        readObservations.add(new ReadObservation("requested", correlationId, ordinal, chunkId.value().toString(), 0));
+        if (storageRoot != null) {
+            readObservations.add(new ReadObservation(
+                "requested", correlationId, ordinal, chunkId.value().toString(), 0));
+        }
     }
 
     @Override
     public void chunkVerified(String correlationId, int ordinal, ChunkId chunkId) {
-        readObservations.add(new ReadObservation("verified", correlationId, ordinal, chunkId.value().toString(), 0));
+        if (storageRoot != null) {
+            readObservations.add(new ReadObservation(
+                "verified", correlationId, ordinal, chunkId.value().toString(), 0));
+        }
     }
 
     @Override
     public void responseChunkEmitted(String correlationId, int ordinal, ChunkId chunkId) {
-        readObservations.add(new ReadObservation("emitted", correlationId, ordinal, chunkId.value().toString(), 0));
+        if (storageRoot != null) {
+            readObservations.add(new ReadObservation(
+                "emitted", correlationId, ordinal, chunkId.value().toString(), 0));
+        }
     }
 
     @Override
     public void downstreamRequested(String correlationId, long requested) {
-        readObservations.add(new ReadObservation("demand", correlationId, -1, "", requested));
+        if (storageRoot != null) {
+            readObservations.add(new ReadObservation("demand", correlationId, -1, "", requested));
+        }
     }
 
     List<StorageEvent> events() {

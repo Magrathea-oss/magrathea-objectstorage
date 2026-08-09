@@ -17,6 +17,7 @@ import java.util.List;
     classes = RequirementsTestApp.class,
     properties = {
         "admin.server.port=0",
+        "test.phase3.storage-event-recorder.enabled=true",
         "storage.engine.filesystem.root=target/storage-engine-it/current",
         "storage.engine.filesystem.node-count=1"
     }

@@ -53,6 +53,16 @@ Ability: Reproducible EP-6 resource-bound validation
       And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
       And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 
+  Rule: Performance evidence excludes scenario-only event capture
+
+    @partial @REQ-PERF-017 @non-functional-requirement @performance-characterization @test-isolation @bounded-memory @component-spec-required
+    Scenario: The no-EC child does not activate the Phase 3 scenario event recorder
+      Given the no-EC child application and Phase 3 recorder configuration sources
+      When the maintainer inspects the scenario event-capture boundary
+      Then the recorder bean is activated only by the in-process requirements context
+      And an inactive recorder retains no read-demand or chunk observations
+      And active scenario capture uses an append-scalable concurrent collection rather than copy-on-write retention
+
   Rule: Plain PutObject does not duplicate payload measurement or reference publication
 
     @implemented-and-validated @REQ-PERF-015 @non-functional-requirement @performance @streaming @metadata @whole-object @component-spec-required

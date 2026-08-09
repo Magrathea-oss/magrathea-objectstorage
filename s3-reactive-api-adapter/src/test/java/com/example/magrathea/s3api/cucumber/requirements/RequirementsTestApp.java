@@ -106,6 +106,7 @@ public class RequirementsTestApp {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "test.phase3.storage-event-recorder.enabled", havingValue = "true")
     public Phase3StorageEventRecorder phase3StorageEventRecorder() {
         return new Phase3StorageEventRecorder();
     }
