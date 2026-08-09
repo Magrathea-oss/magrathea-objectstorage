@@ -17,16 +17,22 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
   mvn -B -Pcoverage clean verify --no-transfer-progress
 ```
 
-The current Java 21 clean run at revision `004feca5b2027ac020c439bc507c987f3d57b5ed`
-passes all 19 reactor projects in 32:35. Its 160 XML reports contain 8,298 discovered /
-1,447 executed / 6,851 skipped tests with zero failures or errors. Aggregate totals are:
+The current Java 21 clean-source run at revision `bb1ee92f7514b7867dc8a351075f2950f2f32117`
+passes all 19 reactor projects in 32:00. Its 161 XML reports contain 8,309 discovered /
+1,452 executed / 6,857 skipped tests with zero reported failures or errors. Aggregate totals are:
 
-- instructions: 75.79%;
+- instructions: 75.81%;
 - branches: 57.17%;
-- lines: 73.86%;
-- complexity: 54.96%;
-- methods: 73.28%; and
+- lines: 73.89%;
+- complexity: 55.00%;
+- methods: 73.32%; and
 - classes: 88.58%.
+
+The combined reactor log emitted one intermittent Netty receive-buffer `ResourceLeakDetector`
+diagnostic during application-context restart. The same allocation-only diagnostic predates
+ADR 0069, and three focused paranoid-leak reruns of the observed EP-2 runner passed without a
+diagnostic. This run is therefore not evidence that every HTTP lifecycle is leak-free; the
+intermittent diagnostic remains a tracked lifecycle risk despite Maven/test success.
 
 The report is threshold-free and must not be interpreted as a production-readiness claim. Coverage integrity, semantic Cucumber requirements, packaged acceptance, and security evidence remain separate gates.
 
