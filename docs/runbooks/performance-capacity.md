@@ -225,10 +225,47 @@ allocation attribution to prepared reads; it retains the deterministic removal o
 duplicate metadata plan while exposing that residual CPU/copy work dominates this
 curve.
 
+The ADR 0065 result was bound by SHA-256
+`24f9196e179aaa3585ad6a3a58b73d4063127fa566f2720f889e73e796934ab2` before
+the current evidence path advanced to ADR 0066.
+
+#### ADR 0066 single-pass exact-PUT observation recorded on 2026-08-09
+
+Clean revision `62c829c56f64d3ebbff7d4fd65f6c56c9d7cd3aa` passed the selected
+Cucumber scenario in 213.4 seconds and the focused reactor in 3:40. The 16 phases
+completed 36,271 one-MiB operations (35.421 GiB), with zero unexpected responses,
+timeouts, admission rejections, or corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 244.15 / 22 ms | 78.09 / 58 ms |
+| cache-hot GET | 4 | 253.27 / 42 ms | 120.31 / 67 ms |
+| cache-hot GET | 8 | 206.45 / 72 ms | 126.62 / 122 ms |
+| cache-hot GET | 16 | 159.24 / 190 ms | 135.36 / 225 ms |
+| PUT | 1 | 87.93 / 14 ms | 92.10 / 14 ms |
+| PUT | 4 | 245.95 / 21 ms | 244.73 / 22 ms |
+| PUT | 8 | 255.66 / 48 ms | 260.41 / 47 ms |
+| PUT | 16 | 253.56 / 103 ms | 252.90 / 104 ms |
+
+The run checksum-verified 21,186 GET bodies including warm-up and 248 final PUT
+slots, inspected 249 manifests / whole-object references / payloads with zero EC
+layouts, chunks, or temporary files, and verified 42,872 audit decisions /
+12,951,128 bytes. Heap reached 494,230,528 bytes (92.06% of `-Xmx512m`) and
+returned to 52,183,040 bytes after GC; sampled RSS reached 1,068,900,352 bytes
+without a cgroup limit. Runtime credentials, key material, audit, payload root, and
+the empty runtime directory were removed.
+
+All eight matched PUT rates improved 4.9%–36.3% versus ADR 0065 and 5.5%–15.4%
+versus ADR 0064; all eight PUT p99 values also decreased versus both. GET remained
+mixed. Total operations rose from 33,111 / 34,335 to 36,271 (+9.5% / +5.6%). This
+single ordered run supports the expected removal of exact-PUT replay aggregation but
+is not statistical or causal proof. RSS rose 20.9% over ADR 0064; without a cgroup
+denominator this is a visible risk, not evidence of memory efficiency or headroom.
+
 The current checksummed packet is under
 `s3-reactive-api-adapter/target/ep6/results/single-node-no-ec-performance/`.
 `result.json` is SHA-256
-`24f9196e179aaa3585ad6a3a58b73d4063127fa566f2720f889e73e796934ab2`;
+`54374a03aa87b5ccc9c4cf72ce6827284ee9e5d124f6ab9f72562e873aa59911`;
 `evidence.sha256` verifies every published file.
 
 ## Evidence format

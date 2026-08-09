@@ -63,8 +63,12 @@ guaranteed to consume the complete object body.
   executions, including exact-hash success, HTTP 403 mismatch, and absence of the rejected object.
 - Existing AWS trailer-streaming, audit, authorization, SSE, ETag, and storage cleanup tests remain
   regression gates.
-- A fresh clean `REQ-PERF-014` run is required before attributing throughput, latency, heap, RSS,
-  CPU, or allocation movement to this decision.
+- Clean revision `62c829c56f64d3ebbff7d4fd65f6c56c9d7cd3aa` passes `REQ-PERF-014`:
+  36,271 measured one-MiB operations / 35.421 GiB, zero request or integrity failures,
+  exact no-EC representation, and complete runtime cleanup. All eight matched PUT rates
+  improved 4.9%–36.3% versus ADR 0065 and 5.5%–15.4% versus ADR 0064; total operations
+  improved 9.5% and 5.6%, respectively. GET remains mixed. This single ordered observation
+  supports the expected PUT-path reduction but is not statistical or causal proof.
 
 ## Consequences
 
@@ -79,4 +83,7 @@ guaranteed to consume the complete object body.
 - The fallback remains intentionally aggregating and is a boundedness risk for exact-hash routes
   outside the eligible PutObject contract. Separate route-owned streaming contracts are required
   before broadening eligibility.
+- Observed heap reached 494,230,528 bytes (92.06% of `-Xmx512m`) and sampled RSS reached
+  1,068,900,352 bytes without a cgroup limit. The 20.9% RSS increase versus ADR 0064 is a
+  visible risk, not evidence of memory improvement or headroom.
 - No MinIO ratio or parity claim follows from the architecture change alone.

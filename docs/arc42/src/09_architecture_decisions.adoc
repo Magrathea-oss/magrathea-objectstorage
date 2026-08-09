@@ -271,5 +271,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0066-single-pass-exact-sigv4-put-payload-verification.md[0066]
 |Single-pass exact SigV4 PutObject payload verification
-|✅ Accepted — `REQ-SEC-023` plus shared WebTestClient/AWS CLI `REQ-SEC-002A/003A` validate deferred same-DataBuffer SHA-256 verification, terminal 403 mismatch, no committed object, and conservative aggregation fallback for ineligible routes
+|✅ Accepted — `REQ-SEC-023` plus shared WebTestClient/AWS CLI `REQ-SEC-002A/003A` validate deferred same-DataBuffer SHA-256 verification, terminal 403 mismatch, no committed object, and conservative aggregation fallback for ineligible routes; clean `REQ-PERF-014` passes 36,271 operations and every matched PUT rate improves over ADR 0064/0065
 |===
