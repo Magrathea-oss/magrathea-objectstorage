@@ -12,7 +12,10 @@ HA3 returns HTTP 503 until key-ring authority is consensus-coordinated.
 - The caller has `magrathea.admin.write`; read-only status accepts either Admin read or
   write scope.
 - `s3.security.key-file` is on durable storage, owned by the service account, mode 0600,
-  included in encrypted backup, and excluded from source control and ordinary logs.
+  included in encrypted backup, and excluded from source control and ordinary logs. For
+  rotation, both the file and its parent directory must be writable by that account so the
+  service can atomically replace and fsync the ring. An already owner-only read-only secret
+  mount is valid for decryption/startup only, not for this rotation procedure.
 - At least one pre-rotation object and credential validation fixture is known.
 
 Never paste the key-ring file, raw Base64 key values, runtime environment, or bearer token

@@ -22,8 +22,8 @@ The current validated run passes all 19 reactor projects. Its aggregate totals a
 - instructions: 75.90%;
 - branches: 57.27%;
 - lines: 73.94%;
-- complexity: 55.05%;
-- methods: 73.41%; and
+- complexity: 55.06%;
+- methods: 73.43%; and
 - classes: 88.53%.
 
 The report is threshold-free and must not be interpreted as a production-readiness claim. Coverage integrity, semantic Cucumber requirements, packaged acceptance, and security evidence remain separate gates.

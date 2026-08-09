@@ -24,7 +24,10 @@ Plane and must not create an alternate object API.
 3. Rotation is synchronized in process, generates a fresh 256-bit current key, fsyncs a
    mode-0600 temporary file, atomically replaces the ring, fsyncs the parent directory where
    supported, and only then publishes the immutable in-memory ring. Existing decrypt keys
-   are never silently removed.
+   are never silently removed. Loading an existing POSIX key file first inspects its mode and
+   avoids `chmod` when permissions are already no broader than owner read/write, so a
+   pre-hardened deployment secret may be mounted read-only; actual rotation still requires a
+   writable key file and parent directory.
 4. Post-rotation objects use `MAGSSE2`; credentials use
    `gcm2:Base64(MAGSEC2...)`. Both envelopes carry and authenticate the current key ID.
    Version-1 data remains bound to the original retained key. Unknown or malformed key IDs
@@ -48,7 +51,9 @@ Plane and must not create an alternate object API.
 
 - `REQ-SEC-019` encrypts version-1 object and credential values, rotates, writes version-2
   values, restarts from the durable ring, decrypts all four values exactly, and rejects an
-  unknown key ID.
+  unknown key ID. Its immutable-secret scenario proves that loading an already owner-only
+  file does not change file metadata. A production-bridge HA3 run additionally proves that
+  the same loader starts from the mode-0600 read-only secret volume.
 - `REQ-ADMIN-045` validates status, rotation, restart persistence, response redaction, route
   inventory, and fail-closed absence through the production `AdminRouter` contract.
 - `REQ-ADMIN-046` starts real separate S3/Admin listeners with JWT security and production

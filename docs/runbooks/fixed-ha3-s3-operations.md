@@ -42,7 +42,7 @@ Generate the initial mTLS material and shared S3 key. The generated directory is
 deploy/ha3/generate-runtime-secrets.sh
 ```
 
-For an enterprise installation, issue the same UUID URI/DNS identities from the organization's CA instead. Keep `deploy/ha3/runtime/pki/ca/ca.key` offline after issuance. Back up `deploy/ha3/runtime/security/s3-master.key`; loss of that key makes protected credentials and SSE-S3 data unrecoverable.
+For an enterprise installation, issue the same UUID URI/DNS identities from the organization's CA instead. Keep `deploy/ha3/runtime/pki/ca/ca.key` offline after issuance. Back up `deploy/ha3/runtime/security/s3-master.key`; loss of that key makes protected credentials and SSE-S3 data unrecoverable. The HA3 secret initializer copies this shared key as owner-only mode 0600 and every node mounts it read-only. The loader must not attempt a metadata write when those permissions are already safe. Cluster-profile rotation remains unavailable; do not remount the file writable or rotate one node independently.
 
 ## Start and validate
 
