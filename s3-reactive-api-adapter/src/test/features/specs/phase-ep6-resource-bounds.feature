@@ -37,6 +37,22 @@ Ability: Reproducible EP-6 resource-bound validation
       And every sampled acknowledged write remains checksum-readable
       And the result manifest identifies validation mode "soak" and duration 900 seconds
 
+  Rule: Single-node whole-object performance is characterized separately from EC
+
+    @partial @REQ-PERF-014 @functional-requirement @non-functional-requirement @performance-characterization @single-node @no-ec @whole-object @integrity @streaming @sigv4 @real-process @opt-in @single-node-no-ec-performance-required
+    Scenario: Signed one-MiB PUT and cache-hot GET phases expose a bounded no-EC concurrency curve
+      Given one storage-engine S3 child process uses real loopback TCP with "-Xmx512m" and JVM active processor count 4
+      And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
+      And transient SigV4 credentials authorize only the performance bucket and are removed before evidence publication
+      When the runner completes a 10 second warm-up and two 12 second closed-loop repetitions of one-MiB PutObject and cache-hot GetObject at concurrency 1, 4, 8, and 16
+      Then every measured phase completes at least 12 successful operations without an unexpected response, timeout, or admission rejection
+      And every GetObject body and every sampled acknowledged PutObject remains byte-exact
+      And each phase records operation count, payload bytes, elapsed time, operations per second, MiB per second, p50, p95, p99, and maximum latency
+      And committed manifests identify storage class "PLAIN" and only "WHOLE_OBJECT" artifacts with no EC layout or chunk artifact
+      And the child process remains alive without an out-of-memory error or forced restart and reports bounded heap and process RSS observations
+      And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
+      And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
+
   Rule: Capacity controls expose useful metrics without leaking client data
 
     @implemented-and-validated @REQ-PERF-011 @non-functional-requirement @observability @metrics @redaction @ci-load-required

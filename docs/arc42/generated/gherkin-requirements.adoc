@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 692
+* Scenarios discovered: 693
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -32,7 +32,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@implemented-and-validated` |401
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
-|`@partial` |5
+|`@partial` |6
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -68,6 +68,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@real-process-required` |1
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
+|`@single-node-no-ec-performance-required` |1
 |`@soak-required` |3
 |`@static-architecture-required` |10
 |`@tracing-inspection-required` |2
@@ -81,8 +82,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |441
-|`@non-functional-requirement` |345
+|`@functional-requirement` |442
+|`@non-functional-requirement` |346
 |`unknown/not-tagged` |205
 |===
 
@@ -23071,6 +23072,40 @@ Connection-limit behavior is owned by the separate real-socket connection valida
   And the result manifest identifies validation mode "soak" and duration 900 seconds
 ----
 
+===== REQ-PERF-014
+
+====== Scenario: Signed one-MiB PUT and cache-hot GET phases expose a bounded no-EC concurrency curve
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:43`
+|Rule |Single-node whole-object performance is characterized separately from EC
+|Requirement ID(s) |`REQ-PERF-014`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@no-ec`, `@whole-object`, `@integrity`, `@streaming`, `@sigv4`, `@real-process`, `@opt-in`
+|Validation mode tags |`@single-node-no-ec-performance-required`
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@partial`, `@REQ-PERF-014`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@no-ec`, `@whole-object`, `@integrity`, `@streaming`, `@sigv4`, `@real-process`, `@opt-in`, `@single-node-no-ec-performance-required`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one storage-engine S3 child process uses real loopback TCP with "-Xmx512m" and JVM active processor count 4
+  And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
+  And transient SigV4 credentials authorize only the performance bucket and are removed before evidence publication
+  When the runner completes a 10 second warm-up and two 12 second closed-loop repetitions of one-MiB PutObject and cache-hot GetObject at concurrency 1, 4, 8, and 16
+  Then every measured phase completes at least 12 successful operations without an unexpected response, timeout, or admission rejection
+  And every GetObject body and every sampled acknowledged PutObject remains byte-exact
+  And each phase records operation count, payload bytes, elapsed time, operations per second, MiB per second, p50, p95, p99, and maximum latency
+  And committed manifests identify storage class "PLAIN" and only "WHOLE_OBJECT" artifacts with no EC layout or chunk artifact
+  And the child process remains alive without an out-of-memory error or forced restart and reports bounded heap and process RSS observations
+  And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
+  And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
+----
+
 ===== REQ-PERF-011
 
 ====== Scenario: Load and overload metrics explain resource use and rejection decisions
@@ -23078,7 +23113,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:43`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:59`
 |Rule |Capacity controls expose useful metrics without leaking client data
 |Requirement ID(s) |`REQ-PERF-011`
 |Classification |`@non-functional-requirement`
@@ -23106,7 +23141,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:53`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:69`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-001`
 |Classification |unknown/not-tagged
@@ -23133,7 +23168,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:60`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:76`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-002`
 |Classification |unknown/not-tagged
@@ -23161,7 +23196,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:68`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:84`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -23193,7 +23228,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:82`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:98`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -23236,7 +23271,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:101`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:117`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`
