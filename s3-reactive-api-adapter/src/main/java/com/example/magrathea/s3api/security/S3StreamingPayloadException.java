@@ -24,4 +24,8 @@ public final class S3StreamingPayloadException extends RuntimeException {
     static S3StreamingPayloadException badDigest(String message) {
         return new S3StreamingPayloadException("BadDigest", message, null);
     }
+
+    static S3StreamingPayloadException payloadHashMismatch(String message) {
+        return new S3StreamingPayloadException("XAmzContentSHA256Mismatch", message, null);
+    }
 }

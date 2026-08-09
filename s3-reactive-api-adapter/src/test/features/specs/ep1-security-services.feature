@@ -60,6 +60,18 @@ Ability: EP-1 production security backing services
       And filling the finite audit task queue rejects excess append visibly without blocking the caller
       And production reactive security composes the asynchronous audit boundary without calling synchronous record
 
+  Rule: Exact signed PutObject verifies payload integrity in the storage-consumed stream
+
+    @implemented-and-validated @REQ-SEC-023 @functional-requirement @non-functional-requirement @security @sigv4 @payload-integrity @streaming @bounded-memory @performance @component-spec-required
+    Scenario: Exact payload hash PutObject avoids authentication-time body aggregation
+      Given the production SigV4 converter, authenticated request decorator, and exact payload verifier
+      When the maintainer inspects an exact signed object PutObject with a known non-zero content length
+      Then header signature authentication publishes only a deferred exact-hash verification specification
+      And the decorated request hashes each bounded DataBuffer without changing its readable bytes
+      And the same DataBuffers flow once into storage before publication can succeed
+      And a terminal hash mismatch returns S3 error "XAmzContentSHA256Mismatch" with status 403 and no committed object
+      But exact-hash requests not guaranteed to consume an object body retain pre-authentication body verification
+
   Rule: SSE uses durable key-management material instead of embedded constants
 
     @REQ-SEC-013 @functional-requirement @non-functional-requirement @security @encryption @sse @key-management @component-spec-required @implemented-and-validated

@@ -16,12 +16,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -73,6 +75,14 @@ public class Ep1SecurityServicesSpecSteps {
     private Path snapshotPolicyFile;
     private String reactiveAuditCallerThread;
     private List<String> reactiveSecuritySources;
+    private String exactPayloadConverterSource;
+    private String exactPayloadDecoratorSource;
+    private String exactPayloadVerifierSource;
+    private String exactPayloadHandlerSource;
+    private List<DataBuffer> exactPayloadOriginalBuffers;
+    private List<DataBuffer> exactPayloadForwardedBuffers;
+    private byte[] exactPayloadForwardedBytes;
+    private S3StreamingPayloadException exactPayloadMismatch;
 
     @Before
     public void cleanSpecState() throws Exception {
@@ -271,6 +281,107 @@ public class Ep1SecurityServicesSpecSteps {
     public void productionSecurityUsesAsyncAuditBoundary() {
         assertTrue(reactiveSecuritySources.stream().allMatch(source -> source.contains("auditSink.recordAsync(")));
         assertTrue(reactiveSecuritySources.stream().noneMatch(source -> source.contains("auditSink.record(")));
+    }
+
+    @Given("the production SigV4 converter, authenticated request decorator, and exact payload verifier")
+    public void productionExactPayloadBoundarySources() throws Exception {
+        Path security = Path.of("src/main/java/com/example/magrathea/s3api/security");
+        exactPayloadConverterSource = Files.readString(
+            security.resolve("S3SigV4ServerAuthenticationConverter.java"));
+        exactPayloadDecoratorSource = Files.readString(
+            security.resolve("S3AuthenticatedRequestDecorationWebFilter.java"));
+        exactPayloadVerifierSource = Files.readString(
+            security.resolve("S3ExactPayloadVerifier.java"));
+        exactPayloadHandlerSource = Files.readString(Path.of(
+            "src/main/java/com/example/magrathea/s3api/adapter/web/S3ObjectOperationsHandler.java"));
+    }
+
+    @When("the maintainer inspects an exact signed object PutObject with a known non-zero content length")
+    public void inspectAndExerciseExactSignedObjectPut() throws Exception {
+        DefaultDataBufferFactory buffers = new DefaultDataBufferFactory();
+        DataBuffer first = buffers.wrap("signed ".getBytes(StandardCharsets.UTF_8));
+        DataBuffer second = buffers.wrap("payload".getBytes(StandardCharsets.UTF_8));
+        exactPayloadOriginalBuffers = List.of(first, second);
+        exactPayloadForwardedBuffers = new ArrayList<>();
+        java.io.ByteArrayOutputStream forwarded = new java.io.ByteArrayOutputStream();
+        String expected = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+            .digest("signed payload".getBytes(StandardCharsets.UTF_8)));
+        S3ExactPayloadVerifier.verify(Flux.just(first, second),
+                new S3ExactPayloadVerifier.Specification(expected))
+            .doOnNext(buffer -> {
+                exactPayloadForwardedBuffers.add(buffer);
+                byte[] bytes = new byte[buffer.readableByteCount()];
+                buffer.read(bytes);
+                forwarded.writeBytes(bytes);
+                DataBufferUtils.release(buffer);
+            })
+            .then()
+            .block(Duration.ofSeconds(5));
+        exactPayloadForwardedBytes = forwarded.toByteArray();
+
+        DataBuffer mismatchBody = buffers.wrap("mismatch".getBytes(StandardCharsets.UTF_8));
+        try {
+            S3ExactPayloadVerifier.verify(Flux.just(mismatchBody),
+                    new S3ExactPayloadVerifier.Specification("0".repeat(64)))
+                .doOnNext(DataBufferUtils::release)
+                .then()
+                .block(Duration.ofSeconds(5));
+        } catch (RuntimeException error) {
+            Throwable unwrapped = reactor.core.Exceptions.unwrap(error);
+            exactPayloadMismatch = unwrapped instanceof S3StreamingPayloadException failure
+                ? failure : null;
+        }
+    }
+
+    @Then("header signature authentication publishes only a deferred exact-hash verification specification")
+    public void authenticationPublishesDeferredExactHashSpecification() {
+        int exactBranch = exactPayloadConverterSource.indexOf(
+            "supportsStorageConsumedExactPutVerification(exchange)");
+        int fallbackBuffer = exactPayloadConverterSource.indexOf("return bufferBody(exchange)");
+        assertTrue(exactBranch >= 0 && exactBranch < fallbackBuffer);
+        assertTrue(exactPayloadConverterSource.contains("EXACT_PAYLOAD_SPEC_ATTRIBUTE"));
+        assertTrue(exactPayloadConverterSource.contains(
+            "new S3ExactPayloadVerifier.Specification(declaredPayloadHash)"));
+    }
+
+    @Then("the decorated request hashes each bounded DataBuffer without changing its readable bytes")
+    public void decoratedRequestHashesSameReadableBuffers() {
+        assertEquals(exactPayloadOriginalBuffers, exactPayloadForwardedBuffers);
+        assertArrayEquals("signed payload".getBytes(StandardCharsets.UTF_8),
+            exactPayloadForwardedBytes);
+        assertTrue(exactPayloadDecoratorSource.contains(
+            "S3ExactPayloadVerifier.verify(super.getBody(), exactPayload)"));
+        assertTrue(exactPayloadVerifierSource.contains(
+            "buffer.toByteBuffer().asReadOnlyBuffer()"));
+        assertFalse(exactPayloadVerifierSource.contains("collectList("));
+        assertFalse(exactPayloadVerifierSource.contains("ByteArrayOutputStream"));
+    }
+
+    @Then("the same DataBuffers flow once into storage before publication can succeed")
+    public void sameBuffersFlowOnceBeforeCompletion() {
+        assertEquals(2, exactPayloadForwardedBuffers.size());
+        assertTrue(exactPayloadVerifierSource.contains(".concatWith(Mono.defer(() ->"));
+        assertTrue(exactPayloadVerifierSource.contains("digest.digest()"));
+    }
+
+    @Then("a terminal hash mismatch returns S3 error {string} with status 403 and no committed object")
+    public void mismatchMapsToForbiddenWithoutCommit(String errorCode) {
+        assertTrue(exactPayloadMismatch != null);
+        assertEquals(errorCode, exactPayloadMismatch.errorCode());
+        assertTrue(exactPayloadDecoratorSource.contains("HttpStatus.FORBIDDEN"));
+        assertTrue(exactPayloadDecoratorSource.contains(
+            "\"XAmzContentSHA256Mismatch\".equals(failure.errorCode())"));
+        assertTrue(exactPayloadHandlerSource.contains(
+            "\"XAmzContentSHA256Mismatch\".equals(error.errorCode())"));
+        assertTrue(exactPayloadHandlerSource.contains("HttpStatus.FORBIDDEN"));
+    }
+
+    @Then("exact-hash requests not guaranteed to consume an object body retain pre-authentication body verification")
+    public void ineligibleExactHashRequestsRetainPreAuthenticationVerification() {
+        assertTrue(exactPayloadConverterSource.contains("return bufferBody(exchange)"));
+        assertTrue(exactPayloadConverterSource.contains(".collectList()"));
+        assertTrue(exactPayloadConverterSource.contains("X-Amz-Copy-Source"));
+        assertTrue(exactPayloadConverterSource.contains("pathSegments < 2"));
     }
 
     @Given("a local security master key file {string}")

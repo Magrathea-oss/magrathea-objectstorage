@@ -20,6 +20,8 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
     public static final String CACHED_BODY_ATTRIBUTE = S3SigV4ServerAuthenticationConverter.class.getName() + ".cachedBody";
     public static final String AWS_STREAMING_SPEC_ATTRIBUTE =
             S3SigV4ServerAuthenticationConverter.class.getName() + ".awsStreamingSpec";
+    public static final String EXACT_PAYLOAD_SPEC_ATTRIBUTE =
+            S3SigV4ServerAuthenticationConverter.class.getName() + ".exactPayloadSpec";
 
     private final S3SigV4Verifier verifier;
     private final S3SecurityProperties properties;
@@ -68,6 +70,11 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
             }
         }
         if (requiresPayloadHashVerification(declaredPayloadHash)) {
+            if (supportsStorageConsumedExactPutVerification(exchange)) {
+                exchange.getAttributes().put(EXACT_PAYLOAD_SPEC_ATTRIBUTE,
+                    new S3ExactPayloadVerifier.Specification(declaredPayloadHash));
+                return Mono.just(S3AuthenticationToken.authenticated(result.principal()));
+            }
             return bufferBody(exchange)
                 .flatMap(body -> {
                     String actualPayloadHash = sha256Hex(body);
@@ -114,6 +121,28 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
             && !declaredPayloadHash.isBlank()
             && !"UNSIGNED-PAYLOAD".equals(declaredPayloadHash)
             && !"STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash);
+    }
+
+    private static boolean supportsStorageConsumedExactPutVerification(
+            ServerWebExchange exchange) {
+        if (!"PUT".equals(exchange.getRequest().getMethod().name())
+                || exchange.getRequest().getHeaders().getContentLength() <= 0
+                || exchange.getRequest().getHeaders().getFirst("X-Amz-Copy-Source") != null) {
+            return false;
+        }
+        String contentEncoding = exchange.getRequest().getHeaders().getFirst("Content-Encoding");
+        if (contentEncoding != null && !contentEncoding.isBlank()
+                && !"identity".equalsIgnoreCase(contentEncoding)) {
+            return false;
+        }
+        long pathSegments = Arrays.stream(exchange.getRequest().getURI().getRawPath().split("/"))
+            .filter(segment -> !segment.isBlank())
+            .count();
+        if (pathSegments < 2) {
+            return false;
+        }
+        String query = exchange.getRequest().getURI().getRawQuery();
+        return query == null || query.isBlank() || "x-id=PutObject".equals(query);
     }
 
     private static Mono<byte[]> bufferBody(ServerWebExchange exchange) {

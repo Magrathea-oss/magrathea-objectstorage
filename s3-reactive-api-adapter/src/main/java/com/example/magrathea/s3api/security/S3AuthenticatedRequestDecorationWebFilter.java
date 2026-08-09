@@ -31,7 +31,9 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
                     S3StreamingPayloadException.class,
                     failure -> secured.getResponse().isCommitted()
                             ? Mono.error(failure)
-                            : S3XmlErrorResponse.write(secured, HttpStatus.BAD_REQUEST,
+                            : S3XmlErrorResponse.write(secured,
+                                    "XAmzContentSHA256Mismatch".equals(failure.errorCode())
+                                        ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST,
                                     failure.errorCode(), failure.getMessage())));
     }
 
@@ -40,14 +42,16 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
                 S3SigV4ServerAuthenticationConverter.CACHED_BODY_ATTRIBUTE);
         S3AwsChunkedBodyDecoder.Specification streaming = exchange.getAttribute(
                 S3SigV4ServerAuthenticationConverter.AWS_STREAMING_SPEC_ATTRIBUTE);
+        S3ExactPayloadVerifier.Specification exactPayload = exchange.getAttribute(
+                S3SigV4ServerAuthenticationConverter.EXACT_PAYLOAD_SPEC_ATTRIBUTE);
         var requestBuilder = exchange.getRequest().mutate()
             .header("x-magrathea-principal", principal);
-        if (cachedBody == null && streaming == null) {
+        if (cachedBody == null && streaming == null && exactPayload == null) {
             return exchange.mutate().request(requestBuilder.build()).build();
         }
         if (cachedBody != null) {
             requestBuilder.headers(headers -> headers.setContentLength(cachedBody.length));
-        } else {
+        } else if (streaming != null) {
             requestBuilder.headers(headers -> {
                 headers.setContentLength(streaming.decodedLength());
                 headers.remove(HttpHeaders.CONTENT_ENCODING);
@@ -61,6 +65,9 @@ public final class S3AuthenticatedRequestDecorationWebFilter implements WebFilte
                 if (cachedBody != null) {
                     DataBuffer buffer = exchange.getResponse().bufferFactory().wrap(cachedBody);
                     return Flux.just(buffer);
+                }
+                if (exactPayload != null) {
+                    return S3ExactPayloadVerifier.verify(super.getBody(), exactPayload);
                 }
                 return S3AwsChunkedBodyDecoder.decode(super.getBody(),
                         exchange.getResponse().bufferFactory(), streaming).body();

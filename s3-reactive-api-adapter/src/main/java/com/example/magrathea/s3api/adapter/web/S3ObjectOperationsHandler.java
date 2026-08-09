@@ -108,7 +108,9 @@ public class S3ObjectOperationsHandler {
                     : S3WebSupport.xmlError(HttpStatus.INSUFFICIENT_STORAGE, "InsufficientStorage",
                         "Storage backend has insufficient capacity"))
             .onErrorResume(S3StreamingPayloadException.class,
-                error -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST,
+                error -> S3WebSupport.xmlError(
+                    "XAmzContentSHA256Mismatch".equals(error.errorCode())
+                        ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST,
                     error.errorCode(), error.getMessage()))
             .onErrorResume(error -> !(error instanceof S3EntityTooLargeException)
                     && !(error instanceof S3PayloadHashMismatchException),

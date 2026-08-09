@@ -268,4 +268,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0065-prepared-single-plan-storage-engine-get.md[0065]
 |Prepared single-plan storage-engine GET
 |✅ Accepted — `REQ-PERF-016` validates one manifest load/check, one metadata-selection pass, deferred payload open, and reuse of prepared artifact handles while `REQ-PIPELINE-003` and `REQ-FS-003/004` retain single-pass payload and integrity outcomes; clean `REQ-PERF-014` passes 33,111 operations but shows no throughput improvement over ADR 0064
+
+|link:../../adr/0066-single-pass-exact-sigv4-put-payload-verification.md[0066]
+|Single-pass exact SigV4 PutObject payload verification
+|✅ Accepted — `REQ-SEC-023` plus shared WebTestClient/AWS CLI `REQ-SEC-002A/003A` validate deferred same-DataBuffer SHA-256 verification, terminal 403 mismatch, no committed object, and conservative aggregation fallback for ineligible routes
 |===

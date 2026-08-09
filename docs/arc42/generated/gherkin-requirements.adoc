@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 698
+* Scenarios discovered: 699
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |407
+|`@implemented-and-validated` |408
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -48,7 +48,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |24
+|`@component-spec-required` |25
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -82,8 +82,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |442
-|`@non-functional-requirement` |351
+|`@functional-requirement` |443
+|`@non-functional-requirement` |352
 |`unknown/not-tagged` |205
 |===
 
@@ -13148,6 +13148,36 @@ spike components.
   And production reactive security composes the asynchronous audit boundary without calling synchronous record
 ----
 
+===== REQ-SEC-023
+
+====== Scenario: Exact payload hash PutObject avoids authentication-time body aggregation
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:66`
+|Rule |Exact signed PutObject verifies payload integrity in the storage-consumed stream
+|Requirement ID(s) |`REQ-SEC-023`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@sigv4`, `@payload-integrity`, `@streaming`, `@bounded-memory`, `@performance`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@implemented-and-validated`, `@REQ-SEC-023`, `@functional-requirement`, `@non-functional-requirement`, `@sigv4`, `@payload-integrity`, `@streaming`, `@bounded-memory`, `@performance`, `@component-spec-required`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the production SigV4 converter, authenticated request decorator, and exact payload verifier
+  When the maintainer inspects an exact signed object PutObject with a known non-zero content length
+  Then header signature authentication publishes only a deferred exact-hash verification specification
+  And the decorated request hashes each bounded DataBuffer without changing its readable bytes
+  And the same DataBuffers flow once into storage before publication can succeed
+  And a terminal hash mismatch returns S3 error "XAmzContentSHA256Mismatch" with status 403 and no committed object
+  But exact-hash requests not guaranteed to consume an object body retain pre-authentication body verification
+----
+
 ===== REQ-SEC-013
 
 ====== Scenario: Durable key-management service encrypts and decrypts object bytes after restart
@@ -13155,7 +13185,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:66`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:78`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-013`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13182,7 +13212,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:73`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:85`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13220,7 +13250,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:90`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:102`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13248,7 +13278,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:98`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:110`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13279,7 +13309,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:111`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:123`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-019`
 |Classification |`@non-functional-requirement`
@@ -13306,7 +13336,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:118`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:130`
 |Rule |SSE uses durable key-management material instead of embedded constants
 |Requirement ID(s) |`REQ-SEC-020`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13340,7 +13370,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:131`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:143`
 |Rule |IAM authorization consumes metadata from the authoritative selected route
 |Requirement ID(s) |`REQ-SEC-016`
 |Classification |`@functional-requirement`
@@ -13369,7 +13399,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:142`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:154`
 |Rule |AWS trailer-framed request bodies remain bounded and checksum authenticated
 |Requirement ID(s) |`REQ-SEC-014`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

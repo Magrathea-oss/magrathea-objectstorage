@@ -83,8 +83,10 @@ compression, encryption, and erasure coding disabled.
 SigV4 decisions use immutable credential snapshots and the buffered file-backed
 tamper-evident audit rather than request-time credential file reads or the unbounded
 in-memory test fallback. ADR 0062 forbids per-event synchronization; ADR 0063 routes
-append through one named finite audit writer. The runtime audit is integrity-checked,
-counted, and removed rather than copied into evidence.
+append through one named finite audit writer. ADR 0066 authenticates the declared exact
+hash and streams known-length normal object PUT DataBuffers through incremental actual-body
+SHA-256 instead of caching a complete authentication replay body. The runtime audit is
+integrity-checked, counted, and removed rather than copied into evidence.
 
 After a ten-second warm-up, the runner executes two deterministic twelve-second
 closed-loop repetitions of one-MiB PutObject and cache-hot GetObject at concurrency
