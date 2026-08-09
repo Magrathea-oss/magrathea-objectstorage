@@ -6,12 +6,15 @@ import com.example.magrathea.storageengine.domain.valueobject.NodeId;
 import com.example.magrathea.storageengine.domain.valueobject.PersistencePlan;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKind;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactReferenceDescriptor;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.nio.file.NoSuchFileException;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 
 /**
  * Filesystem-backed chunk store port.
@@ -20,9 +23,16 @@ import java.util.List;
 public class FileSystemChunkStorePort implements ChunkStorePort {
 
     private final FileSystemStorageCluster cluster;
+    private final ExecutorService readExecutor;
 
     public FileSystemChunkStorePort(FileSystemStorageCluster cluster) {
+        this(cluster, null);
+    }
+
+    public FileSystemChunkStorePort(
+            FileSystemStorageCluster cluster, ExecutorService readExecutor) {
         this.cluster = java.util.Objects.requireNonNull(cluster, "cluster must not be null");
+        this.readExecutor = readExecutor;
     }
 
     @Override
@@ -67,6 +77,18 @@ public class FileSystemChunkStorePort implements ChunkStorePort {
     @Override
     public Mono<Void> validateMetadata(StorageArtifactReferenceDescriptor artifact) {
         return selectReadableNode(artifact).then();
+    }
+
+    @Override
+    public Mono<Flux<DataBuffer>> prepareReadBufferStream(
+            StorageArtifactReferenceDescriptor artifact,
+            DataBufferFactory responseBufferFactory) {
+        return selectReadableNode(artifact)
+            .map(node -> artifact.artifactKind() == StorageArtifactKind.WHOLE_OBJECT
+                ? node.streamWholeObjectBuffers(
+                    artifact.chunkId(), responseBufferFactory, readExecutor)
+                : node.streamChunkBuffers(
+                    artifact.chunkId(), responseBufferFactory, readExecutor));
     }
 
     @Override

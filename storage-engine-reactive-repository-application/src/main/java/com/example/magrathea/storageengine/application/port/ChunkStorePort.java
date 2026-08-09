@@ -5,6 +5,8 @@ import com.example.magrathea.storageengine.domain.valueobject.NodeId;
 import com.example.magrathea.storageengine.domain.valueobject.PersistencePlan;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKind;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactReferenceDescriptor;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -51,6 +53,17 @@ public interface ChunkStorePort {
     default Mono<Flux<byte[]>> prepareReadStream(StorageArtifactReferenceDescriptor artifact) {
         return validateMetadata(artifact)
             .then(Mono.fromSupplier(() -> readStream(artifact)));
+    }
+
+    /**
+     * Prepares a response-native bounded stream. Filesystem implementations override this
+     * boundary to fill allocated DataBuffers directly without an intermediate payload array.
+     */
+    default Mono<Flux<DataBuffer>> prepareReadBufferStream(
+            StorageArtifactReferenceDescriptor artifact,
+            DataBufferFactory responseBufferFactory) {
+        return prepareReadStream(artifact)
+            .map(content -> content.map(responseBufferFactory::wrap));
     }
 
     /** Removes a pipeline-owned unpublished artifact after a failed write. */

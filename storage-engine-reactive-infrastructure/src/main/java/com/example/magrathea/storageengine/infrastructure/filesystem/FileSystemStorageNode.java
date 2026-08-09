@@ -3,12 +3,16 @@ package com.example.magrathea.storageengine.infrastructure.filesystem;
 import com.example.magrathea.storageengine.application.exception.ChunkIntegrityException;
 import com.example.magrathea.storageengine.domain.valueobject.ChunkId;
 import com.example.magrathea.storageengine.domain.valueobject.NodeId;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferFactory;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.channels.AsynchronousFileChannel;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -16,6 +20,8 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
 
 /**
  * A storage node backed by a single directory on the filesystem.
@@ -142,6 +148,20 @@ public class FileSystemStorageNode {
         return streamFrom(wholeObjectsDir, artifactId);
     }
 
+    public Flux<DataBuffer> streamChunkBuffers(
+            ChunkId artifactId,
+            DataBufferFactory responseBufferFactory,
+            ExecutorService readExecutor) {
+        return streamBuffers(chunksDir, artifactId, responseBufferFactory, readExecutor);
+    }
+
+    public Flux<DataBuffer> streamWholeObjectBuffers(
+            ChunkId artifactId,
+            DataBufferFactory responseBufferFactory,
+            ExecutorService readExecutor) {
+        return streamBuffers(wholeObjectsDir, artifactId, responseBufferFactory, readExecutor);
+    }
+
     public Mono<Void> validateChunkMetadata(ChunkId artifactId) {
         return validateMetadata(chunksDir, artifactId);
     }
@@ -178,6 +198,22 @@ public class FileSystemStorageNode {
                 })
                 .cast(byte[].class)
                 .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    private Flux<DataBuffer> streamBuffers(
+            Path root,
+            ChunkId artifactId,
+            DataBufferFactory responseBufferFactory,
+            ExecutorService readExecutor) {
+        Path dataFile = root.resolve(artifactId.value().toString());
+        Flux<DataBuffer> content = readExecutor == null
+            ? DataBufferUtils.read(
+                dataFile, responseBufferFactory, 64 * 1024, StandardOpenOption.READ)
+            : DataBufferUtils.readAsynchronousFileChannel(
+                () -> AsynchronousFileChannel.open(
+                    dataFile, Set.of(StandardOpenOption.READ), readExecutor),
+                responseBufferFactory, 64 * 1024);
+        return content.subscribeOn(Schedulers.boundedElastic());
     }
 
     private Mono<Void> validateMetadata(Path root, ChunkId artifactId) {

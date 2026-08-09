@@ -424,6 +424,12 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
         public Mono<Flux<byte[]>> prepareRead(ManifestId manifestId) {
             return Mono.just(read(manifestId));
         }
+
+        @Override
+        public Mono<Flux<DataBuffer>> prepareReadBuffers(
+                ManifestId manifestId, DataBufferFactory responseBufferFactory) {
+            return Mono.just(read(manifestId).map(responseBufferFactory::wrap));
+        }
     }
 
     private static final class RecordingDataBufferFactory implements DataBufferFactory {

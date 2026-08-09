@@ -716,10 +716,10 @@ Ability: Phase 3 staged reactive read and write pipeline
       And response subscription reuses the prepared manifest descriptors without another manifest or artifact-metadata lookup
 
   Rule: Local response buffers do not copy each prepared filesystem block
-    The local storage adapter MAY allocate one bounded filesystem read block, but it MUST wrap
-    that block with the response-native WebFlux buffer factory so Reactor Netty can reuse the
-    native ByteBuf. It MUST NOT pass persisted payload blocks through a static default buffer
-    factory that requires another complete block allocation and copy at response conversion.
+    The local storage adapter MUST use the response-native WebFlux buffer factory for each
+    bounded filesystem read so Reactor Netty can reuse the native ByteBuf. It MUST NOT pass
+    persisted payload blocks through a static default buffer factory that requires another
+    complete block allocation and copy at response conversion.
 
     @implemented-and-validated @REQ-PERF-018 @non-functional-requirement @performance @streaming @bounded-memory @allocation @static-architecture-required
     Scenario: Storage-engine GetObject hands each bounded block to Reactor Netty without a conversion copy
@@ -727,10 +727,29 @@ Ability: Phase 3 staged reactive read and write pipeline
       And the production local GetObject preparation boundary sources
       When the static architecture runner inspects the local response-buffer handoff
       Then the S3 WebFlux composition provides one named Netty response buffer factory
-      And the storage-engine repository wraps prepared payload blocks with that injected factory
+      And the storage-engine repository supplies its injected factory to prepared payload reads
       And the persisted-payload GetObject path does not use a static default response buffer factory
       And conversion of the configured response buffer reuses its native ByteBuf
       But filesystem payload open remains deferred and each read allocation remains bounded to 64 KiB
+
+  Rule: Local filesystem reads fill response-native buffers directly
+    The prepared local read port MUST accept the response buffer factory and fill its bounded
+    buffers from an asynchronous file channel under downstream demand. It MUST NOT allocate an
+    intermediate payload byte array before creating the response DataBuffer. Cancellation MUST
+    release an in-flight buffer and close the channel.
+
+    @partial @REQ-PERF-019 @non-functional-requirement @performance @streaming @bounded-memory @allocation @cancellation @static-architecture-required
+    Scenario: Storage-engine GetObject fills bounded native response buffers without an intermediate array
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-019"
+      And the production local GetObject preparation boundary sources
+      When the static architecture runner inspects the filesystem-to-response buffer lifecycle
+      Then the prepared chunk-store port accepts a response DataBuffer factory
+      And the filesystem node uses demand-driven asynchronous channel reads into 64 KiB DataBuffers
+      And the orchestrator preserves DataBuffer ownership through manifest ordering and artifact limits
+      And the local repository passes its injected response factory without wrapping payload byte arrays
+      And production asynchronous reads use a named finite lifecycle-owned executor with visible rejection
+      And cancellation closes the file channel and releases discarded buffers
+      But cluster, range, and legacy byte-array read paths remain separate follow-up scopes
 
   Rule: HTTP reads validate metadata and stream persisted bytes once
     Upload commit owns durable-byte verification. GetObject MUST validate the manifest and

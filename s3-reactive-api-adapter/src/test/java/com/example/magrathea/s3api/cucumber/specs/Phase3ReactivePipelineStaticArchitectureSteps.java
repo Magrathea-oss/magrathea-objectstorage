@@ -28,8 +28,13 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String queryRepositorySource;
     private String localRepositorySource;
     private String orchestratorSource;
+    private String chunkStorePortSource;
     private String filesystemChunkStoreSource;
     private String filesystemNodeSource;
+    private String filesystemConfigSource;
+    private String filesystemConsistencyTestSource;
+    private String clusterRepositorySource;
+    private String streamingBodySource;
     private String s3ApiConfigSource;
     private String responseBufferFactoryTestSource;
 
@@ -42,8 +47,13 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         queryRepositorySource = null;
         localRepositorySource = null;
         orchestratorSource = null;
+        chunkStorePortSource = null;
         filesystemChunkStoreSource = null;
         filesystemNodeSource = null;
+        filesystemConfigSource = null;
+        filesystemConsistencyTestSource = null;
+        clusterRepositorySource = null;
+        streamingBodySource = null;
         s3ApiConfigSource = null;
         responseBufferFactoryTestSource = null;
     }
@@ -88,10 +98,20 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java"));
         orchestratorSource = Files.readString(sourcePath(
             "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/service/ReactiveStorageOrchestrator.java"));
+        chunkStorePortSource = Files.readString(sourcePath(
+            "storage-engine-reactive-repository-application/src/main/java/com/example/magrathea/storageengine/application/port/ChunkStorePort.java"));
         filesystemChunkStoreSource = Files.readString(sourcePath(
             "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemChunkStorePort.java"));
         filesystemNodeSource = Files.readString(sourcePath(
             "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStorageNode.java"));
+        filesystemConfigSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/config/StorageEngineFilesystemConfig.java"));
+        filesystemConsistencyTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStorageConsistencyTest.java"));
+        clusterRepositorySource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/ClusterReactiveS3ObjectRepository.java"));
+        streamingBodySource = Files.readString(sourcePath(
+            "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3StreamingBody.java"));
         s3ApiConfigSource = Files.readString(sourcePath(
             "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java"));
         responseBufferFactoryTestSource = Files.readString(sourcePath(
@@ -122,7 +142,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         String method = methodBody(localRepositorySource,
             "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(");
         assertTrue(occurrences(method, "resolveManifestId(key)") == 1);
-        assertTrue(occurrences(method, "orchestrator::prepareRead") == 1);
+        assertTrue(occurrences(method, "orchestrator.prepareReadBuffers(") == 1);
+        assertTrue(method.contains("responseBufferFactory"));
         assertFalse(method.contains("validateReadable("));
         assertFalse(method.contains("orchestrator::read"));
     }
@@ -130,14 +151,14 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("the orchestrator loads the committed manifest once and prepares bounded artifact streams before returning the response Flux")
     public void orchestratorLoadsOneManifestAndPreparesStreams() {
         String prepareRead = methodBody(orchestratorSource,
-            "public Mono<Flux<byte[]>> prepareRead(");
+            "public Mono<Flux<DataBuffer>> prepareReadBuffers(");
         String planRead = methodBody(orchestratorSource,
             "private Mono<StorageContext> planRead(");
         String chunkReading = methodBody(orchestratorSource,
             "private Mono<StorageContext> prepareChunkReading(");
-        assertTrue(prepareRead.contains("readPipelineStages()"));
+        assertTrue(prepareRead.contains("readPipelineStages(responseBufferFactory)"));
         assertTrue(occurrences(planRead, "objectManifestRepository.findBy(") == 1);
-        assertTrue(chunkReading.contains("chunkStorePort.prepareReadStream(artifact)"));
+        assertTrue(chunkReading.contains("chunkStorePort.prepareReadBufferStream("));
         assertTrue(chunkReading.contains("Collectors.toUnmodifiableList()"));
         assertTrue(chunkReading.contains("withResponseContent(readableChunks)"));
         assertFalse(chunkReading.contains("byte[] block"));
@@ -146,17 +167,17 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("filesystem preparation selects each readable artifact once without opening payload bytes")
     public void filesystemPreparationSelectsWithoutPayloadOpen() {
         String preparation = methodBody(filesystemChunkStoreSource,
-            "public Mono<Flux<byte[]>> prepareReadStream(");
+            "public Mono<Flux<DataBuffer>> prepareReadBufferStream(");
         String selection = methodBody(filesystemChunkStoreSource,
             "private Mono<FileSystemStorageNode> selectReadableNode(");
-        String streamFrom = methodBody(filesystemNodeSource,
-            "private Flux<byte[]> streamFrom(");
+        String streamBuffers = methodBody(filesystemNodeSource,
+            "private Flux<DataBuffer> streamBuffers(");
         assertTrue(occurrences(preparation, "selectReadableNode(artifact)") == 1);
         assertTrue(selection.contains("validateOnNode(node, artifact)"));
-        assertTrue(preparation.contains("node.streamWholeObject"));
-        assertTrue(preparation.contains("node.streamChunk"));
-        assertTrue(streamFrom.contains("Flux.using("));
-        assertTrue(streamFrom.contains("() -> Files.newInputStream(dataFile)"));
+        assertTrue(preparation.contains("node.streamWholeObjectBuffers"));
+        assertTrue(preparation.contains("node.streamChunkBuffers"));
+        assertTrue(streamBuffers.contains("DataBufferUtils.read("));
+        assertTrue(streamBuffers.contains("64 * 1024"));
         assertFalse(preparation.contains("Files.newInputStream"));
         assertFalse(preparation.contains("Files.readAllBytes"));
     }
@@ -168,7 +189,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(chunkReading.contains("artifactRead.content()"));
         assertFalse(chunkReading.contains("chunkStorePort.readStream("));
         assertFalse(chunkReading.contains("objectManifestRepository.findBy("));
-        assertTrue(occurrences(chunkReading, "prepareReadStream(") == 1);
+        assertTrue(occurrences(chunkReading, "prepareReadBufferStream(") == 1);
     }
 
     @When("the static architecture runner inspects the local response-buffer handoff")
@@ -185,13 +206,14 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "new NettyDataBufferFactory(PooledByteBufAllocator.DEFAULT)"));
     }
 
-    @Then("the storage-engine repository wraps prepared payload blocks with that injected factory")
+    @Then("the storage-engine repository supplies its injected factory to prepared payload reads")
     public void repositoryUsesInjectedResponseBuffers() {
         assertTrue(localRepositorySource.contains(
             "@Qualifier(RESPONSE_BUFFER_FACTORY)"));
         String preparation = methodBody(localRepositorySource,
             "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(");
-        assertTrue(preparation.contains("map(responseBufferFactory::wrap)"));
+        assertTrue(preparation.contains("orchestrator.prepareReadBuffers("));
+        assertTrue(preparation.contains("responseBufferFactory"));
     }
 
     @Then("the persisted-payload GetObject path does not use a static default response buffer factory")
@@ -206,19 +228,101 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("conversion of the configured response buffer reuses its native ByteBuf")
     public void configuredResponseBufferReusesNativeByteBuf() {
         assertTrue(responseBufferFactoryTestSource.contains(
-            "assertSame(bytes, buffer.getNativeBuffer().array())"));
-        assertTrue(responseBufferFactoryTestSource.contains(
             "assertSame(buffer.getNativeBuffer(), NettyDataBufferFactory.toByteBuf(buffer))"));
     }
 
     @Then("filesystem payload open remains deferred and each read allocation remains bounded to 64 KiB")
     public void filesystemReadAllocationRemainsDeferredAndBounded() {
-        String streamFrom = methodBody(filesystemNodeSource,
-            "private Flux<byte[]> streamFrom(");
-        assertTrue(streamFrom.contains("Flux.using("));
-        assertTrue(streamFrom.contains("() -> Files.newInputStream(dataFile)"));
-        assertTrue(streamFrom.contains("new byte[64 * 1024]"));
-        assertFalse(streamFrom.contains("Files.readAllBytes"));
+        String streamBuffers = methodBody(filesystemNodeSource,
+            "private Flux<DataBuffer> streamBuffers(");
+        assertTrue(streamBuffers.contains("DataBufferUtils.read("));
+        assertTrue(streamBuffers.contains("64 * 1024"));
+        assertTrue(streamBuffers.contains("subscribeOn(Schedulers.boundedElastic())"));
+        assertFalse(streamBuffers.contains("new byte["));
+        assertFalse(streamBuffers.contains("Files.readAllBytes"));
+    }
+
+    @When("the static architecture runner inspects the filesystem-to-response buffer lifecycle")
+    public void inspectFilesystemToResponseBufferLifecycle() {
+        assertTrue(chunkStorePortSource != null && filesystemChunkStoreSource != null
+            && filesystemNodeSource != null && filesystemConfigSource != null
+            && orchestratorSource != null && localRepositorySource != null
+            && filesystemConsistencyTestSource != null);
+    }
+
+    @Then("the prepared chunk-store port accepts a response DataBuffer factory")
+    public void preparedPortAcceptsResponseBufferFactory() {
+        assertTrue(chunkStorePortSource.contains(
+            "default Mono<Flux<DataBuffer>> prepareReadBufferStream("));
+        assertTrue(chunkStorePortSource.contains(
+            "DataBufferFactory responseBufferFactory"));
+        assertTrue(filesystemChunkStoreSource.contains(
+            "public Mono<Flux<DataBuffer>> prepareReadBufferStream("));
+    }
+
+    @Then("the filesystem node uses demand-driven asynchronous channel reads into {int} KiB DataBuffers")
+    public void filesystemUsesDemandDrivenDataBuffers(int kibibytes) {
+        assertTrue(kibibytes == 64);
+        String streamBuffers = methodBody(filesystemNodeSource,
+            "private Flux<DataBuffer> streamBuffers(");
+        assertTrue(streamBuffers.contains("DataBufferUtils.readAsynchronousFileChannel("));
+        assertTrue(streamBuffers.contains("AsynchronousFileChannel.open("));
+        assertTrue(streamBuffers.contains("responseBufferFactory"));
+        assertTrue(streamBuffers.contains("readExecutor"));
+        assertTrue(streamBuffers.contains("64 * 1024"));
+        assertFalse(streamBuffers.contains("new byte["));
+    }
+
+    @Then("the orchestrator preserves DataBuffer ownership through manifest ordering and artifact limits")
+    public void orchestratorPreservesDataBufferOwnership() {
+        String chunkReading = methodBody(orchestratorSource,
+            "private Mono<StorageContext> prepareChunkReading(");
+        String limiting = methodBody(orchestratorSource,
+            "private static Flux<DataBuffer> limitArtifactBuffers(");
+        assertTrue(chunkReading.contains("Flux<DataBuffer> readableChunks"));
+        assertTrue(chunkReading.contains("prepareReadBufferStream("));
+        assertTrue(chunkReading.contains("limitArtifactBuffers("));
+        assertTrue(limiting.contains("retainedSlice("));
+        assertTrue(limiting.contains("DataBufferUtils.release(block)"));
+    }
+
+    @Then("the local repository passes its injected response factory without wrapping payload byte arrays")
+    public void repositoryPassesResponseFactoryWithoutArrayWrapping() {
+        String preparation = methodBody(localRepositorySource,
+            "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(");
+        assertTrue(preparation.contains("orchestrator.prepareReadBuffers("));
+        assertTrue(preparation.contains("responseBufferFactory"));
+        assertFalse(preparation.contains("::wrap"));
+    }
+
+    @Then("production asynchronous reads use a named finite lifecycle-owned executor with visible rejection")
+    public void productionReadsUseFiniteLifecycleExecutor() {
+        assertTrue(filesystemConfigSource.contains(
+            "@Bean(name = \"storageEngineFileReadExecutor\", destroyMethod = \"shutdown\")"));
+        assertTrue(filesystemConfigSource.contains("new ArrayBlockingQueue<>(queueCapacity)"));
+        assertTrue(filesystemConfigSource.contains("new ThreadPoolExecutor.AbortPolicy()"));
+        assertTrue(filesystemConfigSource.contains("\"storage-file-reader-\""));
+        assertTrue(filesystemChunkStoreSource.contains("readExecutor"));
+    }
+
+    @Then("cancellation closes the file channel and releases discarded buffers")
+    public void cancellationOwnsChannelAndDiscardedBuffers() {
+        String streamBuffers = methodBody(filesystemNodeSource,
+            "private Flux<DataBuffer> streamBuffers(");
+        String limiting = methodBody(orchestratorSource,
+            "private static Flux<DataBuffer> limitArtifactBuffers(");
+        assertTrue(streamBuffers.contains("DataBufferUtils.readAsynchronousFileChannel("));
+        assertTrue(limiting.contains(
+            "doOnDiscard(DataBuffer.class, DataBufferUtils::release)"));
+        assertTrue(filesystemConsistencyTestSource.contains(
+            "responseNativeReadIsDemandDrivenAndCancellationSafe"));
+    }
+
+    @Then("cluster, range, and legacy byte-array read paths remain separate follow-up scopes")
+    public void nonLocalReadScopesRemainSeparate() {
+        assertTrue(clusterRepositorySource.contains("DefaultDataBufferFactory"));
+        assertTrue(streamingBodySource.contains("byte[] rangeSlice"));
+        assertTrue(chunkStorePortSource.contains("default Mono<byte[]> read("));
     }
 
     @Given("production source path {string} implements the S3 PutObject route")

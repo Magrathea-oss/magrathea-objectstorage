@@ -401,8 +401,8 @@ public class StorageEngineReactiveS3ObjectRepository
     public Flux<DataBuffer> getContent(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
         return resolveManifestId(key)
-            .flatMapMany(orchestrator::read)
-            .<DataBuffer>map(responseBufferFactory::wrap)
+            .flatMapMany(manifestId -> orchestrator.readBuffers(
+                manifestId, responseBufferFactory))
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));
@@ -422,13 +422,12 @@ public class StorageEngineReactiveS3ObjectRepository
     public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
         return resolveManifestId(key)
-            .flatMap(orchestrator::prepareRead)
-            .map(content -> content
-                .<DataBuffer>map(responseBufferFactory::wrap)
-                .onErrorMap(
-                    e -> e instanceof ChunkIntegrityException
-                        || e instanceof ManifestIntegrityException,
-                    e -> new StorageObjectIntegrityException(e.getMessage(), e)))
+            .flatMap(manifestId -> orchestrator.prepareReadBuffers(
+                manifestId, responseBufferFactory))
+            .map(content -> content.onErrorMap(
+                e -> e instanceof ChunkIntegrityException
+                    || e instanceof ManifestIntegrityException,
+                e -> new StorageObjectIntegrityException(e.getMessage(), e)))
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));

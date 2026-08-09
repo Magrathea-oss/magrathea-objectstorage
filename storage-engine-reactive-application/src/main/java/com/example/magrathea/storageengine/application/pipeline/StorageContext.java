@@ -41,7 +41,7 @@ public record StorageContext(
         Optional<VersionId> versionId,
         Optional<ObjectManifest> manifest,
         Optional<StoredObject> storedObject,
-        Optional<Flux<byte[]>> responseContent,
+        Optional<Flux<DataBuffer>> responseContent,
         Map<String, String> stageDecisions,
         List<StorageCleanupHandle> cleanupHandles) {
 
@@ -189,7 +189,7 @@ public record StorageContext(
                 manifest, Optional.of(value), responseContent, stageDecisions, cleanupHandles);
     }
 
-    public StorageContext withResponseContent(Flux<byte[]> value) {
+    public StorageContext withResponseContent(Flux<DataBuffer> value) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
                 manifest, storedObject, Optional.of(value), stageDecisions, cleanupHandles);
@@ -227,7 +227,7 @@ public record StorageContext(
             Optional<VersionId> newVersionId,
             Optional<ObjectManifest> newManifest,
             Optional<StoredObject> newStoredObject,
-            Optional<Flux<byte[]>> newResponseContent,
+            Optional<Flux<DataBuffer>> newResponseContent,
             Map<String, String> newStageDecisions,
             List<StorageCleanupHandle> newCleanupHandles) {
         return new StorageContext(operation, correlationId, newCommand, newUploadData, newRequestedManifestId,

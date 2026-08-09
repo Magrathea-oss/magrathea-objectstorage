@@ -12,6 +12,19 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 class S3ResponseDataBufferFactoryTest {
 
     @Test
+    void configuredFactoryAllocatesTheNativeBufferUsedByTheResponse() {
+        var configured = new S3ApiConfig().s3ResponseDataBufferFactory();
+        var factory = assertInstanceOf(NettyDataBufferFactory.class, configured);
+        NettyDataBuffer buffer = assertInstanceOf(NettyDataBuffer.class, factory.allocateBuffer(3));
+        try {
+            buffer.write(new byte[]{1, 2, 3});
+            assertSame(buffer.getNativeBuffer(), NettyDataBufferFactory.toByteBuf(buffer));
+        } finally {
+            DataBufferUtils.release(buffer);
+        }
+    }
+
+    @Test
     void configuredFactoryWrapsBytesInTheNativeResponseBufferWithoutCopying() {
         var configured = new S3ApiConfig().s3ResponseDataBufferFactory();
         var factory = assertInstanceOf(NettyDataBufferFactory.class, configured);

@@ -111,6 +111,14 @@ public class SingleNodeNoEcPerformanceSteps {
         assertFalse(result().rssSamples().isEmpty());
     }
 
+    @And("the machine-readable manifest records {int} filesystem read threads and queue capacity {int}")
+    public void filesystemReadExecutor(int threads, int queueCapacity) throws Exception {
+        String manifest = Files.readString(result().resultDirectory().resolve("result.json"));
+        assertTrue(manifest.contains("\"filesystemReadThreads\" : " + threads));
+        assertTrue(manifest.contains(
+            "\"filesystemReadQueueCapacity\" : " + queueCapacity));
+    }
+
     @And("a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition")
     public void manifestFields() throws Exception {
         String manifest = Files.readString(result().resultDirectory().resolve("result.json"));

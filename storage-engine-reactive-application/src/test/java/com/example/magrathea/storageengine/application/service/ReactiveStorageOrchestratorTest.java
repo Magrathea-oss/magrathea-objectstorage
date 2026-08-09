@@ -261,6 +261,33 @@ class ReactiveStorageOrchestratorTest {
     }
 
     @Test
+    void reqPerf019PreparedReadPreservesDataBuffersUntilTheConsumerReleasesThem() {
+        Fixture fixture = new Fixture(dedupPolicy(4096));
+        byte[] data = repeatedBytes(9000);
+        StoredObject stored = fixture.orchestrator.store(
+            command("native-buffer-bucket", "native/read.bin", data.length), body(data)).block();
+        fixture.chunkStore.readOrder.clear();
+
+        Flux<DataBuffer> prepared = fixture.orchestrator.prepareReadBuffers(
+            stored.manifestId(), BUFFER_FACTORY).block();
+
+        assertThat(prepared).isNotNull();
+        assertThat(fixture.chunkStore.readOrder).isEmpty();
+        StepVerifier.create(prepared.map(buffer -> {
+                try {
+                    byte[] bytes = new byte[buffer.readableByteCount()];
+                    buffer.read(bytes);
+                    return bytes;
+                } finally {
+                    DataBufferUtils.release(buffer);
+                }
+            }).reduce(this::concat))
+            .assertNext(actual -> assertThat(actual).isEqualTo(data))
+            .verifyComplete();
+        assertThat(fixture.chunkStore.readOrder).isNotEmpty();
+    }
+
+    @Test
     void reqPipeline004FailureEmitsFailureAndCleanupEventsAndStopsLaterStages() {
         Fixture fixture = new Fixture(dedupPolicy(4096));
         fixture.manifestRepository.failSavesWith = new IllegalStateException("simulated manifest fault");

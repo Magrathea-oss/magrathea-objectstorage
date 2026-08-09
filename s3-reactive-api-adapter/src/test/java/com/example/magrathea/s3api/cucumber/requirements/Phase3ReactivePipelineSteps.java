@@ -745,17 +745,18 @@ public class Phase3ReactivePipelineSteps {
                 "orchestrator.validateReadable(manifestId, key.bucket(), key.key())"));
         assertTrue(storageEngineValidation.contains(
                 "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent("));
-        assertTrue(storageEngineValidation.contains(".flatMap(orchestrator::prepareRead)"));
+        assertTrue(storageEngineValidation.contains("orchestrator.prepareReadBuffers("));
+        assertTrue(storageEngineValidation.contains("responseBufferFactory"));
 
         String preparedRead = orchestratorSource.substring(
-                orchestratorSource.indexOf("public Mono<Flux<byte[]>> prepareRead("),
+                orchestratorSource.indexOf("public Mono<Flux<DataBuffer>> prepareReadBuffers("),
                 orchestratorSource.indexOf("public Mono<Void> validateReadable"));
-        assertTrue(preparedRead.contains("readPipelineStages()"));
+        assertTrue(preparedRead.contains("readPipelineStages(responseBufferFactory)"));
         String preparedPlanning = orchestratorSource.substring(
                 orchestratorSource.indexOf("private Mono<StorageContext> planRead("),
                 orchestratorSource.indexOf("private Mono<StorageContext> prepareResponseStreaming("));
         assertEquals(1, occurrences(preparedPlanning, "objectManifestRepository.findBy("));
-        assertEquals(1, occurrences(preparedPlanning, "chunkStorePort.prepareReadStream("));
+        assertEquals(1, occurrences(preparedPlanning, "chunkStorePort.prepareReadBufferStream("));
         assertTrue(preparedPlanning.contains("artifactRead.content()"));
         assertFalse(preparedPlanning.contains("chunkStorePort.readStream("));
         assertFalse(preparedPlanning.contains("chunkStorePort.read("));

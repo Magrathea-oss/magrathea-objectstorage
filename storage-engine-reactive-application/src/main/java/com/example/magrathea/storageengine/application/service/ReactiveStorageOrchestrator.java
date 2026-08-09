@@ -60,13 +60,15 @@ import com.example.magrathea.storageengine.domain.valueobject.VersionId;
 import com.example.magrathea.storageengine.domain.valueobject.VirtualDevice;
 import com.example.magrathea.storageengine.domain.valueobject.StorageUnitInfo;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferFactory;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -95,6 +97,8 @@ public class ReactiveStorageOrchestrator {
 
     private static final System.Logger LOGGER =
             System.getLogger(ReactiveStorageOrchestrator.class.getName());
+    private static final DataBufferFactory DEFAULT_READ_BUFFER_FACTORY =
+            new DefaultDataBufferFactory();
 
     private final CompleteUploadService completeUploadService;
     private final StoragePolicyCatalog storagePolicyCatalog;
@@ -194,7 +198,30 @@ public class ReactiveStorageOrchestrator {
         return pipelineExecutor.execute(StorageContext.read(manifestId), readPipelineStages())
                 .map(context -> context.responseContent()
                         .orElseThrow(() -> new IllegalStateException(
-                                "Read pipeline completed without response content")));
+                                "Read pipeline completed without response content"))
+                        .map(ReactiveStorageOrchestrator::copyAndRelease));
+    }
+
+    /**
+     * Prepares response-native buffers and preserves their ownership through the staged read
+     * pipeline. Filesystem implementations can fill these buffers directly under demand.
+     */
+    public Mono<Flux<DataBuffer>> prepareReadBuffers(
+            ManifestId manifestId, DataBufferFactory responseBufferFactory) {
+        java.util.Objects.requireNonNull(
+                responseBufferFactory, "responseBufferFactory must not be null");
+        return pipelineExecutor.execute(
+                StorageContext.read(manifestId), readPipelineStages(responseBufferFactory))
+            .map(context -> context.responseContent()
+                .orElseThrow(() -> new IllegalStateException(
+                    "Read pipeline completed without response content")));
+    }
+
+    /** Streams response-native buffers for one manifest. */
+    public Flux<DataBuffer> readBuffers(
+            ManifestId manifestId, DataBufferFactory responseBufferFactory) {
+        return prepareReadBuffers(manifestId, responseBufferFactory)
+            .flatMapMany(Function.identity());
     }
 
     /**
@@ -235,11 +262,16 @@ public class ReactiveStorageOrchestrator {
     }
 
     List<StorageStage> readPipelineStages() {
+        return readPipelineStages(DEFAULT_READ_BUFFER_FACTORY);
+    }
+
+    private List<StorageStage> readPipelineStages(DataBufferFactory responseBufferFactory) {
         return List.of(
                 stage("validation", StorageOperation.READ, this::validateRead),
                 stage("policy-resolution", StorageOperation.READ, this::resolveReadPolicy),
                 stage("read-planning", StorageOperation.READ, this::planRead),
-                stage("chunk-reading", StorageOperation.READ, this::prepareChunkReading),
+                stage("chunk-reading", StorageOperation.READ,
+                    context -> prepareChunkReading(context, responseBufferFactory)),
                 stage("response-streaming", StorageOperation.READ, this::prepareResponseStreaming));
     }
 
@@ -706,26 +738,28 @@ public class ReactiveStorageOrchestrator {
                         .withStageDecision("read-planning", "manifest-chunk-count=" + manifest.chunks().size()));
     }
 
-    private Mono<StorageContext> prepareChunkReading(StorageContext context) {
+    private Mono<StorageContext> prepareChunkReading(
+            StorageContext context, DataBufferFactory responseBufferFactory) {
         return Flux.fromIterable(context.chunkDescriptors())
                 .filter(artifact -> artifact.artifactKind() != StorageArtifactKind.EC_PARITY_SHARD)
                 .index()
                 .concatMap(indexed -> {
                     int ordinal = Math.toIntExact(indexed.getT1());
                     StorageArtifactReferenceDescriptor artifact = indexed.getT2();
-                    return chunkStorePort.prepareReadStream(artifact)
-                            .map(content -> new PreparedArtifactRead(ordinal, artifact, content));
+                    return chunkStorePort.prepareReadBufferStream(
+                            artifact, responseBufferFactory)
+                        .map(content -> new PreparedArtifactRead(ordinal, artifact, content));
                 }, 1)
                 .collect(java.util.stream.Collectors.toUnmodifiableList())
                 .map(prepared -> {
-                    Flux<byte[]> readableChunks = Flux.fromIterable(prepared)
+                    Flux<DataBuffer> readableChunks = Flux.fromIterable(prepared)
                             .concatMap(artifactRead -> Flux.defer(() -> {
                                 StorageArtifactReferenceDescriptor artifact = artifactRead.artifact();
                                 readPipelineObserver.chunkReadRequested(
                                         context.correlationId(), artifactRead.ordinal(), artifact.chunkId());
                                 java.util.concurrent.atomic.AtomicBoolean firstBlock =
                                         new java.util.concurrent.atomic.AtomicBoolean();
-                                return limitArtifactBytes(artifactRead.content(), artifact)
+                                return limitArtifactBuffers(artifactRead.content(), artifact)
                                         .doOnComplete(() -> readPipelineObserver.chunkVerified(
                                                 context.correlationId(), artifactRead.ordinal(), artifact.chunkId()))
                                         .doOnNext(ignored -> {
@@ -746,7 +780,7 @@ public class ReactiveStorageOrchestrator {
     }
 
     private Mono<StorageContext> prepareResponseStreaming(StorageContext context) {
-        Flux<byte[]> observedResponse = context.responseContent().orElseThrow()
+        Flux<DataBuffer> observedResponse = context.responseContent().orElseThrow()
                 .onErrorResume(error -> storageEventPublisher.publish(lazyReadFailed(context, error))
                         .thenMany(Flux.error(error)));
         return Mono.just(context
@@ -777,7 +811,7 @@ public class ReactiveStorageOrchestrator {
     private record PreparedArtifactRead(
             int ordinal,
             StorageArtifactReferenceDescriptor artifact,
-            Flux<byte[]> content) {
+            Flux<DataBuffer> content) {
     }
 
     private record NamedStorageStage(
@@ -790,24 +824,42 @@ public class ReactiveStorageOrchestrator {
         }
     }
 
-    private static Flux<byte[]> limitArtifactBytes(
-            Flux<byte[]> content, StorageArtifactReferenceDescriptor artifact) {
+    private static Flux<DataBuffer> limitArtifactBuffers(
+            Flux<DataBuffer> content, StorageArtifactReferenceDescriptor artifact) {
         if (artifact.artifactKind() != StorageArtifactKind.EC_DATA_SHARD) {
             return content;
         }
         return Flux.defer(() -> {
             java.util.concurrent.atomic.AtomicLong remaining =
                     new java.util.concurrent.atomic.AtomicLong(artifact.originalSize());
-            return content.<byte[]>handle((block, sink) -> {
+            return content.<DataBuffer>handle((block, sink) -> {
                 long available = remaining.get();
                 if (available <= 0) {
+                    DataBufferUtils.release(block);
                     return;
                 }
-                int emitted = Math.toIntExact(Math.min(available, block.length));
+                int readable = block.readableByteCount();
+                int emitted = Math.toIntExact(Math.min(available, readable));
                 remaining.addAndGet(-emitted);
-                sink.next(emitted == block.length ? block : Arrays.copyOf(block, emitted));
-            });
+                if (emitted == readable) {
+                    sink.next(block);
+                } else {
+                    DataBuffer slice = block.retainedSlice(block.readPosition(), emitted);
+                    DataBufferUtils.release(block);
+                    sink.next(slice);
+                }
+            }).doOnDiscard(DataBuffer.class, DataBufferUtils::release);
         });
+    }
+
+    private static byte[] copyAndRelease(DataBuffer buffer) {
+        try {
+            byte[] bytes = new byte[buffer.readableByteCount()];
+            buffer.read(bytes);
+            return bytes;
+        } finally {
+            DataBufferUtils.release(buffer);
+        }
     }
 
     private StepExecutionRecord buildExecutedStep(

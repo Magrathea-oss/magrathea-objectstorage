@@ -255,6 +255,8 @@ final class SingleNodeNoEcPerformanceValidation {
                 "--storage.engine.policies.dir=" + policies,
                 "--storage.engine.devices.dir=" + devices,
                 "--storage.engine.disksets.dir=" + diskSets,
+                "--storage.engine.filesystem.read-threads=4",
+                "--storage.engine.filesystem.read-queue-capacity=128",
                 "--server.port=" + port,
                 "--spring.main.banner-mode=off",
                 "--test.phase3.storage-event-recorder.enabled=false",
@@ -528,16 +530,18 @@ final class SingleNodeNoEcPerformanceValidation {
                 "concurrency", CONCURRENCY,
                 "model", "closed-loop-no-pacing",
                 "getMode", "cache-hot"));
-        manifest.put("runtime", Map.of(
-                "javaVendor", System.getProperty("java.vendor"),
-                "javaVersion", System.getProperty("java.version"),
-                "maximumHeap", "512m",
-                "jvmActiveProcessorCount", ACTIVE_PROCESSORS,
-                "scenarioEventRecorderEnabled", false,
-                "hostProcessorCount", Runtime.getRuntime().availableProcessors(),
-                "operatingSystem", System.getProperty("os.name") + " " + System.getProperty("os.arch"),
-                "kernel", command(List.of("uname", "-srmo"), Duration.ofSeconds(10)).trim(),
-                "cpuModel", cpuModel()));
+        manifest.put("runtime", Map.ofEntries(
+                Map.entry("javaVendor", System.getProperty("java.vendor")),
+                Map.entry("javaVersion", System.getProperty("java.version")),
+                Map.entry("maximumHeap", "512m"),
+                Map.entry("jvmActiveProcessorCount", ACTIVE_PROCESSORS),
+                Map.entry("scenarioEventRecorderEnabled", false),
+                Map.entry("filesystemReadThreads", 4),
+                Map.entry("filesystemReadQueueCapacity", 128),
+                Map.entry("hostProcessorCount", Runtime.getRuntime().availableProcessors()),
+                Map.entry("operatingSystem", System.getProperty("os.name") + " " + System.getProperty("os.arch")),
+                Map.entry("kernel", command(List.of("uname", "-srmo"), Duration.ofSeconds(10)).trim()),
+                Map.entry("cpuModel", cpuModel())));
         manifest.put("filesystem", Map.of(
                 "type", Files.getFileStore(directory).type(),
                 "name", Files.getFileStore(directory).name(),

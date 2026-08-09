@@ -3,12 +3,16 @@ package com.example.magrathea.storageengine.infrastructure.filesystem;
 import com.example.magrathea.storageengine.domain.valueobject.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -63,6 +67,41 @@ class FileSystemStorageConsistencyTest {
         StepVerifier.create(deferred)
             .expectErrorMatches(error -> error instanceof java.nio.file.NoSuchFileException)
             .verify();
+    }
+
+    @Test
+    void responseNativeReadIsDemandDrivenAndCancellationSafe() throws Exception {
+        FileSystemStorageCluster cluster = new FileSystemStorageCluster(
+            tempDir.resolve("native-read-cluster"), 1);
+        FileSystemChunkStorePort chunkStore = new FileSystemChunkStorePort(cluster);
+        ChunkId chunkId = ChunkId.generate();
+        byte[] content = new byte[3 * 64 * 1024];
+        for (int index = 0; index < content.length; index++) {
+            content[index] = (byte) (index % 251);
+        }
+        chunkStore.store(chunkId, content, plan()).block();
+        StorageArtifactReferenceDescriptor descriptor = chunk(
+            chunkId.value().toString(), content.length, "node-001");
+
+        var prepared = chunkStore.prepareReadBufferStream(
+            descriptor, new DefaultDataBufferFactory()).block();
+        StepVerifier.create(prepared, 0)
+            .expectSubscription()
+            .expectNoEvent(Duration.ofMillis(25))
+            .thenRequest(1)
+            .assertNext(buffer -> {
+                byte[] firstBlock = new byte[buffer.readableByteCount()];
+                buffer.read(firstBlock);
+                DataBufferUtils.release(buffer);
+                assertThat(firstBlock).isEqualTo(Arrays.copyOf(content, 64 * 1024));
+            })
+            .thenCancel()
+            .verify(Duration.ofSeconds(2));
+
+        Path payload = cluster.nodes().getFirst().nodePath().resolve("chunks")
+            .resolve(chunkId.value().toString());
+        Files.delete(payload);
+        assertThat(payload).doesNotExist();
     }
 
     @Test

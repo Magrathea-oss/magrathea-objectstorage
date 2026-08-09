@@ -28,11 +28,17 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.SimpleRepli
 import com.example.magrathea.storageengine.infrastructure.filesystem.ZstdCompressionAdapter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
 import java.nio.file.Path;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Filesystem-backed Storage Engine runtime beans.
@@ -138,9 +144,31 @@ public class StorageEngineFilesystemConfig {
         return cluster.addressIndex();
     }
 
+    @Bean(name = "storageEngineFileReadExecutor", destroyMethod = "shutdown")
+    public ExecutorService storageEngineFileReadExecutor(
+            @Value("${storage.engine.filesystem.read-threads:4}") int threads,
+            @Value("${storage.engine.filesystem.read-queue-capacity:128}") int queueCapacity) {
+        if (threads < 1 || queueCapacity < 1) {
+            throw new IllegalArgumentException(
+                "Filesystem read threads and queue capacity must be positive");
+        }
+        AtomicInteger sequence = new AtomicInteger();
+        return new ThreadPoolExecutor(
+            threads,
+            threads,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(queueCapacity),
+            runnable -> new Thread(runnable,
+                "storage-file-reader-" + sequence.incrementAndGet()),
+            new ThreadPoolExecutor.AbortPolicy());
+    }
+
     @Bean
-    public ChunkStorePort chunkStorePort(FileSystemStorageCluster cluster) {
-        return new FileSystemChunkStorePort(cluster);
+    public ChunkStorePort chunkStorePort(
+            FileSystemStorageCluster cluster,
+            @Qualifier("storageEngineFileReadExecutor") ExecutorService readExecutor) {
+        return new FileSystemChunkStorePort(cluster, readExecutor);
     }
 
     @Bean
