@@ -21,7 +21,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Generated browser application and documentation assets, ARC42 JSON, ADR JSON, JaCoCo JSON exports, C4 PNGs, and ARC42 images served by `bootstrap-application` from classpath `static/**`
 
 |Default single-node backend (`storage-engine` profile)
-|Filesystem-durable: bucket registry, multipart upload state, per-object configuration, and S3 object manifest references are committed under a configurable filesystem root (`storage.engine.filesystem.root`) with crash-safe temp-file + atomic-rename writes. This is the owner-confirmed default for packaged and unpackaged single-node product runtimes.
+|Filesystem-durable: bucket registry, multipart upload state, per-object configuration, and S3 object manifest references are committed under a configurable filesystem root (`storage.engine.filesystem.root`) with crash-safe temp-file + atomic-rename writes. ADR 0069 local reads use four finite asynchronous reader threads and a 128-task queue by default (`storage.engine.filesystem.read-threads` / `read-queue-capacity`), with typed S3 `SlowDown` on saturation. This is the owner-confirmed default for packaged and unpackaged single-node product runtimes.
 
 |Legacy in-memory adapters
 |Unsupported as a product backend and isolated behind `legacy-in-memory-test`; adapters may be retired separately.

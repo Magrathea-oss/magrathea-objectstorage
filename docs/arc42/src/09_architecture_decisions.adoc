@@ -279,5 +279,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0068-response-native-local-get-buffers.md[0068]
 |Response-native local GetObject buffers
-|✅ Accepted — `REQ-PERF-018` injects a named Netty response factory into the local repository and proves Reactor Netty reuses the wrapped native buffer; clean semantic and no-EC gates pass, with no throughput improvement attributed
+|✅ Accepted — `REQ-PERF-018` injects a named Netty response factory into the local repository and proves Reactor Netty reuses the native buffer; clean semantic and no-EC gates pass, with no throughput improvement attributed; ADR 0069 removes the preceding intermediate array
+
+|link:../../adr/0069-direct-asynchronous-local-get-buffers.md[0069]
+|Direct asynchronous local GetObject buffers
+|✅ Accepted — `REQ-PERF-019` fills response-native buffers from deferred asynchronous file channels through four lifecycle-owned finite workers; semantic and clean no-EC gates pass, while throughput remains variable and unattributed
 |===

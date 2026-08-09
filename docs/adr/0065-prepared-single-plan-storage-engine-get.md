@@ -37,11 +37,10 @@ clustered single-pass corruption/repair path.
    each non-parity artifact and retains only those handles/descriptors, never payload bytes.
    Response subscription concatenates those prepared handles in manifest order and does not
    repeat manifest or artifact-metadata lookup.
-5. `ChunkStorePort.prepareReadStream` is the application-port contract for this preparation.
-   `FileSystemChunkStorePort` selects one readable node by validating the data path and checksum
-   sidecar once, then returns the selected node's deferred stream. `Files.newInputStream` remains
-   inside `Flux.using`, so payload bytes are opened only on response demand and are closed on
-   completion, error, or cancellation.
+5. `ChunkStorePort.prepareReadStream` established the application-port preparation contract.
+   ADR 0069 extends it with `prepareReadBufferStream`: `FileSystemChunkStorePort` still selects
+   one readable node after metadata validation, then fills response-native buffers from a
+   deferred asynchronous channel that closes on completion, error, or cancellation.
 6. The clustered repository keeps its existing `requiresPreResponseIntegrityValidation=false`
    single-pass stream and repair semantics through the default boundary. No cluster preflight,
    retry, or payload caching is introduced.
@@ -79,9 +78,9 @@ clustered single-pass corruption/repair path.
 - A file can still change between preparation and stream subscription; this time-of-check/time-
   of-use boundary already existed. Periodic scrub and client checksum/ETag validation remain the
   at-rest and payload-integrity mechanisms declared by the requirements.
-- The filesystem stream still allocates fresh 64 KiB arrays and copies partial final blocks.
-  Buffer pooling, zero-copy, range-aware file access, and per-stage allocation telemetry remain
-  separate work.
+- ADR 0068/0069 remove the local full-object response conversion copy and intermediate
+  filesystem array. Kernel/filesystem zero-copy, ranged-response copying, cluster adoption,
+  and broader per-stage telemetry remain separate work.
 - Removing duplicated planning is retained as a deterministic work/integrity-boundary
   correction, not as a throughput claim.
 - No MinIO comparison or same-order performance claim follows until the exact controlled

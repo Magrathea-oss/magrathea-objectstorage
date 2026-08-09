@@ -738,7 +738,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     intermediate payload byte array before creating the response DataBuffer. Cancellation MUST
     release an in-flight buffer and close the channel.
 
-    @partial @REQ-PERF-019 @non-functional-requirement @performance @streaming @bounded-memory @allocation @cancellation @static-architecture-required
+    @implemented-and-validated @REQ-PERF-019 @non-functional-requirement @performance @streaming @bounded-memory @allocation @cancellation @static-architecture-required
     Scenario: Storage-engine GetObject fills bounded native response buffers without an intermediate array
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-019"
       And the production local GetObject preparation boundary sources

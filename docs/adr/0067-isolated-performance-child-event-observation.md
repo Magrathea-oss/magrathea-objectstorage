@@ -68,4 +68,4 @@ executions.
   production-sizing, statistical, causal, or comparative evidence.
 - Corrected profiling exposed one 64-KiB filesystem byte array and one response conversion
   copy as the next dominant sampled GET allocation boundary. ADR 0068 removes the response
-  conversion copy; the filesystem array remains.
+  conversion copy; ADR 0069 removes the intermediate filesystem array.

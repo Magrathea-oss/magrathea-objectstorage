@@ -28,8 +28,9 @@ buffer adds no durability, integrity, ownership, or cancellation guarantee.
    production S3 composition does not use that fallback.
 4. Wrapping a block creates a `NettyDataBuffer` over the existing array. Reactor Netty reuses
    its native `ByteBuf`; it does not allocate and copy another complete block.
-5. Filesystem open remains deferred, demand controls block reads, and one bounded 64-KiB array
-   allocation remains per full block. This decision does not claim filesystem zero-copy.
+5. Filesystem open remains deferred and demand controls block reads. ADR 0069 subsequently
+   removes the remaining intermediate 64-KiB array with response-native asynchronous reads;
+   neither decision claims kernel/filesystem zero-copy.
 
 ## Validation
 
@@ -63,12 +64,12 @@ buffer adds no durability, integrity, ownership, or cancellation guarantee.
 ## Consequences
 
 - The local S3 response no longer performs the identified second complete-block allocation
-  and copy.
+  and copy. ADR 0069 removes the preceding intermediate filesystem array.
 - Native buffer lifetime follows WebFlux/Netty reference-count ownership. The backing array is
   never reused by the filesystem publisher.
 - Cluster reads and non-S3 compositions are unchanged and require separate evidence before
   adopting the same boundary.
-- One fresh filesystem array, the partial-final-block copy, manifest property parsing, route
-  and security allocations, and synchronous PUT retirement remain follow-up work.
+- Manifest property parsing, route/security allocations, ranged-response copying, cluster
+  buffers, and synchronous PUT verification/retirement remain follow-up work.
 - The result remains cache-hot loopback characterization, not saturation, cold-read,
   disk-media, sizing, statistical, causal, or competitive evidence.

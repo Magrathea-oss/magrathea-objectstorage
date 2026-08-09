@@ -96,8 +96,9 @@ samples every final acknowledged PUT slot, and inspects committed manifests and
 physical namespaces before cleanup. Accepted evidence requires only `PLAIN` /
 `WHOLE_OBJECT` references, zero EC layouts, zero chunk payloads, and zero temporary
 artifacts. ADR 0065 prepares one checksum-verified local manifest plan and one deferred
-handle per artifact before response commitment; payload `InputStream` open remains on
-response demand, and the response does not repeat manifest or artifact-metadata lookup.
+handle per artifact before response commitment; the response does not repeat manifest or
+artifact-metadata lookup. ADR 0068/0069 fill response-native buffers from deferred
+asynchronous file channels without intermediate full-block arrays or conversion copies.
 ADR 0067 explicitly disables the scenario-only Phase 3 event recorder in this child and
 records that isolation state in the result manifest.
 
@@ -342,10 +343,48 @@ response conversion allocation site: sample-weighted allocation moved from 611.5
 These estimates are directional architecture evidence, not exact allocation totals or a
 statistical comparison; raw recordings are not published.
 
+The historical ADR 0068 result was bound by SHA-256
+`f73e4e1987b870e0e6d7798477b81136ad73e5d8c5a17c3c552902587b242d24` before
+the current evidence path advanced to ADR 0069.
+
+#### ADR 0069 direct asynchronous local GET observation recorded on 2026-08-09
+
+Clean revision `4a57368f32fe829dbf9a64c7ca53448c98c7ce2c` passed the selected
+Cucumber scenario in 212.5 seconds and the focused reactor in 3:39. The child recorded
+`scenarioEventRecorderEnabled=false`, four filesystem reader threads, and queue capacity
+128. The 16 phases completed 226,097 one-MiB operations (220.798 GiB), with zero unexpected
+responses, timeouts, admission rejections, or corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 722.77 / 2 ms | 825.48 / 1 ms |
+| cache-hot GET | 4 | 2,627.82 / 1 ms | 2,514.63 / 1 ms |
+| cache-hot GET | 8 | 2,367.97 / 4 ms | 2,677.41 / 4 ms |
+| cache-hot GET | 16 | 2,297.36 / 13 ms | 3,189.02 / 7 ms |
+| PUT | 1 | 69.18 / 20 ms | 89.10 / 14 ms |
+| PUT | 4 | 204.00 / 27 ms | 238.35 / 22 ms |
+| PUT | 8 | 249.05 / 52 ms | 248.30 / 52 ms |
+| PUT | 16 | 251.79 / 106 ms | 244.98 / 117 ms |
+
+The run checksum-verified 213,301 GET bodies including warm-up and 248 final PUT slots,
+inspected 249 manifests / whole-object references / payloads with zero EC layouts, chunks,
+or temporary files, and verified 233,775 audit decisions / 69,056,386 bytes. Heap reached
+108,789,760 bytes (20.26% of `-Xmx512m`) and returned to 29,003,776 bytes after GC;
+sampled RSS reached 683,196,416 bytes without a cgroup limit. Runtime credentials, key
+material, audit, payload root, and the empty runtime directory were removed.
+
+Total operations moved +2.0% versus ADR 0068 and matched GET moved -28.7% to +46.5%, so no
+throughput or causal memory improvement is attributed. A separate diagnostic JFR no longer
+contained either complete-block payload allocation site: sample-weighted allocation moved
+from 355.8 GB to 99.4 GB (-72.1%) and observed GC count from 3,575 to 1,317 (-63.2%). All
+four named `storage-file-reader-*` workers were visible. These estimates are directional
+architecture evidence, not exact allocation totals or a statistical comparison; raw
+recordings are not published.
+
 The current checksummed packet is under
 `s3-reactive-api-adapter/target/ep6/results/single-node-no-ec-performance/`.
 `result.json` is SHA-256
-`f73e4e1987b870e0e6d7798477b81136ad73e5d8c5a17c3c552902587b242d24`;
+`d46951ca8d5674f1b73a1a95efa30b61e6ead23f196814f2e94ad563f2cb8b11`;
 `evidence.sha256` verifies every published file.
 
 ## Evidence format
