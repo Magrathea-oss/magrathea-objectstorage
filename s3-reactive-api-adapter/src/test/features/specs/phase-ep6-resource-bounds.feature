@@ -51,7 +51,7 @@ Ability: Reproducible EP-6 resource-bound validation
       And committed manifests identify storage class "PLAIN" and only "WHOLE_OBJECT" artifacts with no EC layout or chunk artifact
       And the child process remains alive without an out-of-memory error or forced restart and reports the configured heap bound plus sampled process RSS observations
       And the machine-readable manifest records 4 filesystem read threads and queue capacity 128
-      And it records retirement queue capacity 256 plus physical convergence after the measured phases
+      And it records 4 retirement threads, queue capacity 256, plus physical convergence after the measured phases
       And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
       And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 

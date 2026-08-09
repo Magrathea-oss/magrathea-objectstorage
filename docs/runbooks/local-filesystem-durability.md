@@ -36,8 +36,9 @@ published. Reclamation forces changed directories before clearing its durable ma
 ## Background obsolete-generation retirement
 
 ADR 0073 allows overwrite/delete acknowledgement after latest-reference and logical-capacity
-commit; it does not wait for physical byte deletion. One `storage-artifact-retirer-*` worker uses
-a finite queue, default 256 (`STORAGE_ENGINE_FILESYSTEM_RETIREMENT_QUEUE_CAPACITY`). A prepared
+commit; it does not wait for physical byte deletion. Four `storage-artifact-retirer-*` workers
+share a finite queue, default 256 (`STORAGE_ENGINE_FILESYSTEM_RETIREMENT_THREADS` /
+`STORAGE_ENGINE_FILESYSTEM_RETIREMENT_QUEUE_CAPACITY`). A prepared
 or active read lease defers deletion. Queue rejection is recovered from durable manifests only
 when no PutObject publication is active, and restart resumes legacy markers plus every unmarked
 manifest absent from latest-reference liveness before serving requests.

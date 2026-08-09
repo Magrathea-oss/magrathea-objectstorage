@@ -492,7 +492,7 @@ The current `result.json` SHA-256 is
 `d8bd3cc01102f6bd359777f700d856127b622e8c98c1aa3f2b8c7a8e03e498a0`;
 `evidence.sha256` is
 `7c5b9ba8366eaf30f37144f485f6cb83d1dc96f1e60084d1391f31e8dd599bb8`.
-ADR 0073 subsequently moves obsolete-generation marker/deletion work onto one finite worker and
+ADR 0073 subsequently moves obsolete-generation marker/deletion work onto four finite workers sharing one bounded queue and
 requires the harness to record post-phase reference/manifest/payload convergence separately. The
 ADR 0072 packet predates this correction; rerun before treating its PUT phases as current.
 

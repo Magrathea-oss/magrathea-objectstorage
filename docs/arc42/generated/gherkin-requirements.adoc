@@ -22911,7 +22911,7 @@ MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or
   Given the production S3 repository, manifest-access fence, retirement worker, and artifact collector sources
   When the maintainer inspects overwrite, delete, read, saturation, shutdown, and restart recovery boundaries
   Then the acknowledgement path neither writes a reclamation marker nor deletes obsolete payload bytes
-  And it offers the obsolete manifest identity to one named finite lifecycle-owned retirement queue
+  And it offers the obsolete manifest identity to four named finite lifecycle-owned workers sharing one bounded retirement queue
   And physical retirement rechecks latest-reference liveness under an exclusive manifest fence
   And a prepared or active read lease defers deletion until every reader releases it
   And queue saturation leaves no unbounded process state because startup and bounded retry scans rediscover every unreferenced manifest only when no publication is active
@@ -23498,7 +23498,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
   And committed manifests identify storage class "PLAIN" and only "WHOLE_OBJECT" artifacts with no EC layout or chunk artifact
   And the child process remains alive without an out-of-memory error or forced restart and reports the configured heap bound plus sampled process RSS observations
   And the machine-readable manifest records 4 filesystem read threads and queue capacity 128
-  And it records retirement queue capacity 256 plus physical convergence after the measured phases
+  And it records 4 retirement threads, queue capacity 256, plus physical convergence after the measured phases
   And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
   And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 ----

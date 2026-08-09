@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
  * Durable, idempotent garbage collection for typed filesystem artifacts.
@@ -29,11 +31,16 @@ public final class FileSystemArtifactGarbageCollector {
     private final Path root;
     private final Path manifestsRoot;
     private final Path pendingRoot;
+    private final ReentrantLock[] manifestLocks = new ReentrantLock[64];
+    private final ReentrantReadWriteLock manifestLifecycle = new ReentrantReadWriteLock(true);
 
     public FileSystemArtifactGarbageCollector(Path root) {
         this.root = java.util.Objects.requireNonNull(root, "root must not be null");
         this.manifestsRoot = root.resolve("metadata/manifests");
         this.pendingRoot = root.resolve("metadata/gc/pending");
+        for (int index = 0; index < manifestLocks.length; index++) {
+            manifestLocks[index] = new ReentrantLock();
+        }
         try {
             DurableFileCommit.createDirectories(manifestsRoot);
             DurableFileCommit.createDirectories(pendingRoot);
@@ -43,48 +50,63 @@ public final class FileSystemArtifactGarbageCollector {
     }
 
     /** Durably records intent before the owning S3 reference is removed or replaced. */
-    public synchronized void prepare(UUID manifestId) {
+    public void prepare(UUID manifestId) {
         writeMarker(manifestId);
     }
 
     /** Reclaims one obsolete manifest unless it is still an S3-visible live reference. */
-    public synchronized ReclamationReport reclaim(UUID manifestId, Set<UUID> liveManifestIds) {
-        if (liveManifestIds.contains(manifestId)) {
-            return ReclamationReport.empty();
-        }
-        Path manifest = manifestPath(manifestId);
-        if (!Files.isRegularFile(manifest)) {
-            deleteMarker(manifestId);
-            return ReclamationReport.empty();
-        }
-        writeMarker(manifestId);
-        ManifestArtifacts obsolete = readArtifacts(manifest);
-        boolean uniquelyOwnedWholeObject = obsolete.artifacts().stream()
-                .allMatch(artifact -> artifact.kind() == StorageArtifactKind.WHOLE_OBJECT);
-        Set<UUID> referencedElsewhere = uniquelyOwnedWholeObject
-                ? Set.of()
-                : referencedArtifactsExcept(manifestId);
-        int artifactsDeleted = 0;
-        int sidecarsDeleted = 0;
-        int indexEntriesDeleted = 0;
-        for (Artifact artifact : obsolete.artifacts()) {
-            if (referencedElsewhere.contains(artifact.id())) {
-                continue;
+    public ReclamationReport reclaim(UUID manifestId, Set<UUID> liveManifestIds) {
+        ReentrantLock manifestLock = manifestLocks[
+            Math.floorMod(manifestId.hashCode(), manifestLocks.length)];
+        manifestLock.lock();
+        try {
+            if (liveManifestIds.contains(manifestId)) {
+                return ReclamationReport.empty();
             }
-            DeletionCount count = deleteArtifact(artifact);
-            artifactsDeleted += count.artifacts();
-            sidecarsDeleted += count.sidecars();
-            if (artifact.kind() == StorageArtifactKind.DEDUP_CHUNK) {
-                indexEntriesDeleted += deleteContentAddressEntries(artifact.id());
+            Path manifest = manifestPath(manifestId);
+            if (!Files.isRegularFile(manifest)) {
+                deleteMarker(manifestId);
+                return ReclamationReport.empty();
             }
+            ManifestArtifacts obsolete = readArtifacts(manifest);
+            boolean uniquelyOwnedWholeObject = obsolete.artifacts().stream()
+                    .allMatch(artifact -> artifact.kind() == StorageArtifactKind.WHOLE_OBJECT);
+            var lifecycle = uniquelyOwnedWholeObject
+                    ? manifestLifecycle.readLock() : manifestLifecycle.writeLock();
+            lifecycle.lock();
+            try {
+                writeMarker(manifestId);
+                Set<UUID> referencedElsewhere = uniquelyOwnedWholeObject
+                        ? Set.of()
+                        : referencedArtifactsExcept(manifestId);
+                int artifactsDeleted = 0;
+                int sidecarsDeleted = 0;
+                int indexEntriesDeleted = 0;
+                for (Artifact artifact : obsolete.artifacts()) {
+                    if (referencedElsewhere.contains(artifact.id())) {
+                        continue;
+                    }
+                    DeletionCount count = deleteArtifact(artifact);
+                    artifactsDeleted += count.artifacts();
+                    sidecarsDeleted += count.sidecars();
+                    if (artifact.kind() == StorageArtifactKind.DEDUP_CHUNK) {
+                        indexEntriesDeleted += deleteContentAddressEntries(artifact.id());
+                    }
+                }
+                int manifestsDeleted = deleteManifestFiles(manifestId);
+                deleteMarker(manifestId);
+                return new ReclamationReport(
+                    artifactsDeleted, sidecarsDeleted, indexEntriesDeleted, manifestsDeleted);
+            } finally {
+                lifecycle.unlock();
+            }
+        } finally {
+            manifestLock.unlock();
         }
-        int manifestsDeleted = deleteManifestFiles(manifestId);
-        deleteMarker(manifestId);
-        return new ReclamationReport(artifactsDeleted, sidecarsDeleted, indexEntriesDeleted, manifestsDeleted);
     }
 
     /** Completes every durable pending reclamation marker after a process restart. */
-    public synchronized ReclamationReport resume(Set<UUID> liveManifestIds) {
+    public ReclamationReport resume(Set<UUID> liveManifestIds) {
         ReclamationReport total = ReclamationReport.empty();
         try (var paths = Files.list(pendingRoot)) {
             for (Path marker : paths.filter(Files::isRegularFile).toList()) {
@@ -104,7 +126,7 @@ public final class FileSystemArtifactGarbageCollector {
      * writing a pending marker. Startup calls this after rebuilding reference liveness; the
      * background worker uses bounded batches after a queue rejection or deferred active reader.
      */
-    public synchronized ReclamationReport reconcileOrphans(
+    public ReclamationReport reconcileOrphans(
             Set<UUID> liveManifestIds, int maximumManifests) {
         if (maximumManifests <= 0) {
             throw new IllegalArgumentException("maximumManifests must be positive");
@@ -116,7 +138,7 @@ public final class FileSystemArtifactGarbageCollector {
         return total;
     }
 
-    synchronized List<UUID> orphanManifestIds(Set<UUID> liveManifestIds, int limit) {
+    List<UUID> orphanManifestIds(Set<UUID> liveManifestIds, int limit) {
         try (var paths = Files.list(manifestsRoot)) {
             return paths.filter(Files::isRegularFile)
                     .filter(FileSystemArtifactGarbageCollector::isManifest)
@@ -131,7 +153,7 @@ public final class FileSystemArtifactGarbageCollector {
         }
     }
 
-    synchronized long pendingMarkerCount() {
+    long pendingMarkerCount() {
         try (var paths = Files.list(pendingRoot)) {
             return paths.filter(Files::isRegularFile)
                     .filter(path -> path.getFileName().toString().endsWith(".pending"))

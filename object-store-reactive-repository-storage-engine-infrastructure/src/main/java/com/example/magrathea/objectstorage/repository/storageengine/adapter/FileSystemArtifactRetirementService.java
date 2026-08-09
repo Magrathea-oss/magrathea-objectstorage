@@ -26,6 +26,7 @@ import java.util.function.BooleanSupplier;
  */
 final class FileSystemArtifactRetirementService implements AutoCloseable {
 
+    static final int DEFAULT_THREADS = 4;
     static final int DEFAULT_QUEUE_CAPACITY = 256;
     static final int DEFAULT_RECONCILE_BATCH = 64;
     private static final long RETRY_DELAY_MILLIS = 250;
@@ -51,7 +52,7 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
             FileSystemArtifactGarbageCollector collector,
             ManifestAccessFence accessFence,
             int queueCapacity) {
-        this(references, collector, accessFence, queueCapacity, () -> true);
+        this(references, collector, accessFence, DEFAULT_THREADS, queueCapacity, () -> true);
     }
 
     FileSystemArtifactRetirementService(
@@ -60,6 +61,20 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
             ManifestAccessFence accessFence,
             int queueCapacity,
             BooleanSupplier orphanScanAllowed) {
+        this(references, collector, accessFence, DEFAULT_THREADS, queueCapacity,
+            orphanScanAllowed);
+    }
+
+    FileSystemArtifactRetirementService(
+            S3ObjectManifestReferenceStore references,
+            FileSystemArtifactGarbageCollector collector,
+            ManifestAccessFence accessFence,
+            int retirementThreads,
+            int queueCapacity,
+            BooleanSupplier orphanScanAllowed) {
+        if (retirementThreads <= 0) {
+            throw new IllegalArgumentException("retirement thread count must be positive");
+        }
         if (queueCapacity <= 0) {
             throw new IllegalArgumentException("retirement queue capacity must be positive");
         }
@@ -70,7 +85,7 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
             orphanScanAllowed, "orphanScanAllowed must not be null");
         this.reconcileBatch = Math.min(queueCapacity, DEFAULT_RECONCILE_BATCH);
         this.worker = new ThreadPoolExecutor(
-            1, 1, 30, TimeUnit.SECONDS,
+            retirementThreads, retirementThreads, 30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(queueCapacity),
             namedThreads("storage-artifact-retirer-"),
             new ThreadPoolExecutor.AbortPolicy());

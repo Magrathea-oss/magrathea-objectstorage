@@ -209,7 +209,8 @@ public class PhaseEp4SpaceManagementSteps {
     public void wholeObjectSkipsCrossManifestScan() {
         assertTrue(garbageCollectorSource.contains("boolean uniquelyOwnedWholeObject"));
         assertTrue(garbageCollectorSource.contains(
-            "uniquelyOwnedWholeObject\n                ? Set.of()"));
+            "Set<UUID> referencedElsewhere = uniquelyOwnedWholeObject"));
+        assertTrue(garbageCollectorSource.contains("? Set.of()"));
     }
 
     @Then("shared dedup or legacy artifacts retain cross-manifest reachability checks")
@@ -244,12 +245,17 @@ public class PhaseEp4SpaceManagementSteps {
         assertTrue(repositorySource.contains("retirementService.retire(obsoleteManifest)"));
     }
 
-    @Then("it offers the obsolete manifest identity to one named finite lifecycle-owned retirement queue")
+    @Then("it offers the obsolete manifest identity to four named finite lifecycle-owned workers sharing one bounded retirement queue")
     public void retirementQueueIsFiniteAndLifecycleOwned() {
         assertTrue(retirementServiceSource.contains("new ThreadPoolExecutor("));
         assertTrue(retirementServiceSource.contains("new ArrayBlockingQueue<>(queueCapacity)"));
-        assertTrue(retirementServiceSource.contains("1, 1, 30, TimeUnit.SECONDS"));
+        assertTrue(retirementServiceSource.contains(
+            "retirementThreads, retirementThreads, 30, TimeUnit.SECONDS"));
+        assertTrue(retirementServiceSource.contains("static final int DEFAULT_THREADS = 4"));
         assertTrue(retirementServiceSource.contains("storage-artifact-retirer-"));
+        assertTrue(garbageCollectorSource.contains("manifestLifecycle.readLock()"));
+        assertTrue(garbageCollectorSource.contains("manifestLifecycle.writeLock()"));
+        assertTrue(garbageCollectorSource.contains("manifestLocks["));
         assertTrue(repositorySource.contains("implements S3ObjectCommandRepository, S3ObjectQueryRepository, DisposableBean, AutoCloseable"));
         assertTrue(repositorySource.contains("retirementService.close()"));
     }

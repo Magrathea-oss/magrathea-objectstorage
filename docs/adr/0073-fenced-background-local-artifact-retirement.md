@@ -24,8 +24,11 @@ in the interval before its latest reference is published.
    delete no longer writes a reclamation marker or deletes obsolete bytes on the acknowledgement
    path. It performs an O(1) offer of the obsolete manifest ID after reference and process-local
    capacity commit.
-2. One lifecycle-owned `storage-artifact-retirer-*` worker uses an `ArrayBlockingQueue` whose
-   packaged default is 256. The worker retains strict ADR 0070 deletion: it rechecks liveness,
+2. Four lifecycle-owned `storage-artifact-retirer-*` workers share one `ArrayBlockingQueue`
+   whose packaged default is 256. Whole-object generations use striped manifest locks and a
+   shared lifecycle read lock, so different immutable generations retire concurrently; shared-
+   capable layouts take the lifecycle write lock and retain conservative serialized reachability.
+   Every worker retains strict ADR 0070 deletion: it rechecks liveness,
    writes the existing durable pending marker, deletes artifact/checksum files, deletes the
    manifest last, forces changed directories, and clears the marker.
 3. `ManifestAccessFence` grants process-local read leases. Retirement becomes exclusive only when
@@ -38,7 +41,7 @@ in the interval before its latest reference is published.
    reference replacement/delete already completed.
 5. Queue rejection creates no unbounded fallback collection. It increments a bounded status
    counter and requests a 250-ms retry. One named retry trigger submits a batch of at most 64
-   unreferenced manifests to the same finite worker. Active readers or failures leave the durable
+   unreferenced manifests to the same finite worker pool. Active readers or failures leave the durable
    manifest discoverable and reschedule bounded reconciliation.
 6. Startup first rebuilds exact latest-reference liveness, resumes legacy pending markers, and
    reconciles every unmarked orphan manifest before constructing the runtime retirement worker.

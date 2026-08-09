@@ -119,9 +119,10 @@ public class SingleNodeNoEcPerformanceSteps {
             "\"filesystemReadQueueCapacity\" : " + queueCapacity));
     }
 
-    @And("it records retirement queue capacity {int} plus physical convergence after the measured phases")
-    public void retirementConvergence(int queueCapacity) throws Exception {
+    @And("it records {int} retirement threads, queue capacity {int}, plus physical convergence after the measured phases")
+    public void retirementConvergence(int threads, int queueCapacity) throws Exception {
         String manifest = Files.readString(result().resultDirectory().resolve("result.json"));
+        assertTrue(manifest.contains("\"filesystemRetirementThreads\" : " + threads));
         assertTrue(manifest.contains(
             "\"filesystemRetirementQueueCapacity\" : " + queueCapacity));
         assertTrue(result().retirementConvergenceMillis() >= 0);

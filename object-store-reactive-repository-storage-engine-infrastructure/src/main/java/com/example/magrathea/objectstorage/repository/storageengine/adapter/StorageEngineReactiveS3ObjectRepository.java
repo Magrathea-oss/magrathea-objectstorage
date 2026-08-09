@@ -102,6 +102,7 @@ public class StorageEngineReactiveS3ObjectRepository
             String storageRoot) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
             DEFAULT_RESPONSE_BUFFER_FACTORY,
+            FileSystemArtifactRetirementService.DEFAULT_THREADS,
             FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY);
     }
 
@@ -112,6 +113,7 @@ public class StorageEngineReactiveS3ObjectRepository
             DataBufferFactory responseBufferFactory) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
             responseBufferFactory,
+            FileSystemArtifactRetirementService.DEFAULT_THREADS,
             FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY);
     }
 
@@ -123,11 +125,13 @@ public class StorageEngineReactiveS3ObjectRepository
             BucketCapacityPort bucketCapacity,
             @Qualifier(RESPONSE_BUFFER_FACTORY)
             ObjectProvider<DataBufferFactory> responseBufferFactories,
+            @Value("${storage.engine.filesystem.retirement-threads:4}")
+            int retirementThreads,
             @Value("${storage.engine.filesystem.retirement-queue-capacity:256}")
             int retirementQueueCapacity) {
         this(translator, orchestrator, storageRoot, bucketCapacity,
             responseBufferFactories.getIfAvailable(() -> DEFAULT_RESPONSE_BUFFER_FACTORY),
-            retirementQueueCapacity);
+            retirementThreads, retirementQueueCapacity);
     }
 
     private StorageEngineReactiveS3ObjectRepository(
@@ -136,6 +140,7 @@ public class StorageEngineReactiveS3ObjectRepository
             String storageRoot,
             BucketCapacityPort bucketCapacity,
             DataBufferFactory responseBufferFactory,
+            int retirementThreads,
             int retirementQueueCapacity) {
         this.translator = translator;
         this.orchestrator = orchestrator;
@@ -152,7 +157,8 @@ public class StorageEngineReactiveS3ObjectRepository
         this.garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE);
         this.manifestAccessFence = new ManifestAccessFence();
         this.retirementService = new FileSystemArtifactRetirementService(
-            referenceStore, garbageCollector, manifestAccessFence, retirementQueueCapacity,
+            referenceStore, garbageCollector, manifestAccessFence,
+            retirementThreads, retirementQueueCapacity,
             () -> activeManifestPublications.get() == 0);
         this.objectConfigStore = new ObjectConfigMetadataStore(
             metadataRoot.resolve("object-config"));

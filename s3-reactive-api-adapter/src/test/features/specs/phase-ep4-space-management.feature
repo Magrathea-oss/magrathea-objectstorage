@@ -46,7 +46,7 @@ Ability: Type-aware storage reclamation and integrity hygiene
       Given the production S3 repository, manifest-access fence, retirement worker, and artifact collector sources
       When the maintainer inspects overwrite, delete, read, saturation, shutdown, and restart recovery boundaries
       Then the acknowledgement path neither writes a reclamation marker nor deletes obsolete payload bytes
-      And it offers the obsolete manifest identity to one named finite lifecycle-owned retirement queue
+      And it offers the obsolete manifest identity to four named finite lifecycle-owned workers sharing one bounded retirement queue
       And physical retirement rechecks latest-reference liveness under an exclusive manifest fence
       And a prepared or active read lease defers deletion until every reader releases it
       And queue saturation leaves no unbounded process state because startup and bounded retry scans rediscover every unreferenced manifest only when no publication is active
