@@ -124,8 +124,10 @@ WebTestClient attempt exposed a transient NGINX `502`: dynamic Docker DNS withdr
 had removed stopped members during fixed-identity reconstruction. Stable configurable
 bridge addresses and startup-time NGINX resolution fixed that deployment defect; the
 complete WebTestClient rerun and subsequent AWS CLI rerun pass without unresolved
-upstreams, `no live upstreams`, or HTTP 502 responses. Sanitized evidence is retained
-under `target/ep10/production-ha/evidence/bridge-157/`. The host-network Compose file
+upstreams, `no live upstreams`, or HTTP 502 responses. Final evidence is bound to clean revision
+`7f033341ad65b8743be404cf4556f732c499c227` and image
+`sha256:571bec7825c5ea56756ac7ea7fc9298f8acacfbb1e687cb6162acc12fff69990`
+under `target/ep10/production-ha/evidence/bridge-157-clean/`. The host-network Compose file
 remains only a fallback for kernels without `veth`.
 
 ## Consequences
