@@ -723,36 +723,44 @@ public class Phase3ReactivePipelineSteps {
         String integrityUseCase = service.substring(
                 service.indexOf("public Mono<ObjectWithContent> getIntegrityVerifiedObjectWithContent"),
                 service.indexOf("public Mono<Flux<DataBuffer>> getObjectTorrent"));
-        int policyDecision = integrityUseCase.indexOf(
-                "if (!queryRepository.requiresPreResponseIntegrityValidation())");
-        int directStreamingBranch = integrityUseCase.indexOf("return objectWithContent;");
-        int ordinaryValidationBranch = integrityUseCase.indexOf(
-                ".validateContentIntegrity(result.object().key())");
-        assertTrue(policyDecision >= 0);
-        assertTrue(policyDecision < directStreamingBranch);
-        assertTrue(directStreamingBranch < ordinaryValidationBranch);
-        assertTrue(integrityUseCase.contains(".thenReturn(result)"));
+        assertTrue(integrityUseCase.contains("getObject(objectKey)"));
+        assertTrue(integrityUseCase.contains(
+                ".prepareIntegrityVerifiedContent(object.key())"));
+        assertTrue(integrityUseCase.contains("new ObjectWithContent(object, content)"));
+        assertFalse(integrityUseCase.contains("validateContentIntegrity("));
 
         String defaultValidationPolicy = queryRepositoryPort.substring(
                 queryRepositoryPort.indexOf("default boolean requiresPreResponseIntegrityValidation()"),
                 queryRepositoryPort.indexOf("// ── Phase F object config queries"));
         assertTrue(defaultValidationPolicy.contains("return true;"),
                 "ordinary repositories must retain pre-response integrity validation");
+        assertTrue(defaultValidationPolicy.contains(
+                "default Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(ObjectKey key)"));
+        assertTrue(defaultValidationPolicy.contains("validateContentIntegrity(key)"));
         String storageEngineValidation = storageEngineRepository.substring(
                 storageEngineRepository.indexOf("public Mono<Void> validateContentIntegrity("),
                 storageEngineRepository.indexOf("private Mono<ManifestId> resolveManifestId("));
         assertTrue(storageEngineValidation.contains("resolveManifestId(key)"));
         assertTrue(storageEngineValidation.contains(
                 "orchestrator.validateReadable(manifestId, key.bucket(), key.key())"));
+        assertTrue(storageEngineValidation.contains(
+                "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent("));
+        assertTrue(storageEngineValidation.contains(".flatMap(orchestrator::prepareRead)"));
 
-        String preflight = orchestratorSource.substring(
-                orchestratorSource.indexOf("public Mono<Void> validateReadable"),
-                orchestratorSource.indexOf("List<StorageStage> writePipelineStages"));
-        assertTrue(preflight.contains("concatMap(chunkStorePort::validateMetadata, 1)"));
-        assertFalse(preflight.contains("readStream("));
-        assertFalse(preflight.contains("chunkStorePort.read("));
-        assertFalse(preflight.contains("collectList("));
-        assertFalse(preflight.contains("byte[]"));
+        String preparedRead = orchestratorSource.substring(
+                orchestratorSource.indexOf("public Mono<Flux<byte[]>> prepareRead("),
+                orchestratorSource.indexOf("public Mono<Void> validateReadable"));
+        assertTrue(preparedRead.contains("readPipelineStages()"));
+        String preparedPlanning = orchestratorSource.substring(
+                orchestratorSource.indexOf("private Mono<StorageContext> planRead("),
+                orchestratorSource.indexOf("private Mono<StorageContext> prepareResponseStreaming("));
+        assertEquals(1, occurrences(preparedPlanning, "objectManifestRepository.findBy("));
+        assertEquals(1, occurrences(preparedPlanning, "chunkStorePort.prepareReadStream("));
+        assertTrue(preparedPlanning.contains("artifactRead.content()"));
+        assertFalse(preparedPlanning.contains("chunkStorePort.readStream("));
+        assertFalse(preparedPlanning.contains("chunkStorePort.read("));
+        assertFalse(preparedPlanning.contains("collectList("));
+        assertFalse(preparedPlanning.contains("readAllBytes("));
 
         String clusterValidationPolicy = clusterRepository.substring(
                 clusterRepository.indexOf("public boolean requiresPreResponseIntegrityValidation()"),
@@ -1146,6 +1154,10 @@ public class Phase3ReactivePipelineSteps {
             if (observations.get(index).kind().equals(kind)) return index;
         }
         return -1;
+    }
+
+    private static int occurrences(String source, String token) {
+        return source.split(java.util.regex.Pattern.quote(token), -1).length - 1;
     }
 
     private static void assertReadPathHasNoAggregation(String relativePath, String start, String end) {

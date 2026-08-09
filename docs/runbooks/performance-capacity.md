@@ -93,7 +93,9 @@ latency, process CPU/I/O observations, heap, and RSS. It checks every GET body,
 samples every final acknowledged PUT slot, and inspects committed manifests and
 physical namespaces before cleanup. Accepted evidence requires only `PLAIN` /
 `WHOLE_OBJECT` references, zero EC layouts, zero chunk payloads, and zero temporary
-artifacts.
+artifacts. ADR 0065 prepares one checksum-verified local manifest plan and one deferred
+handle per artifact before response commitment; payload `InputStream` open remains on
+response demand, and the response does not repeat manifest or artifact-metadata lookup.
 
 Runtime credentials, local key material, and the inspected payload root are removed
 before evidence publication. No container/cgroup memory or CPU limit is applied in

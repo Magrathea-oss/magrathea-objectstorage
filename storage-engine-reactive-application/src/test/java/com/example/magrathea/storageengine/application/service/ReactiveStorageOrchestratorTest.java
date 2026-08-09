@@ -233,6 +233,34 @@ class ReactiveStorageOrchestratorTest {
     }
 
     @Test
+    void reqPerf016PreparedReadLoadsManifestOnceBeforeDeferredPayloadStreaming() {
+        Fixture fixture = new Fixture(dedupPolicy(4096));
+        byte[] data = repeatedBytes(9000);
+        StoredObject stored = fixture.orchestrator.store(
+            command("prepared-read-bucket", "prepared/read.bin", data.length), body(data)).block();
+        ObjectManifest manifest = fixture.manifestRepository.savedById.get(stored.manifestId());
+        fixture.manifestRepository.reads.set(0);
+        fixture.chunkStore.preparations.set(0);
+        fixture.chunkStore.readOrder.clear();
+
+        Flux<byte[]> prepared = fixture.orchestrator.prepareRead(stored.manifestId()).block();
+
+        assertThat(prepared).isNotNull();
+        assertThat(fixture.manifestRepository.reads).hasValue(1);
+        assertThat(fixture.chunkStore.preparations).hasValue(manifest.chunks().size());
+        assertThat(fixture.chunkStore.readOrder).isEmpty();
+
+        StepVerifier.create(prepared.reduce(this::concat))
+            .assertNext(actual -> assertThat(actual).isEqualTo(data))
+            .verifyComplete();
+        assertThat(fixture.manifestRepository.reads).hasValue(1);
+        assertThat(fixture.chunkStore.preparations).hasValue(manifest.chunks().size());
+        assertThat(fixture.chunkStore.readOrder)
+            .containsExactlyElementsOf(manifest.chunks().stream()
+                .map(StorageArtifactReferenceDescriptor::chunkId).toList());
+    }
+
+    @Test
     void reqPipeline004FailureEmitsFailureAndCleanupEventsAndStopsLaterStages() {
         Fixture fixture = new Fixture(dedupPolicy(4096));
         fixture.manifestRepository.failSavesWith = new IllegalStateException("simulated manifest fault");
@@ -530,6 +558,7 @@ class ReactiveStorageOrchestratorTest {
         protected final Map<ChunkId, byte[]> storedData = new LinkedHashMap<>();
         private final List<ChunkId> readOrder = new CopyOnWriteArrayList<>();
         private final AtomicInteger writes = new AtomicInteger();
+        private final AtomicInteger preparations = new AtomicInteger();
 
         @Override
         public Mono<List<NodeId>> store(ChunkId chunkId, byte[] data, PersistencePlan plan) {
@@ -542,6 +571,15 @@ class ReactiveStorageOrchestratorTest {
         public Mono<byte[]> read(ChunkId chunkId) {
             readOrder.add(chunkId);
             return Mono.just(storedData.get(chunkId).clone());
+        }
+
+        @Override
+        public Mono<Flux<byte[]>> prepareReadStream(
+                StorageArtifactReferenceDescriptor artifact) {
+            return Mono.fromSupplier(() -> {
+                preparations.incrementAndGet();
+                return Flux.defer(() -> read(artifact.chunkId()).flux());
+            });
         }
 
         @Override
@@ -765,6 +803,7 @@ class ReactiveStorageOrchestratorTest {
 
     private static final class InMemoryManifestRepository implements ObjectManifestRepository {
         private final Map<ManifestId, ObjectManifest> savedById = new LinkedHashMap<>();
+        private final AtomicInteger reads = new AtomicInteger();
         private RuntimeException failSavesWith;
 
         @Override
@@ -778,6 +817,7 @@ class ReactiveStorageOrchestratorTest {
 
         @Override
         public Mono<ObjectManifest> findBy(ManifestId manifestId) {
+            reads.incrementAndGet();
             return Mono.just(savedById.get(manifestId));
         }
     }

@@ -182,9 +182,19 @@ public class ReactiveStorageOrchestrator {
      * streaming referenced chunks in manifest order.
      */
     public Flux<byte[]> read(ManifestId manifestId) {
+        return prepareRead(manifestId).flatMapMany(Function.identity());
+    }
+
+    /**
+     * Loads and verifies one committed manifest plan before returning its deferred response
+     * stream. The returned Flux reuses prepared artifact handles and does not repeat manifest
+     * or artifact-metadata lookup when response-body demand begins.
+     */
+    public Mono<Flux<byte[]>> prepareRead(ManifestId manifestId) {
         return pipelineExecutor.execute(StorageContext.read(manifestId), readPipelineStages())
-                .flatMapMany(context -> context.responseContent()
-                        .orElseThrow(() -> new IllegalStateException("Read pipeline completed without response content")));
+                .map(context -> context.responseContent()
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Read pipeline completed without response content")));
     }
 
     /**
@@ -697,35 +707,42 @@ public class ReactiveStorageOrchestrator {
     }
 
     private Mono<StorageContext> prepareChunkReading(StorageContext context) {
-        Flux<byte[]> readableChunks = Flux.fromIterable(context.chunkDescriptors())
+        return Flux.fromIterable(context.chunkDescriptors())
                 .filter(artifact -> artifact.artifactKind() != StorageArtifactKind.EC_PARITY_SHARD)
                 .index()
                 .concatMap(indexed -> {
                     int ordinal = Math.toIntExact(indexed.getT1());
-                    StorageArtifactReferenceDescriptor chunk = indexed.getT2();
-                    return Flux.defer(() -> {
-                        readPipelineObserver.chunkReadRequested(
-                                context.correlationId(), ordinal, chunk.chunkId());
-                        java.util.concurrent.atomic.AtomicBoolean firstBlock =
-                                new java.util.concurrent.atomic.AtomicBoolean();
-                        Flux<byte[]> content = limitArtifactBytes(
-                                chunkStorePort.readStream(chunk), chunk);
-                        return content
-                                .doOnComplete(() -> readPipelineObserver.chunkVerified(
-                                        context.correlationId(), ordinal, chunk.chunkId()))
-                                .doOnNext(ignored -> {
-                                    if (firstBlock.compareAndSet(false, true)) {
-                                        readPipelineObserver.responseChunkEmitted(
-                                                context.correlationId(), ordinal, chunk.chunkId());
-                                    }
-                                });
-                    });
+                    StorageArtifactReferenceDescriptor artifact = indexed.getT2();
+                    return chunkStorePort.prepareReadStream(artifact)
+                            .map(content -> new PreparedArtifactRead(ordinal, artifact, content));
                 }, 1)
-                .doOnRequest(requested -> readPipelineObserver.downstreamRequested(
-                        context.correlationId(), requested));
-        return Mono.just(context
-                .withResponseContent(readableChunks)
-                .withStageDecision("chunk-reading", "manifest-order-prefetch=1"));
+                .collect(java.util.stream.Collectors.toUnmodifiableList())
+                .map(prepared -> {
+                    Flux<byte[]> readableChunks = Flux.fromIterable(prepared)
+                            .concatMap(artifactRead -> Flux.defer(() -> {
+                                StorageArtifactReferenceDescriptor artifact = artifactRead.artifact();
+                                readPipelineObserver.chunkReadRequested(
+                                        context.correlationId(), artifactRead.ordinal(), artifact.chunkId());
+                                java.util.concurrent.atomic.AtomicBoolean firstBlock =
+                                        new java.util.concurrent.atomic.AtomicBoolean();
+                                return limitArtifactBytes(artifactRead.content(), artifact)
+                                        .doOnComplete(() -> readPipelineObserver.chunkVerified(
+                                                context.correlationId(), artifactRead.ordinal(), artifact.chunkId()))
+                                        .doOnNext(ignored -> {
+                                            if (firstBlock.compareAndSet(false, true)) {
+                                                readPipelineObserver.responseChunkEmitted(
+                                                        context.correlationId(), artifactRead.ordinal(), artifact.chunkId());
+                                            }
+                                        });
+                            }), 1)
+                            .doOnRequest(requested -> readPipelineObserver.downstreamRequested(
+                                    context.correlationId(), requested));
+                    return context
+                            .withResponseContent(readableChunks)
+                            .withStageDecision("chunk-reading",
+                                    "prepared-artifact-handles=" + prepared.size()
+                                            + ",manifest-order-prefetch=1");
+                });
     }
 
     private Mono<StorageContext> prepareResponseStreaming(StorageContext context) {
@@ -755,6 +772,12 @@ public class ReactiveStorageOrchestrator {
                 java.time.Duration.ZERO,
                 error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage(),
                 StorageEventMeasurements.failure());
+    }
+
+    private record PreparedArtifactRead(
+            int ordinal,
+            StorageArtifactReferenceDescriptor artifact,
+            Flux<byte[]> content) {
     }
 
     private record NamedStorageStage(

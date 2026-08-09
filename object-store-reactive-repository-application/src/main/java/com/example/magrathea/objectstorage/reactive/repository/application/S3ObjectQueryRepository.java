@@ -31,6 +31,19 @@ public interface S3ObjectQueryRepository {
         return true;
     }
 
+    /**
+     * Prepares the content stream after any repository-specific pre-response integrity work.
+     * Storage adapters with immutable read plans should override this boundary so validation
+     * and response streaming reuse one plan rather than repeating durable metadata lookup.
+     */
+    default Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(ObjectKey key) {
+        if (!requiresPreResponseIntegrityValidation()) {
+            return Mono.fromSupplier(() -> getContent(key));
+        }
+        return validateContentIntegrity(key)
+            .then(Mono.fromSupplier(() -> getContent(key)));
+    }
+
     // ── Phase F object config queries ──
 
     /** Find legal hold for an object by bucket name and key. */

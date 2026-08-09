@@ -296,21 +296,18 @@ public class ReactiveObjectService {
     }
 
     /**
-     * Validates all persisted content before exposing a fresh streaming read.
+     * Prepares durable manifest and artifact metadata before exposing a fresh streaming read.
      *
-     * <p>This application boundary preserves the deterministic S3 XML integrity-error
-     * contract of REQ-FS-003 and REQ-FS-004: a checksum failure must be discovered before
-     * the HTTP response is committed. Validation retains no object bytes, and the content
-     * stream exposed by the use case remains the repository's bounded response stream.
+     * <p>This boundary lets a repository reject a corrupt manifest before response commitment
+     * while retaining the REQ-FS-003 single payload pass and client-visible checksum/ETag
+     * contract. Prepared metadata retains no object bytes, and the content stream exposed by
+     * the use case remains the repository's bounded response stream.</p>
      */
     public Mono<ObjectWithContent> getIntegrityVerifiedObjectWithContent(ObjectKey objectKey) {
-        Mono<ObjectWithContent> objectWithContent = getObjectWithContent(objectKey);
-        if (!queryRepository.requiresPreResponseIntegrityValidation()) {
-            return objectWithContent;
-        }
-        return objectWithContent.flatMap(result -> queryRepository
-                .validateContentIntegrity(result.object().key())
-                .thenReturn(result));
+        return getObject(objectKey)
+            .flatMap(object -> queryRepository
+                .prepareIntegrityVerifiedContent(object.key())
+                .map(content -> new ObjectWithContent(object, content)));
     }
 
     /**

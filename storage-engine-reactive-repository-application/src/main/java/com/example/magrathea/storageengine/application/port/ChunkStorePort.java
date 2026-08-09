@@ -43,6 +43,16 @@ public interface ChunkStorePort {
         return Mono.empty();
     }
 
+    /**
+     * Validates one artifact and prepares its deferred bounded stream without opening payload
+     * bytes. Implementations may override this to retain a selected immutable read handle and
+     * avoid repeating metadata lookup when the returned stream is subscribed.
+     */
+    default Mono<Flux<byte[]>> prepareReadStream(StorageArtifactReferenceDescriptor artifact) {
+        return validateMetadata(artifact)
+            .then(Mono.fromSupplier(() -> readStream(artifact)));
+    }
+
     /** Removes a pipeline-owned unpublished artifact after a failed write. */
     default Mono<Void> delete(StorageArtifactKind artifactKind, ChunkId artifactId) {
         return delete(artifactId);

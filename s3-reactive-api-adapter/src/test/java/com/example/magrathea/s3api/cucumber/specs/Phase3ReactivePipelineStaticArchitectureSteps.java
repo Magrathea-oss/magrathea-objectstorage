@@ -24,12 +24,24 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private Path inspectedPath;
     private String inspectedSource;
     private String inspectedMethodBody;
+    private String objectServiceSource;
+    private String queryRepositorySource;
+    private String localRepositorySource;
+    private String orchestratorSource;
+    private String filesystemChunkStoreSource;
+    private String filesystemNodeSource;
 
     @Before
     public void resetStaticArchitectureState() {
         inspectedPath = null;
         inspectedSource = null;
         inspectedMethodBody = null;
+        objectServiceSource = null;
+        queryRepositorySource = null;
+        localRepositorySource = null;
+        orchestratorSource = null;
+        filesystemChunkStoreSource = null;
+        filesystemNodeSource = null;
     }
 
     @Given("the S3 API is configured with profile {string} and backend {string}")
@@ -57,8 +69,98 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     public void validationModeIsSelectedForRequirement(String validationMode, String requirementId) {
         assertTrue("static-architecture".equals(validationMode),
                 "This runner validates only static-architecture examples, not " + validationMode);
-        assertTrue(requirementId.startsWith("REQ-PIPELINE-"),
-                "Expected a Phase 3 pipeline requirement id but got " + requirementId);
+        assertTrue(requirementId.startsWith("REQ-PIPELINE-")
+                || requirementId.startsWith("REQ-PERF-"),
+                "Expected a Phase 3 pipeline/performance requirement id but got " + requirementId);
+    }
+
+    @Given("the production local GetObject preparation boundary sources")
+    public void productionLocalGetObjectPreparationSources() throws IOException {
+        objectServiceSource = Files.readString(sourcePath(
+            "object-store-reactive-application/src/main/java/com/example/magrathea/reactive/application/service/ReactiveObjectService.java"));
+        queryRepositorySource = Files.readString(sourcePath(
+            "object-store-reactive-repository-application/src/main/java/com/example/magrathea/objectstorage/reactive/repository/application/S3ObjectQueryRepository.java"));
+        localRepositorySource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java"));
+        orchestratorSource = Files.readString(sourcePath(
+            "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/service/ReactiveStorageOrchestrator.java"));
+        filesystemChunkStoreSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemChunkStorePort.java"));
+        filesystemNodeSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStorageNode.java"));
+    }
+
+    @When("the static architecture runner inspects the prepared local read lifecycle")
+    public void inspectPreparedLocalReadLifecycle() {
+        assertTrue(objectServiceSource != null && queryRepositorySource != null
+            && localRepositorySource != null && orchestratorSource != null
+            && filesystemChunkStoreSource != null && filesystemNodeSource != null);
+    }
+
+    @Then("the object service asks the query repository for one prepared integrity-verified content stream")
+    public void objectServiceRequestsOnePreparedStream() {
+        String method = methodBody(objectServiceSource,
+            "public Mono<ObjectWithContent> getIntegrityVerifiedObjectWithContent(");
+        assertTrue(method.contains("prepareIntegrityVerifiedContent(object.key())"));
+        assertTrue(method.contains("new ObjectWithContent(object, content)"));
+        assertTrue(occurrences(method, "prepareIntegrityVerifiedContent(") == 1);
+        assertFalse(method.contains("validateContentIntegrity("));
+        assertTrue(queryRepositorySource.contains(
+            "default Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(ObjectKey key)"));
+    }
+
+    @Then("the storage-engine repository resolves one manifest identity and requests one prepared orchestrator read")
+    public void localRepositoryRequestsOnePreparedRead() {
+        String method = methodBody(localRepositorySource,
+            "public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(");
+        assertTrue(occurrences(method, "resolveManifestId(key)") == 1);
+        assertTrue(occurrences(method, "orchestrator::prepareRead") == 1);
+        assertFalse(method.contains("validateReadable("));
+        assertFalse(method.contains("orchestrator::read"));
+    }
+
+    @Then("the orchestrator loads the committed manifest once and prepares bounded artifact streams before returning the response Flux")
+    public void orchestratorLoadsOneManifestAndPreparesStreams() {
+        String prepareRead = methodBody(orchestratorSource,
+            "public Mono<Flux<byte[]>> prepareRead(");
+        String planRead = methodBody(orchestratorSource,
+            "private Mono<StorageContext> planRead(");
+        String chunkReading = methodBody(orchestratorSource,
+            "private Mono<StorageContext> prepareChunkReading(");
+        assertTrue(prepareRead.contains("readPipelineStages()"));
+        assertTrue(occurrences(planRead, "objectManifestRepository.findBy(") == 1);
+        assertTrue(chunkReading.contains("chunkStorePort.prepareReadStream(artifact)"));
+        assertTrue(chunkReading.contains("Collectors.toUnmodifiableList()"));
+        assertTrue(chunkReading.contains("withResponseContent(readableChunks)"));
+        assertFalse(chunkReading.contains("byte[] block"));
+    }
+
+    @Then("filesystem preparation selects each readable artifact once without opening payload bytes")
+    public void filesystemPreparationSelectsWithoutPayloadOpen() {
+        String preparation = methodBody(filesystemChunkStoreSource,
+            "public Mono<Flux<byte[]>> prepareReadStream(");
+        String selection = methodBody(filesystemChunkStoreSource,
+            "private Mono<FileSystemStorageNode> selectReadableNode(");
+        String streamFrom = methodBody(filesystemNodeSource,
+            "private Flux<byte[]> streamFrom(");
+        assertTrue(occurrences(preparation, "selectReadableNode(artifact)") == 1);
+        assertTrue(selection.contains("validateOnNode(node, artifact)"));
+        assertTrue(preparation.contains("node.streamWholeObject"));
+        assertTrue(preparation.contains("node.streamChunk"));
+        assertTrue(streamFrom.contains("Flux.using("));
+        assertTrue(streamFrom.contains("() -> Files.newInputStream(dataFile)"));
+        assertFalse(preparation.contains("Files.newInputStream"));
+        assertFalse(preparation.contains("Files.readAllBytes"));
+    }
+
+    @Then("response subscription reuses the prepared manifest descriptors without another manifest or artifact-metadata lookup")
+    public void responseSubscriptionReusesPreparedDescriptors() {
+        String chunkReading = methodBody(orchestratorSource,
+            "private Mono<StorageContext> prepareChunkReading(");
+        assertTrue(chunkReading.contains("artifactRead.content()"));
+        assertFalse(chunkReading.contains("chunkStorePort.readStream("));
+        assertFalse(chunkReading.contains("objectManifestRepository.findBy("));
+        assertTrue(occurrences(chunkReading, "prepareReadStream(") == 1);
     }
 
     @Given("production source path {string} implements the S3 PutObject route")
@@ -218,24 +320,27 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
                 methodName + " must read multipart part files with " + reader);
     }
 
-    @Then("the implementation computes the single-part ETag and supported checksum headers while teeing the DataBuffer stream into saveObjectWithContent")
-    public void implementationComputesEtagWhileTeeingDataBufferStreamIntoStorage() {
+    @Then("the implementation passes one bounded request DataBuffer stream to repository-owned size and ETag measurement")
+    public void implementationDelegatesOneBoundedStreamToRepositoryMeasurement() {
         assertMethodLoaded();
-        assertTrue(inspectedMethodBody.contains("request.bodyToFlux(DataBuffer.class)"),
-                "PutObject must consume the request as a DataBuffer Flux");
-        assertTrue(inspectedMethodBody.contains(".doOnNext(uploadDigest::update)"),
-                "PutObject must tee each DataBuffer into UploadDigest without joining the body");
-        assertTrue(inspectedMethodBody.contains("saveObjectWithContent(active, content, effectiveStorageClass)"),
-                "PutObject must pass the same streaming content Flux to storage");
-        assertTrue(inspectedSource.contains("persistComputedUploadMeasurements"),
-                "PutObject must persist computed upload measurements after streaming storage completes");
+        assertTrue(inspectedMethodBody.contains(
+                "S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class))"),
+                "PutObject must consume the request through the finite-demand DataBuffer boundary");
+        assertTrue(inspectedMethodBody.contains(
+                "saveObjectWithContent(active, content, effectiveStorageClass)"),
+                "PutObject must pass the same bounded content Flux to repository-owned measurement");
+        assertFalse(inspectedMethodBody.contains("UploadDigest"));
+        assertFalse(inspectedMethodBody.contains("doOnNext(uploadDigest::update)"));
     }
 
-    @Then("the S3 PutObject response can expose the computed ETag without requiring a second full-body aggregation")
-    public void putObjectResponseExposesComputedEtagWithoutSecondAggregation() {
+    @Then("the S3 PutObject response uses the committed repository aggregate without requiring a second full-body aggregation")
+    public void putObjectResponseUsesCommittedAggregateWithoutSecondAggregation() {
         assertMethodLoaded();
-        assertTrue(inspectedMethodBody.contains("persistComputedUploadMeasurements"),
-                "PutObject must use persisted computed upload measurements for response metadata");
+        assertTrue(inspectedMethodBody.contains(
+                "persistComputedUploadMeasurements(\n                result.aggregate(), plaintextMeasurements)"),
+                "PutObject must use the repository aggregate and optional SSE plaintext overlay");
+        assertTrue(inspectedSource.contains(
+                "if (plaintextMeasurements == null || !(saved instanceof ActiveS3Object active))"));
         assertFalse(inspectedMethodBody.contains("collectList()"),
                 "PutObject must not collect the full request body before responding");
         assertFalse(inspectedMethodBody.contains("DataBufferUtils.join("),
@@ -375,6 +480,10 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         }
         throw new IllegalStateException("Cannot find " + relativePath + " from working directory "
                 + Path.of("").toAbsolutePath());
+    }
+
+    private static int occurrences(String source, String token) {
+        return source.split(java.util.regex.Pattern.quote(token), -1).length - 1;
     }
 
     private static String methodBodyByName(String source, String methodName) {

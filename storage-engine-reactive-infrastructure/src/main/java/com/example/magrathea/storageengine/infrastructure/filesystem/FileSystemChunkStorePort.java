@@ -61,28 +61,31 @@ public class FileSystemChunkStorePort implements ChunkStorePort {
 
     @Override
     public Flux<byte[]> readStream(StorageArtifactReferenceDescriptor artifact) {
-        return Flux.fromIterable(cluster.nodes())
-                .concatMap(node -> validateOnNode(node, artifact)
-                        .thenReturn(node)
-                        .onErrorResume(this::isMissing, ignored -> Mono.empty()))
-                .next()
-                .switchIfEmpty(Mono.error(new NoSuchFileException(
-                        "Storage artifact not found: " + artifact.chunkId().value())))
-                .flatMapMany(node -> artifact.artifactKind() == StorageArtifactKind.WHOLE_OBJECT
-                        ? node.streamWholeObject(artifact.chunkId())
-                        : node.streamChunk(artifact.chunkId()));
+        return prepareReadStream(artifact).flatMapMany(java.util.function.Function.identity());
     }
 
     @Override
     public Mono<Void> validateMetadata(StorageArtifactReferenceDescriptor artifact) {
+        return selectReadableNode(artifact).then();
+    }
+
+    @Override
+    public Mono<Flux<byte[]>> prepareReadStream(StorageArtifactReferenceDescriptor artifact) {
+        return selectReadableNode(artifact)
+                .map(node -> artifact.artifactKind() == StorageArtifactKind.WHOLE_OBJECT
+                        ? node.streamWholeObject(artifact.chunkId())
+                        : node.streamChunk(artifact.chunkId()));
+    }
+
+    private Mono<FileSystemStorageNode> selectReadableNode(
+            StorageArtifactReferenceDescriptor artifact) {
         return Flux.fromIterable(cluster.nodes())
                 .concatMap(node -> validateOnNode(node, artifact)
                         .thenReturn(node)
                         .onErrorResume(this::isMissing, ignored -> Mono.empty()))
                 .next()
                 .switchIfEmpty(Mono.error(new NoSuchFileException(
-                        "Storage artifact not found: " + artifact.chunkId().value())))
-                .then();
+                        "Storage artifact not found: " + artifact.chunkId().value())));
     }
 
     private Mono<Void> validateOnNode(

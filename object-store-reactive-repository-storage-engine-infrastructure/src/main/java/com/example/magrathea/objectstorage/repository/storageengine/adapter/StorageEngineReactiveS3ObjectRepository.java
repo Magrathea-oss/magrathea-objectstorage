@@ -389,6 +389,22 @@ public class StorageEngineReactiveS3ObjectRepository
                 e -> new StorageObjectIntegrityException(e.getMessage(), e));
     }
 
+    @Override
+    public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
+        return resolveManifestId(key)
+            .flatMap(orchestrator::prepareRead)
+            .map(content -> content
+                .<DataBuffer>map(DATA_BUFFER_FACTORY::wrap)
+                .onErrorMap(
+                    e -> e instanceof ChunkIntegrityException
+                        || e instanceof ManifestIntegrityException,
+                    e -> new StorageObjectIntegrityException(e.getMessage(), e)))
+            .onErrorMap(
+                e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
+                e -> new StorageObjectIntegrityException(e.getMessage(), e));
+    }
+
     private Mono<ManifestId> resolveManifestId(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
         return Mono.defer(() -> {

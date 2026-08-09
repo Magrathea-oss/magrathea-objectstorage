@@ -610,10 +610,12 @@ Ability: Phase 3 staged reactive read and write pipeline
         | REQ-PIPELINE-002 | webclient       | pipeline-backpressure-bucket | pipeline/2026/write/large-streamed-object.bin | target/test-fixtures/pipeline/large-object-256m.bin | target/storage-engine-it/REQ-PIPELINE-002-webclient |
 
   Rule: Upload ETag computation and dedup windowing preserve streaming request-body paths
-    PutObject MUST compute ETag and supported request checksums as a tee over the incoming
-    DataBuffer stream while forwarding the same logical bytes into the selected storage path.
-    It MUST NOT aggregate the complete request body with DataBufferUtils.join or re-wrap a
-    whole-object byte array before calling storage. Fixed-window deduplication MUST consume
+    PutObject MUST pass one bounded incoming DataBuffer stream into the selected repository.
+    The repository that commits plain persisted bytes owns the single incremental size/ETag
+    measurement and returns that committed aggregate; the handler retains a separate plaintext
+    overlay only for SSE ciphertext persistence. The path MUST NOT aggregate the complete request
+    body with DataBufferUtils.join or re-wrap a whole-object byte array before calling storage.
+    Fixed-window deduplication MUST consume
     FileUnit DataBuffers incrementally and emit configured-size windows without first
     materializing the complete FileUnit.
 
@@ -626,8 +628,8 @@ Ability: Phase 3 staged reactive read and write pipeline
       Then method "putObject" does not invoke "DataBufferUtils.join"
       And method "putObject" does not materialize the request body into a whole-object "byte[] bytes" array
       And method "putObject" does not pass storage a Flux created by re-wrapping a whole-object byte array
-      And the implementation computes the single-part ETag and supported checksum headers while teeing the DataBuffer stream into saveObjectWithContent
-      And the S3 PutObject response can expose the computed ETag without requiring a second full-body aggregation
+      And the implementation passes one bounded request DataBuffer stream to repository-owned size and ETag measurement
+      And the S3 PutObject response uses the committed repository aggregate without requiring a second full-body aggregation
 
     @implemented-and-validated @REQ-PIPELINE-008 @non-functional-requirement @streaming @deduplication @bounded-memory @static-architecture-required @storage-engine
     Scenario: Fixed-window deduplication emits configured windows without joining the FileUnit
@@ -694,6 +696,24 @@ Ability: Phase 3 staged reactive read and write pipeline
       Examples: Pipeline unit validation
         | requirement_id   | validation_mode | bucket                     | object_key                                      | fixture_file                                       | storage_root                                      |
         | REQ-PIPELINE-003 | pipeline-unit   | pipeline-read-order-bucket | pipeline/2026/read/manifest-ordered-object.bin | target/test-fixtures/pipeline/large-object-256m.bin | target/storage-engine-it/REQ-PIPELINE-003-unit    |
+
+  Rule: Prepared local reads reuse one verified manifest plan
+    A storage-engine GetObject MUST resolve its current manifest identity once, load and verify
+    that committed manifest once before response commitment, and reuse the resulting immutable
+    artifact plan for the deferred response stream. Metadata validation may retain one bounded
+    handle per manifest artifact, but it MUST NOT retain payload bytes or repeat the manifest
+    lookup when the HTTP body subscribes.
+
+    @implemented-and-validated @REQ-PERF-016 @non-functional-requirement @performance @streaming @integrity @bounded-memory @static-architecture-required
+    Scenario: Storage-engine GetObject prepares metadata once and reuses it for response streaming
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-016"
+      And the production local GetObject preparation boundary sources
+      When the static architecture runner inspects the prepared local read lifecycle
+      Then the object service asks the query repository for one prepared integrity-verified content stream
+      And the storage-engine repository resolves one manifest identity and requests one prepared orchestrator read
+      And the orchestrator loads the committed manifest once and prepares bounded artifact streams before returning the response Flux
+      And filesystem preparation selects each readable artifact once without opening payload bytes
+      And response subscription reuses the prepared manifest descriptors without another manifest or artifact-metadata lookup
 
   Rule: HTTP reads validate metadata and stream persisted bytes once
     Upload commit owns durable-byte verification. GetObject MUST validate the manifest and

@@ -7,6 +7,7 @@ import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +33,36 @@ class FileSystemStorageConsistencyTest {
         StepVerifier.create(chunkStore.read(chunkId))
                 .assertNext(bytes -> assertThat(bytes).isEqualTo(content))
                 .verifyComplete();
+    }
+
+    @Test
+    void preparedReadSelectsMetadataOnceAndDefersPayloadOpenUntilSubscription()
+            throws Exception {
+        FileSystemStorageCluster cluster = new FileSystemStorageCluster(
+            tempDir.resolve("prepared-cluster"), 1);
+        FileSystemChunkStorePort chunkStore = new FileSystemChunkStorePort(cluster);
+        ChunkId chunkId = ChunkId.generate();
+        byte[] content = "prepared stored bytes".getBytes(StandardCharsets.UTF_8);
+        chunkStore.store(chunkId, content, plan()).block();
+        StorageArtifactReferenceDescriptor descriptor = chunk(
+            chunkId.value().toString(), content.length, "node-001");
+
+        var prepared = chunkStore.prepareReadStream(descriptor).block();
+        Path chunkRoot = cluster.nodes().getFirst().nodePath().resolve("chunks");
+        Files.delete(chunkRoot.resolve(chunkId.value() + ".sha256"));
+
+        StepVerifier.create(prepared)
+            .assertNext(bytes -> assertThat(bytes).isEqualTo(content))
+            .verifyComplete();
+
+        ChunkId deferredId = ChunkId.generate();
+        chunkStore.store(deferredId, content, plan()).block();
+        var deferred = chunkStore.prepareReadStream(chunk(
+            deferredId.value().toString(), content.length, "node-001")).block();
+        Files.delete(chunkRoot.resolve(deferredId.value().toString()));
+        StepVerifier.create(deferred)
+            .expectErrorMatches(error -> error instanceof java.nio.file.NoSuchFileException)
+            .verify();
     }
 
     @Test
