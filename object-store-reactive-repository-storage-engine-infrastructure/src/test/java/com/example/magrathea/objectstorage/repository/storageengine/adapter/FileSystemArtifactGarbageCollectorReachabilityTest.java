@@ -6,10 +6,15 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardWatchEventKinds;
+import java.nio.file.WatchService;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,6 +40,72 @@ class FileSystemArtifactGarbageCollectorReachabilityTest {
         assertFalse(Files.exists(Path.of(artifact + ".sha256")));
         assertFalse(Files.exists(manifestPath(tempDir, manifestId)));
         assertTrue(report.artifactsDeleted() == 1 && report.manifestsDeleted() == 1);
+    }
+
+    @Test
+    void routineRetirementDoesNotCreateASecondPendingMarkerTransaction() throws Exception {
+        Path root = tempDir.resolve("unmarked");
+        UUID manifestId = UUID.randomUUID();
+        UUID artifactId = UUID.randomUUID();
+        Path artifact = writeArtifact(root, "whole-objects", artifactId);
+        writeManifest(root, manifestId, StorageArtifactKind.WHOLE_OBJECT, artifactId);
+        FileSystemArtifactGarbageCollector collector =
+            new FileSystemArtifactGarbageCollector(root);
+        Path pending = root.resolve("metadata/gc/pending");
+
+        try (WatchService watcher = pending.getFileSystem().newWatchService()) {
+            pending.register(watcher, StandardWatchEventKinds.ENTRY_CREATE);
+            collector.reclaim(manifestId, Set.of());
+            assertNull(watcher.poll(200, TimeUnit.MILLISECONDS),
+                "routine orphan retirement must not create a temp or final pending marker");
+        }
+
+        assertFalse(Files.exists(artifact));
+        assertFalse(Files.exists(manifestPath(root, manifestId)));
+        assertEquals(0, collector.pendingMarkerCount());
+    }
+
+    @Test
+    void startupReconciliationCompletesCrashAfterForcedPayloadDeletion() throws Exception {
+        Path root = tempDir.resolve("interrupted-order");
+        UUID manifestId = UUID.randomUUID();
+        UUID artifactId = UUID.randomUUID();
+        Path artifact = writeArtifact(root, "whole-objects", artifactId);
+        writeManifest(root, manifestId, StorageArtifactKind.WHOLE_OBJECT, artifactId);
+
+        Files.delete(artifact);
+        Files.delete(Path.of(artifact + ".sha256"));
+        assertTrue(Files.isRegularFile(manifestPath(root, manifestId)),
+            "obsolete manifest is the durable retry record until retirement completes");
+
+        FileSystemArtifactGarbageCollector restarted =
+            new FileSystemArtifactGarbageCollector(root);
+        restarted.reconcileOrphans(Set.of(), 1);
+
+        assertFalse(Files.exists(manifestPath(root, manifestId)));
+        assertEquals(0, restarted.pendingMarkerCount());
+        assertEquals(0, restarted.reconcileOrphans(Set.of(), 1).totalDeleted());
+    }
+
+    @Test
+    void restartStillResumesLegacyPendingMarker() throws Exception {
+        Path root = tempDir.resolve("legacy-marker");
+        UUID manifestId = UUID.randomUUID();
+        UUID artifactId = UUID.randomUUID();
+        Path artifact = writeArtifact(root, "whole-objects", artifactId);
+        writeManifest(root, manifestId, StorageArtifactKind.WHOLE_OBJECT, artifactId);
+        FileSystemArtifactGarbageCollector oldRelease =
+            new FileSystemArtifactGarbageCollector(root);
+        oldRelease.prepare(manifestId);
+        assertEquals(1, oldRelease.pendingMarkerCount());
+
+        FileSystemArtifactGarbageCollector restarted =
+            new FileSystemArtifactGarbageCollector(root);
+        restarted.resume(Set.of());
+
+        assertFalse(Files.exists(artifact));
+        assertFalse(Files.exists(manifestPath(root, manifestId)));
+        assertEquals(0, restarted.pendingMarkerCount());
     }
 
     @Test

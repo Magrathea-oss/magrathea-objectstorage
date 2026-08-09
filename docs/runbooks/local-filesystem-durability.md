@@ -28,10 +28,12 @@ For an acknowledged local PutObject, the relevant order is:
 6. force and atomically replace the latest S3 reference, then force its parent;
 7. commit logical capacity in process; durable latest references reconstruct exact usage after restart.
 
-Supporting JSON metadata, capacity quota/rejection records, multipart part bodies, and reclamation
-markers use the same file/rename/directory ordering. ADRs 0071–0072 keep successful
+Supporting authoritative JSON metadata, capacity quota/rejection records, and multipart part
+bodies use the same file/rename/directory ordering. ADRs 0071–0072 keep successful
 reserve/resize/commit/release process-local; quota and rejection records remain strictly
-published. Reclamation forces changed directories before clearing its durable marker.
+published. Under ADR 0075, routine background reclamation uses the obsolete manifest as its
+restart record: it directory-forces payload/checksum deletion before directory-forcing manifest
+deletion. Only legacy retirements have a durable pending marker.
 
 ## Background obsolete-generation retirement
 
@@ -41,7 +43,9 @@ share a finite queue, default 256 (`STORAGE_ENGINE_FILESYSTEM_RETIREMENT_THREADS
 `STORAGE_ENGINE_FILESYSTEM_RETIREMENT_QUEUE_CAPACITY`). A prepared
 or active read lease defers deletion. Queue rejection is recovered from durable manifests only
 when no PutObject publication is active, and restart resumes legacy markers plus every unmarked
-manifest absent from latest-reference liveness before serving requests.
+manifest absent from latest-reference liveness before serving requests. Routine retirements create
+no new pending marker, avoiding one marker file force and two marker-directory forces per obsolete
+generation without changing any foreground publication barrier.
 
 Temporary physical amplification is therefore expected. Do not manually remove manifests,
 whole-object payloads, checksum files, or pending markers. On graceful shutdown accepted work

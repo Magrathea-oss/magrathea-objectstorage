@@ -53,6 +53,22 @@ Ability: Type-aware storage reclamation and integrity hygiene
       And restart resumes legacy pending markers and reconciles unmarked orphan manifests before serving requests
       And focused tests prove overwrite acknowledgement, read overlap, saturation recovery, restart recovery, and graceful shutdown convergence
 
+  Rule: Reference-discoverable retirement does not publish redundant pending markers
+    Every latest-reference replacement leaves the obsolete manifest durable until its payload and
+    checksum deletion has been forced. Startup already discovers every unreferenced manifest.
+    Routine background retirement therefore MUST NOT add and remove a second durable pending-marker
+    transaction for the same generation; legacy markers remain recoverable.
+
+    @partial @REQ-GC-007 @functional-requirement @non-functional-requirement @performance @garbage-collection @durability @restart-safety @filesystem @component-spec-required
+    Scenario: Unmarked retirement preserves crash recovery while avoiding two marker directory transactions
+      Given the production background artifact collector and restart recovery sources
+      When the maintainer inspects one unreferenced whole-object retirement
+      Then routine retirement creates no new file under "metadata/gc/pending"
+      And it deletes and forces the payload and checksum directory before deleting and forcing the obsolete manifest
+      And a crash before manifest deletion leaves an unreferenced manifest that startup reconciliation can retry idempotently
+      And startup still resumes and removes a legacy pending marker
+      And focused tests prove unmarked exact deletion, interrupted-order recovery, and legacy-marker recovery
+
   Rule: Dedup chunks remain until their final owner is deleted
     @REQ-GC-002 @functional-requirement @dedup @reference-counting @garbage-collection @implemented-and-validated
     Scenario: Shared dedup chunks are reclaimed only after the final manifest reference disappears

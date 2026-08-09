@@ -304,4 +304,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0074-pinned-same-host-magrathea-minio-comparison.md[0074]
 |Pinned same-host Magrathea/MinIO comparison
 |✅ Accepted / validated — `REQ-PERF-022` pairs only identical signed one-MiB operation/repetition/concurrency phases under pinned images and equal cgroup limits; clean revision `f84ffdc` passed with zero failures and phase-specific PUT ratios 1.553–2.999 / GET ratios 0.905–1.807
+
+|link:../../adr/0075-manifest-backed-unmarked-artifact-retirement.md[0075]
+|Manifest-backed unmarked artifact retirement
+|✅ Accepted / pending clean S3 rerun — `REQ-GC-007` removes one redundant marker file force and two marker-directory forces from routine post-acknowledgement retirement while keeping ordered payload/manifest directory force, restart orphan discovery, and legacy-marker recovery
 |===

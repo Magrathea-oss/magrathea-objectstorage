@@ -79,6 +79,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Run both products sequentially on one host/filesystem under equal cgroup limits with one scoped SigV4 client, payload set, phase order, integrity checks, physical-mode inspection, redaction, and phase-specific ratios
 |`REQ-PERF-022` is `implemented-and-validated`: clean revision `f84ffdc` passed the opt-in profile with zero failures/corruptions/OOMs/restarts, exact representation and cleanup, 249,551 Magrathea and 327,003 MinIO operations, phase-specific PUT ratios 1.553–2.999 and GET ratios 0.905–1.807; this is one bounded cache-hot observation, not parity or a general competitive claim
 
+|Performance / Durability / Restart safety
+|Manifest-backed unmarked background retirement
+|Use the obsolete unreferenced manifest as the durable retry record; force payload/checksum deletion before manifest deletion, create no new routine marker, and retain legacy-marker resume
+|`REQ-GC-007` is `partial`: collector 5/5, retirement service 2/2, and EP-4 Cucumber 11 applicable scenarios pass; clean S3/restart and matched performance reruns remain pending
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup

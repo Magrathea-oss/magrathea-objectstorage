@@ -28,9 +28,10 @@ in the interval before its latest reference is published.
    whose packaged default is 256. Whole-object generations use striped manifest locks and a
    shared lifecycle read lock, so different immutable generations retire concurrently; shared-
    capable layouts take the lifecycle write lock and retain conservative serialized reachability.
-   Every worker retains strict ADR 0070 deletion: it rechecks liveness,
-   writes the existing durable pending marker, deletes artifact/checksum files, deletes the
-   manifest last, forces changed directories, and clears the marker.
+   Every worker retains strict deletion ordering: it rechecks liveness, deletes and
+   directory-forces artifact/checksum files, then deletes and directory-forces the manifest last.
+   ADR 0075 removes new pending-marker publication because the obsolete manifest is already the
+   durable retry record; startup still resumes markers written by older releases.
 3. `ManifestAccessFence` grants process-local read leases. Retirement becomes exclusive only when
    a generation has no prepared or active reader. A reader that encounters a retiring generation
    discards its stale cache entry and resolves the current latest reference again. Prepared body

@@ -36,10 +36,11 @@ replace that integrity barrier.
 4. Manifest, latest-object-reference, durable JSON metadata, capacity-ledger, and multipart
    part publication force the completed temporary file, perform a same-directory atomic
    replacement, and force the destination parent before returning.
-5. Reclamation markers are forced and directory-forced before an object reference is replaced
-   or removed. Physical artifact, sidecar, content-address, manifest, and marker deletions
-   force each changed directory before reclamation completes. This remains synchronous and
-   does not create a background-retirement/fencing contract.
+5. This decision originally required a forced reclamation marker and synchronous deletion before
+   reference replacement/removal. ADR 0073 supersedes the acknowledgement boundary with fenced
+   background retirement, and ADR 0075 removes new marker publication when the obsolete durable
+   manifest is itself restart-discoverable. Payload/checksum deletion remains directory-forced
+   before manifest deletion is directory-forced; legacy markers remain recoverable.
 6. Failure before atomic replacement is an ordinary failed commit. Failure while forcing the
    directory after replacement is explicitly *commit-uncertain*: the visible reference is
    re-read under the same per-key/lifecycle lock, the derived live-manifest index is reconciled,

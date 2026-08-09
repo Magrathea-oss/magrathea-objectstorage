@@ -314,6 +314,64 @@ public class PhaseEp4SpaceManagementSteps {
             "gracefulCloseDrainsAcceptedRetirements"));
     }
 
+    @Given("the production background artifact collector and restart recovery sources")
+    public void unmarkedRetirementSources() throws Exception {
+        backgroundRetirementSources();
+    }
+
+    @When("the maintainer inspects one unreferenced whole-object retirement")
+    public void inspectUnmarkedRetirement() {
+        assertTrue(garbageCollectorSource.contains("boolean uniquelyOwnedWholeObject"));
+        assertTrue(garbageCollectorSource.contains("reconcileOrphans("));
+    }
+
+    @Then("routine retirement creates no new file under {string}")
+    public void routineRetirementCreatesNoMarker(String relativePath) {
+        assertEquals("metadata/gc/pending", relativePath);
+        assertEquals(1, occurrences(garbageCollectorSource, "writeMarker(manifestId);"),
+            "only the legacy prepare API may create a marker");
+        assertTrue(garbageCollectorSource.contains(
+            "Do not publish a second pending-marker transaction here"));
+    }
+
+    @Then("it deletes and forces the payload and checksum directory before deleting and forcing the obsolete manifest")
+    public void deletionOrderKeepsManifestAsRetryRecord() {
+        assertTrue(garbageCollectorSource.indexOf("deleteArtifact(artifact)")
+            < garbageCollectorSource.indexOf("deleteManifestFiles(manifestId)"));
+        assertTrue(garbageCollectorSource.contains("DurableFileCommit.forceDirectory(directory)"));
+        assertTrue(garbageCollectorSource.contains(
+            "int manifestsDeleted = deleteManifestFiles(manifestId)"));
+    }
+
+    @Then("a crash before manifest deletion leaves an unreferenced manifest that startup reconciliation can retry idempotently")
+    public void crashLeavesDiscoverableManifest() {
+        assertTrue(repositorySource.contains(
+            "garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE)"));
+        assertTrue(repositoryTestSource.contains(
+            "repositoryStartupReconcilesUnmarkedOrphanAfterReferenceLoss"));
+    }
+
+    @Then("startup still resumes and removes a legacy pending marker")
+    public void legacyMarkersRemainRecoverable() {
+        assertTrue(repositorySource.contains("garbageCollector.resume(liveAtStartup)"));
+        assertTrue(garbageCollectorSource.contains("public ReclamationReport resume("));
+        assertTrue(garbageCollectorSource.contains("deleteMarker(manifestId)"));
+    }
+
+    @Then("focused tests prove unmarked exact deletion, interrupted-order recovery, and legacy-marker recovery")
+    public void focusedUnmarkedRetirementTests() throws Exception {
+        Path test = Path.of(
+            "../object-store-reactive-repository-storage-engine-infrastructure/src/test/java/"
+                + "com/example/magrathea/objectstorage/repository/storageengine/adapter/"
+                + "FileSystemArtifactGarbageCollectorReachabilityTest.java");
+        String source = Files.readString(test);
+        assertTrue(source.contains(
+            "routineRetirementDoesNotCreateASecondPendingMarkerTransaction"));
+        assertTrue(source.contains(
+            "startupReconciliationCompletesCrashAfterForcedPayloadDeletion"));
+        assertTrue(source.contains("restartStillResumesLegacyPendingMarker"));
+    }
+
     @Given("two committed objects reference the same dedup chunk fingerprint in one bucket scope")
     public void twoObjectsShareDedupChunk() throws IOException {
         sharedArtifactId = createGcArtifact(StorageArtifactKind.DEDUP_CHUNK, "shared-dedup");

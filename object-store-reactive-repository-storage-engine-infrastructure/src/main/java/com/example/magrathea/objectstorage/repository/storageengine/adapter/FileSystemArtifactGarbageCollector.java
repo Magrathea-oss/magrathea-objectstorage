@@ -19,9 +19,10 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 /**
  * Durable, idempotent garbage collection for typed filesystem artifacts.
  *
- * <p>A pending marker is committed before physical deletion. A process that stops in the
- * middle of a run can call {@link #resume(Set)} after restart. Artifacts are deleted only
- * when no other committed manifest references their identifier. This is deliberately a
+ * <p>The durable obsolete manifest is the routine restart record: payload/checksum deletion is
+ * forced before manifest deletion. {@link #resume(Set)} retains compatibility with pending
+ * markers created by older releases, while orphan-manifest reconciliation recovers current work.
+ * Artifacts are deleted only when no other committed manifest references their identifier. This is deliberately a
  * manifest reachability calculation rather than a chunk counter: it preserves INV-6 by
  * treating whole objects, dedup windows, multipart parts, and EC shards as distinct typed
  * storage units.</p>
@@ -49,7 +50,7 @@ public final class FileSystemArtifactGarbageCollector {
         }
     }
 
-    /** Durably records intent before the owning S3 reference is removed or replaced. */
+    /** Legacy compatibility hook for markers written by pre-ADR-0075 call sites and tests. */
     public void prepare(UUID manifestId) {
         writeMarker(manifestId);
     }
@@ -75,7 +76,11 @@ public final class FileSystemArtifactGarbageCollector {
                     ? manifestLifecycle.readLock() : manifestLifecycle.writeLock();
             lifecycle.lock();
             try {
-                writeMarker(manifestId);
+                // The obsolete manifest itself is the durable retry record. Payload and sidecar
+                // deletion is forced before the manifest is deleted and forced, so a crash either
+                // leaves the manifest for startup orphan reconciliation or leaves the complete
+                // retirement durable. Do not publish a second pending-marker transaction here;
+                // resume() retains compatibility with markers written by older releases.
                 Set<UUID> referencedElsewhere = uniquelyOwnedWholeObject
                         ? Set.of()
                         : referencedArtifactsExcept(manifestId);

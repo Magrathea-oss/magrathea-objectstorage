@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 707
+* Scenarios discovered: 708
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -32,7 +32,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@implemented-and-validated` |415
 |`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
-|`@partial` |5
+|`@partial` |6
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -48,7 +48,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |27
+|`@component-spec-required` |28
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -83,8 +83,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |446
-|`@non-functional-requirement` |360
+|`@functional-requirement` |447
+|`@non-functional-requirement` |361
 |`unknown/not-tagged` |205
 |===
 
@@ -22920,6 +22920,44 @@ MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or
   And focused tests prove overwrite acknowledgement, read overlap, saturation recovery, restart recovery, and graceful shutdown convergence
 ----
 
+===== REQ-GC-007
+
+====== Scenario: Unmarked retirement preserves crash recovery while avoiding two marker directory transactions
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:63`
+|Rule |Reference-discoverable retirement does not publish redundant pending markers
+|Requirement ID(s) |`REQ-GC-007`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@filesystem`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@partial`, `@REQ-GC-007`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@filesystem`, `@component-spec-required`
+|===
+
+.Rule description
+----
+Every latest-reference replacement leaves the obsolete manifest durable until its payload and
+checksum deletion has been forced. Startup already discovers every unreferenced manifest.
+Routine background retirement therefore MUST NOT add and remove a second durable pending-marker
+transaction for the same generation; legacy markers remain recoverable.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the production background artifact collector and restart recovery sources
+  When the maintainer inspects one unreferenced whole-object retirement
+  Then routine retirement creates no new file under "metadata/gc/pending"
+  And it deletes and forces the payload and checksum directory before deleting and forcing the obsolete manifest
+  And a crash before manifest deletion leaves an unreferenced manifest that startup reconciliation can retry idempotently
+  And startup still resumes and removes a legacy pending marker
+  And focused tests prove unmarked exact deletion, interrupted-order recovery, and legacy-marker recovery
+----
+
 ===== REQ-GC-002
 
 ====== Scenario: Shared dedup chunks are reclaimed only after the final manifest reference disappears
@@ -22927,7 +22965,7 @@ MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:58`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:74`
 |Rule |Dedup chunks remain until their final owner is deleted
 |Requirement ID(s) |`REQ-GC-002`
 |Classification |`@functional-requirement`
@@ -22956,7 +22994,7 @@ MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:68`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:84`
 |Rule |Multipart and EC artifacts have independent reclamation rules
 |Requirement ID(s) |`REQ-GC-003`
 |Classification |`@functional-requirement`
@@ -22992,7 +23030,7 @@ MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:81`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:97`
 |Rule |Multipart and EC artifacts have independent reclamation rules
 |Requirement ID(s) |`REQ-GC-004`
 |Classification |`@functional-requirement`
@@ -23019,7 +23057,7 @@ MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:94`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:110`
 |Rule |Periodic scrubbing verifies typed and transformed artifacts without changing valid data
 |Requirement ID(s) |`REQ-SCRUB-001`
 |Classification |`@non-functional-requirement`
@@ -23067,7 +23105,7 @@ without requiring plaintext or encryption keys in the background job.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:111`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:127`
 |Rule |Periodic scrubbing verifies typed and transformed artifacts without changing valid data
 |Requirement ID(s) |`REQ-SCRUB-002`
 |Classification |`@non-functional-requirement`
