@@ -231,41 +231,41 @@ the current evidence path advanced to ADR 0066.
 
 #### ADR 0066 single-pass exact-PUT observation recorded on 2026-08-09
 
-Clean revision `62c829c56f64d3ebbff7d4fd65f6c56c9d7cd3aa` passed the selected
-Cucumber scenario in 213.4 seconds and the focused reactor in 3:40. The 16 phases
-completed 36,271 one-MiB operations (35.421 GiB), with zero unexpected responses,
+Clean revision `c522651c6d81a1d2295bbce23f0c4d6c47f670dc` passed the selected
+Cucumber scenario in 213.5 seconds and the focused reactor in 3:40. The 16 phases
+completed 35,358 one-MiB operations (34.529 GiB), with zero unexpected responses,
 timeouts, admission rejections, or corruptions.
 
 | Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
 |---|---:|---:|---:|
-| cache-hot GET | 1 | 244.15 / 22 ms | 78.09 / 58 ms |
-| cache-hot GET | 4 | 253.27 / 42 ms | 120.31 / 67 ms |
-| cache-hot GET | 8 | 206.45 / 72 ms | 126.62 / 122 ms |
-| cache-hot GET | 16 | 159.24 / 190 ms | 135.36 / 225 ms |
-| PUT | 1 | 87.93 / 14 ms | 92.10 / 14 ms |
-| PUT | 4 | 245.95 / 21 ms | 244.73 / 22 ms |
-| PUT | 8 | 255.66 / 48 ms | 260.41 / 47 ms |
-| PUT | 16 | 253.56 / 103 ms | 252.90 / 104 ms |
+| cache-hot GET | 1 | 227.71 / 33 ms | 84.34 / 61 ms |
+| cache-hot GET | 4 | 218.30 / 55 ms | 123.62 / 70 ms |
+| cache-hot GET | 8 | 188.87 / 87 ms | 131.74 / 113 ms |
+| cache-hot GET | 16 | 135.74 / 233 ms | 144.62 / 226 ms |
+| PUT | 1 | 90.51 / 16 ms | 92.18 / 14 ms |
+| PUT | 4 | 242.58 / 22 ms | 246.83 / 21 ms |
+| PUT | 8 | 255.97 / 49 ms | 248.96 / 56 ms |
+| PUT | 16 | 256.91 / 102 ms | 251.44 / 104 ms |
 
-The run checksum-verified 21,186 GET bodies including warm-up and 248 final PUT
+The run checksum-verified 20,456 GET bodies including warm-up and 248 final PUT
 slots, inspected 249 manifests / whole-object references / payloads with zero EC
-layouts, chunks, or temporary files, and verified 42,872 audit decisions /
-12,951,128 bytes. Heap reached 494,230,528 bytes (92.06% of `-Xmx512m`) and
-returned to 52,183,040 bytes after GC; sampled RSS reached 1,068,900,352 bytes
+layouts, chunks, or temporary files, and verified 42,133 audit decisions /
+12,733,710 bytes. Heap reached 512,102,400 bytes (95.39% of `-Xmx512m`) and
+returned to 51,212,288 bytes after GC; sampled RSS reached 1,020,760,064 bytes
 without a cgroup limit. Runtime credentials, key material, audit, payload root, and
 the empty runtime directory were removed.
 
-All eight matched PUT rates improved 4.9%–36.3% versus ADR 0065 and 5.5%–15.4%
-versus ADR 0064; all eight PUT p99 values also decreased versus both. GET remained
-mixed. Total operations rose from 33,111 / 34,335 to 36,271 (+9.5% / +5.6%). This
-single ordered run supports the expected removal of exact-PUT replay aggregation but
-is not statistical or causal proof. RSS rose 20.9% over ADR 0064; without a cgroup
-denominator this is a visible risk, not evidence of memory efficiency or headroom.
+All eight matched PUT rates improved 1.8%–34.4% versus ADR 0065 and 1.8%–13.8%
+versus ADR 0064; PUT p99 remained lower in seven of eight phases versus each prior run. GET remained mixed. Total operations rose from
+33,111 / 34,335 to 35,358 (+6.8% / +3.0%). This single ordered run supports the
+expected removal of exact-PUT replay aggregation but is not statistical or causal
+proof. RSS rose 15.5% over ADR 0064; without a cgroup denominator this is a visible
+risk, not evidence of memory efficiency or headroom.
 
 The current checksummed packet is under
 `s3-reactive-api-adapter/target/ep6/results/single-node-no-ec-performance/`.
 `result.json` is SHA-256
-`54374a03aa87b5ccc9c4cf72ce6827284ee9e5d124f6ab9f72562e873aa59911`;
+`0ef8526c356912a9eec663660334e4d5ab48a58758a2474094abc83268c4a58c`;
 `evidence.sha256` verifies every published file.
 
 ## Evidence format
