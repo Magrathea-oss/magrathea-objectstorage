@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -276,6 +278,30 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
 
         // The hot key itself must also end self-consistent.
         assertSelfConsistent(store.find(BUCKET, HOT_KEY).block().orElseThrow());
+    }
+
+    @Test
+    void liveManifestSnapshotTracksCommittedReplacementWithoutRequestTimeDirectoryScan()
+            throws Exception {
+        S3ObjectManifestReferenceStore store = newStore();
+        S3ObjectManifestReferenceStore.Reference first =
+            selfConsistentReference(BUCKET, HOT_KEY, 1, 1);
+        S3ObjectManifestReferenceStore.Reference second =
+            selfConsistentReference(BUCKET, HOT_KEY, 2, 2);
+
+        store.commitLatest(BUCKET, HOT_KEY, ignored -> Optional.of(first)).block();
+        assertTrue(store.isManifestLive(first.manifestId().value()));
+
+        store.commitLatest(BUCKET, HOT_KEY, ignored -> Optional.of(second)).block();
+        assertFalse(store.isManifestLive(first.manifestId().value()));
+        assertTrue(store.isManifestLive(second.manifestId().value()));
+
+        Path references = tempDir.resolve("metadata/s3-object-references");
+        Files.move(references, tempDir.resolve("references-offline"));
+        assertTrue(store.isManifestLive(second.manifestId().value()),
+            "request-time reachability must use the committed in-memory index");
+        assertEquals(Set.of(), store.liveManifestIdsBlocking(),
+            "the physical inspection control must observe the unavailable directory");
     }
 
     // ── helpers ──

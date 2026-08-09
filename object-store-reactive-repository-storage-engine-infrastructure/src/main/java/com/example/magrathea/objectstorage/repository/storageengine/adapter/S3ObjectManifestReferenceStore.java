@@ -23,13 +23,13 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.ZonedDateTime;
 import java.util.Base64;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.UnaryOperator;
@@ -40,9 +40,11 @@ import java.util.function.UnaryOperator;
  *
  * <p>Concurrency contract: every mutation of the latest-reference record for a given
  * bucket/key is serialized through a striped per-key lock (see {@link #commitLatest}).
- * Mutations share a lifecycle read lock, while the garbage-collection reachability
- * snapshot takes the write lock; the scanner therefore cannot traverse temp names while
- * concurrent atomic publication consumes them. A committed reference is always written
+ * Mutations share a lifecycle read lock, while explicit physical validation scans take
+ * the write lock; a scanner therefore cannot traverse temp names while concurrent atomic
+ * publication consumes them. Startup reconstructs a counted live-manifest index and each
+ * successful mutation updates it before returning, so request-time reclamation can test one
+ * manifest without a directory scan. A committed reference is always written
  * as one complete, self-consistent record
  * (manifestId + versionId + metadata from a single upload) via a temp-file write
  * followed by an atomic rename, so readers and crash recovery never observe a torn
@@ -59,6 +61,7 @@ final class S3ObjectManifestReferenceStore {
     private final Path referencesRoot;
     private final ReentrantLock[] keyLocks;
     private final ReentrantReadWriteLock referencesLifecycleLock;
+    private final ConcurrentHashMap<UUID, Integer> liveManifestReferenceCounts;
 
     S3ObjectManifestReferenceStore(Path referencesRoot) {
         this.referencesRoot = java.util.Objects.requireNonNull(
@@ -68,10 +71,12 @@ final class S3ObjectManifestReferenceStore {
             keyLocks[i] = new ReentrantLock();
         }
         this.referencesLifecycleLock = new ReentrantReadWriteLock(true);
+        this.liveManifestReferenceCounts = new ConcurrentHashMap<>();
         try {
             Files.createDirectories(referencesRoot);
+            rebuildLiveManifestIndex();
         } catch (IOException e) {
-            throw new UncheckedIOException("Failed to create S3 object reference directory", e);
+            throw new UncheckedIOException("Failed to initialize S3 object reference directory", e);
         }
     }
 
@@ -108,6 +113,7 @@ final class S3ObjectManifestReferenceStore {
                     } else {
                         writeReference(next.get());
                     }
+                    updateLiveManifestIndex(current, next);
                 } finally {
                     lock.unlock();
                     lifecycle.unlock();
@@ -128,18 +134,34 @@ final class S3ObjectManifestReferenceStore {
             .flatMapMany(Flux::fromIterable);
     }
 
-    Mono<Set<UUID>> liveManifestIds() {
-        return Mono.fromCallable(this::liveManifestIdsBlocking)
-            .subscribeOn(Schedulers.boundedElastic());
+    boolean isManifestLive(UUID manifestId) {
+        return liveManifestReferenceCounts.containsKey(manifestId);
+    }
+
+    Set<UUID> liveManifestIdsSnapshot() {
+        return Set.copyOf(liveManifestReferenceCounts.keySet());
     }
 
     Set<UUID> liveManifestIdsBlocking() {
-        if (!Files.isDirectory(referencesRoot)) {
-            return Set.of();
-        }
-        Set<UUID> live = new HashSet<>();
         var lifecycle = referencesLifecycleLock.writeLock();
         lifecycle.lock();
+        try {
+            return Set.copyOf(scanLiveManifestReferenceCounts().keySet());
+        } finally {
+            lifecycle.unlock();
+        }
+    }
+
+    private void rebuildLiveManifestIndex() throws IOException {
+        liveManifestReferenceCounts.clear();
+        liveManifestReferenceCounts.putAll(scanLiveManifestReferenceCounts());
+    }
+
+    private Map<UUID, Integer> scanLiveManifestReferenceCounts() {
+        if (!Files.isDirectory(referencesRoot)) {
+            return Map.of();
+        }
+        Map<UUID, Integer> live = new java.util.HashMap<>();
         try {
             Files.walkFileTree(referencesRoot, new SimpleFileVisitor<>() {
                 @Override
@@ -155,15 +177,29 @@ final class S3ObjectManifestReferenceStore {
                         throw new IllegalArgumentException(
                             "Object reference is missing manifestId: " + path);
                     }
-                    live.add(UUID.fromString(manifestId));
+                    live.merge(UUID.fromString(manifestId), 1, Integer::sum);
                     return FileVisitResult.CONTINUE;
                 }
             });
-            return Set.copyOf(live);
+            return Map.copyOf(live);
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to list S3 object references", error);
-        } finally {
-            lifecycle.unlock();
+        }
+    }
+
+    private void updateLiveManifestIndex(Optional<Reference> current,
+                                         Optional<Reference> next) {
+        UUID currentId = current.map(reference -> reference.manifestId().value()).orElse(null);
+        UUID nextId = next.map(reference -> reference.manifestId().value()).orElse(null);
+        if (java.util.Objects.equals(currentId, nextId)) {
+            return;
+        }
+        if (currentId != null) {
+            liveManifestReferenceCounts.computeIfPresent(currentId,
+                (ignored, count) -> count > 1 ? count - 1 : null);
+        }
+        if (nextId != null) {
+            liveManifestReferenceCounts.merge(nextId, 1, Integer::sum);
         }
     }
 

@@ -132,10 +132,9 @@ public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandReposi
                 var storeKey = objectKeyStoreKey(object);
                 contentByKey.put(storeKey, bytes);
 
-                // Compute hex MD5 ETag (S3-compatible format) only when no Content-MD5 was provided.
-                // When Content-MD5 is provided by the client, the existing checksum is preserved
-                // and echoed back as the ETag (backward compat).
-                String hexEtag = hasExistingMd5 ? null : hexMd5ETag(bytes);
+                // Content-MD5 is Base64 request-integrity metadata; S3 ETag remains
+                // the quoted hexadecimal MD5 of the stored bytes.
+                String hexEtag = hexMd5ETag(bytes);
 
                 // Create a clean ActiveS3Object with the computed checksum
                 // If the object is already an ActiveS3Object, use its properties

@@ -52,6 +52,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -181,6 +182,40 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
         assertEquals(0, regularFileCount(storageRoot.resolve("metadata/manifests")));
         assertEquals(0, regularFileCountWithoutSidecars(storageRoot.resolve("nodes/node-001/whole-objects")));
         assertTrue(Files.exists(storageRoot.resolve("metadata/gc/pending")));
+    }
+
+    @Test
+    void repositoryStartupResumesPendingReclamationAfterReferenceLoss() throws Exception {
+        Path storageRoot = tempDir.resolve("startup-gc-storage-engine");
+        StorageEngineReactiveS3ObjectRepository writer = realFilesystemRepository(storageRoot);
+        ObjectKey key = ObjectKey.of("bucket", "gc/pending-restart.txt");
+        S3Object object = S3Object.createPending(key, "TEST", Map.of(), null);
+
+        StepVerifier.create(writer.saveWithContent(
+                object, Flux.just(BUFFER_FACTORY.wrap("retired".getBytes(StandardCharsets.UTF_8))), "TEST"))
+            .expectNextCount(1)
+            .verifyComplete();
+        Path manifest = onlyRegularFile(storageRoot.resolve("metadata/manifests"));
+        Path artifact = onlyRegularFileWithoutSidecar(
+            storageRoot.resolve("nodes/node-001/whole-objects"));
+        UUID manifestId = UUID.fromString(manifest.getFileName().toString()
+            .replace(".properties", ""));
+        new FileSystemArtifactGarbageCollector(storageRoot).prepare(manifestId);
+        try (var references = Files.walk(storageRoot.resolve("metadata/s3-object-references"))) {
+            references.filter(Files::isRegularFile).forEach(path -> {
+                try {
+                    Files.delete(path);
+                } catch (IOException error) {
+                    throw new UncheckedIOException(error);
+                }
+            });
+        }
+
+        realFilesystemRepository(storageRoot);
+
+        assertFalse(Files.exists(manifest));
+        assertFalse(Files.exists(artifact));
+        assertFalse(Files.exists(storageRoot.resolve("metadata/gc/pending/" + manifestId + ".pending")));
     }
 
     @Test

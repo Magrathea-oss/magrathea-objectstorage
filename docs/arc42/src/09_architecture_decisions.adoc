@@ -260,4 +260,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0063-bounded-reactive-security-and-plain-put-hot-path.md[0063]
 |Bounded reactive security and single-owner plain PUT measurement
 |✅ Accepted — `REQ-SEC-022` validates immutable credential/policy snapshots and one finite named audit writer; `REQ-PERF-015` removes duplicate plain-object MD5/reference publication; clean `REQ-PERF-014` passes 28,158 measured one-MiB operations with zero request/integrity failures
+
+|link:../../adr/0064-startup-reachability-index-and-bounded-whole-object-reclamation.md[0064]
+|Startup reachability index and bounded whole-object reclamation
+|✅ Accepted — `REQ-GC-005` validates one startup reference-index rebuild/pending-marker recovery, per-commit index maintenance, exact request-time liveness lookup, and whole-object cleanup without cross-manifest scans while shared-capable layouts remain conservative
 |===

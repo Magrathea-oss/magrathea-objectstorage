@@ -44,7 +44,11 @@ silently weakening audit behavior would not be an acceptable correction.
    performs neither a duplicate MD5 nor a second metadata save. SSE may retain one explicit
    plaintext metadata overlay because persisted ciphertext measurements are not S3 plaintext
    measurements.
-6. This slice does not claim the whole S3 path is non-blocking. Exact signed PUT body
+6. Every repository implementation returning the committed plain object derives the S3 ETag
+   from the stored bytes. A request `Content-MD5` remains Base64 integrity metadata and is not
+   echoed as the hexadecimal ETag. This keeps measurement ownership below the handler without
+   regressing the existing header-handling requirement.
+7. This slice does not claim the whole S3 path is non-blocking. Exact signed PUT body
    aggregation, synchronous SSE processing, foreground overwrite garbage collection,
    persisted-byte checksum reread, filesystem durability barriers, generic `boundedElastic`
    usage, duplicate read planning, and buffer-copy/zero-copy work remain separate targets.
@@ -61,7 +65,8 @@ silently weakening audit behavior would not be an acceptable correction.
   CLI behavior.
 - `REQ-PERF-015` requires the plain handler to delegate the bounded body without its own MD5,
   accept repository-returned size/ETag without a second save, and retain the SSE plaintext
-  overlay boundary.
+  overlay boundary. The existing Content-MD5 requirement additionally verifies that the
+  repository-returned ETag is the quoted hexadecimal MD5 of stored bytes.
 - Clean revision `e1d89c64e3b93b771f1cb47d0b8145dde3d820d5` passes
   `REQ-PERF-014`: 28,158 measured one-MiB operations / 27.498 GiB, zero request or
   integrity failures, exact no-EC physical representation, and complete runtime-secret

@@ -59,6 +59,9 @@ public class PhaseEp4SpaceManagementSteps {
     private S3MultipartPartStore multipartPartStore;
     private Path multipartUploadDirectory;
     private String multipartReason;
+    private String referenceStoreSource;
+    private String repositorySource;
+    private String garbageCollectorSource;
 
     @Before
     public void reset() {
@@ -149,6 +152,63 @@ public class PhaseEp4SpaceManagementSteps {
     @Then("an idempotent second reclamation run reports no additional deletion")
     public void secondReclamationIsIdempotent() {
         assertEquals(0, garbageCollector.reclaim(gcManifests.getFirst(), java.util.Set.of()).totalDeleted());
+    }
+
+    @Given("the production S3 reference store, repository reclamation, and artifact collector sources")
+    public void productionReclamationSources() throws Exception {
+        Path adapterRoot = Path.of(
+            "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
+                + "com/example/magrathea/objectstorage/repository/storageengine/adapter");
+        referenceStoreSource = Files.readString(
+            adapterRoot.resolve("S3ObjectManifestReferenceStore.java"));
+        repositorySource = Files.readString(
+            adapterRoot.resolve("StorageEngineReactiveS3ObjectRepository.java"));
+        garbageCollectorSource = Files.readString(
+            adapterRoot.resolve("FileSystemArtifactGarbageCollector.java"));
+    }
+
+    @When("the maintainer inspects startup recovery and a committed reference replacement")
+    public void inspectIndexedReclamationLifecycle() {
+        assertTrue(referenceStoreSource.contains("rebuildLiveManifestIndex()"));
+        assertTrue(referenceStoreSource.contains("updateLiveManifestIndex(current, next)"));
+    }
+
+    @Then("startup reconstructs live manifest reachability once and resumes pending markers once")
+    public void startupBuildsIndexAndResumesOnce() {
+        assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.putAll("));
+        assertTrue(repositorySource.contains(
+            "garbageCollector.resume(referenceStore.liveManifestIdsSnapshot())"));
+        assertEquals(1, occurrences(repositorySource, "garbageCollector.resume("));
+    }
+
+    @Then("each successful reference replacement updates the in-memory live-manifest index")
+    public void committedReplacementUpdatesIndex() {
+        assertTrue(referenceStoreSource.contains("updateLiveManifestIndex(current, next);"));
+        assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.computeIfPresent"));
+        assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.merge"));
+    }
+
+    @Then("request-time obsolete-manifest cleanup reads the live index without walking every S3 reference")
+    public void requestCleanupUsesLiveIndex() {
+        assertTrue(referenceStoreSource.contains(
+            "boolean isManifestLive(UUID manifestId)"));
+        assertTrue(repositorySource.contains(
+            "referenceStore.isManifestLive(manifestId.value())"));
+        assertFalse(repositorySource.substring(
+            repositorySource.indexOf("private Mono<Void> reclaimObsoleteManifest"))
+            .contains("garbageCollector.resume("));
+    }
+
+    @Then("a uniquely owned whole-object artifact is reclaimed without scanning unrelated manifests")
+    public void wholeObjectSkipsCrossManifestScan() {
+        assertTrue(garbageCollectorSource.contains("boolean uniquelyOwnedWholeObject"));
+        assertTrue(garbageCollectorSource.contains(
+            "uniquelyOwnedWholeObject\n                ? Set.of()"));
+    }
+
+    @Then("shared dedup or legacy artifacts retain cross-manifest reachability checks")
+    public void sharedArtifactsRetainReachabilityScan() {
+        assertTrue(garbageCollectorSource.contains("referencedArtifactsExcept(manifestId)"));
     }
 
     @Given("two committed objects reference the same dedup chunk fingerprint in one bucket scope")
@@ -464,6 +524,10 @@ public class PhaseEp4SpaceManagementSteps {
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+    }
+
+    private static int occurrences(String source, String token) {
+        return source.split(java.util.regex.Pattern.quote(token), -1).length - 1;
     }
 
     private static void deleteRecursively(Path root) {

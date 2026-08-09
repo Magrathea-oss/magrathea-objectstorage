@@ -106,6 +106,7 @@ public class StorageEngineReactiveS3ObjectRepository
         this.referenceStore = new S3ObjectManifestReferenceStore(
             metadataRoot.resolve("s3-object-references"));
         this.garbageCollector = new FileSystemArtifactGarbageCollector(resolvedStorageRoot);
+        this.garbageCollector.resume(referenceStore.liveManifestIdsSnapshot());
         this.objectConfigStore = new ObjectConfigMetadataStore(
             metadataRoot.resolve("object-config"));
     }
@@ -593,12 +594,12 @@ public class StorageEngineReactiveS3ObjectRepository
     }
 
     private Mono<Void> reclaimObsoleteManifest(ManifestId manifestId) {
-        return referenceStore.liveManifestIds()
-            .flatMap(live -> Mono.fromRunnable(() -> {
-                    garbageCollector.resume(live);
-                    garbageCollector.reclaim(manifestId.value(), live);
-                })
-                .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic()))
+        return Mono.fromRunnable(() -> {
+                boolean live = referenceStore.isManifestLive(manifestId.value());
+                garbageCollector.reclaim(manifestId.value(),
+                    live ? java.util.Set.of(manifestId.value()) : java.util.Set.of());
+            })
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
             .then();
     }
 

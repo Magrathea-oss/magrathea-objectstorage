@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 696
+* Scenarios discovered: 697
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |405
+|`@implemented-and-validated` |406
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
 |`@partial` |5
@@ -48,7 +48,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |23
+|`@component-spec-required` |24
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -83,7 +83,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@functional-requirement` |442
-|`@non-functional-requirement` |349
+|`@non-functional-requirement` |350
 |`unknown/not-tagged` |205
 |===
 
@@ -22581,6 +22581,36 @@ And the scenario starts with no pending reclamation or scrub findings
   And an idempotent second reclamation run reports no additional deletion
 ----
 
+===== REQ-GC-005
+
+====== Scenario: Startup reachability indexing keeps exact whole-object cleanup bounded per overwrite
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:30`
+|Rule |Foreground overwrite reclamation does not rescan the complete namespace
+|Requirement ID(s) |`REQ-GC-005`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@performance`, `@garbage-collection`, `@whole-object`, `@restart-safety`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@implemented-and-validated`, `@REQ-GC-005`, `@non-functional-requirement`, `@performance`, `@garbage-collection`, `@whole-object`, `@restart-safety`, `@component-spec-required`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the production S3 reference store, repository reclamation, and artifact collector sources
+  When the maintainer inspects startup recovery and a committed reference replacement
+  Then startup reconstructs live manifest reachability once and resumes pending markers once
+  And each successful reference replacement updates the in-memory live-manifest index
+  And request-time obsolete-manifest cleanup reads the live index without walking every S3 reference
+  And a uniquely owned whole-object artifact is reclaimed without scanning unrelated manifests
+  But shared dedup or legacy artifacts retain cross-manifest reachability checks
+----
+
 ===== REQ-GC-002
 
 ====== Scenario: Shared dedup chunks are reclaimed only after the final manifest reference disappears
@@ -22588,7 +22618,7 @@ And the scenario starts with no pending reclamation or scrub findings
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:29`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:41`
 |Rule |Dedup chunks remain until their final owner is deleted
 |Requirement ID(s) |`REQ-GC-002`
 |Classification |`@functional-requirement`
@@ -22617,7 +22647,7 @@ And the scenario starts with no pending reclamation or scrub findings
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:39`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:51`
 |Rule |Multipart and EC artifacts have independent reclamation rules
 |Requirement ID(s) |`REQ-GC-003`
 |Classification |`@functional-requirement`
@@ -22653,7 +22683,7 @@ And the scenario starts with no pending reclamation or scrub findings
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:52`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:64`
 |Rule |Multipart and EC artifacts have independent reclamation rules
 |Requirement ID(s) |`REQ-GC-004`
 |Classification |`@functional-requirement`
@@ -22680,7 +22710,7 @@ And the scenario starts with no pending reclamation or scrub findings
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:65`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:77`
 |Rule |Periodic scrubbing verifies typed and transformed artifacts without changing valid data
 |Requirement ID(s) |`REQ-SCRUB-001`
 |Classification |`@non-functional-requirement`
@@ -22728,7 +22758,7 @@ without requiring plaintext or encryption keys in the background job.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:82`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:94`
 |Rule |Periodic scrubbing verifies typed and transformed artifacts without changing valid data
 |Requirement ID(s) |`REQ-SCRUB-002`
 |Classification |`@non-functional-requirement`

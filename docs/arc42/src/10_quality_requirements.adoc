@@ -34,6 +34,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
 |`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0063 revision `e1d89c6`: 28,158 measured one-MiB operations / 27.498 GiB, zero response/timeout/rejection/corruption failures, 20,467 exact GETs, 248 sampled PUTs, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 529,471,488 B (98.62% of `-Xmx512m`) before returning to 51,212,288 B; RSS reached 870,113,280 B without a cgroup limit. `REQ-SEC-021/022` and `REQ-PERF-015` validate the corrected security/measurement boundaries. The +1.5% total over ADR 0062 is one mixed before/after observation, not saturation, cold-read, sizing, statistical, or comparative evidence
 
+|Performance / Reliability / Restart safety
+|Bounded plain overwrite reclamation
+|Reconstruct live-manifest reachability and pending work once at startup, maintain exact reachability with committed reference changes, and reclaim uniquely owned whole-object generations without namespace-wide reference or manifest scans while preserving conservative shared-artifact checks
+|`REQ-GC-005` is `implemented-and-validated` by its component Ability plus 22 repository-module executions: exact request lookup remains available without reference-directory access, a malformed unrelated manifest cannot block unique whole-object cleanup, and dedup cleanup fails closed when cross-manifest reachability is unavailable. Durable marker preparation and foreground deletion remain in scope and are not claimed non-blocking
+
 |Reliability / Consistency / Integrity / Testability
 |Bounded split control/data lifecycle resilience
 |For fixed A/B/C, independently stop/restart a selected control voter or replica-data server; preserve exact `N=3/W=2` data and consensus authority; distinguish no proposal from uncertain submission; and reconcile authoritative state after restart without inventing a commit

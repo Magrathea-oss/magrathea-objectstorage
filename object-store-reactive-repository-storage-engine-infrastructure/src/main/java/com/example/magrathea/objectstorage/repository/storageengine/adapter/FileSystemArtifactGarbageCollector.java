@@ -62,7 +62,11 @@ public final class FileSystemArtifactGarbageCollector {
         }
         writeMarker(manifestId);
         ManifestArtifacts obsolete = readArtifacts(manifest);
-        Set<UUID> referencedElsewhere = referencedArtifactsExcept(manifestId);
+        boolean uniquelyOwnedWholeObject = obsolete.artifacts().stream()
+                .allMatch(artifact -> artifact.kind() == StorageArtifactKind.WHOLE_OBJECT);
+        Set<UUID> referencedElsewhere = uniquelyOwnedWholeObject
+                ? Set.of()
+                : referencedArtifactsExcept(manifestId);
         int artifactsDeleted = 0;
         int sidecarsDeleted = 0;
         int indexEntriesDeleted = 0;

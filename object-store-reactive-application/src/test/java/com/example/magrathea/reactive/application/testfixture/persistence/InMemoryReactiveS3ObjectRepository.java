@@ -132,7 +132,7 @@ public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandReposi
                 var storeKey = objectKeyStoreKey(object);
                 contentByKey.put(storeKey, bytes);
 
-                String hexEtag = hasExistingMd5 ? null : hexMd5ETag(bytes);
+                String hexEtag = hexMd5ETag(bytes);
 
                 S3Object storedObject;
                 if (object instanceof ActiveS3Object active) {

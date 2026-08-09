@@ -24,6 +24,18 @@ Ability: Type-aware storage reclamation and integrity hygiene
       And no chunk reference count, dedup index entry, multipart part, or EC shard is created or decremented
       And an idempotent second reclamation run reports no additional deletion
 
+  Rule: Foreground overwrite reclamation does not rescan the complete namespace
+
+    @implemented-and-validated @REQ-GC-005 @non-functional-requirement @performance @garbage-collection @whole-object @restart-safety @component-spec-required
+    Scenario: Startup reachability indexing keeps exact whole-object cleanup bounded per overwrite
+      Given the production S3 reference store, repository reclamation, and artifact collector sources
+      When the maintainer inspects startup recovery and a committed reference replacement
+      Then startup reconstructs live manifest reachability once and resumes pending markers once
+      And each successful reference replacement updates the in-memory live-manifest index
+      And request-time obsolete-manifest cleanup reads the live index without walking every S3 reference
+      And a uniquely owned whole-object artifact is reclaimed without scanning unrelated manifests
+      But shared dedup or legacy artifacts retain cross-manifest reachability checks
+
   Rule: Dedup chunks remain until their final owner is deleted
     @REQ-GC-002 @functional-requirement @dedup @reference-counting @garbage-collection @implemented-and-validated
     Scenario: Shared dedup chunks are reclaimed only after the final manifest reference disappears
