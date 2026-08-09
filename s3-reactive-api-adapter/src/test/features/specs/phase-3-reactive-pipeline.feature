@@ -721,7 +721,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     native ByteBuf. It MUST NOT pass persisted payload blocks through a static default buffer
     factory that requires another complete block allocation and copy at response conversion.
 
-    @partial @REQ-PERF-018 @non-functional-requirement @performance @streaming @bounded-memory @allocation @static-architecture-required
+    @implemented-and-validated @REQ-PERF-018 @non-functional-requirement @performance @streaming @bounded-memory @allocation @static-architecture-required
     Scenario: Storage-engine GetObject hands each bounded block to Reactor Netty without a conversion copy
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-018"
       And the production local GetObject preparation boundary sources

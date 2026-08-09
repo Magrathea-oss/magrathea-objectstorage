@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |409
+|`@implemented-and-validated` |410
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
-|`@partial` |6
+|`@partial` |5
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -15584,9 +15584,9 @@ lookup when the HTTP body subscribes.
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@performance`, `@streaming`, `@bounded-memory`, `@allocation`
 |Validation mode tags |`@static-architecture-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@partial`, `@REQ-PERF-018`, `@non-functional-requirement`, `@performance`, `@streaming`, `@bounded-memory`, `@allocation`, `@static-architecture-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PERF-018`, `@non-functional-requirement`, `@performance`, `@streaming`, `@bounded-memory`, `@allocation`, `@static-architecture-required`
 |===
 
 .Rule description

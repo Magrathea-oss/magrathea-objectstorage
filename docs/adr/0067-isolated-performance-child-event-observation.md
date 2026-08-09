@@ -37,7 +37,7 @@ throughput baselines.
    `ConcurrentLinkedQueue`, not a copy-on-write collection.
 4. `REQ-PERF-017` validates the composition boundary, and focused tests validate both dormant
    and explicitly active recorder behavior.
-5. The first clean isolated packet becomes the current no-EC characterization baseline. No
+5. The first clean isolated packet becomes the first valid no-EC characterization baseline. No
    numerical product improvement is calculated against the contaminated packets.
 
 ## Validation
@@ -66,6 +66,6 @@ executions.
   attribution is withdrawn.
 - The current cache-hot loopback values are still not saturation, cold-read, disk-media,
   production-sizing, statistical, causal, or comparative evidence.
-- Corrected profiling exposes the next real allocation boundary: one 64-KiB filesystem byte
-  array and one response conversion copy dominate sampled GET allocation. That boundary is
-  separate follow-up work and is not solved by this decision.
+- Corrected profiling exposed one 64-KiB filesystem byte array and one response conversion
+  copy as the next dominant sampled GET allocation boundary. ADR 0068 removes the response
+  conversion copy; the filesystem array remains.

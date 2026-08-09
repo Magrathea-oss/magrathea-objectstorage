@@ -298,16 +298,54 @@ sampled RSS reached 813,576,192 bytes without a cgroup limit. Runtime credential
 material, audit, payload root, and the empty runtime directory were removed.
 
 No numerical product improvement is calculated against the contaminated historical
-packets. This is the first current cache-hot loopback baseline, not saturation, cold-read,
+packets. This is the first isolated cache-hot loopback baseline, not saturation, cold-read,
 disk-media, sizing, statistical, causal, or competitive evidence. Corrected diagnostic
-profiling now identifies the filesystem byte array and response conversion copy as the
-principal sampled GET allocation boundary; the raw JFR is not published because it can
-capture process arguments and environment values.
+profiling identified the filesystem byte array and response conversion copy as the principal
+sampled GET allocation boundary; the raw JFR is not published because it can capture process
+arguments and environment values.
+
+The historical ADR 0067 result was bound by SHA-256
+`6f1244481591a85db1aab5ca0181c6ed3b6bbffffeb0327c9f7d9413b4b122a2` before
+the current evidence path advanced to ADR 0068.
+
+#### ADR 0068 response-native local GET observation recorded on 2026-08-09
+
+Clean revision `bd03973d0a3b9dff61c1551d4780b990b2c50f78` passed the selected
+Cucumber scenario in 213.0 seconds and the focused reactor in 3:39. The child recorded
+`scenarioEventRecorderEnabled=false`. The 16 phases completed 221,643 one-MiB operations
+(216.448 GiB), with zero unexpected responses, timeouts, admission rejections, or
+corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 773.11 / 1 ms | 783.84 / 1 ms |
+| cache-hot GET | 4 | 2,108.39 / 9 ms | 2,137.80 / 3 ms |
+| cache-hot GET | 8 | 1,616.78 / 18 ms | 2,884.06 / 4 ms |
+| cache-hot GET | 16 | 3,223.09 / 7 ms | 3,353.62 / 7 ms |
+| PUT | 1 | 86.67 / 16 ms | 89.27 / 14 ms |
+| PUT | 4 | 226.03 / 24 ms | 223.00 / 25 ms |
+| PUT | 8 | 244.90 / 72 ms | 229.48 / 54 ms |
+| PUT | 16 | 236.24 / 114 ms | 229.10 / 117 ms |
+
+The run checksum-verified 207,430 GET bodies including warm-up and 248 final PUT slots,
+inspected 249 manifests / whole-object references / payloads with zero EC layouts, chunks,
+or temporary files, and verified 227,527 audit decisions / 67,213,510 bytes. Heap reached
+152,704,000 bytes (28.44% of `-Xmx512m`) and returned to 28,760,064 bytes after GC;
+sampled RSS reached 689,188,864 bytes without a cgroup limit. Runtime credentials, key
+material, audit, payload root, and the empty runtime directory were removed.
+
+Total operations fell 20.2% versus ADR 0067 and matched GET moved -51.4% to +14.1%, so no
+throughput improvement is attributed. The lower heap/RSS samples are also one ordered
+observation, not a causal memory claim. A separate diagnostic JFR no longer contained the
+response conversion allocation site: sample-weighted allocation moved from 611.5 GB to
+355.8 GB and observed GC count from 4,818 to 3,575, leaving the filesystem array at 73.22%.
+These estimates are directional architecture evidence, not exact allocation totals or a
+statistical comparison; raw recordings are not published.
 
 The current checksummed packet is under
 `s3-reactive-api-adapter/target/ep6/results/single-node-no-ec-performance/`.
 `result.json` is SHA-256
-`6f1244481591a85db1aab5ca0181c6ed3b6bbffffeb0327c9f7d9413b4b122a2`;
+`f73e4e1987b870e0e6d7798477b81136ad73e5d8c5a17c3c552902587b242d24`;
 `evidence.sha256` verifies every published file.
 
 ## Evidence format

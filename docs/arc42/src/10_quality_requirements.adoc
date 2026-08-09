@@ -32,12 +32,17 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Security
 |Signed single-node whole-object characterization without EC
 |Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
-|`REQ-PERF-014` is `implemented-and-validated` for clean isolated ADR 0067 revision `b7ce685`: 277,872 measured one-MiB operations / 271.359 GiB, zero response/timeout/rejection/corruption failures, 263,728 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 174,401,536 B (32.48% of `-Xmx512m`) before returning to 28,805,120 B; RSS reached 813,576,192 B without a cgroup limit. Every pre-ADR 0067 no-EC packet is superseded because a scenario-only copy-on-write read observer contaminated GET, memory, aggregate, and cross-run interpretation. This first current baseline is not saturation, cold-read, disk-media, sizing, statistical, causal, or comparative evidence
+|`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0068 revision `bd03973`: 221,643 measured one-MiB operations / 216.448 GiB, zero response/timeout/rejection/corruption failures, 207,430 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 152,704,000 B (28.44% of `-Xmx512m`) before returning to 28,760,064 B; RSS reached 689,188,864 B without a cgroup limit. Total operations fell 20.2% from the first isolated baseline and GET remained highly variable, so no throughput or memory improvement is attributed. This current packet is not saturation, cold-read, disk-media, sizing, statistical, causal, or comparative evidence
 
 |Performance / Bounded memory / Testability
 |Isolated performance-child observation
 |Keep scenario-only event capture absent from the real-process no-EC workload while retaining explicit append-scalable capture for in-process pipeline scenarios
 |`REQ-PERF-017` is `implemented-and-validated`: the component Ability passes, focused dormant/active recorder tests pass 2/2, the performance child records `scenarioEventRecorderEnabled=false`, and the clean no-EC process gate passes. Raw diagnostic JFR is not published because it can capture environment and process arguments
+
+|Performance / Streaming / Bounded memory
+|Response-native local GetObject blocks
+|Wrap each prepared local filesystem block in the named Netty response factory so Reactor Netty reuses its native buffer rather than allocating and copying another complete block
+|`REQ-PERF-018` is `implemented-and-validated`: static Phase 3 passes 9 applicable scenarios, the response-factory unit proves shared-array/native-ByteBuf identity, repository prepared-content mapping passes, Phase 3 WebTestClient passes 8 applicable scenarios, and the clean no-EC process gate passes. Diagnostic allocation samples no longer contain the response conversion site; one bounded filesystem array remains
 
 |Performance / Reliability / Restart safety
 |Bounded plain overwrite reclamation
@@ -47,7 +52,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup
-|`REQ-PERF-016` is `implemented-and-validated` by its static Ability, a 13-execution orchestrator module and 78-execution filesystem module. Phase 3 WebTestClient streaming, WebTestClient/AWS CLI `REQ-FS-003/004`, and the 260-execution single-node WebTestClient suite remain green. Payload bytes are still opened once on demand; fresh-array allocation, zero-copy, range-aware I/O, and controlled performance attribution remain pending
+|`REQ-PERF-016` is `implemented-and-validated` by its static Ability, a 13-execution orchestrator module and 78-execution filesystem module. Phase 3 WebTestClient streaming, WebTestClient/AWS CLI `REQ-FS-003/004`, and the 260-execution single-node WebTestClient suite remain green. Payload bytes are still opened once on demand; ADR 0068 removes the response conversion copy, while the fresh filesystem-array allocation, filesystem zero-copy, range-aware I/O, and controlled performance attribution remain pending
 
 |Security / Integrity / Streaming / Bounded memory
 |Single-pass exact SigV4 PutObject payload verification

@@ -275,5 +275,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0067-isolated-performance-child-event-observation.md[0067]
 |Isolated performance-child event observation
-|✅ Accepted — `REQ-PERF-017` disables the scenario-only observer in the real-process runner, uses append-scalable active capture, and records the isolation state; the clean 277,872-operation packet is the first current no-EC baseline
+|✅ Accepted — `REQ-PERF-017` disables the scenario-only observer in the real-process runner, uses append-scalable active capture, and records the isolation state; the clean 277,872-operation packet is the first isolated no-EC baseline
+
+|link:../../adr/0068-response-native-local-get-buffers.md[0068]
+|Response-native local GetObject buffers
+|✅ Accepted — `REQ-PERF-018` injects a named Netty response factory into the local repository and proves Reactor Netty reuses the wrapped native buffer; clean semantic and no-EC gates pass, with no throughput improvement attributed
 |===
