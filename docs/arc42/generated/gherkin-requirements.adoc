@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |414
+|`@implemented-and-validated` |415
 |`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
-|`@partial` |6
+|`@partial` |5
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -23517,9 +23517,9 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`
 |Validation mode tags |`@matched-minio-comparison-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@partial`, `@REQ-PERF-022`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`, `@matched-minio-comparison-required`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-022`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`, `@matched-minio-comparison-required`
 |===
 
 .Rule description

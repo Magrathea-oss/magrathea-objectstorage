@@ -77,7 +77,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Reproducibility / Comparative evidence
 |Pinned matched Magrathea/MinIO curve
 |Run both products sequentially on one host/filesystem under equal cgroup limits with one scoped SigV4 client, payload set, phase order, integrity checks, physical-mode inspection, redaction, and phase-specific ratios
-|`REQ-PERF-022` is `partial`: the opt-in profile, pinned-image orchestration, shared curve, cgroup/resource inspection, representation validation, cleanup, and checksummed reporting compile. A clean paired execution is pending, so no MinIO ratio is yet publishable
+|`REQ-PERF-022` is `implemented-and-validated`: clean revision `f84ffdc` passed the opt-in profile with zero failures/corruptions/OOMs/restarts, exact representation and cleanup, 249,551 Magrathea and 327,003 MinIO operations, phase-specific PUT ratios 1.553–2.999 and GET ratios 0.905–1.807; this is one bounded cache-hot observation, not parity or a general competitive claim
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

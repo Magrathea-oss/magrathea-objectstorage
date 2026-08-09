@@ -303,5 +303,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0074-pinned-same-host-magrathea-minio-comparison.md[0074]
 |Pinned same-host Magrathea/MinIO comparison
-|✅ Accepted methodology / pending execution — `REQ-PERF-022` pairs only identical signed one-MiB operation/repetition/concurrency phases under pinned images and equal cgroup limits; no ratio is published before the clean opt-in gate passes
+|✅ Accepted / validated — `REQ-PERF-022` pairs only identical signed one-MiB operation/repetition/concurrency phases under pinned images and equal cgroup limits; clean revision `f84ffdc` passed with zero failures and phase-specific PUT ratios 1.553–2.999 / GET ratios 0.905–1.807
 |===

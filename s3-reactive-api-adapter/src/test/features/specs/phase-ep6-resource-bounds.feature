@@ -60,7 +60,7 @@ Ability: Reproducible EP-6 resource-bound validation
     the same host and filesystem with the same cgroup limits, signed payloads, client, phase
     schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 
-    @partial @REQ-PERF-022 @functional-requirement @non-functional-requirement @performance-characterization @comparative @minio @same-host @sigv4 @real-process @opt-in @matched-minio-comparison-required
+    @implemented-and-validated @REQ-PERF-022 @functional-requirement @non-functional-requirement @performance-characterization @comparative @minio @same-host @sigv4 @real-process @opt-in @matched-minio-comparison-required
     Scenario: Magrathea and pinned standalone MinIO expose a phase-by-phase matched one-MiB curve
       Given clean Magrathea source and pinned MinIO image digest "sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e"
       And each server runs alone with 4 CPUs, 768 MiB memory, 512 PIDs, one clean root on the same filesystem, and no replication or erasure coding

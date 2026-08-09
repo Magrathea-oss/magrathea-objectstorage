@@ -550,8 +550,12 @@ drive and parity zero. The local host-network fallback is mandatory on this kern
 creation is unavailable and is applied identically to both products.
 
 Evidence is written to `target/ka6/results/matched-minio-comparison/`. Publish only ratios pairing
-the same operation, repetition, and concurrency. The first clean execution is pending; public
-MinIO numbers and the earlier provisional local diagnostic are not evidence for this gate.
+the same operation, repetition, and concurrency. Clean revision `f84ffdc` passed with 249,551
+Magrathea and 327,003 MinIO operations, zero failures/corruptions/OOMs/restarts, exact physical
+representation, PUT ratios 1.553–2.999, and GET ratios 0.905–1.807. Result SHA-256 is
+`006b6a37e61825c1d67db6ecec5799ad94a5113d45ccda57f377f20b5c30786b`; evidence-manifest SHA-256
+is `3ad564b6fc2cbe65a09753bb5722d85895466ced1662082eaa3aa09837c464fa`. Public MinIO numbers and
+the earlier provisional local diagnostic are not evidence for this gate.
 
 ## Evidence format
 
