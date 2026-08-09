@@ -41,8 +41,9 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
     public Mono<Authentication> convert(ServerWebExchange exchange) {
         S3SigV4Verifier.VerificationResult result = verifier.verify(exchange.getRequest());
         if (!result.allowed()) {
-            recordPublicAccessBlockDeny(exchange);
-            return Mono.error(new S3AuthenticationException(result.errorCode(), result.message()));
+            return recordPublicAccessBlockDeny(exchange)
+                .then(Mono.error(new S3AuthenticationException(
+                    result.errorCode(), result.message())));
         }
 
         String declaredPayloadHash = exchange.getRequest().getHeaders().getFirst("X-Amz-Content-SHA256");
@@ -87,16 +88,16 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
         return Mono.just(S3AuthenticationToken.authenticated(result.principal()));
     }
 
-    private void recordPublicAccessBlockDeny(ServerWebExchange exchange) {
+    private Mono<Void> recordPublicAccessBlockDeny(ServerWebExchange exchange) {
         if (properties == null || auditSink == null) {
-            return;
+            return Mono.empty();
         }
         RequestResource resource = RequestResource.from(exchange);
         S3SecurityProperties.BucketRule rule = properties.bucketRule(resource.bucket());
         if (rule == null || !rule.isBlockPublicAcls() || !rule.getPublicReadKeys().contains(resource.key())) {
-            return;
+            return Mono.empty();
         }
-        auditSink.record(new S3SecurityAuditSink.AuditEvent(
+        return auditSink.recordAsync(new S3SecurityAuditSink.AuditEvent(
             Instant.now(),
             "anonymous",
             resource.action(),

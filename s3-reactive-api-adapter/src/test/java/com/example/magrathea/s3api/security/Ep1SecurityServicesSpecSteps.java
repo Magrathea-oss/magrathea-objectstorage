@@ -1,5 +1,6 @@
 package com.example.magrathea.s3api.security;
 
+import io.cucumber.java.After;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
@@ -16,12 +17,17 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,10 +66,29 @@ public class Ep1SecurityServicesSpecSteps {
     private String reactiveAuthorizationSource;
     private String fileAuditSinkSource;
     private String auditAppendSource;
+    private S3CredentialStore snapshotCredentialStore;
+    private DurableS3SecurityPolicyStore snapshotPolicyStore;
+    private FileS3SecurityAuditSink reactiveAuditSink;
+    private Path snapshotCredentialFile;
+    private Path snapshotPolicyFile;
+    private String reactiveAuditCallerThread;
+    private List<String> reactiveSecuritySources;
 
     @Before
     public void cleanSpecState() throws Exception {
         deleteRecursively(Path.of("target/security-services-spec"));
+    }
+
+    @After
+    public void closeAuditSinks() {
+        if (auditSink != null) {
+            auditSink.close();
+            auditSink = null;
+        }
+        if (reactiveAuditSink != null) {
+            reactiveAuditSink.close();
+            reactiveAuditSink = null;
+        }
     }
 
     @Given("the production S3 route declaration and reactive authorization manager")
@@ -139,6 +164,113 @@ public class Ep1SecurityServicesSpecSteps {
         assertFalse(auditAppendSource.contains(".force("));
         assertFalse(auditAppendSource.contains("SYNC"));
         assertFalse(auditAppendSource.contains("DSYNC"));
+    }
+
+    @Given("file-backed credential and policy snapshots plus the production file audit sink")
+    public void fileBackedSecuritySnapshotsAndAuditSink() throws Exception {
+        Path root = Path.of("target/security-services-spec/reactive-hot-path");
+        Files.createDirectories(root);
+        snapshotCredentialFile = root.resolve("credentials.tsv");
+        snapshotPolicyFile = root.resolve("policies.tsv");
+
+        S3SecurityProperties properties = new S3SecurityProperties();
+        properties.setCredentialFile(snapshotCredentialFile.toString());
+        S3CredentialStore credentialWriter = new S3CredentialStore(properties);
+        credentialWriter.upsertCredential(
+            "AKIAREACTIVESNAPSHOT1", "snapshot-secret", "snapshot-principal", false);
+        snapshotCredentialStore = new S3CredentialStore(properties);
+
+        DurableS3SecurityPolicyStore policyWriter =
+            new DurableS3SecurityPolicyStore(snapshotPolicyFile);
+        policyWriter.append(new DurableS3SecurityPolicyStore.PolicyRule(
+            "allow", "snapshot-principal", "s3:GetObject", "snapshot-bucket", "objects/"));
+        snapshotPolicyStore = new DurableS3SecurityPolicyStore(snapshotPolicyFile);
+
+        reactiveAuditSink = new FileS3SecurityAuditSink(root.resolve("audit.tsv"));
+        reactiveSecuritySources = List.of(
+            "S3ReactiveAuthorizationManager.java",
+            "S3SigV4ServerAuthenticationConverter.java",
+            "S3ServerSideEncryptionWebFilter.java",
+            "S3SecurityWebFilter.java").stream()
+            .map(name -> Path.of("src/main/java/com/example/magrathea/s3api/security", name))
+            .map(path -> {
+                try {
+                    return Files.readString(path);
+                } catch (Exception error) {
+                    throw new IllegalStateException("Failed to read reactive security source " + path, error);
+                }
+            })
+            .toList();
+    }
+
+    @When("their backing lookup files become unavailable after startup and one audit event is recorded reactively")
+    public void backingFilesUnavailableAndAuditRecordedReactively() throws Exception {
+        Files.delete(snapshotCredentialFile);
+        Files.delete(snapshotPolicyFile);
+        reactiveAuditCallerThread = Thread.currentThread().getName();
+        reactiveAuditSink.recordAsync(new S3SecurityAuditSink.AuditEvent(
+                Instant.now(), "snapshot-request", "snapshot-principal", "s3:GetObject",
+                "snapshot-bucket", "objects/report.bin", "allow", "allowing-policy", 200, null))
+            .block(Duration.ofSeconds(5));
+    }
+
+    @Then("credential and policy decisions still use the immutable startup snapshots")
+    public void credentialAndPolicyUseImmutableSnapshots() {
+        S3CredentialStore.Credential credential = snapshotCredentialStore
+            .findByAccessKey("AKIAREACTIVESNAPSHOT1").orElseThrow();
+        assertEquals("snapshot-principal", credential.principal());
+        assertEquals("snapshot-secret", credential.secretKey());
+        assertTrue(snapshotPolicyStore.rules().stream().anyMatch(rule ->
+            rule.allow() && rule.matches(
+                "snapshot-principal", "s3:GetObject", "snapshot-bucket", "objects/report.bin")));
+    }
+
+    @Then("the audit append completes on one named {string} thread with a finite task queue")
+    public void auditAppendUsesBoundedNamedWriter(String threadPrefix) {
+        assertEquals(1, FileS3SecurityAuditSink.WRITER_THREADS);
+        assertTrue(FileS3SecurityAuditSink.WRITER_QUEUE_CAPACITY > 0);
+        assertTrue(reactiveAuditSink.lastWriterThreadName().startsWith(threadPrefix),
+            reactiveAuditSink.lastWriterThreadName());
+        assertFalse(reactiveAuditCallerThread.equals(reactiveAuditSink.lastWriterThreadName()));
+        assertEquals(1, reactiveAuditSink.events().size());
+    }
+
+    @Then("filling the finite audit task queue rejects excess append visibly without blocking the caller")
+    public void auditQueueSaturationIsVisibleAndNonBlocking() throws Exception {
+        int submissions = FileS3SecurityAuditSink.WRITER_QUEUE_CAPACITY + 2;
+        CountDownLatch terminated = new CountDownLatch(submissions);
+        ConcurrentLinkedQueue<Throwable> failures = new ConcurrentLinkedQueue<>();
+        long submittedAt = System.nanoTime();
+        synchronized (reactiveAuditSink) {
+            for (int index = 0; index < submissions; index++) {
+                reactiveAuditSink.recordAsync(new S3SecurityAuditSink.AuditEvent(
+                        Instant.now(), "saturation-" + index, "snapshot-principal",
+                        "s3:GetObject", "snapshot-bucket", "objects/" + index,
+                        "allow", "allowing-policy", 200, null))
+                    .subscribe(ignored -> { }, error -> {
+                        failures.add(error);
+                        terminated.countDown();
+                    }, terminated::countDown);
+            }
+            assertTrue(Duration.ofNanos(System.nanoTime() - submittedAt)
+                .compareTo(Duration.ofSeconds(2)) < 0, "audit submission blocked the caller");
+            long failureDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (failures.isEmpty() && System.nanoTime() < failureDeadline) {
+                Thread.sleep(10);
+            }
+            assertFalse(failures.isEmpty(), "bounded audit queue did not reject excess work");
+        }
+        assertTrue(terminated.await(10, TimeUnit.SECONDS), "accepted audit writes did not drain");
+        assertTrue(failures.stream()
+            .map(reactor.core.Exceptions::unwrap)
+            .anyMatch(RejectedExecutionException.class::isInstance),
+            "audit saturation did not surface RejectedExecutionException: " + failures);
+    }
+
+    @Then("production reactive security composes the asynchronous audit boundary without calling synchronous record")
+    public void productionSecurityUsesAsyncAuditBoundary() {
+        assertTrue(reactiveSecuritySources.stream().allMatch(source -> source.contains("auditSink.recordAsync(")));
+        assertTrue(reactiveSecuritySources.stream().noneMatch(source -> source.contains("auditSink.record(")));
     }
 
     @Given("a local security master key file {string}")
@@ -269,6 +401,7 @@ public class Ep1SecurityServicesSpecSteps {
 
     @Then("the audit event is readable after audit sink reload")
     public void theAuditEventIsReadableAfterAuditSinkReload() {
+        auditSink.close();
         auditSink = new FileS3SecurityAuditSink(Path.of("target/security-services-spec/audit.tsv"));
         assertTrue(auditSink.events().stream().anyMatch(event -> bucket.equals(event.bucket()) && key.equals(event.key())));
     }

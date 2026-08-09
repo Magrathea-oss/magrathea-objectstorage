@@ -414,8 +414,11 @@ public class Ep1SecurityIdentityAwsCliSteps {
 
     @Then("the audit event remains available after an application restart")
     public void auditEventRemainsAvailableAfterApplicationRestart() {
-        var restarted = new FileS3SecurityAuditSink(Path.of(securityProperties.getAuditFile()));
-        assertTrue(restarted.events().stream().anyMatch(event -> currentBucket.equals(event.bucket()) && currentKey.equals(event.key())));
+        try (var restarted = new FileS3SecurityAuditSink(
+                Path.of(securityProperties.getAuditFile()))) {
+            assertTrue(restarted.events().stream().anyMatch(event ->
+                currentBucket.equals(event.bucket()) && currentKey.equals(event.key())));
+        }
     }
 
     @Then("a signed GetObject request returns body {string}")

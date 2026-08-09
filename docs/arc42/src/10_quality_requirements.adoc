@@ -32,7 +32,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Security
 |Signed single-node whole-object characterization without EC
 |Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
-|`REQ-PERF-014` is `implemented-and-validated` for the corrected exact loopback mode: 27,731 measured one-MiB operations / 27.081 GiB, zero response/timeout/rejection/corruption failures, 20,462 exact GETs, 248 sampled PUTs, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 477,164,544 B and returned to 51,205,120 B; RSS reached 870,637,568 B without a cgroup limit. `REQ-SEC-021` validates one tail recovery scan, cached hash chaining, and no per-event disk synchronization. Ordered-phase variation remains visible; this is not saturation, cold-read, sizing, statistical, or comparative evidence
+|`REQ-PERF-014` is `implemented-not-e2e-validated`: its 27,731-operation ADR 0062 observation predates ADR 0063 and is historical until a clean rerun. `REQ-SEC-021/022` validate cached hash chaining without per-event sync, immutable credential/policy snapshots, one named finite audit writer, and async composition from production security. `REQ-PERF-015` validates repository-owned plain size/ETag measurement without handler MD5 or a second metadata save; SSE retains its plaintext overlay. No saturation, cold-read, sizing, statistical, or comparative evidence follows
 
 |Reliability / Consistency / Integrity / Testability
 |Bounded split control/data lifecycle resilience
@@ -163,7 +163,7 @@ Status: *partly activated by EP-10 dependency / needs-validation, with ADR 0030'
 The quality tree for this roadmap is:
 
 - *resource boundedness*: maximum frame bytes, demand/prefetch, concurrent stages, queued tasks/bytes, residual/cache state, retries, and fault delays are finite and compose into one reviewed budget;
-- *thread responsiveness*: no filesystem/channel access, credential/policy reload, buffered audit append, ACL access, cleanup, replica sink write, or unbounded CPU transform runs on a Reactor event-loop or gRPC callback thread;
+- *thread responsiveness*: no filesystem/channel access, credential/policy snapshot load or mutation, bounded audit-writer append, ACL access, cleanup, replica sink write, or unbounded CPU transform runs on a Reactor event-loop or gRPC callback thread;
 - *resource safety*: every pooled buffer and file/channel lifecycle closes exactly once across success, error, cancellation, discard, over-limit, ignored-body, and injected-fault paths;
 - *integrity truthfulness*: source, transformed, persisted, published, response-time, and at-rest integrity are named separately; one-open/single-pass GET remains explicit and no payload preflight is inferred;
 - *determinism*: the same canonical plan and logical event sequence produce the same bounded decision trace despite concurrent scheduling; and

@@ -31,14 +31,11 @@ import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -75,14 +72,12 @@ public class S3ObjectOperationsHandler {
         var storageClass = S3RequestExtractor.extractStorageClass(request);
         var effectiveStorageClass = storageClass == null || storageClass.isBlank() ? "STANDARD" : storageClass;
         var userMetadata = S3RequestExtractor.extractUserMetadata(request);
-        var uploadDigest = new UploadDigest();
         var plaintextMeasurements = request.attribute(
                 S3ServerSideEncryptionWebFilter.PLAINTEXT_MEASUREMENTS_ATTRIBUTE)
             .filter(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::isInstance)
             .map(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::cast)
             .orElse(null);
-        var content = S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class))
-            .doOnNext(uploadDigest::update);
+        var content = S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class));
         var initialLength = plaintextMeasurements != null
             ? plaintextMeasurements.length()
             : request.headers().contentLength().orElse(0L);
@@ -95,7 +90,7 @@ public class S3ObjectOperationsHandler {
                 initialLength);
         return objectService.saveObjectWithContent(active, content, effectiveStorageClass)
             .flatMap(result -> persistComputedUploadMeasurements(
-                result.aggregate(), uploadDigest, plaintextMeasurements))
+                result.aggregate(), plaintextMeasurements))
             .flatMap(saved -> {
                 if (!inlineTags.isEmpty() && saved instanceof ActiveS3Object) {
                     // Persist inline tags from x-amz-tagging header
@@ -122,65 +117,24 @@ public class S3ObjectOperationsHandler {
 
     private Mono<S3Object> persistComputedUploadMeasurements(
             S3Object saved,
-            UploadDigest uploadDigest,
             S3ServerSideEncryptionWebFilter.PlaintextMeasurements plaintextMeasurements) {
-        if (!(saved instanceof ActiveS3Object active)) {
+        if (plaintextMeasurements == null || !(saved instanceof ActiveS3Object active)) {
             return Mono.just(saved);
         }
         var checksum = active.checksum() != null ? active.checksum() : ObjectChecksum.of(Set.of());
-        long measuredLength = plaintextMeasurements != null
-            ? plaintextMeasurements.length()
-            : uploadDigest.length();
-        String measuredEtag = plaintextMeasurements != null
-            ? plaintextMeasurements.etag()
-            : uploadDigest.etag();
         var measured = ActiveS3Object.restoreActive(
                 active.key(),
                 active.storageClass(),
                 active.userMetadata(),
                 active.encryption(),
                 checksum,
-                measuredLength,
+                plaintextMeasurements.length(),
                 active.createdAt(),
                 active.domainEvents())
-            .withEtag(measuredEtag)
+            .withEtag(plaintextMeasurements.etag())
             .withObjectTags(active.objectTags());
         return objectService.saveObject(measured)
             .map(result -> result.aggregate());
-    }
-
-    private static MessageDigest md5Digest() {
-        try {
-            return MessageDigest.getInstance("MD5");
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("MD5 algorithm unavailable", e);
-        }
-    }
-
-    private static String quoteHex(byte[] digest) {
-        return "\"" + ETagComputer.toHex(digest) + "\"";
-    }
-
-    private static final class UploadDigest {
-        private final MessageDigest digest = md5Digest();
-        private final AtomicLong length = new AtomicLong(0);
-
-        void update(DataBuffer buffer) {
-            length.addAndGet(buffer.readableByteCount());
-            try (DataBuffer.ByteBufferIterator iterator = buffer.readableByteBuffers()) {
-                while (iterator.hasNext()) {
-                    digest.update(iterator.next());
-                }
-            }
-        }
-
-        long length() {
-            return length.get();
-        }
-
-        String etag() {
-            return quoteHex(digest.digest());
-        }
     }
 
     // ─────────────────────────────────────────────────────

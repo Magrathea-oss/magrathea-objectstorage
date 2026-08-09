@@ -133,7 +133,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
             .filter(authentication -> authentication instanceof S3AuthenticationToken)
             .map(authentication -> authentication.getName())
             .defaultIfEmpty("unknown")
-            .doOnNext(principal -> auditSink.record(new S3SecurityAuditSink.AuditEvent(
+            .flatMap(principal -> auditSink.recordAsync(new S3SecurityAuditSink.AuditEvent(
                 Instant.now(),
                 java.util.UUID.randomUUID().toString(),
                 principal,

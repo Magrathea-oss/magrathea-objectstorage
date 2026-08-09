@@ -491,11 +491,15 @@ public class Ep1SecurityIdentitySteps {
 
     @Then("the audit event remains available after an application restart")
     public void auditEventRemainsAvailableAfterApplicationRestart() {
-        S3SecurityAuditSink restartedSink = new FileS3SecurityAuditSink(Path.of(securityProperties.getAuditFile()));
-        boolean found = restartedSink.events().stream().anyMatch(event ->
-            currentBucket.equals(event.bucket()) && currentKey.equals(event.key()) && "allow".equals(event.decision())
-        );
-        assertTrue(found, "Expected audit event to survive sink restart, events=" + restartedSink.events());
+        try (S3SecurityAuditSink restartedSink =
+                 new FileS3SecurityAuditSink(Path.of(securityProperties.getAuditFile()))) {
+            boolean found = restartedSink.events().stream().anyMatch(event ->
+                currentBucket.equals(event.bucket()) && currentKey.equals(event.key())
+                    && "allow".equals(event.decision())
+            );
+            assertTrue(found, "Expected audit event to survive sink restart, events="
+                + restartedSink.events());
+        }
     }
 
     @Then("a signed GetObject request returns body {string}")

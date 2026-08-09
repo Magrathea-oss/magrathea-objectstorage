@@ -80,10 +80,11 @@ and `-XX:ActiveProcessorCount=4`, enables SigV4 using transient credentials, and
 selects the `PLAIN` storage class: replication factor 1 with deduplication,
 compression, encryption, and erasure coding disabled.
 
-SigV4 decisions use the buffered file-backed tamper-evident audit rather than the
-unbounded in-memory test fallback. ADR 0062 explicitly forbids an unrequested
-per-event file/directory synchronization contract. The runtime audit is
-integrity-checked, counted, and removed rather than copied into evidence.
+SigV4 decisions use immutable credential snapshots and the buffered file-backed
+tamper-evident audit rather than request-time credential file reads or the unbounded
+in-memory test fallback. ADR 0062 forbids per-event synchronization; ADR 0063 routes
+append through one named finite audit writer. The runtime audit is integrity-checked,
+counted, and removed rather than copied into evidence.
 
 After a ten-second warm-up, the runner executes two deterministic twelve-second
 closed-loop repetitions of one-MiB PutObject and cache-hot GetObject at concurrency
@@ -101,7 +102,11 @@ while RSS is an observation only. The result is a loopback closed-loop
 characterization; it is not saturation proof, a cold-read result, production sizing
 guidance, or a comparative benchmark.
 
-#### Corrected buffered-audit observation recorded on 2026-08-09
+#### Historical pre-ADR-0063 observation recorded on 2026-08-09
+
+This ADR 0062 observation predates immutable security snapshots, the bounded audit
+writer, and single-owner plain-PUT measurement. `REQ-PERF-014` is
+`implemented-not-e2e-validated` until the clean ADR 0063 mode is rerun.
 
 Clean revision `f6b5909643ebbff7ab103622cad26ded4e4faa91` passed the selected
 Cucumber scenario in 213.1 seconds and the 16-module focused reactor in 3:39.

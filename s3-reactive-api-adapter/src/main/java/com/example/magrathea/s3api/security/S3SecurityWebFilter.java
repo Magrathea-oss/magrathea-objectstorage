@@ -54,17 +54,18 @@ public final class S3SecurityWebFilter implements WebFilter, Ordered {
 
         var authorization = authorizer.authorize(result.principal(), exchange.getRequest());
         if (!authorization.allowed()) {
-            auditSink.record(new S3SecurityAuditSink.AuditEvent(
-                Instant.now(),
-                result.principal(),
-                authorization.action(),
-                authorization.bucket(),
-                authorization.key(),
-                "deny",
-                authorization.reason(),
-                HttpStatus.FORBIDDEN.value()
-            ));
-            return xmlError(exchange, HttpStatus.FORBIDDEN, "AccessDenied", "Access denied by S3 security policy");
+            return auditSink.recordAsync(new S3SecurityAuditSink.AuditEvent(
+                    Instant.now(),
+                    result.principal(),
+                    authorization.action(),
+                    authorization.bucket(),
+                    authorization.key(),
+                    "deny",
+                    authorization.reason(),
+                    HttpStatus.FORBIDDEN.value()
+                ))
+                .then(xmlError(exchange, HttpStatus.FORBIDDEN, "AccessDenied",
+                    "Access denied by S3 security policy"));
         }
 
         String declaredPayloadHash = exchange.getRequest().getHeaders().getFirst("X-Amz-Content-SHA256");

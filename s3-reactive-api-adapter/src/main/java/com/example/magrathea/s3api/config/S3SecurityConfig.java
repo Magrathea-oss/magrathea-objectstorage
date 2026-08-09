@@ -127,7 +127,7 @@ public class S3SecurityConfig {
         return new S3SecurityAuthorizer(properties);
     }
 
-    @Bean
+    @Bean(destroyMethod = "close")
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
     public S3SecurityAuditSink s3SecurityAuditSink(S3SecurityProperties properties) {
         if (properties.getAuditFile() != null && !properties.getAuditFile().isBlank()) {

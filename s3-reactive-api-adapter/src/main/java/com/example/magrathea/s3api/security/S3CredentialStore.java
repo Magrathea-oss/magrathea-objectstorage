@@ -17,6 +17,9 @@ public final class S3CredentialStore {
 
     private final S3SecurityProperties properties;
     private final LocalS3KeyManagementService keyManagementService;
+    private final Map<String, Credential> configuredCredentials;
+    private volatile Map<String, Credential> fileCredentials;
+    private volatile Map<String, Credential> snapshot;
 
     public S3CredentialStore(S3SecurityProperties properties) {
         this(properties, null);
@@ -25,50 +28,42 @@ public final class S3CredentialStore {
     public S3CredentialStore(S3SecurityProperties properties, LocalS3KeyManagementService keyManagementService) {
         this.properties = properties;
         this.keyManagementService = keyManagementService;
+        this.configuredCredentials = configuredCredentials(properties);
+        this.fileCredentials = indexByAccessKey(readFileCredentials());
+        publishSnapshot();
     }
 
     public Optional<Credential> findByAccessKey(String accessKey) {
-        return loadCredentials().stream()
-            .filter(credential -> credential.accessKey().equals(accessKey))
-            .findFirst()
+        return Optional.ofNullable(snapshot.get(accessKey))
             .filter(credential -> !credential.revoked());
     }
 
     public Optional<Credential> findIncludingRevoked(String accessKey) {
-        return loadCredentials().stream()
-            .filter(credential -> credential.accessKey().equals(accessKey))
-            .findFirst();
+        return Optional.ofNullable(snapshot.get(accessKey));
     }
 
     public List<Credential> loadCredentials() {
-        Map<String, Credential> configured = properties.getCredentials().stream()
-            .filter(c -> c.getAccessKey() != null && !c.getAccessKey().isBlank())
-            .filter(c -> c.getSecretKey() != null && !c.getSecretKey().isBlank())
-            .collect(Collectors.toMap(
-                S3SecurityProperties.Credential::getAccessKey,
-                c -> new Credential(c.getAccessKey(), c.getSecretKey(),
-                    c.getPrincipal() == null || c.getPrincipal().isBlank() ? c.getAccessKey() : c.getPrincipal(),
-                    c.isRevoked()),
-                (left, right) -> right));
-        loadFileCredentials().forEach(credential -> configured.put(credential.accessKey(), credential));
-        return List.copyOf(configured.values());
+        return List.copyOf(snapshot.values());
     }
 
-    public void upsertCredential(String accessKey, String secretKey, String principal, boolean revoked) {
+    public synchronized void upsertCredential(String accessKey, String secretKey,
+                                               String principal, boolean revoked) {
         requireFileBacked();
-        List<Credential> credentials = new ArrayList<>(loadFileCredentials());
+        List<Credential> credentials = new ArrayList<>(fileCredentials.values());
         credentials.removeIf(existing -> existing.accessKey().equals(accessKey));
         credentials.add(new Credential(accessKey, secretKey, principal, revoked));
         writeFileCredentials(credentials);
+        fileCredentials = indexByAccessKey(credentials);
+        publishSnapshot();
     }
 
-    public void revoke(String accessKey) {
+    public synchronized void revoke(String accessKey) {
         Credential credential = findIncludingRevoked(accessKey)
             .orElseThrow(() -> new IllegalArgumentException("Unknown access key " + accessKey));
         upsertCredential(credential.accessKey(), credential.secretKey(), credential.principal(), true);
     }
 
-    private List<Credential> loadFileCredentials() {
+    private List<Credential> readFileCredentials() {
         if (properties.getCredentialFile() == null || properties.getCredentialFile().isBlank()) {
             return List.of();
         }
@@ -127,6 +122,31 @@ public final class S3CredentialStore {
             secret = keyManagementService.decryptSecret(secret.substring("enc:".length()));
         }
         return new Credential(decode(parts[0]), secret, decode(parts[2]), "revoked".equals(parts[3]));
+    }
+
+    private void publishSnapshot() {
+        Map<String, Credential> merged = new java.util.LinkedHashMap<>(configuredCredentials);
+        merged.putAll(fileCredentials);
+        snapshot = Map.copyOf(merged);
+    }
+
+    private static Map<String, Credential> configuredCredentials(S3SecurityProperties properties) {
+        Map<String, Credential> configured = new java.util.LinkedHashMap<>();
+        properties.getCredentials().stream()
+            .filter(c -> c.getAccessKey() != null && !c.getAccessKey().isBlank())
+            .filter(c -> c.getSecretKey() != null && !c.getSecretKey().isBlank())
+            .forEach(c -> configured.put(c.getAccessKey(), new Credential(
+                c.getAccessKey(), c.getSecretKey(),
+                c.getPrincipal() == null || c.getPrincipal().isBlank()
+                    ? c.getAccessKey() : c.getPrincipal(),
+                c.isRevoked())));
+        return Map.copyOf(configured);
+    }
+
+    private static Map<String, Credential> indexByAccessKey(List<Credential> credentials) {
+        Map<String, Credential> indexed = new java.util.LinkedHashMap<>();
+        credentials.forEach(credential -> indexed.put(credential.accessKey(), credential));
+        return Map.copyOf(indexed);
     }
 
     private void requireFileBacked() {

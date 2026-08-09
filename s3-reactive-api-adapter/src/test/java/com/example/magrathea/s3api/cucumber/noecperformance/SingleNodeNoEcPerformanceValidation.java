@@ -197,8 +197,10 @@ final class SingleNodeNoEcPerformanceValidation {
 
                 require(Files.isRegularFile(security.auditFile()),
                         "signed requests produced no durable security audit file");
-                require(new FileS3SecurityAuditSink(security.auditFile()).verifyIntegrity(),
-                        "tamper-evident security audit chain is invalid");
+                try (var auditVerifier = new FileS3SecurityAuditSink(security.auditFile())) {
+                    require(auditVerifier.verifyIntegrity(),
+                            "tamper-evident security audit chain is invalid");
+                }
                 try (var lines = Files.lines(security.auditFile(), StandardCharsets.UTF_8)) {
                     auditEvents = lines.filter(line -> !line.isBlank()).count();
                 }

@@ -56,6 +56,5 @@ therefore an unjustified architecture expansion rather than evidence of requeste
   history scan for every audit decision.
 - Restart availability after ordinary process/file close and hash-chain verification remain;
   crash-loss bounds are intentionally unspecified.
-- Synchronous file open/write work can still cross reactive callbacks. Finite audit bulkheading
-  remains a separate production-hardening concern, but it must not silently reintroduce a
-  durability contract that product requirements do not state.
+- ADR 0063 subsequently removes file append from the reactive caller thread through one finite
+  lifecycle-owned writer while preserving this ADR's no-fsync/no-crash-RPO boundary.

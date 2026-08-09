@@ -18,6 +18,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -33,6 +35,8 @@ public class PhaseEp6CapacityComponentSteps {
     private AtomicBoolean invoked;
     private Disposable holder;
     private long observedChunks;
+    private String objectHandlerSource;
+    private String storageRepositorySource;
 
     @Given("a default S3 capacity configuration")
     public void defaultConfiguration() { properties = new S3CapacityProperties(); }
@@ -173,6 +177,45 @@ public class PhaseEp6CapacityComponentSteps {
         registry.getMeters().forEach(meter -> assertThat(meter.getId().getTags().stream()
             .map(tag -> tag.getKey()).collect(java.util.stream.Collectors.toSet()))
             .isSubsetOf(Set.of("operation", "outcome")));
+    }
+
+    @Given("the production PutObject handler and storage-engine object repository sources")
+    public void productionPutHandlerAndStorageRepositorySources() throws Exception {
+        objectHandlerSource = Files.readString(Path.of(
+            "src/main/java/com/example/magrathea/s3api/adapter/web/S3ObjectOperationsHandler.java"));
+        storageRepositorySource = Files.readString(Path.of(
+            "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
+                + "com/example/magrathea/objectstorage/repository/storageengine/adapter/"
+                + "StorageEngineReactiveS3ObjectRepository.java"));
+    }
+
+    @When("the maintainer inspects the non-SSE plain-object completion path")
+    public void inspectPlainObjectCompletionPath() {
+        assertThat(objectHandlerSource).contains("persistComputedUploadMeasurements(");
+        assertThat(storageRepositorySource).contains("private static final class UploadMeasurement");
+    }
+
+    @Then("the handler passes the bounded body downstream without computing a second MD5 digest")
+    public void handlerDoesNotDuplicateMd5() {
+        assertThat(objectHandlerSource).doesNotContain("class UploadDigest");
+        assertThat(objectHandlerSource).doesNotContain("MessageDigest.getInstance(\"MD5\")");
+        assertThat(objectHandlerSource).contains(
+            "var content = S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class));");
+    }
+
+    @Then("the repository-returned object supplies the plain-object size and ETag without a second metadata save")
+    public void repositoryOwnsPlainMeasurements() {
+        assertThat(storageRepositorySource).contains(".withEtag(measurement.etag())");
+        assertThat(objectHandlerSource).contains(
+            "if (plaintextMeasurements == null || !(saved instanceof ActiveS3Object active))");
+        assertThat(objectHandlerSource).contains("return Mono.just(saved);");
+    }
+
+    @Then("SSE plaintext measurements may still request an explicit metadata overlay after encrypted persistence")
+    public void sseMayOverlayPlaintextMeasurements() {
+        assertThat(objectHandlerSource).contains("plaintextMeasurements.length()");
+        assertThat(objectHandlerSource).contains("plaintextMeasurements.etag()");
+        assertThat(objectHandlerSource).contains("objectService.saveObject(measured)");
     }
 
     private void resetFilterForConcurrency() {

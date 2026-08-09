@@ -1,15 +1,26 @@
 package com.example.magrathea.s3api.security;
 
+import reactor.core.publisher.Mono;
+
 import java.time.Instant;
 import java.util.List;
 
-public interface S3SecurityAuditSink {
+public interface S3SecurityAuditSink extends AutoCloseable {
 
     void record(AuditEvent event);
+
+    default Mono<Void> recordAsync(AuditEvent event) {
+        return Mono.fromRunnable(() -> record(event));
+    }
 
     List<AuditEvent> events();
 
     void clear();
+
+    @Override
+    default void close() {
+        // In-memory and externally managed implementations own no closeable resource.
+    }
 
     record AuditEvent(
         Instant timestamp,

@@ -45,10 +45,11 @@ public final class S3SecurityAuthorizer {
     }
 
     public AuthorizationResult authorize(String principal, String action, String bucket, String key) {
+        List<DurableS3SecurityPolicyStore.PolicyRule> persistedRules = policyRules();
         boolean denied = properties.getDenyRules().stream()
             .anyMatch(rule -> rule.matches(principal, action, bucket, key));
         if (!denied) {
-            denied = policyRules().stream()
+            denied = persistedRules.stream()
                 .filter(DurableS3SecurityPolicyStore.PolicyRule::deny)
                 .anyMatch(rule -> rule.matches(principal, action, bucket, key));
         }
@@ -58,7 +59,7 @@ public final class S3SecurityAuthorizer {
         boolean allowed = properties.getAllowRules().stream()
             .anyMatch(rule -> rule.matches(principal, action, bucket, key));
         if (!allowed) {
-            allowed = policyRules().stream()
+            allowed = persistedRules.stream()
                 .filter(DurableS3SecurityPolicyStore.PolicyRule::allow)
                 .anyMatch(rule -> rule.matches(principal, action, bucket, key));
         }

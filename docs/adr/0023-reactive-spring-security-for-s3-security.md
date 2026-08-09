@@ -4,7 +4,7 @@ Date: 2026-07-09
 
 ## Status
 
-Accepted — first implementation slice started on 2026-07-10. ADR 0062 supersedes only the later per-event audit-fsync choice; the Spring Security Reactive decision remains accepted.
+Accepted — first implementation slice started on 2026-07-10. ADR 0062 supersedes only the later per-event audit-fsync choice, and ADR 0063 removes request-time credential/policy file reads plus caller-thread audit append; the Spring Security Reactive decision remains accepted.
 
 ## Context
 

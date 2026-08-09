@@ -42,7 +42,7 @@ public final class S3ReactiveAuthorizationManager
             .filter(S3AuthenticationToken.class::isInstance)
             .map(Authentication::getName)
             .flatMap(principal -> selectedResource(context)
-                .map(resource -> authorize(principal, context, resource)))
+                .flatMap(resource -> authorize(principal, context, resource)))
             .cast(AuthorizationResult.class)
             .defaultIfEmpty(new AuthorizationDecision(false));
     }
@@ -73,34 +73,34 @@ public final class S3ReactiveAuthorizationManager
         }
     }
 
-    private AuthorizationDecision authorize(String principal, AuthorizationContext context,
-                                             S3RouteAuthorization.Resource resource) {
+    private Mono<AuthorizationDecision> authorize(String principal, AuthorizationContext context,
+                                                   S3RouteAuthorization.Resource resource) {
         S3SecurityAuthorizer.AuthorizationResult authorization = authorizer.authorize(principal,
             resource, context.getExchange().getRequest().getHeaders()
                 .getFirst("x-amz-expected-bucket-owner"));
         if (authorization.allowed()) {
-            auditSink.record(new S3SecurityAuditSink.AuditEvent(
+            return auditSink.recordAsync(new S3SecurityAuditSink.AuditEvent(
+                    Instant.now(),
+                    principal,
+                    authorization.action(),
+                    authorization.bucket(),
+                    authorization.key(),
+                    "allow",
+                    "allowing-policy",
+                    HttpStatus.OK.value()
+                ))
+                .thenReturn(new AuthorizationDecision(true));
+        }
+        return auditSink.recordAsync(new S3SecurityAuditSink.AuditEvent(
                 Instant.now(),
                 principal,
                 authorization.action(),
                 authorization.bucket(),
                 authorization.key(),
-                "allow",
-                "allowing-policy",
-                HttpStatus.OK.value()
-            ));
-            return new AuthorizationDecision(true);
-        }
-        auditSink.record(new S3SecurityAuditSink.AuditEvent(
-            Instant.now(),
-            principal,
-            authorization.action(),
-            authorization.bucket(),
-            authorization.key(),
-            "deny",
-            authorization.reason(),
-            HttpStatus.FORBIDDEN.value()
-        ));
-        return new AuthorizationDecision(false);
+                "deny",
+                authorization.reason(),
+                HttpStatus.FORBIDDEN.value()
+            ))
+            .thenReturn(new AuthorizationDecision(false));
     }
 }

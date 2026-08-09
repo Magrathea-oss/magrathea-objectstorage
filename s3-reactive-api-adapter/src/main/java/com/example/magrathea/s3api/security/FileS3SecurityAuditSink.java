@@ -1,5 +1,9 @@
 package com.example.magrathea.s3api.security;
 
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
@@ -16,9 +20,15 @@ import java.util.List;
 
 public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
 
+    static final int WRITER_THREADS = 1;
+    static final int WRITER_QUEUE_CAPACITY = 1024;
+    static final String WRITER_THREAD_PREFIX = "s3-audit-writer";
     private static final String GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000";
 
     private final Path file;
+    private final FileChannel channel;
+    private final Scheduler auditWriter;
+    private volatile String lastWriterThreadName = "";
     private String lastHash;
 
     public FileS3SecurityAuditSink(Path file) {
@@ -29,9 +39,13 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
                 Files.createDirectories(parent);
             }
             lastHash = readLastHash();
+            channel = FileChannel.open(file,
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to initialize audit file " + file, e);
         }
+        auditWriter = Schedulers.newBoundedElastic(
+            WRITER_THREADS, WRITER_QUEUE_CAPACITY, WRITER_THREAD_PREFIX);
     }
 
     @Override
@@ -39,16 +53,24 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
         String serializedFields = serializeFields(event);
         String nextHash = chainHash(lastHash, serializedFields);
         String line = serializedFields + "\t" + nextHash + System.lineSeparator();
-        try (FileChannel channel = FileChannel.open(file,
-            StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
+        try {
             ByteBuffer bytes = ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8));
             while (bytes.hasRemaining()) {
                 channel.write(bytes);
             }
             lastHash = nextHash;
+            lastWriterThreadName = Thread.currentThread().getName();
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to append S3 security audit event", e);
         }
+    }
+
+    @Override
+    public Mono<Void> recordAsync(AuditEvent event) {
+        return Mono.fromRunnable(() -> record(event))
+            .subscribeOn(auditWriter)
+            .publishOn(Schedulers.parallel())
+            .then();
     }
 
     @Override
@@ -103,7 +125,8 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
     @Override
     public synchronized void clear() {
         try {
-            Files.deleteIfExists(file);
+            channel.truncate(0);
+            channel.position(0);
             lastHash = GENESIS_HASH;
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to clear S3 security audit events", e);
@@ -112,6 +135,20 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
 
     public Path file() {
         return file;
+    }
+
+    String lastWriterThreadName() {
+        return lastWriterThreadName;
+    }
+
+    @Override
+    public synchronized void close() {
+        auditWriter.dispose();
+        try {
+            channel.close();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to close S3 security audit file " + file, e);
+        }
     }
 
     private String readLastHash() throws IOException {

@@ -39,7 +39,7 @@ Ability: Reproducible EP-6 resource-bound validation
 
   Rule: Single-node whole-object performance is characterized separately from EC
 
-    @implemented-and-validated @REQ-PERF-014 @functional-requirement @non-functional-requirement @performance-characterization @single-node @no-ec @whole-object @integrity @streaming @sigv4 @real-process @opt-in @single-node-no-ec-performance-required
+    @implemented-not-e2e-validated @REQ-PERF-014 @functional-requirement @non-functional-requirement @performance-characterization @single-node @no-ec @whole-object @integrity @streaming @sigv4 @real-process @opt-in @single-node-no-ec-performance-required
     Scenario: Signed one-MiB PUT and cache-hot GET phases expose a bounded no-EC concurrency curve
       Given one storage-engine S3 child process uses real loopback TCP with "-Xmx512m" and JVM active processor count 4
       And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
@@ -52,6 +52,16 @@ Ability: Reproducible EP-6 resource-bound validation
       And the child process remains alive without an out-of-memory error or forced restart and reports the configured heap bound plus sampled process RSS observations
       And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
       And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
+
+  Rule: Plain PutObject does not duplicate payload measurement or reference publication
+
+    @implemented-and-validated @REQ-PERF-015 @non-functional-requirement @performance @streaming @metadata @whole-object @component-spec-required
+    Scenario: The storage repository owns one plain-object ETag measurement and committed reference
+      Given the production PutObject handler and storage-engine object repository sources
+      When the maintainer inspects the non-SSE plain-object completion path
+      Then the handler passes the bounded body downstream without computing a second MD5 digest
+      And the repository-returned object supplies the plain-object size and ETag without a second metadata save
+      But SSE plaintext measurements may still request an explicit metadata overlay after encrypted persistence
 
   Rule: Capacity controls expose useful metrics without leaking client data
 

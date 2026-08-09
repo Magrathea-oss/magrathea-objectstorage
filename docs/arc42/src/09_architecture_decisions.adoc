@@ -256,4 +256,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0062-file-backed-audit-without-per-event-fsync.md[0062]
 |File-backed audit without per-event fsync
 |✅ Accepted — ADR 0023's unrequested per-event disk barrier is superseded; `REQ-SEC-021` validates one tail recovery scan, cached hash chaining, and no per-event synchronization, while corrected `REQ-PERF-014` passes 27,731 measured one-MiB operations with zero request/integrity failures
+
+|link:../../adr/0063-bounded-reactive-security-and-plain-put-hot-path.md[0063]
+|Bounded reactive security and single-owner plain PUT measurement
+|✅ Accepted — `REQ-SEC-022` validates immutable credential/policy snapshots and one finite named audit writer; `REQ-PERF-015` removes duplicate plain-object MD5/reference publication; corrected `REQ-PERF-014` rerun is pending
 |===

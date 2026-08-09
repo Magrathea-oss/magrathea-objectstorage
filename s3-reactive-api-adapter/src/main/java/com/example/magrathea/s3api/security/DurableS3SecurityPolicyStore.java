@@ -14,12 +14,30 @@ import java.util.stream.Stream;
 public final class DurableS3SecurityPolicyStore {
 
     private final Path file;
+    private volatile List<PolicyRule> snapshot;
 
     public DurableS3SecurityPolicyStore(Path file) {
         this.file = file;
+        this.snapshot = readRules();
     }
 
     public List<PolicyRule> rules() {
+        return snapshot;
+    }
+
+    public synchronized void append(PolicyRule rule) {
+        List<PolicyRule> updated = new ArrayList<>(snapshot);
+        updated.add(rule);
+        write(updated);
+    }
+
+    public synchronized void write(List<PolicyRule> rules) {
+        List<PolicyRule> updated = List.copyOf(rules);
+        writeFile(updated);
+        snapshot = updated;
+    }
+
+    private List<PolicyRule> readRules() {
         if (!Files.exists(file)) {
             return List.of();
         }
@@ -30,13 +48,7 @@ public final class DurableS3SecurityPolicyStore {
         }
     }
 
-    public void append(PolicyRule rule) {
-        List<PolicyRule> rules = new ArrayList<>(rules());
-        rules.add(rule);
-        write(rules);
-    }
-
-    public void write(List<PolicyRule> rules) {
+    private void writeFile(List<PolicyRule> rules) {
         try {
             Path parent = file.getParent();
             if (parent != null) {
