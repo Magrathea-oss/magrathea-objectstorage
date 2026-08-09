@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |413
+|`@implemented-and-validated` |414
 |`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
-|`@partial` |6
+|`@partial` |5
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -22893,9 +22893,9 @@ And the scenario starts with no pending reclamation or scrub findings
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@concurrency`, `@bounded-memory`
 |Validation mode tags |`@component-spec-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@partial`, `@REQ-GC-006`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@concurrency`, `@bounded-memory`, `@component-spec-required`
+|All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@implemented-and-validated`, `@REQ-GC-006`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@concurrency`, `@bounded-memory`, `@component-spec-required`
 |===
 
 .Rule description

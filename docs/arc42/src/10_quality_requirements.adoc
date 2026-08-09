@@ -47,7 +47,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Security
 |Signed single-node whole-object characterization without EC
 |Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
-|`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0072 revision `f828124`: 241,046 measured one-MiB operations / 235.396 GiB, zero response/timeout/rejection/corruption failures, 235,590 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 106,718,208 B (19.88% of `-Xmx512m`) before returning to 29,018,112 B; RSS reached 656,674,816 B without a cgroup limit. Versus ADR 0071, PUT moved -8.6% to +10.3%, GET -39.6% to +19.3%, and aggregate operations -10.0%; no causal magnitude or aggregate throughput claim is attributed. The packet is not saturation, cold-read, disk-media, sizing, statistical, causal, or comparative evidence
+|`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0073 revision `ad44f5d`: 260,478 measured one-MiB operations / 254.373 GiB, zero response/timeout/rejection/corruption failures, 237,488 checksum-verified GET bodies including warm-up, 248 sampled PUT slots, and exact 249-reference/manifest/payload convergence with zero pending markers in 22,166 ms. Heap reached 99,910,656 B (18.61% of `-Xmx512m`) before returning to 30,487,552 B; RSS reached 701,161,472 B without a cgroup limit. Versus ADR 0072, PUT moved +9.7% to +313.5%, GET -25.9% to +66.8%, and aggregate operations +8.1%; no causal magnitude or aggregate throughput claim is attributed. The packet is not saturation, cold-read, disk-media, sizing, statistical, causal, or comparative evidence
 
 |Performance / Bounded memory / Testability
 |Isolated performance-child observation
@@ -72,7 +72,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Reliability / Durability
 |Fenced background local artifact retirement
 |Acknowledge after authoritative reference/capacity commit; retire obsolete physical generations through a finite lifecycle-owned queue without invalidating prepared reads or racing unpublished manifests
-|`REQ-GC-006` is currently `partial`: repository infrastructure passes 31/31, storage-engine infrastructure 87/87, EP-4 11/11, Phase 3 WebTestClient 8/8 applicable, static Phase 3 13 applicable, filesystem WebTestClient/AWS CLI 7/4 applicable, capacity modes 3/3 each, and EP-2 metadata durability 3/3. Clean real-process no-EC performance/convergence evidence is pending
+|`REQ-GC-006` is `implemented-and-validated`: repository infrastructure passes 31/31, storage-engine infrastructure 87/87, EP-4 11/11, Phase 3 WebTestClient 8/8 applicable, static Phase 3 13 applicable, filesystem WebTestClient/AWS CLI 7/4 applicable, capacity modes 3/3 each, and EP-2 metadata durability 3/3. Clean revision `ad44f5d` passes 260,478 operations / 254.373 GiB with zero failures and exact physical convergence in 22,166 ms; all PUT observations move +9.7% to +313.5% versus ADR 0072, without a causal magnitude
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

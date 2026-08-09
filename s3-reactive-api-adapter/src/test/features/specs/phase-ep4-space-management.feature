@@ -41,7 +41,7 @@ Ability: Type-aware storage reclamation and integrity hygiene
     acknowledge after that reference and logical capacity are committed, but physical retirement
     MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or active read.
 
-    @partial @REQ-GC-006 @functional-requirement @non-functional-requirement @performance @garbage-collection @durability @restart-safety @concurrency @bounded-memory @component-spec-required
+    @implemented-and-validated @REQ-GC-006 @functional-requirement @non-functional-requirement @performance @garbage-collection @durability @restart-safety @concurrency @bounded-memory @component-spec-required
     Scenario: A finite lifecycle-owned worker retires obsolete generations after acknowledgement
       Given the production S3 repository, manifest-access fence, retirement worker, and artifact collector sources
       When the maintainer inspects overwrite, delete, read, saturation, shutdown, and restart recovery boundaries

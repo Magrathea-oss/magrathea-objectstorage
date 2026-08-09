@@ -65,8 +65,20 @@ in the interval before its latest reference is published.
   single-node WebTestClient passes 234 applicable scenarios.
 - EP-4 space-management passes 11/11. Filesystem WebTestClient/AWS CLI pass 7/4 applicable;
   EP-4 capacity WebTestClient/AWS CLI pass 3/3 each; EP-2 metadata durability passes 3/3.
-- A clean real-process no-EC characterization and post-phase convergence observation remain
-  required before promoting `REQ-GC-006` or claiming performance movement.
+- The initial one-retirer candidate was rejected: after the 180-second post-phase deadline it
+  still had 5,189 manifests/payloads for 249 references and one pending marker. Four workers plus
+  striped whole-object retirement then passed cleanly.
+- Clean revision `ad44f5d22392bcea7904cacb544dfa9ee61bb673` passes the exact signed
+  real-process no-EC gate: 260,478 measured one-MiB operations / 254.373 GiB, zero unexpected
+  responses, timeouts, admission rejections, or corruptions; 237,488 checksum-verified GET bodies
+  including warm-up; 248 sampled PUT slots; and exact 249-reference/manifest/payload convergence
+  with zero pending markers 22,166 ms after measured phases. Heap reached 99,910,656 bytes and
+  returned to 30,487,552 bytes; sampled RSS reached 701,161,472 bytes without a cgroup limit.
+  Result SHA-256 is
+  `a078da46259f2a71d996e40d234c3d969a1274432aa91331c1e7a6955be97405`.
+- Versus ADR 0072, all eight PUT observations moved +9.7% to +313.5%, GET moved -25.9% to
+  +66.8%, and aggregate operations +8.1%. This single ordered run is consistent with removing
+  acknowledgement-time serialization but does not establish a causal magnitude or distribution.
 
 ## Consequences
 
@@ -83,5 +95,6 @@ in the interval before its latest reference is published.
   in-memory task with deterministic durable-state recovery.
 - This decision is local-filesystem-only. Cluster tombstone/replica retirement retains its own
   consensus fencing contract.
-- Architecture change alone is not MinIO parity evidence. A competitive ratio requires the
-  pinned, matched same-host KA-6 harness.
+- The clean run now records consistent PUT-direction movement and finite retirement lag, but one
+  run does not establish causal magnitude. It is not MinIO parity evidence; a competitive ratio
+  requires the pinned, matched same-host KA-6 harness.

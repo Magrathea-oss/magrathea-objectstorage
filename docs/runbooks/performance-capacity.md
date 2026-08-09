@@ -492,10 +492,40 @@ The current `result.json` SHA-256 is
 `d8bd3cc01102f6bd359777f700d856127b622e8c98c1aa3f2b8c7a8e03e498a0`;
 `evidence.sha256` is
 `7c5b9ba8366eaf30f37144f485f6cb83d1dc96f1e60084d1391f31e8dd599bb8`.
-ADR 0073 subsequently moves obsolete-generation marker/deletion work onto four finite workers sharing one bounded queue and
-requires the harness to record post-phase reference/manifest/payload convergence separately. The
-ADR 0072 packet predates this correction; rerun before treating its PUT phases as current.
+#### ADR 0073 fenced background-retirement observation recorded on 2026-08-09
 
+The one-retirer candidate did not meet its 180-second convergence deadline and was rejected.
+Clean four-retirer revision `ad44f5d22392bcea7904cacb544dfa9ee61bb673` passed the
+selected scenario in 235.2 seconds and the focused reactor in 4:01. It completed 260,478
+one-MiB operations (254.373 GiB), with zero unexpected responses, timeouts, admission
+rejections, or corruptions.
+
+| Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
+|---|---:|---:|---:|
+| cache-hot GET | 1 | 814.58 / 1 ms | 627.70 / 4 ms |
+| cache-hot GET | 4 | 2,670.59 / 1 ms | 2,423.69 / 2 ms |
+| cache-hot GET | 8 | 2,188.70 / 7 ms | 3,608.15 / 3 ms |
+| cache-hot GET | 16 | 2,719.03 / 8 ms | 4,113.57 / 5 ms |
+| PUT | 1 | 93.26 / 13 ms | 74.61 / 21 ms |
+| PUT | 4 | 238.89 / 42 ms | 227.50 / 36 ms |
+| PUT | 8 | 401.40 / 41 ms | 403.84 / 40 ms |
+| PUT | 16 | 573.83 / 92 ms | 500.49 / 93 ms |
+
+The run checksum-verified 237,488 GET bodies including warm-up and 248 final PUT slots.
+After measured phases, four finite retirement workers reached exact 249-reference / 249-manifest /
+249-payload representation with zero pending markers in 22,166 ms. Heap reached 99,910,656
+bytes (18.61% of `-Xmx512m`) and returned to 30,487,552 bytes after GC; sampled RSS reached
+701,161,472 bytes without a cgroup limit.
+
+Versus ADR 0072, all eight PUT observations moved +9.7% to +313.5%, GET moved -25.9% to
++66.8%, and aggregate operations +8.1%. The consistent PUT direction is compatible with
+removing acknowledgement-time global serialization, but this one ordered run provides neither
+a causal magnitude nor a throughput distribution.
+
+The current `result.json` SHA-256 is
+`a078da46259f2a71d996e40d234c3d969a1274432aa91331c1e7a6955be97405`;
+`evidence.sha256` is
+`1b86cec583508a16f6914797dbf3ec8ab059ceee1d1991ed4a087ef122330779`.
 No MinIO ratio is published until both products run the same pinned-image, resource, filesystem,
 SigV4, payload, concurrency, warm-up, and phase-order harness.
 
