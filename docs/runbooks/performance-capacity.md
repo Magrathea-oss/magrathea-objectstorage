@@ -102,48 +102,47 @@ while RSS is an observation only. The result is a loopback closed-loop
 characterization; it is not saturation proof, a cold-read result, production sizing
 guidance, or a comparative benchmark.
 
-#### Historical pre-ADR-0063 observation recorded on 2026-08-09
+#### ADR 0063 reactive-hot-path observation recorded on 2026-08-09
 
-This ADR 0062 observation predates immutable security snapshots, the bounded audit
-writer, and single-owner plain-PUT measurement. `REQ-PERF-014` is
-`implemented-not-e2e-validated` until the clean ADR 0063 mode is rerun.
-
-Clean revision `f6b5909643ebbff7ab103622cad26ded4e4faa91` passed the selected
-Cucumber scenario in 213.1 seconds and the 16-module focused reactor in 3:39.
-The 16 measured phases completed 27,731 one-MiB operations (27.081 GiB) with
+Clean revision `e1d89c64e3b93b771f1cb47d0b8145dde3d820d5` passed the selected
+Cucumber scenario in 213.4 seconds and the 16-module focused reactor in 3:40.
+The 16 measured phases completed 28,158 one-MiB operations (27.498 GiB) with
 zero unexpected responses, timeouts, admission rejections, or corruptions. Because
 each operation transfers exactly one MiB, operations/s and MiB/s are numerically
 equal in this run.
 
 | Operation | Concurrency | Repetition 1: MiB/s / p99 | Repetition 2: MiB/s / p99 |
 |---|---:|---:|---:|
-| cache-hot GET | 1 | 247.44 / 24 ms | 77.37 / 63 ms |
-| cache-hot GET | 4 | 229.12 / 49 ms | 122.23 / 67 ms |
-| cache-hot GET | 8 | 189.02 / 95 ms | 132.30 / 116 ms |
-| cache-hot GET | 16 | 139.86 / 284 ms | 141.57 / 207 ms |
-| PUT | 1 | 69.11 / 20 ms | 46.86 / 26 ms |
-| PUT | 4 | 159.29 / 32 ms | 117.62 / 46 ms |
-| PUT | 8 | 183.63 / 53 ms | 132.78 / 84 ms |
-| PUT | 16 | 174.10 / 127 ms | 142.96 / 150 ms |
+| cache-hot GET | 1 | 244.02 / 25 ms | 77.60 / 65 ms |
+| cache-hot GET | 4 | 237.25 / 46 ms | 117.20 / 72 ms |
+| cache-hot GET | 8 | 199.83 / 81 ms | 123.32 / 124 ms |
+| cache-hot GET | 16 | 147.57 / 207 ms | 133.74 / 229 ms |
+| PUT | 1 | 74.00 / 19 ms | 48.30 / 27 ms |
+| PUT | 4 | 166.04 / 31 ms | 115.14 / 49 ms |
+| PUT | 8 | 210.99 / 56 ms | 128.37 / 78 ms |
+| PUT | 16 | 174.84 / 114 ms | 140.94 / 139 ms |
 
-The run checksum-verified 20,462 GET responses and 248 final acknowledged PUT
+The run checksum-verified 20,467 GET responses and 248 final acknowledged PUT
 slots. Filesystem inspection found 249 `PLAIN` manifests, 249 `WHOLE_OBJECT`
 references and payloads, zero EC layouts, zero chunk payloads, and zero temporary
-files. It verified 33,899 buffered file-backed tamper-evident audit decisions
-(10,181,106 bytes) before removing the audit, credentials, key material, and payload
+files. It verified 34,350 buffered file-backed tamper-evident audit decisions
+(10,320,848 bytes) before removing the audit, credentials, key material, and payload
 root.
 
-Observed heap reached 477,164,544 bytes and returned to 51,205,120 bytes after
-GC; sampled process RSS reached 870,637,568 bytes. The RSS value has no cgroup
-denominator and is not a sizing result. Substantial ordered-phase variation remains:
-for example concurrency-1 GET moved from 247.44 to 77.37 MiB/s. The test reverses
-operation and concurrency order in repetition two, so one run cannot isolate the
-cause or establish steady-state throughput.
+Observed heap reached 529,471,488 bytes (98.62% of `-Xmx512m`) and returned to
+51,212,288 bytes after GC; sampled process RSS reached 870,113,280 bytes. RSS has
+no cgroup denominator, and the transient near-Xmx heap peak is a risk rather than
+headroom. Substantial ordered-phase variation remains: concurrency-1 GET moved from
+244.02 to 77.60 MiB/s. The test reverses operation and concurrency order in
+repetition two, so one run cannot isolate the cause or establish steady-state
+throughput.
 
-The superseded `force(true)` run completed 21,790 operations; the corrected run
-completed 27,731 (+27.3%) in the same configured phase durations. This is a single
-before/after observation, not statistically repeated comparative evidence, and it
-must not be used as a MinIO or other cross-product comparison.
+The preceding ADR 0062 run completed 27,731 operations; ADR 0063 completed 28,158
+(+1.5%) in the same configured phase durations. Several first-repetition PUT/GET
+points improved while later points were mixed. This single before/after observation
+shows that request-time security file I/O and duplicate plain-PUT measurement were
+not the dominant residual bottleneck; it is not statistically repeated or usable as
+a MinIO comparison.
 
 The first RED execution also exposed a concurrent reachability-scan race: GC could
 walk a reference temp name while atomic publication consumed it, returning HTTP 500.

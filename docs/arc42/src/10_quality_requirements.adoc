@@ -32,7 +32,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Security
 |Signed single-node whole-object characterization without EC
 |Exercise one real-TCP storage-engine JVM through transient bucket-scoped SigV4 and buffered file-backed tamper-evident audit, using only `PLAIN` replication-1 `WHOLE_OBJECT` persistence, then inspect physical representation and remove all runtime security/payload state
-|`REQ-PERF-014` is `implemented-not-e2e-validated`: its 27,731-operation ADR 0062 observation predates ADR 0063 and is historical until a clean rerun. `REQ-SEC-021/022` validate cached hash chaining without per-event sync, immutable credential/policy snapshots, one named finite audit writer, and async composition from production security. `REQ-PERF-015` validates repository-owned plain size/ETag measurement without handler MD5 or a second metadata save; SSE retains its plaintext overlay. No saturation, cold-read, sizing, statistical, or comparative evidence follows
+|`REQ-PERF-014` is `implemented-and-validated` for clean ADR 0063 revision `e1d89c6`: 28,158 measured one-MiB operations / 27.498 GiB, zero response/timeout/rejection/corruption failures, 20,467 exact GETs, 248 sampled PUTs, and 249 whole-object manifests with zero EC layouts/chunks/temp files. Heap reached 529,471,488 B (98.62% of `-Xmx512m`) before returning to 51,212,288 B; RSS reached 870,113,280 B without a cgroup limit. `REQ-SEC-021/022` and `REQ-PERF-015` validate the corrected security/measurement boundaries. The +1.5% total over ADR 0062 is one mixed before/after observation, not saturation, cold-read, sizing, statistical, or comparative evidence
 
 |Reliability / Consistency / Integrity / Testability
 |Bounded split control/data lifecycle resilience

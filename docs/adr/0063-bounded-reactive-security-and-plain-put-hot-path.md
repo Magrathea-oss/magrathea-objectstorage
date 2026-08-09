@@ -62,7 +62,12 @@ silently weakening audit behavior would not be an acceptable correction.
 - `REQ-PERF-015` requires the plain handler to delegate the bounded body without its own MD5,
   accept repository-returned size/ETag without a second save, and retain the SSE plaintext
   overlay boundary.
-- `REQ-PERF-014` must be rerun from a clean revision before publishing any throughput effect.
+- Clean revision `e1d89c64e3b93b771f1cb47d0b8145dde3d820d5` passes
+  `REQ-PERF-014`: 28,158 measured one-MiB operations / 27.498 GiB, zero request or
+  integrity failures, exact no-EC physical representation, and complete runtime-secret
+  cleanup. The preceding ADR 0062 run completed 27,731 operations, so this single
+  before/after observation is +1.5%, not statistical evidence and not evidence that the
+  corrected security path was the dominant bottleneck.
 
 ## Consequences
 
