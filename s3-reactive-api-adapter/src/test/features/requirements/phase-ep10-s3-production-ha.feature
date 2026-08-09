@@ -113,3 +113,18 @@ Business Need: Operate the supported S3 data plane through one highly available 
       Examples: Packaged AWS CLI recovery
         | validation_mode             |
         | packaged-ha-aws-cli         |
+
+  Rule: Sustained signed load remains bounded and durable across a participant restart
+
+    @REQ-CLUSTER-055 @functional-requirement @non-functional-requirement @availability @durability @integrity @load @soak @bounded-memory @observability @restart-safety @soak-required @ha-soak @partial
+    Scenario: Eight signed workers sustain mixed S3 load for 15 minutes while node B restarts
+      Given validation mode "packaged-ha-soak" is selected for requirement "REQ-CLUSTER-055"
+      And the production Compose envelope limits each node to 768 MiB memory, 2 CPUs, 512 PIDs, and a 512 MiB JVM heap
+      And load seed "ha3-soak-0.1.x" assigns deterministic PutObject, GetObject, HeadObject, ranged GetObject, multipart completion, and DeleteObject work to eight workers
+      When the workers use only the TLS load-balanced endpoint for 900 seconds
+      And node B is gracefully stopped and restarted once after 300 seconds without changing its UUID, roots, addresses, or certificates
+      Then every checksummed acknowledged write is byte-for-byte readable through the unchanged endpoint
+      And every workload failure is classified with zero corruptions, out-of-memory exits, or unexpected container restarts
+      And observed node memory and PID use remain within the declared container limits
+      And Admin status returns to quorum-available, non-degraded, zero-repair-backlog N=3 convergence on A, B, and C
+      And a machine-readable manifest records source revision, image identity, seed, duration, operation and retry counts, latency summary, restart timing, resource peaks, artifact checksums, and the non-benchmark disclaimer

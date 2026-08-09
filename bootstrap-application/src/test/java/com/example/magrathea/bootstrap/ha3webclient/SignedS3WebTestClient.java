@@ -65,7 +65,14 @@ final class SignedS3WebTestClient {
 
     Response request(HttpMethod method, String bucket, String key,
             Map<String, String> query, byte[] payload, MediaType contentType) {
+        return request(method, bucket, key, query, payload, contentType, Map.of());
+    }
+
+    Response request(HttpMethod method, String bucket, String key,
+            Map<String, String> query, byte[] payload, MediaType contentType,
+            Map<String, String> requestHeaders) {
         Objects.requireNonNull(method, "method");
+        Objects.requireNonNull(requestHeaders, "request headers");
         byte[] requestBody = payload == null ? EMPTY : payload;
         String canonicalPath = canonicalPath(bucket, key);
         String canonicalQuery = canonicalQuery(query);
@@ -107,6 +114,14 @@ final class SignedS3WebTestClient {
                     .header("x-amz-content-sha256", payloadHash)
                     .header(HttpHeaders.AUTHORIZATION, authorization);
             if (contentType != null) request.contentType(contentType);
+            requestHeaders.forEach((name, value) -> {
+                if (name.equalsIgnoreCase(HttpHeaders.HOST)
+                        || name.equalsIgnoreCase(HttpHeaders.AUTHORIZATION)
+                        || name.toLowerCase(java.util.Locale.ROOT).startsWith("x-amz-")) {
+                    throw new IllegalArgumentException("caller cannot replace signed header " + name);
+                }
+                request.header(name, value);
+            });
             EntityExchangeResult<byte[]> result = request.bodyValue(requestBody)
                     .exchange().expectBody().returnResult();
             return new Response(result.getStatus().value(), result.getResponseHeaders(),

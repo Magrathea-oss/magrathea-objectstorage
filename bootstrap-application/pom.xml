@@ -451,6 +451,35 @@
             </build>
         </profile>
         <profile>
+            <id>ha3-packaged-soak</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <version>3.5.4</version>
+                        <executions>
+                            <execution>
+                                <id>packaged-ha3-soak</id>
+                                <goals>
+                                    <goal>integration-test</goal>
+                                    <goal>verify</goal>
+                                </goals>
+                                <configuration>
+                                    <includes>
+                                        <include>**/PhaseEp10ProductionHaSoakCucumberIT.java</include>
+                                    </includes>
+                                    <systemPropertyVariables>
+                                        <magrathea.project.root>${maven.multiModuleProjectDirectory}</magrathea.project.root>
+                                    </systemPropertyVariables>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
             <id>native-musl</id>
             <build>
                 <plugins>

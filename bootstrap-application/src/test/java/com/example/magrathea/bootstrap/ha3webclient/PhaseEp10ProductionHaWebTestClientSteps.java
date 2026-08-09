@@ -50,7 +50,9 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
             "the client uploads part 3 and completes parts 1, 2, and 3 through the unchanged endpoint",
             "node B stops and validation removes only B's identity, Ratis, object, temporary, and runtime roots",
             "B restarts with its declared stable UUID, original addresses, original certificate identity, and empty recreated roots",
-            "node A is stopped after B becomes ready");
+            "node A is stopped after B becomes ready",
+            "the workers use only the TLS load-balanced endpoint for 900 seconds",
+            "node B is gracefully stopped and restarted once after 300 seconds without changing its UUID, roots, addresses, or certificates");
 
     private Ha3PackagedEnvironment environment;
     private SignedS3WebTestClient s3;
@@ -69,6 +71,7 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
     private String multipartEtag;
     private byte[] multipartExpected;
     private long recoveredBEnsures;
+    private Ha3SoakValidation.Result soakResult;
 
     @Before("@webclient")
     public void start(io.cucumber.java.Scenario scenario) throws Exception {
@@ -80,7 +83,17 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                 environment.accessKey(), environment.secretKey(), "us-east-1");
     }
 
-    @After("@webclient")
+    @Before("@ha-soak")
+    public void startSoak(io.cucumber.java.Scenario scenario) throws Exception {
+        scenarioSlug = scenario.getName().toLowerCase().replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("(^-|-$)", "");
+        environment = new Ha3PackagedEnvironment();
+        environment.startClean();
+        s3 = new SignedS3WebTestClient(environment.endpoint(), environment.caCertificate(),
+                environment.accessKey(), environment.secretKey(), "us-east-1");
+    }
+
+    @After("@webclient or @ha-soak")
     public void stop() {
         if (environment == null) return;
         environment.captureEvidence(scenarioSlug);
@@ -121,7 +134,18 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
     @Given("^(?!(?:deterministic part fixtures are:|signed S3 requests have committed bucket .+ and these realistic objects:)$)(.*)$")
     public void given(String text) throws Exception {
         if (text.startsWith("validation mode ")) {
-            assertEquals("packaged-ha-webtestclient", quoted(text, 0));
+            String mode = quoted(text, 0);
+            assertTrue(mode.equals("packaged-ha-webtestclient") || mode.equals("packaged-ha-soak"));
+            return;
+        }
+        if (text.startsWith("the production Compose envelope limits each node")) {
+            assertEquals(768L * 1024 * 1024, Ha3SoakValidation.NODE_MEMORY_LIMIT_BYTES);
+            assertEquals(512L, Ha3SoakValidation.NODE_PID_LIMIT);
+            assertEquals("512m", Ha3SoakValidation.JVM_HEAP);
+            return;
+        }
+        if (text.startsWith("load seed ")) {
+            assertEquals(Ha3SoakValidation.SEED, quoted(text, 0));
             return;
         }
         if (text.startsWith("generated fixture ")) {
@@ -230,6 +254,14 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                 environment.stop("magrathea-a");
                 environment.waitSurvivorQuorum("magrathea-a");
             }
+            case "the workers use only the TLS load-balanced endpoint for 900 seconds" ->
+                    soakResult = Ha3SoakValidation.run(environment, s3);
+            case "node B is gracefully stopped and restarted once after 300 seconds without changing its UUID, roots, addresses, or certificates" -> {
+                assertNotNull(soakResult);
+                assertTrue(soakResult.restartStartedMillisFromLoadStart() >= 298_000);
+                assertTrue(soakResult.restartStartedMillisFromLoadStart() <= 305_000);
+                assertTrue(soakResult.restartDurationMillis() > 0);
+            }
             default -> throw new IllegalArgumentException("unhandled HA When step: " + text);
         }
     }
@@ -316,6 +348,60 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                     assertEquals(0, cluster.path("repairs").path("backlog").asLong(-1));
                     assertEquals(0, cluster.path("repairs").path("integrityFailures").asLong(-1));
                 }
+            }
+            case "every checksummed acknowledged write is byte-for-byte readable through the unchanged endpoint" -> {
+                assertNotNull(soakResult);
+                assertTrue(soakResult.checksummedWrites() > 0);
+                assertEquals(0, soakResult.corruptions());
+            }
+            case "every workload failure is classified with zero corruptions, out-of-memory exits, or unexpected container restarts" -> {
+                assertNotNull(soakResult);
+                assertEquals(0, soakResult.classifiedFailures(), soakResult.failureMessages().toString());
+                assertEquals(0, soakResult.corruptions());
+                assertEquals(Set.of("A", "B", "C"), soakResult.containerStates().keySet());
+                soakResult.containerStates().values().forEach(state -> {
+                    assertFalse(state.oomKilled());
+                    assertEquals(0, state.restartCount());
+                });
+            }
+            case "observed node memory and PID use remain within the declared container limits" -> {
+                assertNotNull(soakResult);
+                assertEquals(Set.of("A", "B", "C"), soakResult.resourcePeaks().keySet());
+                soakResult.resourcePeaks().values().forEach(peak -> {
+                    assertTrue(peak.samples() > 0);
+                    assertTrue(peak.memoryBytes() <= Ha3SoakValidation.NODE_MEMORY_LIMIT_BYTES);
+                    assertTrue(peak.pids() <= Ha3SoakValidation.NODE_PID_LIMIT);
+                });
+                soakResult.containerStates().values().forEach(state -> {
+                    assertEquals(Ha3SoakValidation.NODE_MEMORY_LIMIT_BYTES, state.memoryLimitBytes());
+                    assertEquals(Ha3SoakValidation.NODE_PID_LIMIT, state.pidLimit());
+                    assertEquals(Ha3SoakValidation.NODE_CPU_LIMIT_NANOS, state.nanoCpus());
+                    assertTrue(state.expectedJavaToolOptions());
+                });
+            }
+            case "Admin status returns to quorum-available, non-degraded, zero-repair-backlog N=3 convergence on A, B, and C" ->
+                    environment.waitAllConverged();
+            case "a machine-readable manifest records source revision, image identity, seed, duration, operation and retry counts, latency summary, restart timing, resource peaks, artifact checksums, and the non-benchmark disclaimer" -> {
+                assertNotNull(soakResult);
+                assertEquals(Ha3SoakValidation.DURATION_SECONDS, soakResult.durationSeconds());
+                assertTrue(soakResult.completedCycles() >= 1_200,
+                        "completed cycles=" + soakResult.completedCycles());
+                for (String operation : Set.of("PutObject", "GetObject", "HeadObject",
+                        "GetObjectRange", "CreateMultipartUpload", "UploadPart",
+                        "CompleteMultipartUpload", "DeleteObject")) {
+                    assertTrue(soakResult.operationAttempts().getOrDefault(operation, 0L) > 0,
+                            "missing operation " + operation);
+                }
+                Path manifest = soakResult.resultDirectory().resolve("result.json");
+                assertTrue(Files.isRegularFile(manifest));
+                String evidence = Files.readString(manifest);
+                assertTrue(evidence.contains("\"sourceRevision\""));
+                assertTrue(evidence.contains("\"imageIdentity\""));
+                assertTrue(evidence.contains(Ha3SoakValidation.SEED));
+                assertTrue(evidence.contains(Ha3SoakValidation.DISCLAIMER));
+                assertTrue(Files.isRegularFile(soakResult.resultDirectory().resolve("summary.md")));
+                assertTrue(Files.isRegularFile(soakResult.resultDirectory()
+                        .resolve("resource-samples.jsonl")));
             }
             default -> throw new IllegalArgumentException("unhandled HA Then step: " + text);
         }

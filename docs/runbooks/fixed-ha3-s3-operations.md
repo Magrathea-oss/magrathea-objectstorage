@@ -99,6 +99,35 @@ aws --endpoint-url "$endpoint" s3api get-object --bucket "$bucket" --key "$key" 
 sha256sum "$fixture" /tmp/ha3-download.bin
 ```
 
+## Opt-in fixed-HA3 soak validation
+
+The production Compose defaults bound each JVM node to 768 MiB memory, 2 CPUs, 512
+PIDs, and `-Xmx512m`; NGINX is separately bounded to 128 MiB, 1 CPU, and 128 PIDs.
+Overrides exist for capacity investigation, but an accepted `REQ-CLUSTER-055` standard
+run uses the defaults. This destructive validation starts from empty node volumes, runs
+for 900 seconds, and gracefully stops/restarts B after 300 seconds while eight workers
+issue signed mixed operations only through the TLS endpoint.
+
+Install the root Node dependencies required by Maven documentation generation, export
+source identity without exposing runtime credentials, and select the opt-in profile:
+
+```bash
+npm ci
+export MAGRATHEA_SOURCE_REVISION="$(git rev-parse HEAD)"
+export MAGRATHEA_SOURCE_MANIFEST_SHA256="$(git ls-files -z | \
+  sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
+  mvn -B -Dcucumber.report.skip=true -Pha3-packaged-soak \
+  -pl bootstrap-application -am verify --no-transfer-progress
+```
+
+Require the selected Cucumber scenario to pass, then inspect
+`target/ep10/production-ha/evidence/ha3-soak/result.json` and `summary.md`. Retain the
+manifest, resource samples, Cucumber JSON, Failsafe XML, all three final Admin reports,
+and redacted Compose logs. Never retain the access key, secret key, runtime PKI, raw
+container environment, or object bodies. The manifest disclaimer is mandatory: this is
+a bounded regression/capacity observation, not production sizing or comparative evidence.
+
 ## One-node failure and graceful maintenance
 
 A normal Compose stop sends SIGTERM. Spring's graceful web shutdown stops new S3 admission before the low-phase cluster runtime closes its repair workers, replica server, and voter. The service has a 45-second stop grace period.

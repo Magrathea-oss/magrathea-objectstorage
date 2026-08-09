@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 691
+* Scenarios discovered: 692
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -32,7 +32,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@implemented-and-validated` |400
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |10
-|`@partial` |5
+|`@partial` |6
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -68,7 +68,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@real-process-required` |1
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
-|`@soak-required` |2
+|`@soak-required` |3
 |`@static-architecture-required` |10
 |`@tracing-inspection-required` |2
 |`@visual-regression-required` |1
@@ -81,8 +81,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |440
-|`@non-functional-requirement` |344
+|`@functional-requirement` |441
+|`@non-functional-requirement` |345
 |`unknown/not-tagged` |205
 |===
 
@@ -2077,6 +2077,39 @@ reclamation is separately fenced and may occur later.
 | validation_mode
 | packaged-ha-aws-cli
 |===
+
+===== REQ-CLUSTER-055
+
+====== Scenario: Eight signed workers sustain mixed S3 load for 15 minutes while node B restarts
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature:120`
+|Rule |Sustained signed load remains bounded and durable across a participant restart
+|Requirement ID(s) |`REQ-CLUSTER-055`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@production-candidate`, `@availability`, `@durability`, `@integrity`, `@load`, `@soak`, `@bounded-memory`, `@observability`, `@restart-safety`, `@ha-soak`
+|Validation mode tags |`@soak-required`
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@production-candidate`, `@REQ-CLUSTER-055`, `@functional-requirement`, `@non-functional-requirement`, `@availability`, `@durability`, `@integrity`, `@load`, `@soak`, `@bounded-memory`, `@observability`, `@restart-safety`, `@soak-required`, `@ha-soak`, `@partial`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "packaged-ha-soak" is selected for requirement "REQ-CLUSTER-055"
+  And the production Compose envelope limits each node to 768 MiB memory, 2 CPUs, 512 PIDs, and a 512 MiB JVM heap
+  And load seed "ha3-soak-0.1.x" assigns deterministic PutObject, GetObject, HeadObject, ranged GetObject, multipart completion, and DeleteObject work to eight workers
+  When the workers use only the TLS load-balanced endpoint for 900 seconds
+  And node B is gracefully stopped and restarted once after 300 seconds without changing its UUID, roots, addresses, or certificates
+  Then every checksummed acknowledged write is byte-for-byte readable through the unchanged endpoint
+  And every workload failure is classified with zero corruptions, out-of-memory exits, or unexpected container restarts
+  And observed node memory and PID use remain within the declared container limits
+  And Admin status returns to quorum-available, non-degraded, zero-repair-backlog N=3 convergence on A, B, and C
+  And a machine-readable manifest records source revision, image identity, seed, duration, operation and retry counts, latency summary, restart timing, resource peaks, artifact checksums, and the non-benchmark disclaimer
+----
 
 ==== s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature
 
