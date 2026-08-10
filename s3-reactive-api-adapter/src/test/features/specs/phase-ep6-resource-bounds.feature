@@ -74,7 +74,7 @@ Ability: Reproducible EP-6 resource-bound validation
       And transient credentials, roots, containers, and raw authorization data are removed before checksummed evidence publication
       And the report states that one paired cache-hot loopback observation is not statistical parity, saturation, cold-media, production sizing, or a general competitive claim
 
-    @partial @REQ-PERF-026 @non-functional-requirement @performance-characterization @comparative @resource-telemetry @same-host @real-process @opt-in @matched-minio-comparison-required
+    @implemented-and-validated @REQ-PERF-026 @non-functional-requirement @performance-characterization @comparative @resource-telemetry @same-host @real-process @opt-in @matched-minio-comparison-required
     Scenario: Matched phases expose cgroup work and support reversed product order
       Given the matched runner selects either Magrathea-first or MinIO-first execution before starting a product
       When the exact signed curve executes in the recorded product order

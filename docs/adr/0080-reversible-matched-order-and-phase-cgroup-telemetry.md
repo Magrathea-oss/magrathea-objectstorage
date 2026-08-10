@@ -38,9 +38,22 @@ free of request/credential data.
 
 ## Validation
 
-- Compilation and source-level Gherkin integration pass.
-- A clean MinIO-first matched run with all 32 product/phase resource records is pending;
-  `REQ-PERF-026` remains `partial` until that run and evidence checksum validation pass.
+- Clean revision `f60520f` runs MinIO then Magrathea and passes 14 Cucumber steps/scenarios
+  (12 skipped), all 32 product/phase resource records, zero request/integrity failures, no OOM or
+  restart, exact Magrathea convergence, cleanup/redaction, and checksum validation.
+- It records 190,642 Magrathea and 305,137 MinIO operations. PUT phase ratios are 1.861–2.556;
+  GET phase ratios are 1.211–1.788. This reversed pair remains finite characterization.
+- Across PUT phases, Magrathea records 7,645 CPU µs and 47.99 block-write operations per success;
+  MinIO records 3,605 CPU µs and 22.10 writes per success. Cgroup-throttled time is similar at
+  1,262 versus 1,244 µs per success, and neither product throttles in its concurrency-1 PUT phases.
+  Boundary accounting may move delayed filesystem writes into later phases, so these are whole-run
+  explanatory correlations, not method-level causal magnitudes.
+- Result SHA-256:
+  `724e7f6c052dfd35462b9c1d4dc7d39d284b4e371eecba966007782f919d31af`;
+  evidence-manifest SHA-256:
+  `953de1b3a0eb5d1d261aacbde6bdae53d1ee2620124f508051b5df5582ef429d`.
+
+`REQ-PERF-026` is `implemented-and-validated`; ABBA/randomized repetitions remain separate work.
 
 ## Consequences
 

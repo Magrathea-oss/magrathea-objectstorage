@@ -623,8 +623,20 @@ mvn -Pka6-matched-minio-comparison -pl s3-reactive-api-adapter -am \
 
 Each `ProductResult.phaseResources` entry is keyed by the existing phase ID and records CPU-use,
 throttling, block-read/write, memory, and PID boundary counters. These are whole-container deltas,
-not method attribution or client CPU. `REQ-PERF-026` remains partial until the first reversed packet
-passes.
+not method attribution or client CPU.
+
+The first clean reversed packet at `f60520f` passes with 190,642 Magrathea / 305,137 MinIO
+operations, PUT ratios 1.861–2.556, GET ratios 1.211–1.788, zero failures, and 32 phase records.
+Across PUT phases, Magrathea records 7,645 CPU µs and 47.99 block writes per successful operation;
+MinIO records 3,605 µs and 22.10 writes. Throttled time is similar (1,262 versus 1,244 µs/op) and
+both concurrency-1 PUT phases report zero throttling. Treat boundary I/O as phase-correlated because
+delayed filesystem writes can cross a boundary.
+
+- Result SHA-256: `724e7f6c052dfd35462b9c1d4dc7d39d284b4e371eecba966007782f919d31af`
+- Evidence-manifest SHA-256: `953de1b3a0eb5d1d261aacbde6bdae53d1ee2620124f508051b5df5582ef429d`
+
+`REQ-PERF-026` is implemented and validated. Same-revision ABBA/randomized repetitions remain
+necessary before product-order or causal interpretation.
 
 ## Evidence format
 

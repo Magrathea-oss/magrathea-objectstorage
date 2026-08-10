@@ -107,7 +107,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Observability / Comparative evidence
 |Reversible product order and phase cgroup work
 |Select Magrathea-first or MinIO-first before launch and record per-phase CPU/throttle/block-I/O deltas plus numeric memory/PID boundaries without request data
-|`REQ-PERF-026` is `partial`: implementation compiles; one clean MinIO-first packet with 32 phase-resource records and verified checksums remains pending
+|`REQ-PERF-026` is `implemented-and-validated`: clean revision `f60520f` runs MinIO first and passes all 32 phase-resource records, zero request/integrity failures, exact convergence, cleanup/redaction, and verified checksums; ABBA/randomized repetitions remain pending
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
