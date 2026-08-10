@@ -1,7 +1,8 @@
 # Local filesystem persistence and durability evidence
 
 ADR 0086 governs the current single-node `storage-engine` payload baseline; ADR 0088 refines
-immutable-manifest publication; ADR 0089 refines latest-reference publication. None describes
+immutable-manifest publication; ADR 0089 introduced asynchronous latest-reference publication, and
+ADR 0091 supersedes its dedicated-executor decision for successful replacement. None describes
 Ratis/cluster replica semantics or claims stable-media power-loss durability.
 
 ## Current Spring write-completion contract
@@ -52,11 +53,13 @@ power-loss survival is not claimed.
 
 ADR 0089 rebuilds exact current-reference, liveness, and committed-size snapshots from one startup
 scan. Same-key read-compose-write uses a bounded cancellation-aware reactive lease without parking a
-worker. Deterministic UTF-8 bytes complete through one caller-owned `AsynchronousFileChannel`; exact
-completion precedes same-filesystem atomic replacement and process-snapshot update. Open, rename,
-delete, and cleanup have no asynchronous JDK API, so four lifecycle-owned `s3-reference-io-*` workers
-and one 256-task queue own them. Saturation fails the operation rather than spilling work onto Netty
-or Reactor's global bounded-elastic scheduler. No reference file or parent directory is forced.
+worker. ADR 0091 removes the additional `BoundedReferenceIoExecutor` from successful replacement:
+deterministic UTF-8 bytes complete through one reactive-chain-owned `AsynchronousFileChannel` using
+the JDK provider directly, and exact completion precedes same-filesystem atomic replacement and
+process-snapshot update without `subscribeOn`, `publishOn`, or an application executor hop. Channel
+scope still owns completion/error/cancellation close and unpublished-temp cleanup. Reference deletion
+remains outside this successful PutObject slice on its blocking boundary. No reference file or parent
+directory is forced, and this does not claim that JDK open/rename/delete calls are non-blocking.
 
 ## Transitional metadata mechanisms
 
@@ -88,8 +91,9 @@ visible payload. Cancellation closes the asynchronous channel and performs best-
 startup scanning handles survivors.
 
 A latest-reference adapter can still report post-move uncertainty when the namespace operation
-reports failure after visibility; it rereads authority on the finite I/O executor before updating
-snapshots. Treat that response as retryable and do not manually delete referenced generations.
+reports failure after visibility; it rereads authority in the owning reactive continuation before
+updating snapshots. Treat that response as retryable and do not manually delete referenced
+generations.
 
 ## Validation status
 

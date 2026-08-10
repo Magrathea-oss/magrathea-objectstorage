@@ -756,24 +756,25 @@ Ability: Phase 3 staged reactive read and write pipeline
     PutObject MUST NOT reread that file, execute its byte write on boundedElastic, or force file and
     directory descriptors. Startup MUST reconstruct one process snapshot, same-key mutations MUST
     acquire a bounded cancellation-aware reactive lease, and each deterministic replacement MUST
-    complete through one caller-owned AsynchronousFileChannel before atomic visibility. Java NIO
-    namespace calls that have no asynchronous API MUST run only on a finite lifecycle-owned executor;
-    saturation must fail the request rather than spill onto an event loop or an unbounded scheduler.
+    complete through one reactive-chain-owned AsynchronousFileChannel before atomic visibility.
+    Latest-reference publication MUST NOT add an application ThreadPoolExecutor, ExecutorService,
+    Scheduler, subscribeOn, or publishOn boundary; asynchronous byte callbacks use the JDK channel
+    provider directly and namespace steps remain composed in that continuation.
 
     @implemented-and-validated @REQ-PERF-035 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @concurrency @static-architecture-required
-    Scenario: Latest-reference replacement composes asynchronous bytes and bounded namespace work
+    Scenario: Latest-reference replacement composes asynchronous bytes without an application executor
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-035"
       And the production S3 latest-reference store and focused lifecycle tests
-      When the static architecture runner inspects startup, same-key serialization, byte writing, publication, cancellation, and shutdown
+      When the static architecture runner inspects startup, same-key serialization, byte writing, publication, and cancellation
       Then startup reconstructs the current-reference and committed-size snapshots from one durable scan
       And same-key read-compose-write uses a bounded cancellation-aware reactive lease without blocking a ReentrantLock
-      And one caller-owned AsynchronousFileChannel reuses one ByteBuffer across partial reference writes
-      And the returned publisher is composed without application subscribe or boundedElastic
-      And open, atomic replace, delete, and cleanup use one finite lifecycle-owned namespace executor with visible saturation
+      And one reactive-chain-owned AsynchronousFileChannel reuses one ByteBuffer across partial reference writes
+      And the successful replacement publisher is composed without application subscribe, scheduler, or executor dispatch
+      And channel open, atomic replace, and unpublished temporary cleanup remain composed without an application thread pool
       And exact byte completion precedes atomic replacement and process-snapshot publication
       And completion, error, or cancellation closes the channel, releases the lease, and cleans unpublished temporary files
       And latest-reference request-time publication performs no file force or parent-directory force
-      And focused tests retain same-key consistency, unrelated-key concurrency, restart reconstruction, cancellation, asynchronous error, and executor saturation behavior
+      And focused tests retain same-key consistency, unrelated-key concurrency, restart reconstruction, cancellation, and asynchronous error behavior
       But completion and atomic visibility make no power-loss or stable-media durability claim
 
   Rule: Exact signed payload verification hashes bounded zero-copy views
@@ -1018,6 +1019,22 @@ Ability: Phase 3 staged reactive read and write pipeline
       Then successful reserve, resize, and release operations mutate process memory without calling durable persist
       And quota mutation and rejection accounting retain durable ledger publication
       And the persisted ledger records zero transient reserved bytes for restart recovery
+
+  Rule: Successful capacity bookkeeping adds no scheduler boundary
+    Reserve, resize, commit, release, and capacity lookup are bounded process-memory transitions.
+    Their successful publishers MUST execute lazily in the subscribing reactive chain without
+    `subscribeOn`, `publishOn`, a Reactor Scheduler, or an application executor. Quota mutation and
+    rejected-admission telemetry remain durable operations outside this successful fast path.
+
+    @implemented-and-validated @REQ-PERF-037 @functional-requirement @non-functional-requirement @performance @reactive @capacity @filesystem @static-architecture-required
+    Scenario: Successful PutObject capacity transitions remain in the caller-owned reactive chain
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-037"
+      And the production filesystem capacity store and its focused scheduler-boundary tests
+      When the runners inspect and execute successful reserve, resize, commit, release, and capacity lookup
+      Then each successful transition is lazy and contains no scheduler or executor dispatch
+      And all successful transitions complete on the subscribing probe thread without durable ledger publication
+      But quota configuration and rejected-admission accounting still publish the durable ledger before completion
+      And restart reconstruction, quota enforcement, rejection telemetry, and concurrent reservation semantics remain unchanged
 
   Rule: Durable latest references own committed logical usage
     The capacity ledger owns configured quota and operator-visible rejection telemetry. Its

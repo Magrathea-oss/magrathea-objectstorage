@@ -62,4 +62,4 @@ A separate profiling-only rerun (185 seconds, raw JFR SHA-256 `21dea9d8e4dc01e58
 - The verifier no longer allocates a second payload-sized direct buffer per body component.
 - Pooled/composite ownership and downstream release remain explicit and regression-tested.
 - View-wrapper and digest-scratch allocation remain visible and are not misreported as zero allocation.
-- Explicit finite lifecycle-owned foreground filesystem executors remain a separate requirement and delivery slice.
+- Scheduler/executor placement remains separate from hashing; ADR 0091 subsequently removes successful capacity dispatch and the dedicated latest-reference executor without changing this verifier.

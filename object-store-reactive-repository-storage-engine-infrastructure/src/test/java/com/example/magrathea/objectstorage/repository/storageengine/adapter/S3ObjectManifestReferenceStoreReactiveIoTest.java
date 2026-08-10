@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -40,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Focused asynchronous byte, cancellation, lease, and finite-executor evidence for REQ-PERF-035. */
+/** Focused asynchronous byte, cancellation, and lease evidence for REQ-PERF-035. */
 class S3ObjectManifestReferenceStoreReactiveIoTest {
 
     @TempDir
@@ -126,36 +125,23 @@ class S3ObjectManifestReferenceStoreReactiveIoTest {
     }
 
     @Test
-    void finiteNamespaceExecutorRejectsInsteadOfSpillingWork() throws Exception {
-        BoundedReferenceIoExecutor executor = new BoundedReferenceIoExecutor(1, 1);
-        CountDownLatch started = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        try {
-            CompletableFuture<Integer> active = executor.submit(() -> {
-                started.countDown();
-                release.await(5, TimeUnit.SECONDS);
-                return 1;
-            }).toFuture();
-            assertTrue(started.await(5, TimeUnit.SECONDS));
-            CompletableFuture<Integer> queued = executor.submit(() -> 2).toFuture();
+    void latestReferenceSourceDeclaresNoApplicationExecutorBoundary() {
+        ControlledAsynchronousFileChannel channel = new ControlledAsynchronousFileChannel();
+        String subscribingThread = Thread.currentThread().getName();
+        try (S3ObjectManifestReferenceStore store = controlledStore(channel)) {
+            byte[] content = "provider-owned-reference-write"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
 
-            StepVerifier.create(executor.submit(() -> 3))
-                .expectErrorSatisfies(error -> {
-                    assertInstanceOf(RejectedExecutionException.class, error);
-                    assertTrue(error.getMessage().contains("queue is saturated"));
-                })
-                .verify();
+            StepVerifier.create(store.writeTemporaryReference(
+                    temporaryRoot.resolve("provider-reference.tmp"), content))
+                .then(channel::awaitWriteStarted)
+                .then(() -> channel.completeWrite(content.length))
+                .expectNext((long) content.length)
+                .verifyComplete();
 
-            queued.cancel(true);
-            release.countDown();
-            assertEquals(1, active.get(5, TimeUnit.SECONDS));
-            await(() -> executor.queuedTasks() == 0,
-                "cancelled queued reference work must be removed");
-        } finally {
-            release.countDown();
-            executor.close();
+            assertEquals(subscribingThread, channel.firstWriteThread());
+            assertFalse(channel.firstWriteThread().startsWith("s3-reference-io-"));
         }
-        assertTrue(executor.isShutdown());
     }
 
     @Test
@@ -205,11 +191,10 @@ class S3ObjectManifestReferenceStoreReactiveIoTest {
     private S3ObjectManifestReferenceStore controlledStore(
             ControlledAsynchronousFileChannel channel) {
         Path root = temporaryRoot.resolve("controlled-references");
-        BoundedReferenceIoExecutor executor = new BoundedReferenceIoExecutor(1, 8);
         return new S3ObjectManifestReferenceStore(
             root,
             S3ObjectManifestReferenceStore.ReferencePublication.atomicVisibility(),
-            (path, ignored) -> {
+            path -> {
                 try {
                     Files.createFile(path);
                 } catch (IOException failure) {
@@ -217,8 +202,7 @@ class S3ObjectManifestReferenceStoreReactiveIoTest {
                 }
                 return channel;
             },
-            new BoundedReactiveStripedLease(1, 8),
-            executor);
+            new BoundedReactiveStripedLease(1, 8));
     }
 
     private S3ObjectManifestReferenceStore.Reference reference(String key, int token) {
@@ -258,6 +242,7 @@ class S3ObjectManifestReferenceStoreReactiveIoTest {
 
         private final AtomicBoolean open = new AtomicBoolean(true);
         private final CountDownLatch writeStarted = new CountDownLatch(1);
+        private final AtomicReference<String> firstWriteThread = new AtomicReference<>();
         private final AtomicReference<IntConsumer> pendingCompletion = new AtomicReference<>();
         private final AtomicReference<Runnable> pendingFailure = new AtomicReference<>();
         private final List<ByteBuffer> writeBuffers = new ArrayList<>();
@@ -273,6 +258,7 @@ class S3ObjectManifestReferenceStoreReactiveIoTest {
                 handler.failed(new AsynchronousCloseException(), attachment);
                 return;
             }
+            firstWriteThread.compareAndSet(null, Thread.currentThread().getName());
             writeBuffers.add(source);
             writePositions.add(position);
             pendingCompletion.set(written -> {
@@ -307,6 +293,10 @@ class S3ObjectManifestReferenceStoreReactiveIoTest {
             Runnable failure = pendingFailure.getAndSet(null);
             assertNotNull(failure);
             failure.run();
+        }
+
+        String firstWriteThread() {
+            return firstWriteThread.get();
         }
 
         List<ByteBuffer> writeBuffers() {

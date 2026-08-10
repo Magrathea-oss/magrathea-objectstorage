@@ -9,6 +9,7 @@ import com.example.magrathea.storageengine.domain.valueobject.VersionId;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.MonoSink;
+import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -34,7 +35,6 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
@@ -67,7 +67,6 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     private final ConcurrentHashMap<UUID, Integer> liveManifestReferenceCounts;
     private final ConcurrentHashMap<String, Long> committedSizesByKey;
     private final BoundedReactiveStripedLease mutationLeases;
-    private final BoundedReferenceIoExecutor ioExecutor;
     private final ReferencePublication publication;
     private final ReferenceChannelFactory channelFactory;
 
@@ -79,15 +78,14 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             Path referencesRoot, ReferencePublication publication) {
         this(referencesRoot, publication,
             S3ObjectManifestReferenceStore::openAsynchronousReferenceChannel,
-            new BoundedReactiveStripedLease(), new BoundedReferenceIoExecutor());
+            new BoundedReactiveStripedLease());
     }
 
     S3ObjectManifestReferenceStore(
             Path referencesRoot,
             ReferencePublication publication,
             ReferenceChannelFactory channelFactory,
-            BoundedReactiveStripedLease mutationLeases,
-            BoundedReferenceIoExecutor ioExecutor) {
+            BoundedReactiveStripedLease mutationLeases) {
         this.referencesRoot = java.util.Objects.requireNonNull(
             referencesRoot, "referencesRoot must not be null");
         this.publication = java.util.Objects.requireNonNull(
@@ -96,8 +94,6 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             channelFactory, "channelFactory must not be null");
         this.mutationLeases = java.util.Objects.requireNonNull(
             mutationLeases, "mutationLeases must not be null");
-        this.ioExecutor = java.util.Objects.requireNonNull(
-            ioExecutor, "ioExecutor must not be null");
         this.currentReferences = new ConcurrentHashMap<>();
         this.liveManifestReferenceCounts = new ConcurrentHashMap<>();
         this.committedSizesByKey = new ConcurrentHashMap<>();
@@ -105,11 +101,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             publication.createDirectories(referencesRoot);
             rebuildLiveManifestIndex();
         } catch (IOException e) {
-            ioExecutor.close();
             throw new UncheckedIOException("Failed to initialize S3 object reference directory", e);
-        } catch (RuntimeException failure) {
-            ioExecutor.close();
-            throw failure;
         }
     }
 
@@ -283,11 +275,18 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
 
     private Mono<Void> deleteReferenceFile(String bucket, String key) {
         Path path = referencePath(bucket, key);
-        return ioExecutor.run(() -> publication.delete(path));
+        return Mono.fromRunnable(() -> {
+            try {
+                publication.delete(path);
+            } catch (IOException failure) {
+                throw new UncheckedIOException(
+                    "Failed to delete S3 object reference", failure);
+            }
+        }).subscribeOn(Schedulers.boundedElastic()).then();
     }
 
     private Mono<Optional<Reference>> readReferenceFromDisk(String bucket, String key) {
-        return ioExecutor.submit(() -> readReferenceFile(bucket, key));
+        return Mono.fromCallable(() -> readReferenceFile(bucket, key));
     }
 
     /**
@@ -303,13 +302,18 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                 pending -> writeTemporaryReference(pending.temporary(), content)
                     .flatMap(written -> {
                         if (written != content.length) {
-                            return Mono.error(new IllegalStateException(
+                            return Mono.<Void>error(new IllegalStateException(
                                 "Temporary latest-reference length mismatch before publication"));
                         }
-                        return ioExecutor.run(() -> {
-                            publication.atomicReplace(
-                                pending.temporary(), pending.target());
-                            pending.markPublished();
+                        return Mono.<Void>fromRunnable(() -> {
+                            try {
+                                publication.atomicReplace(
+                                    pending.temporary(), pending.target());
+                                pending.markPublished();
+                            } catch (IOException failure) {
+                                throw new UncheckedIOException(
+                                    "Failed to publish S3 object reference", failure);
+                            }
                         });
                     }),
                 this::cleanupPendingReference,
@@ -320,7 +324,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     }
 
     private Mono<PendingReferenceWrite> prepareReferenceWrite(Path target) {
-        return ioExecutor.submit(() -> {
+        return Mono.fromCallable(() -> {
             publication.createDirectories(target.getParent());
             Path temporary = target.resolveSibling(
                 target.getFileName() + TEMP_MARKER + UUID.randomUUID());
@@ -332,14 +336,19 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         if (pending.published()) {
             return Mono.empty();
         }
-        return ioExecutor.run(() -> publication.delete(pending.temporary()))
-            .onErrorResume(ignored -> Mono.empty());
+        return Mono.<Void>fromRunnable(() -> {
+            try {
+                publication.delete(pending.temporary());
+            } catch (IOException failure) {
+                throw new UncheckedIOException(
+                    "Failed to clean unpublished S3 object reference", failure);
+            }
+        }).onErrorResume(ignored -> Mono.empty());
     }
 
     Mono<Long> writeTemporaryReference(Path path, byte[] content) {
         return Mono.usingWhen(
-            ioExecutor.submit(() -> channelFactory.open(
-                path, ioExecutor.asynchronousChannelExecutor())),
+            Mono.fromCallable(() -> channelFactory.open(path)),
             channel -> Mono.create(sink -> {
                 AsynchronousReferenceWriter writer = new AsynchronousReferenceWriter(
                     channel, ByteBuffer.wrap(content), sink);
@@ -352,10 +361,9 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     }
 
     private static AsynchronousFileChannel openAsynchronousReferenceChannel(
-            Path path, ExecutorService executor) {
+            Path path) {
         try {
-            return AsynchronousFileChannel.open(
-                path, Set.of(CREATE_NEW, WRITE), executor);
+            return AsynchronousFileChannel.open(path, CREATE_NEW, WRITE);
         } catch (IOException failure) {
             throw new UncheckedIOException(
                 "Cannot open asynchronous latest-reference target", failure);
@@ -534,7 +542,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
 
     @FunctionalInterface
     interface ReferenceChannelFactory {
-        AsynchronousFileChannel open(Path path, ExecutorService executor);
+        AsynchronousFileChannel open(Path path);
     }
 
     interface ReferencePublication {
@@ -638,7 +646,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
 
     @Override
     public void close() {
-        ioExecutor.close();
+        // The reactive chain owns each channel; there is no application executor lifecycle.
     }
 
     record Reference(

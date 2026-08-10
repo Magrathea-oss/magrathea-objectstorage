@@ -1,9 +1,15 @@
 # ADR 0089: Asynchronous latest-reference publication
 
-- Status: Accepted and validated for the declared local latest-reference slice
+- Status: Superseded in part by ADR 0091; retained as revision-bound historical evidence
 - Date: 2026-08-10
 - Requirement: `REQ-PERF-035`
 - Follows: ADR 0088 asynchronous immutable-manifest publication
+- Superseded by: ADR 0091 for decision 5, post-move executor placement, and executor shutdown
+
+ADR 0091 removes `BoundedReferenceIoExecutor` from the successful replacement path while retaining
+this ADR's startup snapshot, reactive lease, asynchronous exact-byte, atomic-visibility, cleanup,
+and restart semantics. The executor-specific validation and benchmark below describe only the
+ADR 0089 revision and are not current architecture claims.
 
 ## Context
 

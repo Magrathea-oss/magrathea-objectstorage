@@ -6,7 +6,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,6 +72,102 @@ class FileSystemBucketCapacityStoreTest {
         assertEquals(145, restarted.capacity("bucket").block().usedBytes());
         assertEquals(0, restarted.capacity("bucket").block().reservedBytes());
         assertEquals(1_000, restarted.capacity("bucket").block().quotaBytes());
+    }
+
+    @Test
+    void successfulCapacityTransitionsStayOnTheSubscribingThread() throws Exception {
+        FileSystemBucketCapacityStore store = new FileSystemBucketCapacityStore(storageRoot);
+        store.configureQuota("bucket", 1_000).block();
+        List<String> executionThreads = Collections.synchronizedList(new ArrayList<>());
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        Thread subscriber = new Thread(() -> {
+            try {
+                var reservation = store.reserve("bucket", "committed", 100, 0)
+                    .doOnNext(ignored -> executionThreads.add(
+                        Thread.currentThread().getName()))
+                    .block();
+                var resized = store.resize(reservation, 120)
+                    .doOnNext(ignored -> executionThreads.add(
+                        Thread.currentThread().getName()))
+                    .block();
+                store.commit(resized, 120)
+                    .doOnNext(ignored -> executionThreads.add(
+                        Thread.currentThread().getName()))
+                    .block();
+                var released = store.reserve("bucket", "released", 10, 0)
+                    .doOnNext(ignored -> executionThreads.add(
+                        Thread.currentThread().getName()))
+                    .block();
+                store.release(released)
+                    .doOnSuccess(ignored -> executionThreads.add(
+                        Thread.currentThread().getName()))
+                    .block();
+                store.capacity("bucket")
+                    .doOnNext(ignored -> executionThreads.add(
+                        Thread.currentThread().getName()))
+                    .block();
+            } catch (Throwable error) {
+                failure.set(error);
+            }
+        }, "capacity-subscriber-probe");
+
+        subscriber.start();
+        subscriber.join(5_000);
+
+        assertEquals(false, subscriber.isAlive());
+        if (failure.get() != null) {
+            throw new AssertionError("Capacity subscriber probe failed", failure.get());
+        }
+        assertEquals(6, executionThreads.size());
+        assertEquals(List.of(
+            "capacity-subscriber-probe",
+            "capacity-subscriber-probe",
+            "capacity-subscriber-probe",
+            "capacity-subscriber-probe",
+            "capacity-subscriber-probe",
+            "capacity-subscriber-probe"), executionThreads);
+    }
+
+    @Test
+    void concurrentReservationsRemainExactlyAccountedWithoutSchedulerDispatch()
+            throws Exception {
+        FileSystemBucketCapacityStore store = new FileSystemBucketCapacityStore(storageRoot);
+        store.configureQuota("bucket", 10_000).block();
+        int callers = 16;
+        CountDownLatch start = new CountDownLatch(1);
+        List<com.example.magrathea.storageengine.application.port.BucketCapacityPort.Reservation>
+            reservations = Collections.synchronizedList(new ArrayList<>());
+        List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+        List<Thread> threads = new ArrayList<>();
+
+        for (int index = 0; index < callers; index++) {
+            int caller = index;
+            Thread thread = new Thread(() -> {
+                try {
+                    start.await();
+                    reservations.add(store.reserve(
+                        "bucket", "key-" + caller, 25, 0).block());
+                } catch (Throwable failure) {
+                    failures.add(failure);
+                }
+            }, "capacity-concurrent-probe-" + index);
+            threads.add(thread);
+            thread.start();
+        }
+        start.countDown();
+        for (Thread thread : threads) {
+            thread.join(5_000);
+        }
+
+        assertEquals(List.of(), failures);
+        assertEquals(callers, reservations.size());
+        assertEquals(callers * 25L,
+            store.capacity("bucket").block().reservedBytes());
+        for (var reservation : reservations) {
+            store.release(reservation).block();
+        }
+        assertEquals(0, store.capacity("bucket").block().reservedBytes());
     }
 
     @Test

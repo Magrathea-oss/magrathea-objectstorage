@@ -70,7 +70,6 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String micrometerListenerSource;
     private String observabilityAdaptersTestSource;
     private String referenceConcurrencyTestSource;
-    private String referenceIoExecutorSource;
     private String referenceLeaseSource;
     private String referenceReactiveIoTestSource;
     private String exactPayloadVerifierSource;
@@ -127,7 +126,6 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         micrometerListenerSource = null;
         observabilityAdaptersTestSource = null;
         referenceConcurrencyTestSource = null;
-        referenceIoExecutorSource = null;
         referenceLeaseSource = null;
         referenceReactiveIoTestSource = null;
         exactPayloadVerifierSource = null;
@@ -1125,8 +1123,6 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     public void productionLatestReferenceReactiveSources() throws IOException {
         referenceStoreSource = Files.readString(sourcePath(
             "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java"));
-        referenceIoExecutorSource = Files.readString(sourcePath(
-            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BoundedReferenceIoExecutor.java"));
         referenceLeaseSource = Files.readString(sourcePath(
             "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BoundedReactiveStripedLease.java"));
         referenceReactiveIoTestSource = Files.readString(sourcePath(
@@ -1135,9 +1131,9 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStoreConcurrencyTest.java"));
     }
 
-    @When("the static architecture runner inspects startup, same-key serialization, byte writing, publication, cancellation, and shutdown")
+    @When("the static architecture runner inspects startup, same-key serialization, byte writing, publication, and cancellation")
     public void inspectLatestReferenceReactiveLifecycle() {
-        assertTrue(referenceStoreSource != null && referenceIoExecutorSource != null
+        assertTrue(referenceStoreSource != null
             && referenceLeaseSource != null && referenceReactiveIoTestSource != null
             && referenceConcurrencyTestSource != null);
     }
@@ -1167,7 +1163,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertFalse(referenceLeaseSource.contains("Semaphore"));
     }
 
-    @Then("one caller-owned AsynchronousFileChannel reuses one ByteBuffer across partial reference writes")
+    @Then("one reactive-chain-owned AsynchronousFileChannel reuses one ByteBuffer across partial reference writes")
     public void latestReferenceOwnsOneAsynchronousChannelAndBuffer() {
         String temporaryWrite = methodBody(referenceStoreSource,
             "Mono<Long> writeTemporaryReference(Path path, byte[] content)");
@@ -1182,34 +1178,43 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "asynchronousReferenceWriterReusesOneBufferAcrossPartialCompletions"));
     }
 
-    @Then("the returned publisher is composed without application subscribe or boundedElastic")
-    public void latestReferencePublisherHasNoDetachedSubscriptionOrGlobalScheduler() {
-        for (String source : java.util.List.of(
-                referenceStoreSource, referenceIoExecutorSource, referenceLeaseSource)) {
-            assertFalse(source.contains(".subscribe("));
-            assertFalse(source.contains("boundedElastic"));
-            assertFalse(source.contains("subscribeOn("));
+    @Then("the successful replacement publisher is composed without application subscribe, scheduler, or executor dispatch")
+    public void latestReferencePublisherHasNoDetachedSubscriptionOrScheduler() {
+        for (String signature : java.util.List.of(
+                "Mono<Void> commitLatest(String bucket, String key,",
+                "private Mono<Void> writeReference(Reference reference)",
+                "private Mono<PendingReferenceWrite> prepareReferenceWrite(Path target)",
+                "private Mono<Void> cleanupPendingReference(PendingReferenceWrite pending)",
+                "Mono<Long> writeTemporaryReference(Path path, byte[] content)")) {
+            String method = methodBody(referenceStoreSource, signature);
+            assertFalse(method.contains(".subscribe("));
+            assertFalse(method.contains("boundedElastic"));
+            assertFalse(method.contains("subscribeOn("));
+            assertFalse(method.contains("publishOn("));
+            assertFalse(method.contains("ExecutorService"));
+            assertFalse(method.contains("ThreadPoolExecutor"));
+            assertFalse(method.contains("Scheduler"));
         }
+        assertFalse(referenceLeaseSource.contains(".subscribe("));
+        assertFalse(referenceLeaseSource.contains("subscribeOn("));
+        assertFalse(referenceStoreSource.contains("ExecutorService"));
+        assertFalse(referenceStoreSource.contains("ThreadPoolExecutor"));
+        assertFalse(referenceStoreSource.contains("BoundedReferenceIoExecutor"));
     }
 
-    @Then("open, atomic replace, delete, and cleanup use one finite lifecycle-owned namespace executor with visible saturation")
-    public void latestReferenceNamespaceWorkIsFiniteAndOwned() {
+    @Then("channel open, atomic replace, and unpublished temporary cleanup remain composed without an application thread pool")
+    public void latestReferenceNamespaceWorkHasNoApplicationPool() {
         String prepare = methodBody(referenceStoreSource,
             "private Mono<PendingReferenceWrite> prepareReferenceWrite(Path target)");
-        String delete = methodBody(referenceStoreSource,
-            "private Mono<Void> deleteReferenceFile(String bucket, String key)");
         String cleanup = methodBody(referenceStoreSource,
             "private Mono<Void> cleanupPendingReference(PendingReferenceWrite pending)");
-        assertTrue(prepare.contains("ioExecutor.submit("));
-        assertTrue(delete.contains("ioExecutor.run("));
-        assertTrue(cleanup.contains("ioExecutor.run("));
+        assertTrue(prepare.contains("Mono.fromCallable("));
+        assertTrue(cleanup.contains("fromRunnable("));
         assertTrue(referenceStoreSource.contains("publication.atomicReplace("));
-        assertTrue(referenceIoExecutorSource.contains("new ThreadPoolExecutor("));
-        assertTrue(referenceIoExecutorSource.contains("new ArrayBlockingQueue<>(queueCapacity)"));
-        assertTrue(referenceIoExecutorSource.contains("new ThreadPoolExecutor.AbortPolicy()"));
-        assertTrue(referenceIoExecutorSource.contains("latest-reference I/O queue is saturated"));
-        assertTrue(referenceIoExecutorSource.contains("public void close()"));
-        assertTrue(referenceReactiveIoTestSource.contains(
+        assertTrue(referenceStoreSource.contains(
+            "AsynchronousFileChannel.open(path, CREATE_NEW, WRITE)"));
+        assertFalse(referenceStoreSource.contains("ioExecutor"));
+        assertFalse(referenceReactiveIoTestSource.contains(
             "finiteNamespaceExecutorRejectsInsteadOfSpillingWork"));
     }
 
@@ -1253,7 +1258,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertFalse(referenceStoreSource.contains("forceDirectory"));
     }
 
-    @Then("focused tests retain same-key consistency, unrelated-key concurrency, restart reconstruction, cancellation, asynchronous error, and executor saturation behavior")
+    @Then("focused tests retain same-key consistency, unrelated-key concurrency, restart reconstruction, cancellation, and asynchronous error behavior")
     public void latestReferenceFocusedBehaviorRemainsCovered() {
         assertTrue(referenceConcurrencyTestSource.contains(
             "concurrentSameKeyCommitsAlwaysLeaveOneSelfConsistentReference"));
@@ -1268,7 +1273,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(referenceReactiveIoTestSource.contains(
             "asynchronousErrorClosesReferenceChannelAndCleansUnpublishedTemporaryFile"));
         assertTrue(referenceReactiveIoTestSource.contains(
-            "finiteNamespaceExecutorRejectsInsteadOfSpillingWork"));
+            "latestReferenceSourceDeclaresNoApplicationExecutorBoundary"));
     }
 
     @Then("completion and atomic visibility make no power-loss or stable-media durability claim")
@@ -1343,6 +1348,73 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(exactPayloadVerifierTestSource.contains("expectErrorMatches"));
     }
 
+    @Given("the production filesystem capacity store and its focused scheduler-boundary tests")
+    public void productionCapacitySchedulerBoundarySources() throws IOException {
+        productionFilesystemCapacityLedgerSource();
+        capacityStoreTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemBucketCapacityStoreTest.java"));
+    }
+
+    @When("the runners inspect and execute successful reserve, resize, commit, release, and capacity lookup")
+    public void inspectSuccessfulCapacityExecutionBoundary() {
+        assertTrue(capacityStoreSource != null && capacityStoreTestSource != null);
+    }
+
+    @Then("each successful transition is lazy and contains no scheduler or executor dispatch")
+    public void successfulCapacityTransitionsHaveNoDispatch() {
+        for (String signature : java.util.List.of(
+                "public Mono<Reservation> reserve(",
+                "public Mono<Reservation> resize(",
+                "public Mono<BucketCapacity> commit(",
+                "public Mono<Void> release(",
+                "public Mono<BucketCapacity> capacity(")) {
+            String method = methodBody(capacityStoreSource, signature);
+            assertTrue(method.contains("inMemory("));
+            assertFalse(method.contains("subscribeOn("));
+            assertFalse(method.contains("publishOn("));
+            assertFalse(method.contains("Scheduler"));
+            assertFalse(method.contains("Executor"));
+        }
+        String inMemory = methodBody(capacityStoreSource,
+            "private <T> Mono<T> inMemory(");
+        assertTrue(inMemory.contains("Mono.fromCallable(callable)"));
+        assertFalse(inMemory.contains("subscribeOn("));
+        assertFalse(inMemory.contains("publishOn("));
+    }
+
+    @Then("all successful transitions complete on the subscribing probe thread without durable ledger publication")
+    public void successfulCapacityTransitionsStayOnSubscriber() {
+        assertTrue(capacityStoreTestSource.contains(
+            "successfulCapacityTransitionsStayOnTheSubscribingThread"));
+        assertTrue(capacityStoreTestSource.contains(
+            "reserveResizeAndReleaseDoNotRewriteTheDurableLedger"));
+        assertTrue(capacityStoreTestSource.contains(
+            "commitDoesNotRewriteLedgerAndRestartReconstructsUsageFromReferences"));
+    }
+
+    @Then("quota configuration and rejected-admission accounting still publish the durable ledger before completion")
+    public void durableCapacityPathsRemainOffTheFastPath() {
+        String configure = methodBody(capacityStoreSource,
+            "public Mono<BucketCapacity> configureQuota(");
+        String rejection = methodBody(capacityStoreSource,
+            "private <T> Mono<T> persistRejectionAndPropagate(");
+        assertTrue(configure.contains("blocking("));
+        assertTrue(configure.contains("persist()"));
+        assertTrue(rejection.contains("blocking("));
+        assertTrue(rejection.contains("persist()"));
+        assertTrue(capacityStoreTestSource.contains(
+            "rejectionCountersRemainDurableWithoutPersistingOtherReservations"));
+    }
+
+    @Then("restart reconstruction, quota enforcement, rejection telemetry, and concurrent reservation semantics remain unchanged")
+    public void capacitySemanticsRemainUnchangedWithoutDispatch() {
+        assertTrue(capacityStoreSource.contains("synchronized (monitor)"));
+        assertTrue(capacityStoreTestSource.contains(
+            "restartUsesPublishedReferencesWhenProcessLocalCommitNeverRan"));
+        assertTrue(capacityStoreTestSource.contains(
+            "concurrentReservationsRemainExactlyAccountedWithoutSchedulerDispatch"));
+    }
+
     @Given("the production filesystem capacity-ledger source")
     public void productionFilesystemCapacityLedgerSource() throws IOException {
         capacityStoreSource = Files.readString(sourcePath(
@@ -1375,8 +1447,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "public Mono<Reservation> resize(");
         String quota = methodBody(capacityStoreSource,
             "public Mono<BucketCapacity> configureQuota(");
-        assertTrue(reserve.substring(0, reserve.indexOf("reservations.put(")).contains("persist()"));
-        assertTrue(resize.substring(0, resize.indexOf("reservations.put(")).contains("persist()"));
+        String rejection = methodBody(capacityStoreSource,
+            "private <T> Mono<T> persistRejectionAndPropagate(");
+        assertTrue(reserve.contains("persistRejectionAndPropagate"));
+        assertTrue(resize.contains("persistRejectionAndPropagate"));
+        assertTrue(rejection.contains("persist()"));
         assertTrue(quota.contains("persist()"));
     }
 

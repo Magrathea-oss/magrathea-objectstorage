@@ -786,9 +786,10 @@ boundary. Total `jdk.FileForce` events nevertheless rise 547→764, manifest-dir
 reduction is claimed. Raw JFR is deleted. At that revision latest-reference and retirement force
 were unchanged; `REQ-PERF-034` is implemented and validated only for its declared manifest slice.
 
-ADR 0089 / `REQ-PERF-035` subsequently replaces request-time latest-reference reread, blocking
+Historical ADR 0089 / `REQ-PERF-035` replaced request-time latest-reference reread, blocking
 `ReentrantLock`, global `boundedElastic` scheduling, temporary-file force, and parent-directory
-force. One startup scan reconstructs exact current references; a bounded cancellation-aware reactive
+force. ADR 0091 now supersedes its dedicated-executor decision; the following packet remains
+revision-bound evidence only. One startup scan reconstructs exact current references; a bounded cancellation-aware reactive
 lease serializes same-key mutation; one caller-owned asynchronous channel completes deterministic
 bytes; and four lifecycle-owned workers plus a 256-task queue own unavoidable open/rename/delete/
 cleanup calls. Focused lifecycle/concurrency 14/14, repository 39/39, static Phase 3 22 applicable,
@@ -836,6 +837,19 @@ deallocator sample after the change. Read-only views, component arrays, digest s
 reactive allocations remain. Whole-run sampled allocation and GC differ materially, so the evidence
 supports only removal of the targeted payload-copy signature, not zero allocation or a causal
 throughput magnitude. The raw JFR was deleted after sanitised extraction.
+
+ADR 0091 revises `REQ-PERF-035` and adds `REQ-PERF-037`. Successful latest-reference replacement
+no longer enters `BoundedReferenceIoExecutor`, while successful process-local capacity reserve,
+resize, commit, release, and lookup add no Scheduler/executor dispatch. Durable rejection/quota
+publication and reference deletion remain outside that successful path. Capacity 6/6, reference
+14/14, repository 47/47, static 24 applicable, WebTestClient/AWS CLI upload-filesystem 9+7/9+4,
+and capacity 3+3 pass.
+
+A MinIO-first attempt ran only on the authorized `pop@192.168.5.161` host and passed the two
+applicable runner scenarios. It is rejected as quantitative evidence because an unrelated
+`llama-server` was simultaneously consuming about 180% CPU and 19.6% memory. Do not publish or
+compare that packet's operation totals, ratios, p99, CPU, I/O, or memory values. A clean-host rerun
+is required; no causal performance improvement is currently claimed for ADR 0091.
 
 ## Evidence format
 

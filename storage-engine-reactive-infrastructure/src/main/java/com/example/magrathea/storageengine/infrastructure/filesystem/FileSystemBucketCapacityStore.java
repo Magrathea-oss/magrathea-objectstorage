@@ -49,7 +49,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
     @Override
     public Mono<Reservation> reserve(
             String bucket, String objectKey, long requestedBytes, long replacedBytes) {
-        return blocking(() -> {
+        return inMemory(() -> {
             if (requestedBytes < 0 || replacedBytes < 0) {
                 throw new IllegalArgumentException("Capacity reservation byte counts must be non-negative");
             }
@@ -61,7 +61,6 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                         && state.usedBytes + state.reservedBytes + netReservation > state.quotaBytes) {
                     state.rejectedReservations++;
                     state.lastRejectedBytes = requestedBytes;
-                    persist();
                     throw new BucketQuotaExceededException(snapshot(bucket, state), requestedBytes);
                 }
                 state.reservedBytes += netReservation;
@@ -71,12 +70,13 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 // In-flight reservations are process-local and intentionally vanish on restart.
                 return reservation;
             }
-        });
+        }).onErrorResume(BucketQuotaExceededException.class,
+            this::persistRejectionAndPropagate);
     }
 
     @Override
     public Mono<Reservation> resize(Reservation reservation, long requestedBytes) {
-        return blocking(() -> {
+        return inMemory(() -> {
             if (requestedBytes < 0) {
                 throw new IllegalArgumentException("requestedBytes must be non-negative");
             }
@@ -92,7 +92,6 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 if (state.quotaBytes >= 0 && state.usedBytes + projectedReserved > state.quotaBytes) {
                     state.rejectedReservations++;
                     state.lastRejectedBytes = requestedBytes;
-                    persist();
                     throw new BucketQuotaExceededException(snapshot(active.bucket(), state), requestedBytes);
                 }
                 Reservation resized = new Reservation(active.id(), active.bucket(), active.objectKey(),
@@ -102,7 +101,8 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 // Resize changes only process-local admission state.
                 return resized;
             }
-        });
+        }).onErrorResume(BucketQuotaExceededException.class,
+            this::persistRejectionAndPropagate);
     }
 
     @Override
@@ -125,7 +125,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
 
     @Override
     public Mono<BucketCapacity> capacity(String bucket) {
-        return blocking(() -> {
+        return inMemory(() -> {
             synchronized (monitor) {
                 return snapshot(bucket, capacities.computeIfAbsent(bucket, ignored -> new MutableCapacity()));
             }
@@ -134,7 +134,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
 
     @Override
     public Mono<BucketCapacity> commit(Reservation reservation, long committedBytes) {
-        return blocking(() -> {
+        return inMemory(() -> {
             synchronized (monitor) {
                 Reservation active = reservations.get(reservation.id());
                 if (active == null) {
@@ -147,7 +147,6 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 if (state.quotaBytes >= 0 && projectedUsed + otherReservations > state.quotaBytes) {
                     state.rejectedReservations++;
                     state.lastRejectedBytes = committedBytes;
-                    persist();
                     throw new BucketQuotaExceededException(snapshot(active.bucket(), state), committedBytes);
                 }
                 reservations.remove(reservation.id());
@@ -157,12 +156,13 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 // derived process state and are reconstructed from those references on restart.
                 return snapshot(active.bucket(), state);
             }
-        });
+        }).onErrorResume(BucketQuotaExceededException.class,
+            this::persistRejectionAndPropagate);
     }
 
     @Override
     public Mono<Void> release(Reservation reservation) {
-        return blocking(() -> {
+        return inMemory(() -> {
             synchronized (monitor) {
                 Reservation active = reservations.remove(reservation.id());
                 if (active != null) {
@@ -173,6 +173,20 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 return null;
             }
         }).then();
+    }
+
+    private <T> Mono<T> inMemory(java.util.concurrent.Callable<T> callable) {
+        return Mono.fromCallable(callable);
+    }
+
+    private <T> Mono<T> persistRejectionAndPropagate(
+            BucketQuotaExceededException rejection) {
+        return blocking(() -> {
+            synchronized (monitor) {
+                persist();
+            }
+            return Boolean.TRUE;
+        }).then(Mono.error(rejection));
     }
 
     private <T> Mono<T> blocking(java.util.concurrent.Callable<T> callable) {

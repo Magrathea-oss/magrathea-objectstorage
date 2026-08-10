@@ -1,0 +1,96 @@
+# ADR 0091: Remove successful PutObject scheduler boundaries
+
+- Status: Accepted and functionally validated for the declared local successful-path slice
+- Date: 2026-08-10
+- Requirements: revised `REQ-PERF-035`, new `REQ-PERF-037`
+- Supersedes: ADR 0089 decision 5 and its latest-reference executor lifecycle/saturation consequences
+- Refines: ADR 0071/0072 process-local capacity coordination
+- Follows: ADR 0090 zero-copy exact payload hashing
+
+## Context
+
+A profiling-only signed `PutObject PLAIN` audit found three successful capacity transitions on
+Reactor's global `boundedElastic` scheduler and a separate application-owned
+`BoundedReferenceIoExecutor` at latest-reference publication. The latter used four workers and a
+256-task queue and also backed its `AsynchronousFileChannel`. These boundaries added enqueue,
+worker handoff, queue contention, and lifecycle management to an acknowledgement path already
+continued by worker-backed JDK asynchronous file callbacks.
+
+Successful reserve, resize, commit, release, and capacity lookup mutate only finite process-local
+maps under one monitor. They perform no filesystem publication. Quota configuration and
+rejected-admission telemetry are different: those paths still publish the strict durable capacity
+ledger.
+
+Latest-reference replacement must retain deterministic complete bytes, atomic visibility,
+same-key reactive serialization, cancellation cleanup, restart reconstruction, and visible
+post-move uncertainty reconciliation. None of those semantics requires a second application thread
+pool in the successful replacement chain.
+
+This decision does **not** claim that Java filesystem operations become non-blocking. On Linux,
+`AsynchronousFileChannel` is itself worker-backed, channel open and namespace mutation have
+synchronous JDK APIs, and cancellation/error paths can execute on a terminal continuation. The
+scope is removal of additional application scheduler/executor dispatch from the normal successful
+signed `PLAIN` PutObject coordination path, not removal of Netty/JDK implementation threads.
+
+## Decision
+
+1. `FileSystemBucketCapacityStore` composes successful reserve, resize, commit, release, and
+   capacity lookup with lazy `Mono.fromCallable` execution in the subscribing chain. Those methods
+   contain no `subscribeOn`, `publishOn`, application executor, or Scheduler dispatch.
+2. A quota rejection updates finite in-memory telemetry first, then publishes the durable ledger on
+   the existing blocking boundary before propagating the rejection. Quota configuration remains a
+   durable blocking operation. These exceptional/control-plane paths are outside the successful
+   PutObject fast path.
+3. `S3ObjectManifestReferenceStore` deletes `BoundedReferenceIoExecutor`. Successful replacement
+   opens one `AsynchronousFileChannel` through the JDK provider directly and retains one
+   `ByteBuffer` across partial callbacks.
+4. Reference prepare, exact-completion check, same-directory atomic replacement, process-snapshot
+   update, and unpublished-temp cleanup remain one composed publisher with no application
+   `ExecutorService`, `ThreadPoolExecutor`, Scheduler, `subscribeOn`, `publishOn`, or detached
+   subscription.
+5. `BoundedReactiveStripedLease` remains the finite cancellation-aware same-key serialization
+   boundary. It parks no worker and preserves predecessor ordering when a waiter is cancelled.
+6. Reference deletion remains outside this successful replacement slice and retains Reactor's
+   blocking boundary. Security audit append, payload/manifest JDK AIO, background artifact
+   retirement, GET readers, multipart, EC, and cluster workers are unchanged.
+7. Repository close no longer owns a latest-reference executor. Each reactive resource scope still
+   closes its channel on completion, error, or cancellation.
+8. Atomic visibility and normal restart remain the declared durability level. No file/directory
+   force or sudden-power-loss claim is introduced.
+
+## Validation
+
+Requirements-first RED evidence observed every successful capacity signal on `boundedElastic-*`
+and rejected the existing latest-reference `ExecutorService`/`ThreadPoolExecutor` declarations.
+GREEN evidence passes:
+
+- capacity store: 6/6, including subscriber-thread identity, exact concurrent accounting,
+  unchanged successful-path ledger bytes, restart reconstruction, and durable rejection telemetry;
+- latest-reference lifecycle and concurrency: 14/14;
+- complete repository infrastructure module: 47/47;
+- Phase 3 static architecture: 24 applicable scenarios, zero failures;
+- shared WebTestClient upload/filesystem modes: 9 + 7 applicable scenarios;
+- shared AWS CLI upload/filesystem modes: 9 + 4 applicable scenarios; and
+- capacity WebTestClient/AWS CLI modes: 3 + 3 applicable scenarios.
+
+A MinIO-first matched run was attempted only on the authorized host `pop@192.168.5.161`. It passed
+its two applicable semantic/evidence scenarios, but the host simultaneously ran an unrelated
+`llama-server` process consuming about 180% CPU and 19.6% memory. The packet is therefore rejected
+as contaminated and is not accepted as quantitative performance evidence. No throughput, p99,
+CPU-cost, allocation, parity, or causal improvement claim follows. A clean-host repetition remains
+required before publishing comparative numbers.
+
+## Consequences
+
+- A successful local signed `PLAIN` PutObject no longer performs three global scheduler handoffs for
+  process-local capacity transitions or enters a dedicated latest-reference thread pool.
+- Latest-reference exact-byte, atomic-publication, restart, same-key concurrency, and terminal
+  cleanup semantics remain covered.
+- Four `s3-reference-io-*` workers, their 256-task queue, saturation mode, and shutdown path are
+  removed.
+- The JDK asynchronous-file provider now owns reference byte workers. This removes an application
+  queue but also removes its explicit worker/queue bound; congestion can move to the provider.
+- Synchronous namespace calls are still synchronous. Their placement and latency require clean
+  runtime evidence; this ADR must not be cited as proof of a fully non-blocking filesystem.
+- Audit, rejection/configuration persistence, deletion, retirement, GET, multipart, EC, and cluster
+  executor policies remain separate requirements and are not silently weakened here.
