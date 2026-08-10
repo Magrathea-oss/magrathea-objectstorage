@@ -74,6 +74,16 @@ Ability: Reproducible EP-6 resource-bound validation
       And transient credentials, roots, containers, and raw authorization data are removed before checksummed evidence publication
       And the report states that one paired cache-hot loopback observation is not statistical parity, saturation, cold-media, production sizing, or a general competitive claim
 
+    @partial @REQ-PERF-026 @non-functional-requirement @performance-characterization @comparative @resource-telemetry @same-host @real-process @opt-in @matched-minio-comparison-required
+    Scenario: Matched phases expose cgroup work and support reversed product order
+      Given the matched runner selects either Magrathea-first or MinIO-first execution before starting a product
+      When the exact signed curve executes in the recorded product order
+      Then every measured product phase records cgroup CPU-use and throttling deltas
+      And every measured product phase records block-read and block-write byte and operation deltas
+      And phase resource telemetry records boundary memory and PID observations without sampling client credentials or request data
+      And a MinIO-first run uses the same phase identities, workload, limits, integrity checks, representation checks, cleanup, and checksummed evidence as a Magrathea-first run
+      But one reversed pair does not establish statistical parity or an isolated causal magnitude
+
   Rule: Performance evidence excludes scenario-only event capture
 
     @implemented-and-validated @REQ-PERF-017 @non-functional-requirement @performance-characterization @test-isolation @bounded-memory @component-spec-required

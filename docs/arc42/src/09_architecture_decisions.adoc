@@ -324,4 +324,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0079-committed-reference-size-snapshot.md[0079]
 |Committed latest-reference size snapshot
 |✅ Accepted / validated — `REQ-PERF-025` reconstructs liveness and committed size from one startup scan and removes the duplicate pre-reservation reference read while retaining locked durable commit authority; capacity/restart/matched gates pass
+
+|link:../../adr/0080-reversible-matched-order-and-phase-cgroup-telemetry.md[0080]
+|Reversible matched order and phase cgroup telemetry
+|✅ Accepted / pending reversed run — `REQ-PERF-026` records CPU/throttling/block-I/O deltas for every measured product phase and supports a fail-closed MinIO-first order without changing workload or integrity semantics
 |===

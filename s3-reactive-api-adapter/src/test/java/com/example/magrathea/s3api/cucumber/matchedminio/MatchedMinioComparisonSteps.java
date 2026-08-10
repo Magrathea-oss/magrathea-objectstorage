@@ -57,7 +57,7 @@ public class MatchedMinioComparisonSteps {
     public void matchedCurve(int warmup, int phaseSeconds) throws Exception {
         assertEquals(MatchedS3Curve.WARMUP_SECONDS, warmup);
         assertEquals(MatchedS3Curve.PHASE_SECONDS, phaseSeconds);
-        assertEquals(java.util.List.of("MAGRATHEA", "MINIO"), result().productOrder());
+        assertEquals(expectedProductOrder(), result().productOrder());
         assertEquals(result().magrathea().curve().byPhaseId().keySet(),
             result().minio().curve().byPhaseId().keySet());
     }
@@ -148,5 +148,78 @@ public class MatchedMinioComparisonSteps {
             .contains(MatchedMinioComparisonValidation.DISCLAIMER));
         assertTrue(Files.readString(result().resultDirectory().resolve("summary.md"))
             .contains(MatchedMinioComparisonValidation.DISCLAIMER));
+    }
+
+    @Given("the matched runner selects either Magrathea-first or MinIO-first execution before starting a product")
+    public void selectedProductOrder() throws Exception {
+        assertEquals(expectedProductOrder(), result().productOrder());
+    }
+
+    @When("the exact signed curve executes in the recorded product order")
+    public void exactCurveExecutesInOrder() throws Exception {
+        assertEquals(result().magrathea().curve().byPhaseId().keySet(),
+            result().minio().curve().byPhaseId().keySet());
+    }
+
+    @Then("every measured product phase records cgroup CPU-use and throttling deltas")
+    public void phaseCpuTelemetry() throws Exception {
+        for (var product : java.util.List.of(result().magrathea(), result().minio())) {
+            assertEquals(product.curve().byPhaseId().keySet(), product.phaseResources().keySet());
+            product.phaseResources().forEach((phaseId, resources) -> {
+                assertTrue(resources.elapsedMillis() >= MatchedS3Curve.PHASE_SECONDS * 1000L,
+                    phaseId);
+                assertTrue(resources.cpuUsageMicros() > 0, phaseId);
+                assertTrue(resources.cpuThrottledMicros() >= 0, phaseId);
+                assertTrue(resources.throttledPeriods() >= 0, phaseId);
+            });
+        }
+    }
+
+    @And("every measured product phase records block-read and block-write byte and operation deltas")
+    public void phaseBlockIoTelemetry() throws Exception {
+        for (var product : java.util.List.of(result().magrathea(), result().minio())) {
+            product.phaseResources().forEach((phaseId, resources) -> {
+                assertTrue(resources.blockReadBytes() >= 0, phaseId);
+                assertTrue(resources.blockWriteBytes() >= 0, phaseId);
+                assertTrue(resources.blockReadOperations() >= 0, phaseId);
+                assertTrue(resources.blockWriteOperations() >= 0, phaseId);
+            });
+        }
+    }
+
+    @And("phase resource telemetry records boundary memory and PID observations without sampling client credentials or request data")
+    public void phaseBoundaryTelemetryIsNumeric() throws Exception {
+        for (var product : java.util.List.of(result().magrathea(), result().minio())) {
+            product.phaseResources().forEach((phaseId, resources) -> {
+                assertTrue(resources.memoryBytesBefore() > 0, phaseId);
+                assertTrue(resources.memoryBytesAfter() > 0, phaseId);
+                assertTrue(resources.pidsBefore() > 0, phaseId);
+                assertTrue(resources.pidsAfter() > 0, phaseId);
+                assertTrue(resources.pidsBefore() <= MatchedMinioComparisonValidation.PIDS, phaseId);
+                assertTrue(resources.pidsAfter() <= MatchedMinioComparisonValidation.PIDS, phaseId);
+            });
+        }
+    }
+
+    @And("a MinIO-first run uses the same phase identities, workload, limits, integrity checks, representation checks, cleanup, and checksummed evidence as a Magrathea-first run")
+    public void reversedOrderKeepsTheContract() throws Exception {
+        assertEquals(16, result().magrathea().phaseResources().size());
+        assertEquals(16, result().minio().phaseResources().size());
+        bothProductsRemainExact();
+        magratheaConverges();
+        minioStandaloneRepresentation();
+        cleanupAndRedaction();
+    }
+
+    @And("one reversed pair does not establish statistical parity or an isolated causal magnitude")
+    public void reversedPairDisclaimer() throws Exception {
+        disclaimer();
+    }
+
+    private static java.util.List<String> expectedProductOrder() {
+        return "minio-first".equalsIgnoreCase(
+                System.getProperty("matched.product.order", "magrathea-first"))
+            ? java.util.List.of("MINIO", "MAGRATHEA")
+            : java.util.List.of("MAGRATHEA", "MINIO");
     }
 }

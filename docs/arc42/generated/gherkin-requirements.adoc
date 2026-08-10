@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 712
+* Scenarios discovered: 713
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -32,7 +32,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@implemented-and-validated` |420
 |`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
-|`@partial` |5
+|`@partial` |6
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -61,7 +61,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@full-process-restart-required` |1
 |`@live-monitoring-required` |1
 |`@log-inspection-required` |3
-|`@matched-minio-comparison-required` |1
+|`@matched-minio-comparison-required` |2
 |`@metrics-inspection-required` |3
 |`@packaged-process-required` |4
 |`@pipeline-unit-required` |32
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@functional-requirement` |449
-|`@non-functional-requirement` |365
+|`@non-functional-requirement` |366
 |`unknown/not-tagged` |205
 |===
 
@@ -23744,6 +23744,43 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
   And the report states that one paired cache-hot loopback observation is not statistical parity, saturation, cold-media, production sizing, or a general competitive claim
 ----
 
+===== REQ-PERF-026
+
+====== Scenario: Matched phases expose cgroup work and support reversed product order
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:78`
+|Rule |Same-host MinIO observations use one matched signed workload
+|Requirement ID(s) |`REQ-PERF-026`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@comparative`, `@resource-telemetry`, `@same-host`, `@real-process`, `@opt-in`
+|Validation mode tags |`@matched-minio-comparison-required`
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@partial`, `@REQ-PERF-026`, `@non-functional-requirement`, `@performance-characterization`, `@comparative`, `@resource-telemetry`, `@same-host`, `@real-process`, `@opt-in`, `@matched-minio-comparison-required`
+|===
+
+.Rule description
+----
+A product ratio is publishable only when both servers run sequentially from clean roots on
+the same host and filesystem with the same cgroup limits, signed payloads, client, phase
+schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the matched runner selects either Magrathea-first or MinIO-first execution before starting a product
+  When the exact signed curve executes in the recorded product order
+  Then every measured product phase records cgroup CPU-use and throttling deltas
+  And every measured product phase records block-read and block-write byte and operation deltas
+  And phase resource telemetry records boundary memory and PID observations without sampling client credentials or request data
+  And a MinIO-first run uses the same phase identities, workload, limits, integrity checks, representation checks, cleanup, and checksummed evidence as a Magrathea-first run
+  But one reversed pair does not establish statistical parity or an isolated causal magnitude
+----
+
 ===== REQ-PERF-017
 
 ====== Scenario: The no-EC child does not activate the Phase 3 scenario event recorder
@@ -23751,7 +23788,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:80`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:90`
 |Rule |Performance evidence excludes scenario-only event capture
 |Requirement ID(s) |`REQ-PERF-017`
 |Classification |`@non-functional-requirement`
@@ -23779,7 +23816,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:90`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:100`
 |Rule |Plain PutObject does not duplicate payload measurement or reference publication
 |Requirement ID(s) |`REQ-PERF-015`
 |Classification |`@non-functional-requirement`
@@ -23807,7 +23844,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:100`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:110`
 |Rule |Capacity controls expose useful metrics without leaking client data
 |Requirement ID(s) |`REQ-PERF-011`
 |Classification |`@non-functional-requirement`
@@ -23835,7 +23872,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:110`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:120`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-001`
 |Classification |unknown/not-tagged
@@ -23862,7 +23899,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:117`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:127`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-002`
 |Classification |unknown/not-tagged
@@ -23890,7 +23927,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:125`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:135`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -23922,7 +23959,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:139`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:149`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -23965,7 +24002,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:158`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:168`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`

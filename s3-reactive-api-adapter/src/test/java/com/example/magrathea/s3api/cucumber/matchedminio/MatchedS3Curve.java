@@ -51,7 +51,10 @@ final class MatchedS3Curve {
     private MatchedS3Curve() {
     }
 
-    static CurveResult run(Target target, BooleanSupplier serverAlive) throws Exception {
+    static CurveResult run(
+            Target target,
+            BooleanSupplier serverAlive,
+            PhaseObserver phaseObserver) throws Exception {
         SignedClient client = new SignedClient(target.endpoint(), target.accessKey(), target.secretKey());
         if (target.createBucket()) {
             expect(client.request("PUT", "/" + BUCKET, EMPTY, Map.of()), 200, "CreateBucket");
@@ -70,10 +73,12 @@ final class MatchedS3Curve {
         long checksummedGets = 1;
         long sampledPuts = 0;
         PhaseExecution warmGet = executePhase(
-            client, Operation.GET, 0, 4, WARMUP_SECONDS / 2, storageClass, serverAlive);
+            client, Operation.GET, 0, 4, WARMUP_SECONDS / 2, storageClass, serverAlive,
+            PhaseObserver.noop());
         requireHealthy(warmGet.result(), false);
         PhaseExecution warmPut = executePhase(
-            client, Operation.PUT, 0, 4, WARMUP_SECONDS / 2, storageClass, serverAlive);
+            client, Operation.PUT, 0, 4, WARMUP_SECONDS / 2, storageClass, serverAlive,
+            PhaseObserver.noop());
         requireHealthy(warmPut.result(), false);
         checksummedGets += warmGet.checksummedGets();
         sampledPuts += verifyPutSamples(client, warmPut.writtenObjects());
@@ -88,7 +93,7 @@ final class MatchedS3Curve {
             for (Operation operation : operations) {
                 for (int concurrency : concurrencies) {
                     PhaseExecution execution = executePhase(client, operation, repetition,
-                        concurrency, PHASE_SECONDS, storageClass, serverAlive);
+                        concurrency, PHASE_SECONDS, storageClass, serverAlive, phaseObserver);
                     requireHealthy(execution.result(), true);
                     phases.add(execution.result());
                     checksummedGets += execution.checksummedGets();
@@ -109,7 +114,10 @@ final class MatchedS3Curve {
             int concurrency,
             int seconds,
             Map<String, String> storageClass,
-            BooleanSupplier serverAlive) throws Exception {
+            BooleanSupplier serverAlive,
+            PhaseObserver phaseObserver) throws Exception {
+        String phaseId = phaseId(operation, repetition, concurrency);
+        phaseObserver.before(phaseId);
         PhaseStats stats = new PhaseStats();
         CountDownLatch start = new CountDownLatch(1);
         AtomicBoolean stop = new AtomicBoolean();
@@ -151,10 +159,16 @@ final class MatchedS3Curve {
         require(workers.awaitTermination(10, TimeUnit.SECONDS),
             "phase workers did not terminate");
         long elapsedNanos = System.nanoTime() - started;
+        phaseObserver.after(phaseId);
         PhaseResult result = stats.result(
             operation, repetition, concurrency, seconds, elapsedNanos);
         return new PhaseExecution(result, Map.copyOf(writtenObjects),
             stats.checksummedGets.sum());
+    }
+
+    private static String phaseId(Operation operation, int repetition, int concurrency) {
+        return "r" + repetition + "-"
+            + operation.name().toLowerCase(Locale.ROOT) + "-c" + concurrency;
     }
 
     private static void executeOne(
@@ -326,6 +340,24 @@ final class MatchedS3Curve {
 
     enum Operation { PUT, GET }
 
+    interface PhaseObserver {
+        void before(String phaseId) throws Exception;
+
+        void after(String phaseId) throws Exception;
+
+        static PhaseObserver noop() {
+            return new PhaseObserver() {
+                @Override
+                public void before(String phaseId) {
+                }
+
+                @Override
+                public void after(String phaseId) {
+                }
+            };
+        }
+    }
+
     record Target(
         URI endpoint,
         String accessKey,
@@ -428,9 +460,8 @@ final class MatchedS3Curve {
             double elapsedSeconds = elapsedNanos / 1_000_000_000.0;
             long operations = successes.sum();
             long bytes = payloadBytes.sum();
-            String phaseId = "r" + repetition + "-"
-                + operation.name().toLowerCase(Locale.ROOT) + "-c" + concurrency;
-            return new PhaseResult(phaseId, operation, repetition, concurrency,
+            return new PhaseResult(phaseId(operation, repetition, concurrency),
+                operation, repetition, concurrency,
                 configuredSeconds, TimeUnit.NANOSECONDS.toMillis(elapsedNanos),
                 operations, bytes, operations / elapsedSeconds,
                 bytes / 1024.0 / 1024.0 / elapsedSeconds,

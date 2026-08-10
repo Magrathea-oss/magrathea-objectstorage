@@ -85,21 +85,37 @@ final class MatchedMinioComparisonValidation {
         int uid = Integer.parseInt(command(List.of("id", "-u"), Duration.ofSeconds(5)).trim());
         int gid = Integer.parseInt(command(List.of("id", "-g"), Duration.ofSeconds(5)).trim());
         int port = availablePort();
-        List<String> productOrder = List.of("MAGRATHEA", "MINIO");
+        String requestedOrder = System.getProperty(
+            "matched.product.order", "magrathea-first").trim().toLowerCase(Locale.ROOT);
+        require(requestedOrder.equals("magrathea-first")
+                || requestedOrder.equals("minio-first"),
+            "matched.product.order must be magrathea-first or minio-first");
+        boolean minioFirst = requestedOrder.equals("minio-first");
+        List<String> productOrder = minioFirst
+            ? List.of("MINIO", "MAGRATHEA")
+            : List.of("MAGRATHEA", "MINIO");
 
         ProductResult magrathea;
         ProductResult minio;
         boolean successful = false;
         try {
             Path magRoot = runtimeRoot.resolve("magrathea");
-            magrathea = runMagrathea(projectRoot, resultDirectory, magRoot, port,
-                uid, gid, accessKey, secretKey);
-            deleteRecursively(magRoot);
-
             Path minioRoot = runtimeRoot.resolve("minio");
-            minio = runMinio(resultDirectory, minioRoot, port,
-                uid, gid, accessKey, secretKey);
-            deleteRecursively(minioRoot);
+            if (minioFirst) {
+                minio = runMinio(resultDirectory, minioRoot, port,
+                    uid, gid, accessKey, secretKey);
+                deleteRecursively(minioRoot);
+                magrathea = runMagrathea(projectRoot, resultDirectory, magRoot, port,
+                    uid, gid, accessKey, secretKey);
+                deleteRecursively(magRoot);
+            } else {
+                magrathea = runMagrathea(projectRoot, resultDirectory, magRoot, port,
+                    uid, gid, accessKey, secretKey);
+                deleteRecursively(magRoot);
+                minio = runMinio(resultDirectory, minioRoot, port,
+                    uid, gid, accessKey, secretKey);
+                deleteRecursively(minioRoot);
+            }
 
             require(!Files.exists(runtimeRoot.resolve("magrathea")),
                 "Magrathea comparison root survived cleanup");
@@ -228,9 +244,10 @@ final class MatchedMinioComparisonValidation {
         sampler.start();
         try {
             awaitContainerLog(name, "Netty started on port " + port, Duration.ofSeconds(90));
+            CgroupPhaseObserver phaseResources = new CgroupPhaseObserver(name);
             MatchedS3Curve.CurveResult curve = MatchedS3Curve.run(
                 new MatchedS3Curve.Target(URI.create("http://127.0.0.1:" + port),
-                    accessKey, secretKey, "PLAIN", true), sampler::alive);
+                    accessKey, secretKey, "PLAIN", true), sampler::alive, phaseResources);
             long convergenceMillis = awaitMagratheaConvergence(data, Duration.ofMinutes(5));
             MagratheaRepresentation representation = inspectMagrathea(data, convergenceMillis);
             sampler.stop();
@@ -243,7 +260,7 @@ final class MatchedMinioComparisonValidation {
             require(Files.isRegularFile(audit) && Files.size(audit) > 0,
                 "Magrathea produced no security audit");
             return new ProductResult("MAGRATHEA", version.trim(), JAVA_IMAGE,
-                "PLAIN", curve, resources, representation.toMap());
+                "PLAIN", curve, resources, phaseResources.results(), representation.toMap());
         } finally {
             sampler.stop();
             copyContainerLog(name, log);
@@ -294,9 +311,10 @@ final class MatchedMinioComparisonValidation {
                 Duration.ofSeconds(90));
             configureMinioPrincipal(name, port, rootAccess, rootSecret,
                 accessKey, secretKey);
+            CgroupPhaseObserver phaseResources = new CgroupPhaseObserver(name);
             MatchedS3Curve.CurveResult curve = MatchedS3Curve.run(
                 new MatchedS3Curve.Target(URI.create("http://127.0.0.1:" + port),
-                    accessKey, secretKey, "STANDARD", false), sampler::alive);
+                    accessKey, secretKey, "STANDARD", false), sampler::alive, phaseResources);
             String adminInfo = minioClient(name, List.of(
                 "admin", "info", "--json", "local"), true);
             Files.writeString(resultDirectory.resolve("minio-admin-info.json"), adminInfo);
@@ -310,7 +328,8 @@ final class MatchedMinioComparisonValidation {
                     && !childLog.contains(rootAccess) && !childLog.contains(rootSecret),
                 "MinIO credentials leaked to log");
             return new ProductResult("MINIO", version.trim(), MINIO_IMAGE,
-                "STANDARD-single-drive-EC0", curve, resources, representation.toMap());
+                "STANDARD-single-drive-EC0", curve, resources,
+                phaseResources.results(), representation.toMap());
         } finally {
             sampler.stop();
             copyContainerLog(name, log);
@@ -875,8 +894,10 @@ final class MatchedMinioComparisonValidation {
         String storageMode,
         MatchedS3Curve.CurveResult curve,
         ContainerResources resources,
+        Map<String, PhaseResources> phaseResources,
         Map<String, Object> representation) {
         ProductResult {
+            phaseResources = Map.copyOf(phaseResources);
             representation = Map.copyOf(representation);
         }
     }
@@ -946,6 +967,129 @@ final class MatchedMinioComparisonValidation {
         long nanoCpus,
         long memoryLimitBytes,
         long pidsLimit) {
+    }
+
+    record PhaseResources(
+        long elapsedMillis,
+        long cpuUsageMicros,
+        long cpuThrottledMicros,
+        long throttledPeriods,
+        long blockReadBytes,
+        long blockWriteBytes,
+        long blockReadOperations,
+        long blockWriteOperations,
+        long memoryBytesBefore,
+        long memoryBytesAfter,
+        int pidsBefore,
+        int pidsAfter) {
+    }
+
+    private static final class CgroupPhaseObserver implements MatchedS3Curve.PhaseObserver {
+        private final Path cgroup;
+        private final Map<String, CgroupSnapshot> starts = new LinkedHashMap<>();
+        private final Map<String, PhaseResources> results = new LinkedHashMap<>();
+
+        private CgroupPhaseObserver(String container) throws Exception {
+            long pid = Long.parseLong(command(List.of("docker", "inspect", "--format",
+                "{{.State.Pid}}", container), Duration.ofSeconds(10)).trim());
+            require(pid > 0, "container has no host PID for cgroup telemetry");
+            String membership = Files.readAllLines(Path.of("/proc", Long.toString(pid), "cgroup"))
+                .stream()
+                .filter(line -> line.startsWith("0::"))
+                .map(line -> line.substring(3))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("container has no cgroup-v2 membership"));
+            this.cgroup = Path.of("/sys/fs/cgroup")
+                .resolve(membership.replaceFirst("^/", ""));
+            require(Files.isRegularFile(cgroup.resolve("cpu.stat"))
+                    && Files.isRegularFile(cgroup.resolve("io.stat")),
+                "container cgroup telemetry files are unavailable");
+        }
+
+        @Override
+        public void before(String phaseId) throws Exception {
+            require(!starts.containsKey(phaseId) && !results.containsKey(phaseId),
+                "duplicate phase resource boundary: " + phaseId);
+            starts.put(phaseId, snapshot());
+        }
+
+        @Override
+        public void after(String phaseId) throws Exception {
+            CgroupSnapshot before = starts.remove(phaseId);
+            require(before != null, "phase resource start is missing: " + phaseId);
+            CgroupSnapshot after = snapshot();
+            results.put(phaseId, new PhaseResources(
+                TimeUnit.NANOSECONDS.toMillis(after.nanoTime() - before.nanoTime()),
+                delta(after.cpuUsageMicros(), before.cpuUsageMicros(), "CPU use"),
+                delta(after.cpuThrottledMicros(), before.cpuThrottledMicros(),
+                    "CPU throttling"),
+                delta(after.throttledPeriods(), before.throttledPeriods(),
+                    "CPU throttled periods"),
+                delta(after.blockReadBytes(), before.blockReadBytes(), "block read bytes"),
+                delta(after.blockWriteBytes(), before.blockWriteBytes(), "block write bytes"),
+                delta(after.blockReadOperations(), before.blockReadOperations(),
+                    "block read operations"),
+                delta(after.blockWriteOperations(), before.blockWriteOperations(),
+                    "block write operations"),
+                before.memoryBytes(), after.memoryBytes(), before.pids(), after.pids()));
+        }
+
+        Map<String, PhaseResources> results() {
+            require(starts.isEmpty(), "unclosed phase resource boundary");
+            return Map.copyOf(results);
+        }
+
+        private CgroupSnapshot snapshot() throws IOException {
+            Map<String, Long> cpu = keyValues(Files.readAllLines(cgroup.resolve("cpu.stat")), 0);
+            Map<String, Long> io = keyValues(Files.readAllLines(cgroup.resolve("io.stat")), 1);
+            return new CgroupSnapshot(
+                System.nanoTime(),
+                cpu.getOrDefault("usage_usec", 0L),
+                cpu.getOrDefault("throttled_usec", 0L),
+                cpu.getOrDefault("nr_throttled", 0L),
+                io.getOrDefault("rbytes", 0L),
+                io.getOrDefault("wbytes", 0L),
+                io.getOrDefault("rios", 0L),
+                io.getOrDefault("wios", 0L),
+                Long.parseLong(Files.readString(cgroup.resolve("memory.current")).trim()),
+                Integer.parseInt(Files.readString(cgroup.resolve("pids.current")).trim()));
+        }
+
+        private static Map<String, Long> keyValues(List<String> lines, int skippedFields) {
+            Map<String, Long> totals = new LinkedHashMap<>();
+            for (String line : lines) {
+                String[] fields = line.trim().split("\\s+");
+                for (int index = skippedFields; index < fields.length; index++) {
+                    int equals = fields[index].indexOf('=');
+                    if (equals > 0) {
+                        String key = fields[index].substring(0, equals);
+                        long value = Long.parseLong(fields[index].substring(equals + 1));
+                        totals.merge(key, value, Long::sum);
+                    } else if (skippedFields == 0 && index + 1 < fields.length) {
+                        totals.merge(fields[index], Long.parseLong(fields[++index]), Long::sum);
+                    }
+                }
+            }
+            return totals;
+        }
+
+        private static long delta(long after, long before, String field) {
+            require(after >= before, field + " counter moved backwards");
+            return after - before;
+        }
+    }
+
+    private record CgroupSnapshot(
+        long nanoTime,
+        long cpuUsageMicros,
+        long cpuThrottledMicros,
+        long throttledPeriods,
+        long blockReadBytes,
+        long blockWriteBytes,
+        long blockReadOperations,
+        long blockWriteOperations,
+        long memoryBytes,
+        int pids) {
     }
 
     private static final class ContainerSampler {

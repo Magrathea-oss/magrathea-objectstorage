@@ -104,6 +104,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Build liveness and size from one startup scan, update under the reference lock after durable outcome, and size reservations without a duplicate reference file read
 |`REQ-PERF-025` is `implemented-and-validated`: reference concurrency 7/7, repository 37/37, static Phase 3 17 applicable, WebTestClient 234 applicable, AWS CLI 9+4, capacity 3+3, and two clean matched runs pass; no throughput magnitude is attributed
 
+|Performance / Observability / Comparative evidence
+|Reversible product order and phase cgroup work
+|Select Magrathea-first or MinIO-first before launch and record per-phase CPU/throttle/block-I/O deltas plus numeric memory/PID boundaries without request data
+|`REQ-PERF-026` is `partial`: implementation compiles; one clean MinIO-first packet with 32 phase-resource records and verified checksums remains pending
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup

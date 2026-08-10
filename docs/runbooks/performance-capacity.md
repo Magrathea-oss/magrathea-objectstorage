@@ -612,6 +612,20 @@ Magrathea totals differed by 10.0% at one revision and individual phases moved m
 therefore do not assign either ADR an isolated throughput magnitude or use either pair as a new
 universal baseline. The latest packet on disk is run 2.
 
+ADR 0080 adds fail-closed reversed order and phase cgroup telemetry. Run the reverse pair with:
+
+```bash
+mvn -Pka6-matched-minio-comparison -pl s3-reactive-api-adapter -am \
+  -Dmatched.product.order=minio-first \
+  -Dtest=MatchedMinioComparisonCucumberIT \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+Each `ProductResult.phaseResources` entry is keyed by the existing phase ID and records CPU-use,
+throttling, block-read/write, memory, and PID boundary counters. These are whole-container deltas,
+not method attribution or client CPU. `REQ-PERF-026` remains partial until the first reversed packet
+passes.
+
 ## Evidence format
 
 Each load run writes under:
