@@ -61,9 +61,17 @@ Requirements-first validation passes:
 - signed security WebTestClient: 15/15; and
 - real AWS CLI security: 15/15.
 
-The authorized performance host `pop@192.168.5.161` remained occupied by an unrelated CPU-active
-`llama-server` after ADR 0091 validation. No additional benchmark was run and no throughput, p99,
-CPU, allocation, parity, or causal improvement is claimed for this ADR.
+At the user's explicit direction, exact source revision
+`8cb3a16cefa9f82b27d8c26763c8970f7e2451a1` subsequently completed the MinIO-first matched
+runner on authorized host `pop@192.168.5.161`: 14 examples were discovered, 2 executed, 12
+filtered, and zero functional, integrity, OOM, restart, representation, cleanup, or redaction
+failures occurred. The packet is deliberately rejected as quantitative evidence because unrelated
+PID 53064 `llama-server` remained present in all 87 five-second external samples at 171–178% CPU
+and 19.3–19.5% memory. Result SHA-256 is
+`e78a7a2499136fe547801d8767a722ad6cab17aca8a047e38f7564cb4cf069db`; evidence-manifest
+SHA-256 is `2c80aa1e90faec06b392317d8c9be701e2cb4f50b868949d072953e078c03426`. This establishes
+functional runner completion only: no throughput, p99, CPU, allocation, parity, cross-revision, or
+causal improvement is claimed for this ADR.
 
 ## Consequences
 

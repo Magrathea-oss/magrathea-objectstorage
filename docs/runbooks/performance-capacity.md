@@ -846,19 +846,31 @@ publication and reference deletion remain outside that successful path. Capacity
 14/14, repository 47/47, static 24 applicable, WebTestClient/AWS CLI upload-filesystem 9+7/9+4,
 and capacity 3+3 pass.
 
-A MinIO-first attempt ran only on the authorized `pop@192.168.5.161` host and passed the two
-applicable runner scenarios. It is rejected as quantitative evidence because an unrelated
+A first MinIO-first attempt ran only on the authorized `pop@192.168.5.161` host and passed the two
+applicable runner scenarios. It was rejected as quantitative evidence because an unrelated
 `llama-server` was simultaneously consuming about 180% CPU and 19.6% memory. Do not publish or
-compare that packet's operation totals, ratios, p99, CPU, I/O, or memory values. A clean-host rerun
-is required; no causal performance improvement is currently claimed for ADR 0091.
+compare that packet's operation totals, ratios, p99, CPU, I/O, or memory values. No causal
+performance improvement is claimed for ADR 0091.
 
 ADR 0092 / revised `REQ-SEC-022` / `REQ-PERF-038` removes the remaining application Scheduler
 awaited by signed request security. One provider-owned `AsynchronousFileChannel` and a finite
 1,024-entry reactive FIFO retain exact SHA-256 chain order, one-buffer partial writes, visible
 saturation, startup tail recovery, and awaited failure without `ExecutorService`, `subscribeOn`, or
 `publishOn`. Focused 4/4, EP-1 Ability 19 applicable, WebTestClient 15/15, and AWS CLI 15/15 pass.
-The authorized host remained contaminated, so no further benchmark was started and no quantitative
-performance movement is claimed.
+
+At the user's explicit direction, exact source revision
+`8cb3a16cefa9f82b27d8c26763c8970f7e2451a1` completed another MinIO-first matched run on
+`.161` despite that known contamination. The runner discovered 14 examples, executed 2, filtered
+12, and reported zero request, integrity, OOM, restart, representation, cleanup, or redaction
+failure. External five-second sampling observed PID 53064 `llama-server` in all 87 samples at
+171–178% CPU and 19.3–19.5% memory. The packet therefore establishes functional runner completion
+only and is rejected as quantitative performance evidence; a clean-host rerun remains required.
+
+- Result SHA-256: `e78a7a2499136fe547801d8767a722ad6cab17aca8a047e38f7564cb4cf069db`
+- Evidence-manifest SHA-256: `2c80aa1e90faec06b392317d8c9be701e2cb4f50b868949d072953e078c03426`
+
+Do not use its throughput, p99, CPU, I/O, memory, ratio, or operation-count observations for a
+cross-revision, parity, sizing, or causal claim.
 
 ## Evidence format
 

@@ -375,5 +375,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0092-provider-owned-asynchronous-security-audit.md[0092]
 |Provider-owned asynchronous security audit append
-|✅ Accepted / implemented and validated — revised `REQ-SEC-022` / `REQ-PERF-038` removes the application `s3-audit-writer` and parallel completion Scheduler while retaining one finite reactive FIFO, exact SHA-256 chain order, partial-write completion, visible saturation, startup tail recovery, and awaited failure. Focused 4/4, EP-1 Ability 19 applicable, WebTestClient 15/15, and AWS CLI 15/15 pass; no clean performance packet or causal magnitude is claimed
+|✅ Accepted / implemented and validated — revised `REQ-SEC-022` / `REQ-PERF-038` removes the application `s3-audit-writer` and parallel completion Scheduler while retaining one finite reactive FIFO, exact SHA-256 chain order, partial-write completion, visible saturation, startup tail recovery, and awaited failure. Focused 4/4, EP-1 Ability 19 applicable, WebTestClient 15/15, and AWS CLI 15/15 pass. A user-directed MinIO-first `8cb3a16c` run passes functionally but is rejected as quantitative evidence because an unrelated `llama-server` occupied 171–178% CPU throughout; no clean packet or causal magnitude is claimed
 |===
