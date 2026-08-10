@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -27,6 +28,17 @@ class DurableFileCommitTest {
         assertTrue(Files.isRegularFile(record));
         DurableJson.delete(record);
         assertFalse(Files.exists(record));
+    }
+
+    @Test
+    void oneDescriptorWriteTruncatesTheOwnedTemporaryFileAndPersistsEveryByte() throws Exception {
+        Path temporary = Files.writeString(
+            temporaryRoot.resolve("metadata.tmp"), "stale-content-that-is-longer");
+
+        DurableFileCommit.writeAndForce(
+            temporary, "complete".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals("complete", Files.readString(temporary));
     }
 
     @Test

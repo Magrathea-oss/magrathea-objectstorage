@@ -40,7 +40,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -113,14 +112,14 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                                 manifest.manifestId().value() + ".properties" + TMP_SUFFIX_FORMAT + UUID.randomUUID());
 
                         String finalContent = buildContentWithChecksum(serialize(manifest));
+                        byte[] finalBytes = finalContent.getBytes(StandardCharsets.UTF_8);
 
                         try {
-                            Files.writeString(tempPath, finalContent, StandardOpenOption.CREATE_NEW);
-                            FileSystemDurability.forceFile(tempPath);
+                            FileSystemDurability.writeAndForceNew(tempPath, finalBytes);
                             faultInjector.afterManifestTempFileWritten(
                                     new FileSystemWriteFaultInjector.ManifestWriteContext(
                                             manifest.manifestId(), tempPath, finalPath,
-                                            finalContent.getBytes(StandardCharsets.UTF_8).length));
+                                            finalBytes.length));
                             FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath);
                         } catch (Exception e) {
                             if (!preserveTemporaryArtifacts(e)) {
@@ -128,8 +127,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                             }
                             if (e instanceof IOException ioe) {
                                 throw FileSystemCapacityErrors.translate(ioe, manifestsRoot.getParent().getParent(),
-                                        finalContent.getBytes(StandardCharsets.UTF_8).length,
-                                        "Atomic manifest write failed");
+                                        finalBytes.length, "Atomic manifest write failed");
                             }
                             throw e;
                         }

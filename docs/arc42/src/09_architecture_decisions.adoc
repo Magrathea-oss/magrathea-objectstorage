@@ -328,4 +328,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0080-reversible-matched-order-and-phase-cgroup-telemetry.md[0080]
 |Reversible matched order and phase cgroup telemetry
 |✅ Accepted / validated — `REQ-PERF-026` records CPU/throttling/block-I/O deltas for every measured product phase; a clean MinIO-first gate passes with all 32 records, zero failures, and verified checksums
+
+|link:../../adr/0081-one-descriptor-temporary-file-force.md[0081]
+|One-descriptor temporary-file force
+|✅ Accepted / pending clean S3 rerun — `REQ-PERF-027` writes and forces checksum, manifest, and latest-reference temp bytes through their owned channel while retaining every ADR 0070 barrier
 |===

@@ -109,6 +109,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Select Magrathea-first or MinIO-first before launch and record per-phase CPU/throttle/block-I/O deltas plus numeric memory/PID boundaries without request data
 |`REQ-PERF-026` is `implemented-and-validated`: clean revision `f60520f` runs MinIO first and passes all 32 phase-resource records, zero request/integrity failures, exact convergence, cleanup/redaction, and verified checksums; ABBA/randomized repetitions remain pending
 
+|Performance / Durability / Filesystem
+|One-descriptor temporary-file force
+|Write all checksum/manifest/reference temp bytes and call `FileChannel.force(true)` before closing that same descriptor while retaining persisted-payload reread, atomic replacement, directory force, and uncertainty reconciliation
+|`REQ-PERF-027` is `partial`: focused durability 18+10 and static Phase 3 18 applicable pass; broad S3/restart and clean matched evidence remain pending
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup

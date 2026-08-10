@@ -629,6 +629,21 @@ Ability: Phase 3 staged reactive read and write pipeline
       And capacity reservation reads the process snapshot without calling referenceStore.find
       And focused tests prove startup rebuild, replacement, delete, concurrency, and uncertainty size outcomes
 
+  Rule: Temporary checksum and metadata force reuses the writing descriptor
+    File force remains mandatory before atomic publication. A complete checksum, manifest, or latest
+    reference MUST be written and forced through one owned descriptor rather than closing a convenience
+    writer and reopening the same temporary file solely to force it.
+
+    @partial @REQ-PERF-027 @non-functional-requirement @performance @durability @filesystem @metadata @static-architecture-required
+    Scenario: Temporary checksums and metadata are forced through their write descriptor
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-027"
+      And the strict local artifact, manifest, and latest-reference publication sources
+      When the static architecture runner inspects temporary checksum and metadata writes
+      Then each complete byte sequence is written and forced with FileChannel force true before that channel closes
+      And the write path does not close a convenience writer and reopen the same temporary file only to force it
+      And payload and checksum file force, the persisted-payload SHA-256 reread, atomic replacement, parent-directory force, and commit-uncertain reconciliation remain mandatory
+      And focused durability tests prove complete writes, forced publication, restart visibility, and injected force failure behavior
+
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into
     bounded dedup windows and persist them according to downstream demand. It MUST NOT use

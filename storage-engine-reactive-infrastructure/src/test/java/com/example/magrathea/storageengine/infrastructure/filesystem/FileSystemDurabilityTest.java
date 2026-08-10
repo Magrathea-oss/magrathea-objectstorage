@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -27,8 +28,8 @@ class FileSystemDurabilityTest {
 
         Path temporary = directory.resolve("object.tmp");
         Path target = directory.resolve("object.bin");
-        Files.writeString(temporary, "durable-content", StandardOpenOption.CREATE_NEW);
-        FileSystemDurability.forceFile(temporary);
+        FileSystemDurability.writeAndForceNew(
+            temporary, "durable-content".getBytes(StandardCharsets.UTF_8));
         FileSystemDurability.atomicReplaceAndForceParent(temporary, target);
 
         assertFalse(Files.exists(temporary));
@@ -36,6 +37,18 @@ class FileSystemDurabilityTest {
         assertTrue(FileSystemDurability.deleteAndForceParent(target));
         assertFalse(Files.exists(target));
         assertFalse(FileSystemDurability.deleteAndForceParent(target));
+    }
+
+    @Test
+    void oneDescriptorWriteRequiresANewPathAndPersistsEveryByte() throws Exception {
+        Path temporary = temporaryRoot.resolve("one-descriptor.tmp");
+        byte[] content = "complete-forced-content".getBytes(StandardCharsets.UTF_8);
+
+        FileSystemDurability.writeAndForceNew(temporary, content);
+
+        assertEquals("complete-forced-content", Files.readString(temporary));
+        assertThrows(IOException.class,
+            () -> FileSystemDurability.writeAndForceNew(temporary, content));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.example.magrathea.storageengine.infrastructure.filesystem;
 import com.example.magrathea.storageengine.domain.valueobject.ChunkId;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -42,9 +43,8 @@ public final class AtomicChunkWriteProtocol {
 
     public static void commit(PendingWrite pending, String checksumHex) throws IOException {
         try {
-            Files.writeString(pending.tempChecksum(), checksumHex,
-                    java.nio.file.StandardOpenOption.CREATE_NEW);
-            force(pending.tempChecksum());
+            FileSystemDurability.writeAndForceNew(
+                    pending.tempChecksum(), checksumHex.getBytes(StandardCharsets.US_ASCII));
             Path parent = pending.finalData().toAbsolutePath().normalize().getParent();
             FileSystemDurability.verifyDirectoryForceSupported(parent);
             FileSystemDurability.atomicReplace(pending.tempChecksum(), pending.finalChecksum());

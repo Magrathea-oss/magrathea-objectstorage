@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -255,8 +256,7 @@ final class S3ObjectManifestReferenceStore {
             Path temp = Files.createTempFile(
                 path.getParent(), path.getFileName().toString() + ".", ".tmp");
             try {
-                Files.writeString(temp, serialize(reference));
-                durability.forceFile(temp);
+                durability.writeAndForce(temp, serialize(reference));
                 durability.atomicReplaceAndForceParent(temp, path);
                 // A successful move consumes the source name. Do not run a second
                 // delete against that now-absent path: cleanup failure must never turn
@@ -442,6 +442,11 @@ final class S3ObjectManifestReferenceStore {
 
         void forceFile(Path file) throws IOException;
 
+        default void writeAndForce(Path file, String content) throws IOException {
+            Files.writeString(file, content);
+            forceFile(file);
+        }
+
         void atomicReplaceAndForceParent(Path temporary, Path target) throws IOException;
 
         boolean deleteAndForceParent(Path path) throws IOException;
@@ -456,6 +461,12 @@ final class S3ObjectManifestReferenceStore {
                 @Override
                 public void forceFile(Path file) throws IOException {
                     DurableFileCommit.forceFile(file);
+                }
+
+                @Override
+                public void writeAndForce(Path file, String content) throws IOException {
+                    DurableFileCommit.writeAndForce(
+                        file, content.getBytes(StandardCharsets.UTF_8));
                 }
 
                 @Override

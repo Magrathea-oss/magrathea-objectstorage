@@ -638,6 +638,12 @@ delayed filesystem writes can cross a boundary.
 `REQ-PERF-026` is implemented and validated. Same-revision ABBA/randomized repetitions remain
 necessary before product-order or causal interpretation.
 
+ADR 0081 / `REQ-PERF-027` then removes three concrete close/reopen cycles: checksum sidecar,
+manifest, and latest-reference temp bytes are fully written and `force(true)` is issued through that
+same channel. No force barrier is removed or coalesced, and the payload's persisted SHA-256 reread
+is unchanged. Focused mechanism gates pass; do not report CPU, I/O, or throughput movement until a
+clean matched packet with phase resources exists.
+
 ## Evidence format
 
 Each load run writes under:

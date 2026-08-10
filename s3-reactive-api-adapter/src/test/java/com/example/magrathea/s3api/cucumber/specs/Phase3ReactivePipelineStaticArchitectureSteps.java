@@ -39,10 +39,12 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String responseBufferFactoryTestSource;
     private String atomicChunkWriteSource;
     private String storageDurabilitySource;
+    private String storageDurabilityTestSource;
     private String pipelineFileStoreSource;
     private String manifestRepositorySource;
     private String referenceStoreSource;
     private String durableFileCommitSource;
+    private String durableFileCommitTestSource;
     private String durableJsonSource;
     private String capacityStoreSource;
     private String capacityStoreTestSource;
@@ -81,10 +83,12 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         responseBufferFactoryTestSource = null;
         atomicChunkWriteSource = null;
         storageDurabilitySource = null;
+        storageDurabilityTestSource = null;
         pipelineFileStoreSource = null;
         manifestRepositorySource = null;
         referenceStoreSource = null;
         durableFileCommitSource = null;
+        durableFileCommitTestSource = null;
         durableJsonSource = null;
         capacityStoreSource = null;
         capacityStoreTestSource = null;
@@ -176,7 +180,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "public static void commit(PendingWrite pending, String checksumHex)");
         assertTrue(pipelineFileStoreSource.contains(
             "AtomicChunkWriteProtocol.force(pending.tempData())"));
-        assertTrue(commit.indexOf("force(pending.tempChecksum())")
+        assertTrue(commit.indexOf("FileSystemDurability.writeAndForceNew(")
             < commit.indexOf("atomicReplace(pending.tempChecksum(), pending.finalChecksum())"));
         assertTrue(commit.indexOf("atomicReplace(pending.tempChecksum(), pending.finalChecksum())")
             < commit.indexOf("atomicReplace(pending.tempData(), pending.finalData())"));
@@ -190,10 +194,10 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "public Mono<Void> save(ObjectManifest manifest)");
         String referenceWrite = methodBody(referenceStoreSource,
             "private void writeReference(Reference reference)");
-        assertTrue(manifestSave.contains("FileSystemDurability.forceFile(tempPath)"));
+        assertTrue(manifestSave.contains("FileSystemDurability.writeAndForceNew(tempPath"));
         assertTrue(manifestSave.contains(
             "FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath)"));
-        assertTrue(referenceWrite.contains("durability.forceFile(temp)"));
+        assertTrue(referenceWrite.contains("durability.writeAndForce(temp"));
         assertTrue(referenceWrite.contains(
             "durability.atomicReplaceAndForceParent(temp, path)"));
         assertTrue(referenceStoreSource.contains(
@@ -209,7 +213,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
 
     @Then("durable JSON metadata, capacity-ledger, and multipart-part publication use the same strict ordering")
     public void supportingMetadataUsesStrictOrdering() {
-        assertTrue(durableJsonSource.contains("DurableFileCommit.forceFile(temp)"));
+        assertTrue(durableJsonSource.contains("DurableFileCommit.writeAndForce(temp"));
         assertTrue(durableJsonSource.contains(
             "DurableFileCommit.atomicReplaceAndForceParent(temp, path)"));
         assertTrue(capacityStoreSource.contains("FileSystemDurability.forceFile(temporary)"));
@@ -551,6 +555,89 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(referenceConcurrencyTestSource.contains(
             "visibleReferenceIsReconciledWhenDirectoryForceFailsAfterAtomicMove"));
         assertTrue(referenceConcurrencyTestSource.contains("store.committedSize(BUCKET, HOT_KEY)"));
+    }
+
+    @Given("the strict local artifact, manifest, and latest-reference publication sources")
+    public void strictOneDescriptorPublicationSources() throws IOException {
+        atomicChunkWriteSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/AtomicChunkWriteProtocol.java"));
+        storageDurabilitySource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemDurability.java"));
+        manifestRepositorySource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepository.java"));
+        pipelineFileStoreSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/FileSystemStorePort.java"));
+        durableFileCommitSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DurableFileCommit.java"));
+        referenceStoreSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java"));
+        storageDurabilityTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemDurabilityTest.java"));
+        durableFileCommitTestSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DurableFileCommitTest.java"));
+        referenceConcurrencyTestSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStoreConcurrencyTest.java"));
+    }
+
+    @When("the static architecture runner inspects temporary checksum and metadata writes")
+    public void inspectOneDescriptorTemporaryWrites() {
+        assertTrue(atomicChunkWriteSource != null && storageDurabilitySource != null
+            && manifestRepositorySource != null && pipelineFileStoreSource != null
+            && durableFileCommitSource != null && referenceStoreSource != null
+            && storageDurabilityTestSource != null && durableFileCommitTestSource != null
+            && referenceConcurrencyTestSource != null);
+    }
+
+    @Then("each complete byte sequence is written and forced with FileChannel force true before that channel closes")
+    public void completeTemporaryWritesForceTheirOwnedChannel() {
+        String storageWrite = methodBody(storageDurabilitySource,
+            "public static void writeAndForceNew(Path file, byte[] content) throws IOException");
+        String metadataWrite = methodBody(durableFileCommitSource,
+            "static void writeAndForce(Path file, byte[] content) throws IOException");
+        for (String method : java.util.List.of(storageWrite, metadataWrite)) {
+            assertTrue(method.contains("FileChannel.open("));
+            assertTrue(method.contains("while (remaining.hasRemaining())"));
+            assertTrue(method.contains("channel.force(true)"));
+        }
+    }
+
+    @Then("the write path does not close a convenience writer and reopen the same temporary file only to force it")
+    public void temporaryWritesDoNotReopenOnlyForForce() {
+        String artifactCommit = methodBody(atomicChunkWriteSource,
+            "public static void commit(PendingWrite pending, String checksumHex) throws IOException");
+        String manifestSave = methodBody(manifestRepositorySource,
+            "public Mono<Void> save(ObjectManifest manifest)");
+        String referenceWrite = methodBody(referenceStoreSource,
+            "private void writeReference(Reference reference)");
+        assertTrue(artifactCommit.contains("FileSystemDurability.writeAndForceNew("));
+        assertTrue(manifestSave.contains("FileSystemDurability.writeAndForceNew("));
+        assertTrue(referenceWrite.contains("durability.writeAndForce("));
+        assertFalse(artifactCommit.contains("Files.writeString("));
+        assertFalse(manifestSave.contains("Files.writeString(tempPath"));
+        assertFalse(referenceWrite.contains("Files.writeString(temp"));
+    }
+
+    @Then("payload and checksum file force, the persisted-payload SHA-256 reread, atomic replacement, parent-directory force, and commit-uncertain reconciliation remain mandatory")
+    public void oneDescriptorWriteRetainsDurabilityBarriers() {
+        assertTrue(pipelineFileStoreSource.contains("AtomicChunkWriteProtocol.force(pending.tempData())"));
+        assertTrue(pipelineFileStoreSource.contains("sha256(pending.tempData())"));
+        assertTrue(atomicChunkWriteSource.contains("atomicReplace(pending.tempChecksum()"));
+        assertTrue(atomicChunkWriteSource.contains("atomicReplace(pending.tempData()"));
+        assertTrue(atomicChunkWriteSource.contains("forceDirectoryAfterChange(parent)"));
+        assertTrue(manifestRepositorySource.contains("atomicReplaceAndForceParent(tempPath, finalPath)"));
+        assertTrue(referenceStoreSource.contains("Optional<Reference> observed = readReference(bucket, key)"));
+    }
+
+    @Then("focused durability tests prove complete writes, forced publication, restart visibility, and injected force failure behavior")
+    public void oneDescriptorDurabilityTestsExist() {
+        assertTrue(storageDurabilityTestSource.contains(
+            "oneDescriptorWriteRequiresANewPathAndPersistsEveryByte"));
+        assertTrue(durableFileCommitTestSource.contains(
+            "oneDescriptorWriteTruncatesTheOwnedTemporaryFileAndPersistsEveryByte"));
+        assertTrue(storageDurabilityTestSource.contains(
+            "chunkCommitPublishesForcedChecksumAndDataAsOneDirectoryCommit"));
+        assertTrue(referenceConcurrencyTestSource.contains(
+            "visibleReferenceIsReconciledWhenDirectoryForceFailsAfterAtomicMove"));
     }
 
     @Given("the production filesystem capacity-ledger source")

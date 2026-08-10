@@ -51,8 +51,7 @@ final class DurableJson {
             Path temp = Files.createTempFile(
                 path.getParent(), path.getFileName().toString() + ".", ".tmp");
             try {
-                Files.write(temp, MAPPER.writeValueAsBytes(value));
-                DurableFileCommit.forceFile(temp);
+                DurableFileCommit.writeAndForce(temp, MAPPER.writeValueAsBytes(value));
                 DurableFileCommit.atomicReplaceAndForceParent(temp, path);
             } finally {
                 try {
