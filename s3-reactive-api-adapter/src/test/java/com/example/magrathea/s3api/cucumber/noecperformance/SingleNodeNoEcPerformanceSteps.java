@@ -20,6 +20,60 @@ public class SingleNodeNoEcPerformanceSteps {
         return result;
     }
 
+    @Given("one fresh-root storage-engine S3 child uses real loopback TCP with runtime retirement disabled")
+    public void noRetirementChildProcess() throws Exception {
+        assertEquals("single-node-no-ec-no-retirement-diagnostic", result().mode());
+        assertFalse(result().runtimeRetirementEnabled());
+    }
+
+    @When("the diagnostic completes a {int} second warm-up and two {int} second closed-loop PutObject and cache-hot GetObject repetitions at concurrency 1, 4, 8, and 16")
+    public void noRetirementCurve(int warmupSeconds, int phaseSeconds) throws Exception {
+        assertEquals(SingleNodeNoEcPerformanceValidation.WARMUP_SECONDS, warmupSeconds);
+        assertEquals(SingleNodeNoEcPerformanceValidation.PHASE_SECONDS, phaseSeconds);
+        assertEquals(16, result().phases().size());
+    }
+
+    @Then("every phase remains byte-exact without unexpected response, timeout, admission rejection, or corruption")
+    public void noRetirementPhasesRemainExact() throws Exception {
+        phaseOutcomes(12);
+        integrity();
+    }
+
+    @And("exactly {int} latest references remain while complete manifest and whole-object generations exceed that latest count")
+    public void obsoleteGenerationsRemain(int latestReferences) throws Exception {
+        var representation = result().representation();
+        assertEquals(latestReferences, representation.latestReferences());
+        assertTrue(representation.manifestCount() > latestReferences);
+        assertEquals(representation.manifestCount(),
+            representation.physicalWholeObjectFiles());
+        assertEquals(representation.manifestCount(),
+            representation.wholeObjectReferences());
+    }
+
+    @And("no runtime retirement worker, pending marker, chunk payload, EC layout, or temporary file is present")
+    public void noRetirementWorkerOrTransientArtifact() throws Exception {
+        var representation = result().representation();
+        assertEquals(0, result().retirementWorkerThreads());
+        assertEquals(0, representation.pendingMarkers());
+        assertEquals(0, representation.chunkPayloadFiles());
+        assertEquals(0, representation.ecLayoutReferences());
+        assertEquals(0, representation.temporaryFiles());
+    }
+
+    @And("evidence records disabled runtime retirement, retained obsolete generation count, complete root cleanup, and the foreground-only disclaimer")
+    public void noRetirementEvidenceIsExplicit() throws Exception {
+        String manifest = Files.readString(
+            result().resultDirectory().resolve("result.json"));
+        String summary = Files.readString(
+            result().resultDirectory().resolve("summary.md"));
+        assertTrue(manifest.contains("\"runtimeEnabled\" : false"));
+        assertTrue(manifest.contains("\"retainedObsoleteGenerations\""));
+        assertTrue(result().credentialsRemoved());
+        assertTrue(result().storageRootRemoved());
+        assertTrue(manifest.contains(SingleNodeNoEcPerformanceValidation.DISCLAIMER));
+        assertTrue(summary.contains(SingleNodeNoEcPerformanceValidation.DISCLAIMER));
+    }
+
     @Given("one storage-engine S3 child process uses real loopback TCP with {string} and JVM active processor count {int}")
     public void childProcess(String maximumHeap, int processors) throws Exception {
         assertEquals("-Xmx512m", maximumHeap);

@@ -36,6 +36,7 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
     private final ManifestAccessFence accessFence;
     private final int reconcileBatch;
     private final BooleanSupplier orphanScanAllowed;
+    private final boolean enabled;
     private final ThreadPoolExecutor worker;
     private final ScheduledThreadPoolExecutor retryScheduler;
     private final AtomicBoolean retryScheduled = new AtomicBoolean();
@@ -46,6 +47,7 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
     private final AtomicLong deferredReaders = new AtomicLong();
     private final AtomicLong rejected = new AtomicLong();
     private final AtomicLong failures = new AtomicLong();
+    private final AtomicLong retained = new AtomicLong();
 
     FileSystemArtifactRetirementService(
             S3ObjectManifestReferenceStore references,
@@ -72,10 +74,31 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
             int retirementThreads,
             int queueCapacity,
             BooleanSupplier orphanScanAllowed) {
-        if (retirementThreads <= 0) {
+        this(references, collector, accessFence, retirementThreads,
+            queueCapacity, orphanScanAllowed, true);
+    }
+
+    static FileSystemArtifactRetirementService disabled(
+            S3ObjectManifestReferenceStore references,
+            FileSystemArtifactGarbageCollector collector,
+            ManifestAccessFence accessFence,
+            BooleanSupplier orphanScanAllowed) {
+        return new FileSystemArtifactRetirementService(
+            references, collector, accessFence, 0, 0, orphanScanAllowed, false);
+    }
+
+    private FileSystemArtifactRetirementService(
+            S3ObjectManifestReferenceStore references,
+            FileSystemArtifactGarbageCollector collector,
+            ManifestAccessFence accessFence,
+            int retirementThreads,
+            int queueCapacity,
+            BooleanSupplier orphanScanAllowed,
+            boolean enabled) {
+        if (enabled && retirementThreads <= 0) {
             throw new IllegalArgumentException("retirement thread count must be positive");
         }
-        if (queueCapacity <= 0) {
+        if (enabled && queueCapacity <= 0) {
             throw new IllegalArgumentException("retirement queue capacity must be positive");
         }
         this.references = java.util.Objects.requireNonNull(references, "references must not be null");
@@ -83,7 +106,14 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
         this.accessFence = java.util.Objects.requireNonNull(accessFence, "accessFence must not be null");
         this.orphanScanAllowed = java.util.Objects.requireNonNull(
             orphanScanAllowed, "orphanScanAllowed must not be null");
-        this.reconcileBatch = Math.min(queueCapacity, DEFAULT_RECONCILE_BATCH);
+        this.enabled = enabled;
+        this.reconcileBatch = enabled
+            ? Math.min(queueCapacity, DEFAULT_RECONCILE_BATCH) : 0;
+        if (!enabled) {
+            this.worker = null;
+            this.retryScheduler = null;
+            return;
+        }
         this.worker = new ThreadPoolExecutor(
             retirementThreads, retirementThreads, 30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(queueCapacity),
@@ -102,6 +132,11 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
     }
 
     void retire(UUID manifestId) {
+        if (!enabled) {
+            submitted.incrementAndGet();
+            retained.incrementAndGet();
+            return;
+        }
         if (closed.get()) {
             scanRequired.set(true);
             return;
@@ -143,7 +178,7 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
     }
 
     private void requestReconciliation() {
-        if (closed.get()) {
+        if (!enabled || closed.get()) {
             return;
         }
         scanRequired.set(true);
@@ -155,7 +190,7 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
 
     private void submitReconciliation() {
         retryScheduled.set(false);
-        if (closed.get() || !scanRequired.get()) {
+        if (!enabled || closed.get() || !scanRequired.get()) {
             return;
         }
         try {
@@ -167,7 +202,7 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
     }
 
     private void reconcileOneBatch() {
-        if (closed.get()) {
+        if (!enabled || closed.get()) {
             return;
         }
         if (!orphanScanAllowed.getAsBoolean()) {
@@ -193,6 +228,9 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
     }
 
     boolean awaitQuiescence(Duration timeout) throws InterruptedException {
+        if (!enabled) {
+            return true;
+        }
         long deadline = System.nanoTime() + timeout.toNanos();
         while (System.nanoTime() < deadline) {
             if (worker.getActiveCount() == 0 && worker.getQueue().isEmpty()
@@ -208,14 +246,19 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
     }
 
     RetirementStatus status() {
-        return new RetirementStatus(worker.getQueue().size(), worker.getActiveCount(),
+        if (!enabled) {
+            return new RetirementStatus(false, 0, 0, submitted.get(),
+                completed.get(), deferredReaders.get(), rejected.get(), failures.get(),
+                retained.get(), false);
+        }
+        return new RetirementStatus(true, worker.getQueue().size(), worker.getActiveCount(),
             submitted.get(), completed.get(), deferredReaders.get(), rejected.get(),
-            failures.get(), scanRequired.get() || retryScheduled.get());
+            failures.get(), retained.get(), scanRequired.get() || retryScheduled.get());
     }
 
     @Override
     public void close() {
-        if (!closed.compareAndSet(false, true)) {
+        if (!closed.compareAndSet(false, true) || !enabled) {
             return;
         }
         retryScheduler.shutdownNow();
@@ -241,6 +284,7 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
     }
 
     record RetirementStatus(
+        boolean enabled,
         int queued,
         int active,
         long submitted,
@@ -248,6 +292,7 @@ final class FileSystemArtifactRetirementService implements AutoCloseable {
         long deferredReaders,
         long rejected,
         long failures,
+        long retained,
         boolean reconciliationPending) {
     }
 }

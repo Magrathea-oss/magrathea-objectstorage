@@ -34,7 +34,7 @@ This chapter is the central mutable architecture risk and remediation-status sou
 |EP-1 semantic scope retained; resource-safety review P0/P3 (`implementation-informed`, needs validation; owners: security and operations)
 
 |5
-|**Space management remains single-node scoped** — typed GC, dedup reachability, quotas, ENOSPC mapping, and transform-aware scrubbing are implemented, but quota coordination and reclamation are not distributed.
+|**Space management remains single-node scoped** — typed GC, dedup reachability, quotas, ENOSPC mapping, and transform-aware scrubbing are implemented, but quota coordination and reclamation are not distributed. ADR 0093's explicit diagnostic retirement disablement retains storage linearly and is safe only with a fresh disposable root, capacity preflight, and complete cleanup; it is not version history.
 |A future multi-node deployment could race quota or ownership decisions if it reused the single-process coordination model
 |Keep the validated single-node boundary explicit and implement distributed coordination only with EP-10 quorum/metadata semantics
 |EP-4 (`@implemented-and-validated` single-node scope; distributed extension in EP-10)

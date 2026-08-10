@@ -57,9 +57,17 @@ import java.util.regex.Pattern;
  * persistence and never to an EC or chunk representation.</p>
  */
 final class SingleNodeNoEcPerformanceValidation {
-    static final String DISCLAIMER = "Loopback closed-loop characterization only; not saturation proof, "
-            + "production sizing guidance, cold-read evidence, or a comparative benchmark";
-    static final String MODE = "single-node-no-ec-performance";
+    private static final boolean RUNTIME_RETIREMENT_ENABLED =
+            !Boolean.getBoolean("noec.runtime-retirement-disabled");
+    static final String DISCLAIMER = RUNTIME_RETIREMENT_ENABLED
+            ? "Loopback closed-loop characterization only; not saturation proof, "
+                + "production sizing guidance, cold-read evidence, or a comparative benchmark"
+            : "Foreground-only diagnostic with runtime retirement disabled; not S3 versioning, "
+                + "Object Lock enforcement, physical convergence, production sizing, or a "
+                + "fair comparative benchmark";
+    static final String MODE = RUNTIME_RETIREMENT_ENABLED
+            ? "single-node-no-ec-performance"
+            : "single-node-no-ec-no-retirement-diagnostic";
     static final String SEED = "ep6-single-node-no-ec-0.1.x";
     static final String BUCKET = "ep6-no-ec-performance";
     static final int OBJECT_BYTES = 1024 * 1024;
@@ -126,7 +134,8 @@ final class SingleNodeNoEcPerformanceValidation {
         long auditEvents = 0;
         long auditBytes = 0;
         RepresentationEvidence representation;
-        long retirementConvergenceMillis = 0;
+        long retirementConvergenceMillis = RUNTIME_RETIREMENT_ENABLED ? 0 : -1;
+        long retirementWorkerThreads = -1;
         Result observed = null;
         boolean successful = false;
         try {
@@ -184,10 +193,26 @@ final class SingleNodeNoEcPerformanceValidation {
                 heapSamples.add(postGcHeap);
                 sampleRss(child.pid(), TimeUnit.NANOSECONDS.toSeconds(
                         System.nanoTime() - observationStartedNanos), peakRss, rssSamples);
-                RetirementConvergence convergence = awaitRetirementConvergence(
-                    storageRoot, Duration.ofMinutes(3));
-                representation = convergence.representation();
-                retirementConvergenceMillis = convergence.elapsedMillis();
+                retirementWorkerThreads = threadCount(
+                    child.pid(), "storage-artifact-retirer-");
+                if (RUNTIME_RETIREMENT_ENABLED) {
+                    RetirementConvergence convergence = awaitRetirementConvergence(
+                        storageRoot, Duration.ofMinutes(3));
+                    representation = convergence.representation();
+                    retirementConvergenceMillis = convergence.elapsedMillis();
+                } else {
+                    representation = inspectRepresentation(storageRoot);
+                    require(representation.latestReferences() == 249,
+                        "foreground diagnostic did not retain exactly 249 latest references");
+                    require(representation.manifestCount()
+                            > representation.latestReferences(),
+                        "disabled runtime retirement retained no obsolete manifests");
+                    require(representation.physicalWholeObjectFiles()
+                            == representation.manifestCount(),
+                        "retained manifest and physical whole-object generations differ");
+                    require(retirementWorkerThreads == 0,
+                        "disabled runtime retirement started a retirement worker");
+                }
                 require(representation.manifestCount() > 0, "no committed manifests were inspected");
                 require(representation.wholeObjectReferences() == representation.artifactReferences(),
                         "a committed manifest used a non-whole-object artifact");
@@ -223,7 +248,8 @@ final class SingleNodeNoEcPerformanceValidation {
                         checksummedGets, checksummedPuts, auditEvents, auditBytes,
                         heapSamples.stream().max(Comparator.naturalOrder()).orElse(0L),
                         postGcHeap, peakRss.get(), List.copyOf(rssSamples), representation,
-                        policyChecksum, elapsedMillis, retirementConvergenceMillis, false, false);
+                        policyChecksum, elapsedMillis, RUNTIME_RETIREMENT_ENABLED,
+                        retirementWorkerThreads, retirementConvergenceMillis, false, false);
             }
 
             deleteRecursively(runtimeSecurity);
@@ -262,6 +288,8 @@ final class SingleNodeNoEcPerformanceValidation {
                 "--storage.engine.disksets.dir=" + diskSets,
                 "--storage.engine.filesystem.read-threads=4",
                 "--storage.engine.filesystem.read-queue-capacity=128",
+                "--storage.engine.filesystem.retirement-enabled="
+                    + RUNTIME_RETIREMENT_ENABLED,
                 "--storage.engine.filesystem.retirement-threads=4",
                 "--storage.engine.filesystem.retirement-queue-capacity=256",
                 "--server.port=" + port,
@@ -540,8 +568,9 @@ final class SingleNodeNoEcPerformanceValidation {
                 }
             }
         }
-        return new RepresentationEvidence(manifests.size(), references, wholeObjectReferences,
-                ecLayouts, wholeObjectFiles, chunkFiles, temporaryFiles);
+        return new RepresentationEvidence(latestReferenceCount(root), manifests.size(),
+                references, wholeObjectReferences, ecLayouts, wholeObjectFiles,
+                chunkFiles, temporaryFiles, pendingMarkerCount(root));
     }
 
     private static void writeEvidence(Result result, Path log, Path extractedPolicy,
@@ -564,6 +593,7 @@ final class SingleNodeNoEcPerformanceValidation {
         representation.put("compressionEnabled", false);
         representation.put("encryptionEnabled", false);
         representation.put("erasureCodingEnabled", false);
+        representation.put("latestReferences", result.representation().latestReferences());
         representation.put("manifestCount", result.representation().manifestCount());
         representation.put("artifactReferences", result.representation().artifactReferences());
         representation.put("wholeObjectReferences", result.representation().wholeObjectReferences());
@@ -571,6 +601,7 @@ final class SingleNodeNoEcPerformanceValidation {
         representation.put("physicalWholeObjectFiles", result.representation().physicalWholeObjectFiles());
         representation.put("chunkPayloadFiles", result.representation().chunkPayloadFiles());
         representation.put("temporaryFiles", result.representation().temporaryFiles());
+        representation.put("pendingMarkers", result.representation().pendingMarkers());
         representation.put("policySha256", result.policyChecksum());
         Files.writeString(representationFile,
                 JSON.writerWithDefaultPrettyPrinter().writeValueAsString(representation) + "\n",
@@ -607,8 +638,14 @@ final class SingleNodeNoEcPerformanceValidation {
                 Map.entry("scenarioEventRecorderEnabled", false),
                 Map.entry("filesystemReadThreads", 4),
                 Map.entry("filesystemReadQueueCapacity", 128),
-                Map.entry("filesystemRetirementThreads", 4),
-                Map.entry("filesystemRetirementQueueCapacity", 256),
+                Map.entry("filesystemRetirementEnabled",
+                    result.runtimeRetirementEnabled()),
+                Map.entry("filesystemRetirementThreads",
+                    result.runtimeRetirementEnabled() ? 4 : 0),
+                Map.entry("filesystemRetirementWorkerThreadsObserved",
+                    result.retirementWorkerThreads()),
+                Map.entry("filesystemRetirementQueueCapacity",
+                    result.runtimeRetirementEnabled() ? 256 : 0),
                 Map.entry("hostProcessorCount", Runtime.getRuntime().availableProcessors()),
                 Map.entry("operatingSystem", System.getProperty("os.name") + " " + System.getProperty("os.arch")),
                 Map.entry("kernel", command(List.of("uname", "-srmo"), Duration.ofSeconds(10)).trim()),
@@ -649,8 +686,17 @@ final class SingleNodeNoEcPerformanceValidation {
                 "containerMemoryLimit", "not-applied-child-jvm"));
         manifest.put("physicalRepresentation", representation);
         manifest.put("retirement", Map.of(
-                "convergenceMillisAfterMeasuredPhases", result.retirementConvergenceMillis(),
-                "pendingMarkersAfterConvergence", 0));
+                "runtimeEnabled", result.runtimeRetirementEnabled(),
+                "workerThreadsObserved", result.retirementWorkerThreads(),
+                "retainedObsoleteGenerations", Math.max(0,
+                    result.representation().manifestCount()
+                        - result.representation().latestReferences()),
+                "convergenceMillisAfterMeasuredPhases",
+                    result.retirementConvergenceMillis(),
+                "pendingMarkersAfterObservation",
+                    result.representation().pendingMarkers(),
+                "pendingMarkersAfterConvergence",
+                    result.representation().pendingMarkers()));
         manifest.put("cleanup", Map.of(
                 "runtimeCredentialsAndKeyRemoved", result.credentialsRemoved(),
                 "storageRootRemovedAfterInspection", result.storageRootRemoved()));
@@ -676,8 +722,8 @@ final class SingleNodeNoEcPerformanceValidation {
                 - Integrity: %,d checked GET responses and %,d sampled acknowledged PUTs; zero corruption
                 - Security audit: %,d buffered file-backed tamper-evident decisions / %,d bytes; runtime file removed
                 - Resources: observed heap %,d B; post-GC heap %,d B; observed process RSS %,d B
-                - Representation: %,d manifests / %,d whole-object references / 0 EC layouts / 0 chunk payload files
-                - Retirement: physical generations converged %,d ms after measured phases
+                - Representation: %,d latest references / %,d manifests / %,d whole-object references / 0 EC layouts / 0 chunk payload files
+                - Retirement: runtime enabled `%s`; %,d worker threads observed; convergence observation %,d ms; retained obsolete generations %,d
                 - Cleanup: transient credentials, local key material, and inspected payload root removed
 
                 %s.
@@ -685,8 +731,14 @@ final class SingleNodeNoEcPerformanceValidation {
                 result.checksummedGets(), result.checksummedPuts(),
                 result.auditEvents(), result.auditBytes(),
                 result.observedHeapMaximumBytes(), result.postGcHeapBytes(),
-                result.observedRssMaximumBytes(), result.representation().manifestCount(),
-                result.representation().wholeObjectReferences(), result.retirementConvergenceMillis(),
+                result.observedRssMaximumBytes(),
+                result.representation().latestReferences(),
+                result.representation().manifestCount(),
+                result.representation().wholeObjectReferences(),
+                result.runtimeRetirementEnabled(), result.retirementWorkerThreads(),
+                result.retirementConvergenceMillis(), Math.max(0,
+                    result.representation().manifestCount()
+                        - result.representation().latestReferences()),
                 DISCLAIMER);
         Files.writeString(directory.resolve("summary.md"), summary, StandardCharsets.UTF_8);
 
@@ -805,6 +857,14 @@ final class SingleNodeNoEcPerformanceValidation {
         } catch (IOException ignored) {
             // Linux RSS is an observation, not an authorization or correctness oracle.
         }
+    }
+
+    private static long threadCount(long pid, String prefix) throws Exception {
+        String output = command(
+            List.of(jcmd(), Long.toString(pid), "Thread.print"),
+            Duration.ofSeconds(30));
+        String quotedPrefix = "\"" + prefix;
+        return output.lines().filter(line -> line.startsWith(quotedPrefix)).count();
     }
 
     private static long heapUsed(long pid, boolean forceGc) throws Exception {
@@ -940,10 +1000,11 @@ final class SingleNodeNoEcPerformanceValidation {
                        long corruptions, List<String> failures) {
     }
 
-    record RepresentationEvidence(long manifestCount, long artifactReferences,
-                                  long wholeObjectReferences, long ecLayoutReferences,
-                                  long physicalWholeObjectFiles, long chunkPayloadFiles,
-                                  long temporaryFiles) {
+    record RepresentationEvidence(long latestReferences, long manifestCount,
+                                  long artifactReferences, long wholeObjectReferences,
+                                  long ecLayoutReferences, long physicalWholeObjectFiles,
+                                  long chunkPayloadFiles, long temporaryFiles,
+                                  long pendingMarkers) {
     }
 
     record RssSample(long elapsedSeconds, long rssBytes) {
@@ -958,7 +1019,8 @@ final class SingleNodeNoEcPerformanceValidation {
                   long observedHeapMaximumBytes, long postGcHeapBytes,
                   long observedRssMaximumBytes, List<RssSample> rssSamples,
                   RepresentationEvidence representation, String policyChecksum,
-                  long measuredElapsedMillis, long retirementConvergenceMillis,
+                  long measuredElapsedMillis, boolean runtimeRetirementEnabled,
+                  long retirementWorkerThreads, long retirementConvergenceMillis,
                   boolean credentialsRemoved, boolean storageRootRemoved) {
         Result {
             phases = List.copyOf(phases);
@@ -970,7 +1032,8 @@ final class SingleNodeNoEcPerformanceValidation {
                     checksummedPuts, auditEvents, auditBytes,
                     observedHeapMaximumBytes, postGcHeapBytes,
                     observedRssMaximumBytes, rssSamples, representation, policyChecksum,
-                    measuredElapsedMillis, retirementConvergenceMillis,
+                    measuredElapsedMillis, runtimeRetirementEnabled,
+                    retirementWorkerThreads, retirementConvergenceMillis,
                     credentials, storageRemoved);
         }
     }

@@ -226,6 +226,25 @@
             </build>
         </profile>
         <profile>
+            <id>ep6-single-node-no-retirement-diagnostic</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <includes>
+                                <include>**/SingleNodeNoRetirementPerformanceCucumberIT.java</include>
+                            </includes>
+                            <systemPropertyVariables>
+                                <noec.runtime-retirement-disabled>true</noec.runtime-retirement-disabled>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
             <id>ka6-matched-minio-comparison</id>
             <build>
                 <plugins>

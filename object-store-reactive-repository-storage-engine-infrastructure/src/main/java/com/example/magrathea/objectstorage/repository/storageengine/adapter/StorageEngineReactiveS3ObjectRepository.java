@@ -56,6 +56,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import org.springframework.context.annotation.Profile;
 
 /**
@@ -101,7 +102,7 @@ public class StorageEngineReactiveS3ObjectRepository
             ReactiveStorageOrchestrator orchestrator,
             String storageRoot) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
-            DEFAULT_RESPONSE_BUFFER_FACTORY,
+            DEFAULT_RESPONSE_BUFFER_FACTORY, true,
             FileSystemArtifactRetirementService.DEFAULT_THREADS,
             FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY);
     }
@@ -112,7 +113,7 @@ public class StorageEngineReactiveS3ObjectRepository
             String storageRoot,
             DataBufferFactory responseBufferFactory) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
-            responseBufferFactory,
+            responseBufferFactory, true,
             FileSystemArtifactRetirementService.DEFAULT_THREADS,
             FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY);
     }
@@ -125,13 +126,15 @@ public class StorageEngineReactiveS3ObjectRepository
             BucketCapacityPort bucketCapacity,
             @Qualifier(RESPONSE_BUFFER_FACTORY)
             ObjectProvider<DataBufferFactory> responseBufferFactories,
+            @Value("${storage.engine.filesystem.retirement-enabled:true}")
+            boolean retirementEnabled,
             @Value("${storage.engine.filesystem.retirement-threads:4}")
             int retirementThreads,
             @Value("${storage.engine.filesystem.retirement-queue-capacity:256}")
             int retirementQueueCapacity) {
         this(translator, orchestrator, storageRoot, bucketCapacity,
             responseBufferFactories.getIfAvailable(() -> DEFAULT_RESPONSE_BUFFER_FACTORY),
-            retirementThreads, retirementQueueCapacity);
+            retirementEnabled, retirementThreads, retirementQueueCapacity);
     }
 
     private StorageEngineReactiveS3ObjectRepository(
@@ -140,6 +143,7 @@ public class StorageEngineReactiveS3ObjectRepository
             String storageRoot,
             BucketCapacityPort bucketCapacity,
             DataBufferFactory responseBufferFactory,
+            boolean retirementEnabled,
             int retirementThreads,
             int retirementQueueCapacity) {
         this.translator = translator;
@@ -156,10 +160,15 @@ public class StorageEngineReactiveS3ObjectRepository
         this.garbageCollector.resume(liveAtStartup);
         this.garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE);
         this.manifestAccessFence = new ManifestAccessFence();
-        this.retirementService = new FileSystemArtifactRetirementService(
-            referenceStore, garbageCollector, manifestAccessFence,
-            retirementThreads, retirementQueueCapacity,
-            () -> activeManifestPublications.get() == 0);
+        BooleanSupplier orphanScanAllowed =
+            () -> activeManifestPublications.get() == 0;
+        this.retirementService = retirementEnabled
+            ? new FileSystemArtifactRetirementService(
+                referenceStore, garbageCollector, manifestAccessFence,
+                retirementThreads, retirementQueueCapacity, orphanScanAllowed)
+            : FileSystemArtifactRetirementService.disabled(
+                referenceStore, garbageCollector, manifestAccessFence,
+                orphanScanAllowed);
         this.objectConfigStore = new ObjectConfigMetadataStore(
             metadataRoot.resolve("object-config"));
     }

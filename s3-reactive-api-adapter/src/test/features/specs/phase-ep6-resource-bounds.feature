@@ -55,6 +55,35 @@ Ability: Reproducible EP-6 resource-bound validation
       And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
       And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 
+  Rule: Foreground-only diagnostics may retain obsolete physical generations explicitly
+    The production default MUST continue to retire unreachable generations. An opt-in diagnostic
+    MAY disable only runtime retirement so maintainers can isolate the signed PLAIN foreground path
+    without starting retirement workers or forcing deletion directories during the curve. The
+    diagnostic MUST retain every completed physical generation until test-root cleanup, record the
+    mode in evidence, and MUST NOT claim S3 versioning, Object Lock enforcement, normal physical
+    convergence, production sizing, or fair comparison with a server that reclaims overwritten data.
+    Startup reconciliation remains a separate production behavior and the diagnostic MUST use a
+    fresh root.
+
+    @implemented-and-validated @REQ-PERF-039 @non-functional-requirement @performance-characterization @test-isolation @garbage-collection @bounded-memory @component-spec-required
+    Scenario: Runtime retirement can be disabled without constructing retirement workers
+      Given the production storage-engine retirement configuration and service sources
+      When the maintainer selects diagnostic runtime retirement disabled
+      Then the production default remains enabled with four workers and queue capacity 256
+      And disabled mode constructs no retirement or retry executor
+      And each submitted obsolete manifest is counted as retained without deleting its payload, checksum, or manifest
+      And close and status inspection remain safe without a worker lifecycle
+
+    @implemented-and-validated @REQ-PERF-039 @non-functional-requirement @performance-characterization @test-isolation @garbage-collection @integrity @real-process @opt-in @single-node-no-retirement-diagnostic-required
+    Scenario: Signed PLAIN foreground diagnostics retain obsolete generations without a versioning claim
+      Given one fresh-root storage-engine S3 child uses real loopback TCP with runtime retirement disabled
+      And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
+      When the diagnostic completes a 10 second warm-up and two 12 second closed-loop PutObject and cache-hot GetObject repetitions at concurrency 1, 4, 8, and 16
+      Then every phase remains byte-exact without unexpected response, timeout, admission rejection, or corruption
+      And exactly 249 latest references remain while complete manifest and whole-object generations exceed that latest count
+      And no runtime retirement worker, pending marker, chunk payload, EC layout, or temporary file is present
+      And evidence records disabled runtime retirement, retained obsolete generation count, complete root cleanup, and the foreground-only disclaimer
+
   Rule: Same-host MinIO observations use one matched signed workload
     A product ratio is publishable only when both servers run sequentially from clean roots on
     the same host and filesystem with the same cgroup limits, signed payloads, client, phase

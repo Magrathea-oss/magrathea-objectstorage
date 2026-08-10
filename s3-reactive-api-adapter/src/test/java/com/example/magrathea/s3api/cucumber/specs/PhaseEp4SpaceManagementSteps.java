@@ -191,7 +191,7 @@ public class PhaseEp4SpaceManagementSteps {
 
     @Then("each successful reference replacement updates the in-memory live-manifest index")
     public void committedReplacementUpdatesIndex() {
-        assertTrue(referenceStoreSource.contains("updateLiveManifestIndex(current, next);"));
+        assertTrue(referenceStoreSource.contains("updateLiveManifestIndex(current, next)"));
         assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.computeIfPresent"));
         assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.merge"));
     }

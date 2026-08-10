@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 724
+* Scenarios discovered: 726
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |430
+|`@implemented-and-validated` |432
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |13
 |`@partial` |5
@@ -48,7 +48,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |29
+|`@component-spec-required` |30
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -70,6 +70,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
 |`@single-node-no-ec-performance-required` |1
+|`@single-node-no-retirement-diagnostic-required` |1
 |`@soak-required` |3
 |`@static-architecture-required` |27
 |`@tracing-inspection-required` |2
@@ -84,7 +85,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@functional-requirement` |458
-|`@non-functional-requirement` |377
+|`@non-functional-requirement` |379
 |`unknown/not-tagged` |205
 |===
 
@@ -24142,6 +24143,87 @@ Connection-limit behavior is owned by the separate real-socket connection valida
   And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 ----
 
+===== REQ-PERF-039
+
+====== Scenario: Runtime retirement can be disabled without constructing retirement workers
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:69`
+|Rule |Foreground-only diagnostics may retain obsolete physical generations explicitly
+|Requirement ID(s) |`REQ-PERF-039`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-039`, `@non-functional-requirement`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@bounded-memory`, `@component-spec-required`
+|===
+
+.Rule description
+----
+The production default MUST continue to retire unreachable generations. An opt-in diagnostic
+MAY disable only runtime retirement so maintainers can isolate the signed PLAIN foreground path
+without starting retirement workers or forcing deletion directories during the curve. The
+diagnostic MUST retain every completed physical generation until test-root cleanup, record the
+mode in evidence, and MUST NOT claim S3 versioning, Object Lock enforcement, normal physical
+convergence, production sizing, or fair comparison with a server that reclaims overwritten data.
+Startup reconciliation remains a separate production behavior and the diagnostic MUST use a
+fresh root.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the production storage-engine retirement configuration and service sources
+  When the maintainer selects diagnostic runtime retirement disabled
+  Then the production default remains enabled with four workers and queue capacity 256
+  And disabled mode constructs no retirement or retry executor
+  And each submitted obsolete manifest is counted as retained without deleting its payload, checksum, or manifest
+  And close and status inspection remain safe without a worker lifecycle
+----
+
+====== Scenario: Signed PLAIN foreground diagnostics retain obsolete generations without a versioning claim
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:78`
+|Rule |Foreground-only diagnostics may retain obsolete physical generations explicitly
+|Requirement ID(s) |`REQ-PERF-039`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@integrity`, `@real-process`, `@opt-in`
+|Validation mode tags |`@single-node-no-retirement-diagnostic-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-039`, `@non-functional-requirement`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@integrity`, `@real-process`, `@opt-in`, `@single-node-no-retirement-diagnostic-required`
+|===
+
+.Rule description
+----
+The production default MUST continue to retire unreachable generations. An opt-in diagnostic
+MAY disable only runtime retirement so maintainers can isolate the signed PLAIN foreground path
+without starting retirement workers or forcing deletion directories during the curve. The
+diagnostic MUST retain every completed physical generation until test-root cleanup, record the
+mode in evidence, and MUST NOT claim S3 versioning, Object Lock enforcement, normal physical
+convergence, production sizing, or fair comparison with a server that reclaims overwritten data.
+Startup reconciliation remains a separate production behavior and the diagnostic MUST use a
+fresh root.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one fresh-root storage-engine S3 child uses real loopback TCP with runtime retirement disabled
+  And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
+  When the diagnostic completes a 10 second warm-up and two 12 second closed-loop PutObject and cache-hot GetObject repetitions at concurrency 1, 4, 8, and 16
+  Then every phase remains byte-exact without unexpected response, timeout, admission rejection, or corruption
+  And exactly 249 latest references remain while complete manifest and whole-object generations exceed that latest count
+  And no runtime retirement worker, pending marker, chunk payload, EC layout, or temporary file is present
+  And evidence records disabled runtime retirement, retained obsolete generation count, complete root cleanup, and the foreground-only disclaimer
+----
+
 ===== REQ-PERF-022
 
 ====== Scenario: Magrathea and pinned standalone MinIO expose a phase-by-phase matched one-MiB curve
@@ -24149,7 +24231,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:64`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:93`
 |Rule |Same-host MinIO observations use one matched signed workload
 |Requirement ID(s) |`REQ-PERF-022`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -24190,7 +24272,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:78`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:107`
 |Rule |Same-host MinIO observations use one matched signed workload
 |Requirement ID(s) |`REQ-PERF-026`
 |Classification |`@non-functional-requirement`
@@ -24227,7 +24309,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:90`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:119`
 |Rule |Performance evidence excludes scenario-only event capture
 |Requirement ID(s) |`REQ-PERF-017`
 |Classification |`@non-functional-requirement`
@@ -24255,7 +24337,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:100`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:129`
 |Rule |Plain PutObject does not duplicate payload measurement or reference publication
 |Requirement ID(s) |`REQ-PERF-015`
 |Classification |`@non-functional-requirement`
@@ -24283,7 +24365,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:110`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:139`
 |Rule |Capacity controls expose useful metrics without leaking client data
 |Requirement ID(s) |`REQ-PERF-011`
 |Classification |`@non-functional-requirement`
@@ -24311,7 +24393,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:120`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:149`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-001`
 |Classification |unknown/not-tagged
@@ -24338,7 +24420,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:127`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:156`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-002`
 |Classification |unknown/not-tagged
@@ -24366,7 +24448,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:135`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:164`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -24398,7 +24480,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:149`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:178`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -24441,7 +24523,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:168`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:197`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`

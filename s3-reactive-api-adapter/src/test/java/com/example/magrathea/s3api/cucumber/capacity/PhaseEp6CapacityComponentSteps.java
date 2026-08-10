@@ -41,6 +41,10 @@ public class PhaseEp6CapacityComponentSteps {
     private String requirementsConfigSource;
     private String phase3RecorderSource;
     private String noEcValidationSource;
+    private String retirementConfigurationSource;
+    private String retirementRepositorySource;
+    private String retirementServiceSource;
+    private String retirementServiceTestSource;
 
     @Given("a default S3 capacity configuration")
     public void defaultConfiguration() { properties = new S3CapacityProperties(); }
@@ -224,6 +228,69 @@ public class PhaseEp6CapacityComponentSteps {
     public void recorderUsesAppendScalableCollection() {
         assertThat(phase3RecorderSource).contains("ConcurrentLinkedQueue");
         assertThat(phase3RecorderSource).doesNotContain("CopyOnWriteArrayList");
+    }
+
+    @Given("the production storage-engine retirement configuration and service sources")
+    public void retirementConfigurationAndServiceSources() throws Exception {
+        retirementConfigurationSource = Files.readString(Path.of(
+            "../bootstrap-application/src/main/resources/application.properties"));
+        Path adapterRoot = Path.of(
+            "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
+                + "com/example/magrathea/objectstorage/repository/storageengine/adapter");
+        retirementRepositorySource = Files.readString(
+            adapterRoot.resolve("StorageEngineReactiveS3ObjectRepository.java"));
+        retirementServiceSource = Files.readString(
+            adapterRoot.resolve("FileSystemArtifactRetirementService.java"));
+        retirementServiceTestSource = Files.readString(Path.of(
+            "../object-store-reactive-repository-storage-engine-infrastructure/src/test/java/"
+                + "com/example/magrathea/objectstorage/repository/storageengine/adapter/"
+                + "FileSystemArtifactRetirementServiceTest.java"));
+    }
+
+    @When("the maintainer selects diagnostic runtime retirement disabled")
+    public void selectDiagnosticRuntimeRetirementDisabled() {
+        assertThat(retirementConfigurationSource)
+            .contains("storage.engine.filesystem.retirement-enabled=");
+        assertThat(retirementRepositorySource)
+            .contains("boolean retirementEnabled");
+    }
+
+    @Then("the production default remains enabled with four workers and queue capacity {int}")
+    public void productionRetirementDefaultRemainsEnabled(int queueCapacity) {
+        assertThat(queueCapacity).isEqualTo(256);
+        assertThat(retirementConfigurationSource)
+            .contains("${STORAGE_ENGINE_FILESYSTEM_RETIREMENT_ENABLED:true}")
+            .contains("${STORAGE_ENGINE_FILESYSTEM_RETIREMENT_THREADS:4}")
+            .contains("${STORAGE_ENGINE_FILESYSTEM_RETIREMENT_QUEUE_CAPACITY:256}");
+    }
+
+    @Then("disabled mode constructs no retirement or retry executor")
+    public void disabledModeConstructsNoExecutor() {
+        assertThat(retirementRepositorySource)
+            .contains("FileSystemArtifactRetirementService.disabled(");
+        assertThat(retirementServiceSource)
+            .contains("static FileSystemArtifactRetirementService disabled(")
+            .contains("if (!enabled)");
+        assertThat(retirementServiceTestSource)
+            .contains("disabledModeRetainsArtifactsWithoutStartingWorkers");
+    }
+
+    @Then("each submitted obsolete manifest is counted as retained without deleting its payload, checksum, or manifest")
+    public void disabledModeRetainsSubmittedManifest() {
+        assertThat(retirementServiceSource)
+            .contains("retained.incrementAndGet()")
+            .contains("boolean enabled");
+        assertThat(retirementServiceTestSource)
+            .contains("assertEquals(1, service.status().retained())")
+            .contains("assertTrue(Files.exists(manifestPath(fixtureRoot, manifest)))");
+    }
+
+    @Then("close and status inspection remain safe without a worker lifecycle")
+    public void disabledModeLifecycleIsSafe() {
+        assertThat(retirementServiceTestSource)
+            .contains("assertFalse(service.status().enabled())")
+            .contains("service.close()")
+            .contains("assertEquals(0, service.status().active())");
     }
 
     @Given("the production PutObject handler and storage-engine object repository sources")

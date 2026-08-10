@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,6 +20,33 @@ class FileSystemArtifactRetirementServiceTest {
 
     @TempDir
     Path root;
+
+    @Test
+    void disabledModeRetainsArtifactsWithoutStartingWorkers() throws Exception {
+        Path fixtureRoot = root.resolve("disabled");
+        UUID manifest = fixtures(fixtureRoot, 1).getFirst();
+        S3ObjectManifestReferenceStore references = new S3ObjectManifestReferenceStore(
+            fixtureRoot.resolve("metadata/s3-object-references"));
+        FileSystemArtifactGarbageCollector collector =
+            new FileSystemArtifactGarbageCollector(fixtureRoot);
+        FileSystemArtifactRetirementService service =
+            FileSystemArtifactRetirementService.disabled(
+                references, collector, new ManifestAccessFence(), () -> true);
+
+        service.retire(manifest);
+
+        assertFalse(service.status().enabled());
+        assertEquals(0, service.status().active());
+        assertEquals(0, service.status().queued());
+        assertEquals(1, service.status().retained());
+        assertTrue(Files.exists(manifestPath(fixtureRoot, manifest)));
+        try (var paths = Files.list(
+                fixtureRoot.resolve("nodes/node-001/whole-objects"))) {
+            assertEquals(2, paths.filter(Files::isRegularFile).count());
+        }
+        service.close();
+        assertEquals(0, service.status().active());
+    }
 
     @Test
     void saturatedQueueFallsBackToBoundedOrphanReconciliation() throws Exception {

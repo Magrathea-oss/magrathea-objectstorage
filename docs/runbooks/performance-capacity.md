@@ -884,6 +884,40 @@ failed. Use this packet only for sampled thread placement; it is neither a succe
 comparison nor quantitative performance evidence. Raw JFR and expanded events were deleted after
 aggregate extraction.
 
+### Foreground-only no-retirement diagnostic (`REQ-PERF-039`)
+
+Use this invasive mode only on the designated performance host with a fresh disposable root and
+ample free space:
+
+```bash
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
+  mvn -B --no-transfer-progress \
+  -Pep6-single-node-no-retirement-diagnostic \
+  -pl s3-reactive-api-adapter -am \
+  -Dtest=SingleNodeNoRetirementPerformanceCucumberIT \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+The child receives `storage.engine.filesystem.retirement-enabled=false`; production and the ordinary
+no-EC/matched profiles keep the default `true`. Disabled mode constructs no retirement or retry
+executor. It retains complete obsolete manifest/payload generations until evidence inspection and
+then removes the entire root. Startup orphan reconciliation remains enabled, so this is neither
+persistent S3 versioning nor Object Lock enforcement. Do not compare it fairly with a non-versioned
+server that reclaims overwritten data.
+
+Candidate tree `209774442f29bd50d19267d0c6da52d3c2c6e15f` passed the dedicated scenario on `.161`:
+16 discovered / 1 executed / 15 filtered, zero request/integrity failures, zero retirement workers,
+249 latest references, 85,673 complete manifest/payload generations, 85,424 retained obsolete
+generations, zero pending/temp/chunk/EC artifacts, and complete credential/root cleanup. The run
+temporarily consumed about 85 GiB, so verify capacity before starting it.
+
+Unrelated `llama-server` remained present in all 48 samples at 39.8–49.2% CPU and 7.1% memory.
+Accordingly, publish only the functional isolation facts above. Reject its throughput, p99, CPU,
+I/O, memory, cross-revision movement, and causal retirement-cost interpretation.
+
+- Result SHA-256: `8496f223084b1e3bf57719a3c36d0c96886beaf59c3a79758883f7f6ed8cfefd`
+- External packet-manifest SHA-256: `f2e20e1243e2621e2e3085c0ec013420d5ac8b6b6cac62445ea8e7846c27a5b3`
+
 ## Evidence format
 
 Each load run writes under:
