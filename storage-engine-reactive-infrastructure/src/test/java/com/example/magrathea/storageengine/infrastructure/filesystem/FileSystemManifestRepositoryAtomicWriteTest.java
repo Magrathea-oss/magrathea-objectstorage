@@ -83,6 +83,39 @@ class FileSystemManifestRepositoryAtomicWriteTest {
     }
 
     @Test
+    void repeatedVerifiedReadReusesTheBoundedParsedManifest() {
+        FileSystemManifestRepository writer = repository();
+        ObjectManifest manifest = sampleManifest();
+        writer.save(manifest).block();
+        FileSystemManifestRepository reader = repository();
+
+        ObjectManifest first = reader.findBy(manifest.manifestId()).block();
+        ObjectManifest second = reader.findBy(manifest.manifestId()).block();
+
+        assertThat(first).isNotNull();
+        assertThat(second).isSameAs(first);
+        assertThat(reader.cachedManifestCount()).isEqualTo(1);
+        assertThat(reader.cachedManifestCount())
+            .isLessThanOrEqualTo(FileSystemManifestRepository.VERIFIED_MANIFEST_CACHE_SIZE);
+    }
+
+    @Test
+    void cachedParseCannotHideADeletedManifestFile() throws IOException {
+        FileSystemManifestRepository writer = repository();
+        ObjectManifest manifest = sampleManifest();
+        writer.save(manifest).block();
+        FileSystemManifestRepository reader = repository();
+        assertThat(reader.findBy(manifest.manifestId()).block()).isNotNull();
+        Path manifestFile = tempDir.resolve("manifests")
+            .resolve(manifest.manifestId().value() + ".properties");
+        Files.delete(manifestFile);
+
+        StepVerifier.create(reader.findBy(manifest.manifestId()))
+            .expectError(java.util.NoSuchElementException.class)
+            .verify();
+    }
+
+    @Test
     void savedManifestFileContainsChecksumTrailer() throws IOException {
         FileSystemManifestRepository repo = repository();
         ObjectManifest manifest = sampleManifest();

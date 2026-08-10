@@ -42,6 +42,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String storageDurabilityTestSource;
     private String pipelineFileStoreSource;
     private String manifestRepositorySource;
+    private String manifestAtomicWriteTestSource;
     private String referenceStoreSource;
     private String durableFileCommitSource;
     private String durableFileCommitTestSource;
@@ -86,6 +87,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         storageDurabilityTestSource = null;
         pipelineFileStoreSource = null;
         manifestRepositorySource = null;
+        manifestAtomicWriteTestSource = null;
         referenceStoreSource = null;
         durableFileCommitSource = null;
         durableFileCommitTestSource = null;
@@ -638,6 +640,68 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "chunkCommitPublishesForcedChecksumAndDataAsOneDirectoryCommit"));
         assertTrue(referenceConcurrencyTestSource.contains(
             "visibleReferenceIsReconciledWhenDirectoryForceFailsAfterAtomicMove"));
+    }
+
+    @Given("the production filesystem manifest repository and atomic-write tests")
+    public void verifiedManifestParseCacheSources() throws IOException {
+        manifestRepositorySource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepository.java"));
+        manifestAtomicWriteTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepositoryAtomicWriteTest.java"));
+    }
+
+    @When("the static architecture runner inspects save, read, checksum, cache, and deletion ordering")
+    public void inspectVerifiedManifestParseCache() {
+        assertTrue(manifestRepositorySource != null && manifestAtomicWriteTestSource != null);
+    }
+
+    @Then("every read requires a current manifest file and verifies its checksum before consulting parsed state")
+    public void everyManifestReadVerifiesCurrentBytesBeforeCache() {
+        String find = methodBody(manifestRepositorySource,
+            "public Mono<ObjectManifest> findBy(ManifestId manifestId)");
+        assertTrue(find.indexOf("if (!Files.exists(manifestFile))")
+            < find.indexOf("String rawContent = Files.readString(manifestFile)"));
+        assertTrue(find.indexOf("verifiedManifestChecksum(rawContent, manifestId)")
+            < find.indexOf("cachedManifest(manifestId, verifiedChecksum)"));
+    }
+
+    @Then("cached state is keyed by manifest identifier plus the verified checksum")
+    public void parsedManifestCacheUsesVerifiedIdentity() {
+        assertTrue(manifestRepositorySource.contains(
+            "private record CachedManifest("));
+        assertTrue(manifestRepositorySource.contains(
+            "cached.manifestId().equals(manifestId)"));
+        assertTrue(manifestRepositorySource.contains(
+            "cached.checksum().equals(checksum)"));
+    }
+
+    @Then("a fixed direct-mapped cache retains at most 1024 immutable manifests without a namespace map")
+    public void parsedManifestCacheIsStrictlyBounded() {
+        assertTrue(manifestRepositorySource.contains("VERIFIED_MANIFEST_CACHE_SIZE = 1024"));
+        assertTrue(manifestRepositorySource.contains(
+            "AtomicReferenceArray<CachedManifest> verifiedManifests"));
+        assertTrue(manifestRepositorySource.contains(
+            "manifestId.value().hashCode() & (VERIFIED_MANIFEST_CACHE_SIZE - 1)"));
+        assertFalse(manifestRepositorySource.contains(
+            "Map<ManifestId, ObjectManifest>"));
+    }
+
+    @Then("only successful forced publication installs a newly written manifest in the cache")
+    public void successfulForcedSavePrecedesCacheInstall() {
+        String save = methodBody(manifestRepositorySource,
+            "public Mono<Void> save(ObjectManifest manifest)");
+        assertTrue(save.indexOf("FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath)")
+            < save.indexOf("cacheVerifiedManifest(manifest"));
+    }
+
+    @Then("focused tests prove repeated parse reuse while deletion and post-cache tampering still fail closed")
+    public void verifiedManifestParseCacheTestsExist() {
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "repeatedVerifiedReadReusesTheBoundedParsedManifest"));
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "cachedParseCannotHideADeletedManifestFile"));
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "corruptingManifestBytesThrowsManifestIntegrityException"));
     }
 
     @Given("the production filesystem capacity-ledger source")

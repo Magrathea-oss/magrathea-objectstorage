@@ -665,6 +665,13 @@ magnitude.
 - Result SHA-256: `e198942f3ca1b765dc887c0fd96d154ecb604a1e2136d44555092b9e7b35bdc0`
 - Evidence-manifest SHA-256: `db5326ef48caba01bed90d3b6e832a0a45ed136b04e2bb7bfccaee30d4b27721`
 
+The post-ADR-0082 profile then identifies manifest deserialization as the largest application
+family: 7.226 GiB (13.34%) sampled allocation and 7.36% of execution samples, with
+`Properties$LineReader` at 4.810 GiB. ADR 0083 / `REQ-PERF-029` retains the current file read and
+SHA-256 verification but reuses a parsed immutable manifest only on a matching ID+verified checksum
+in a fixed 1,024-slot direct map. Tamper/deletion tests pass; clean matched/profiling movement is
+pending.
+
 ## Evidence format
 
 Each load run writes under:

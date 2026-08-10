@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
  * Filesystem-backed manifest repository.
@@ -81,9 +82,12 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     /** Separator that appears immediately before the checksum trailer line. */
     private static final String CHECKSUM_LINE_PREFIX = "\n" + CHECKSUM_KEY + "=";
     private static final String TMP_SUFFIX_FORMAT = ".tmp.";
+    static final int VERIFIED_MANIFEST_CACHE_SIZE = 1024;
 
     private final Path manifestsRoot;
     private final FileSystemWriteFaultInjector faultInjector;
+    private final AtomicReferenceArray<CachedManifest> verifiedManifests =
+        new AtomicReferenceArray<>(VERIFIED_MANIFEST_CACHE_SIZE);
 
     public FileSystemManifestRepository(Path manifestsRoot) {
         this(manifestsRoot, FileSystemWriteFaultInjector.disabled());
@@ -121,6 +125,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                                             manifest.manifestId(), tempPath, finalPath,
                                             finalBytes.length));
                             FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath);
+                            cacheVerifiedManifest(manifest, storedChecksum(finalContent));
                         } catch (Exception e) {
                             if (!preserveTemporaryArtifacts(e)) {
                                 try { Files.deleteIfExists(tempPath); } catch (Exception ignored) { /* best effort */ }
@@ -149,8 +154,14 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                         throw new java.util.NoSuchElementException("Manifest not found: " + manifestId.value());
                     }
                     String rawContent = Files.readString(manifestFile);
-                    verifyManifestChecksum(rawContent, manifestId);
-                    return deserialize(rawContent);
+                    String verifiedChecksum = verifiedManifestChecksum(rawContent, manifestId);
+                    ObjectManifest cached = cachedManifest(manifestId, verifiedChecksum);
+                    if (cached != null) {
+                        return cached;
+                    }
+                    ObjectManifest parsed = deserialize(rawContent);
+                    cacheVerifiedManifest(parsed, verifiedChecksum);
+                    return parsed;
                 });
     }
 
@@ -180,6 +191,11 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
      * @throws ManifestIntegrityException if the trailer is absent or the checksum does not match.
      */
     static void verifyManifestChecksum(String rawContent, ManifestId manifestId) {
+        verifiedManifestChecksum(rawContent, manifestId);
+    }
+
+    private static String verifiedManifestChecksum(
+            String rawContent, ManifestId manifestId) {
         int idx = rawContent.lastIndexOf(CHECKSUM_LINE_PREFIX);
         if (idx < 0) {
             // The manifest may be a legacy file written without a checksum — treat as missing
@@ -196,6 +212,44 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                     "Manifest checksum mismatch for manifest: " + manifestId.value()
                     + " — stored=" + storedHex + " computed=" + computedHex);
         }
+        return storedHex;
+    }
+
+    private static String storedChecksum(String rawContent) {
+        int idx = rawContent.lastIndexOf(CHECKSUM_LINE_PREFIX);
+        if (idx < 0) {
+            throw new IllegalArgumentException("Manifest content has no checksum trailer");
+        }
+        return rawContent.substring(idx + CHECKSUM_LINE_PREFIX.length()).trim();
+    }
+
+    private ObjectManifest cachedManifest(ManifestId manifestId, String checksum) {
+        CachedManifest cached = verifiedManifests.get(cacheSlot(manifestId));
+        return cached != null && cached.manifestId().equals(manifestId)
+                && cached.checksum().equals(checksum) ? cached.manifest() : null;
+    }
+
+    private void cacheVerifiedManifest(ObjectManifest manifest, String checksum) {
+        verifiedManifests.set(cacheSlot(manifest.manifestId()),
+            new CachedManifest(manifest.manifestId(), checksum, manifest));
+    }
+
+    int cachedManifestCount() {
+        int count = 0;
+        for (int index = 0; index < verifiedManifests.length(); index++) {
+            if (verifiedManifests.get(index) != null) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int cacheSlot(ManifestId manifestId) {
+        return manifestId.value().hashCode() & (VERIFIED_MANIFEST_CACHE_SIZE - 1);
+    }
+
+    private record CachedManifest(
+            ManifestId manifestId, String checksum, ObjectManifest manifest) {
     }
 
     static String sha256Hex(String content) {

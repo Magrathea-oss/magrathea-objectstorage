@@ -644,6 +644,22 @@ Ability: Phase 3 staged reactive read and write pipeline
       And payload and checksum file force, the persisted-payload SHA-256 reread, atomic replacement, parent-directory force, and commit-uncertain reconciliation remain mandatory
       And focused durability tests prove complete writes, forced publication, restart visibility, and injected force failure behavior
 
+  Rule: Verified immutable manifest parsing is reused only after current-byte validation
+    Every GetObject MUST still read the current immutable manifest bytes and verify the embedded
+    checksum. When the verified manifest ID and checksum match a bounded process entry, repeated
+    Properties parsing MAY be skipped without hiding deletion or tampering.
+
+    @partial @REQ-PERF-029 @functional-requirement @non-functional-requirement @performance @integrity @durability @bounded-memory @filesystem @static-architecture-required
+    Scenario: Repeated immutable-manifest reads reuse a checksum-keyed bounded parse result
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-029"
+      And the production filesystem manifest repository and atomic-write tests
+      When the static architecture runner inspects save, read, checksum, cache, and deletion ordering
+      Then every read requires a current manifest file and verifies its checksum before consulting parsed state
+      And cached state is keyed by manifest identifier plus the verified checksum
+      And a fixed direct-mapped cache retains at most 1024 immutable manifests without a namespace map
+      And only successful forced publication installs a newly written manifest in the cache
+      And focused tests prove repeated parse reuse while deletion and post-cache tampering still fail closed
+
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into
     bounded dedup windows and persist them according to downstream demand. It MUST NOT use

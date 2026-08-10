@@ -119,6 +119,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Resolve route-owned IAM metadata and dispatch from one exchange-scoped selected-handler publisher; reuse one message-reader list; retain sole-router and fail-closed semantics
 |`REQ-PERF-028` is `implemented-and-validated`: memoizer 3/3, EP-1 services 19 applicable, security Web/AWS CLI 15+15, broad WebTestClient 234, Phase 1/2 AWS CLI 9+4, clean matched, and sanitized profiling gates pass; sampled allocation/GC move -10.8%/-10.7% directionally without a throughput magnitude claim
 
+|Performance / Integrity / Durability / Bounded memory
+|Checksum-keyed immutable-manifest parse reuse
+|Read and SHA-256 verify current bytes before one of 1,024 direct-mapped ID+checksum entries may bypass repeated Properties/domain parsing
+|`REQ-PERF-029` is `partial`: manifest atomic/integrity 9/9 and static Phase 3 19 applicable pass; broad S3/restart and clean matched/profiling evidence remain pending
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup
