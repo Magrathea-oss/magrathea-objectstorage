@@ -4,8 +4,9 @@ Date: 2026-08-09
 
 ## Status
 
-Accepted — implemented and validated for the selected core, object-tagging, and
-multipart routes by `REQ-SEC-015` and `REQ-SEC-016`.
+Accepted — route-owned metadata remains implemented and validated for the selected core,
+object-tagging, and multipart routes by `REQ-SEC-015` and `REQ-SEC-016`. ADR 0082 supersedes
+only the isolated/double route-selection mechanism with request-scoped authoritative memoization.
 
 ## Context
 
@@ -48,10 +49,11 @@ the exact ordered route predicates declared by `S3PathRouter`; it introduces no 
 route table or action classifier and never invokes the handler.
 
 Spring route predicates mutate request attributes while combining path patterns. A
-first implementation reused the live exchange and caused the later real handler
-mapping to capture `bucket` twice, returning HTTP 500. The authorization manager now
-routes against a `ServerWebExchangeDecorator` with an isolated attribute map. The real
-exchange remains untouched for ordinary WebFlux handler mapping.
+first implementation reused the live exchange and caused the later independent handler
+mapping to capture `bucket` twice, returning HTTP 500. The initial correction routed
+against an isolated attribute map. ADR 0082 now supersedes that mechanism: authorization
+routes the real exchange through `S3RouteSelectionMemoizer`, and later handler mapping
+reuses the same selected-handler signal instead of evaluating the predicates again.
 
 The selected resource and expected-owner header are passed to
 `S3SecurityAuthorizer`. Existing explicit-deny-before-allow behavior remains unchanged.
@@ -82,8 +84,8 @@ keys and values rather than empty tag objects.
 - IAM policies and audit records can distinguish operations sharing method and path.
 - Adding a supported granular route requires colocated IAM metadata; omission is
   visible and fail-closed rather than silently mapped to a coarse action.
-- Route selection is evaluated twice but handler behavior is evaluated once. The first
-  pass has isolated attributes and no body or side effects.
+- Under ADR 0082, route selection and handler behavior are each evaluated once; the
+  exchange-scoped selected-handler signal is not a second route table or namespace cache.
 - The selected initial set is not a claim that all mapped S3 operations have complete
   IAM semantics. Remaining routes require requirement-first classification.
 
