@@ -722,8 +722,7 @@ public class StorageEngineReactiveS3ObjectRepository
             String key,
             long declaredBytes,
             java.util.function.Function<BucketCapacityPort.Reservation, Mono<T>> operation) {
-        return referenceStore.find(bucket, key)
-            .map(reference -> reference.map(S3ObjectManifestReferenceStore.Reference::size).orElse(0L))
+        return Mono.fromSupplier(() -> referenceStore.committedSize(bucket, key))
             .flatMap(replacedBytes -> Mono.usingWhen(
                 bucketCapacity.reserve(bucket, key, Math.max(0, declaredBytes), replacedBytes),
                 operation,

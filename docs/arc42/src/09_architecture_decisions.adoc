@@ -316,4 +316,12 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0077-manifest-authoritative-object-index-elision.md[0077]
 |Manifest-authoritative object-index elision
 |✅ Accepted / validated — `REQ-PERF-023` stops plain PutObject from appending an unused per-version JSON projection; clean restart and matched gates pass with zero duplicate files and materially lower concurrency-4–16 PUT p99 than the initial matched baseline
+
+|link:../../adr/0078-sink-aware-bounded-storage-observability.md[0078]
+|Sink-aware bounded storage observability
+|✅ Accepted / pending clean S3 rerun — `REQ-PERF-024` skips trace hashing/span allocation when no recorder exists and reuses finite low-cardinality Micrometer instruments without removing configured observability
+
+|link:../../adr/0079-committed-reference-size-snapshot.md[0079]
+|Committed latest-reference size snapshot
+|✅ Accepted / pending clean S3 rerun — `REQ-PERF-025` reconstructs liveness and committed size from one startup scan and removes the duplicate pre-reservation reference read while retaining locked durable commit authority
 |===

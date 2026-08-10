@@ -94,6 +94,16 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Retain object/version identity in the immutable manifest and key visibility in the S3 latest reference; do not append an unused per-version StoredObject JSON projection
 |`REQ-PERF-023` is `implemented-and-validated`: orchestrator 14/14, filesystem authority 3/3, Phase 3 WebTestClient 8 applicable, pipeline unit 14, static 15, broad WebTestClient 234, AWS CLI 9+4, and clean matched zero-file/exact-restart evidence pass; current PUT ratios are 1.817–2.809
 
+|Performance / Observability / Security / Bounded memory
+|Sink-aware trace and metric cost
+|Install no tracing listener without a recorder; preserve safe hashes with a recorder; reuse at most 256 low-cardinality timers and counters per cache
+|`REQ-PERF-024` is `partial`: observability adapters 4/4, storage infrastructure 92/92, and static Phase 3 17 applicable pass; clean S3 and matched reruns remain pending
+
+|Performance / Capacity / Durability / Restart safety
+|Committed latest-reference size snapshot
+|Build liveness and size from one startup scan, update under the reference lock after durable outcome, and size reservations without a duplicate reference file read
+|`REQ-PERF-025` is `partial`: reference concurrency 7/7, repository 37/37, and static Phase 3 17 applicable pass; clean capacity/S3/restart and matched reruns remain pending
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup

@@ -38,7 +38,7 @@ ineligible for the production hot path.
    creates no `metadata/objects/.../<version>.json` file. The stage decision explicitly records
    manifest authority and conditional content-address publication.
 4. The constructor port is retained temporarily for source compatibility with existing wiring and
-   focused fixtures, but is validated non-null and never invoked. A later API cleanup may remove
+   focused fixtures, but is never invoked; legacy focused fixtures may continue passing null. A later API cleanup may remove
    the unused port and bean after callers migrate; this ADR does not delete the type or its
    compatibility read method.
 5. `REQ-PIPELINE-001` is corrected: storage stages publish payload, manifest, then optional

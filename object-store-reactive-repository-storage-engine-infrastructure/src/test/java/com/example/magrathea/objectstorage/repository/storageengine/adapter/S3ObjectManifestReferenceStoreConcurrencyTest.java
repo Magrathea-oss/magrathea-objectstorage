@@ -150,6 +150,7 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
         long finalSize = store.find(BUCKET, HOT_KEY).block().orElseThrow().size();
         assertEquals((long) THREADS * increments, finalSize,
             "read-compose-write must be serialized per key: no increment may be lost");
+        assertEquals(finalSize, store.committedSize(BUCKET, HOT_KEY));
     }
 
     @Test
@@ -303,8 +304,30 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
         Files.move(references, tempDir.resolve("references-offline"));
         assertTrue(store.isManifestLive(second.manifestId().value()),
             "request-time reachability must use the committed in-memory index");
+        assertEquals(second.size(), store.committedSize(BUCKET, HOT_KEY),
+            "capacity admission must use the same committed startup snapshot");
         assertEquals(Set.of(), store.liveManifestIdsBlocking(),
             "the physical inspection control must observe the unavailable directory");
+    }
+
+    @Test
+    void committedSizeSnapshotRebuildsAndTracksReplacementAndDelete() {
+        S3ObjectManifestReferenceStore store = newStore();
+        S3ObjectManifestReferenceStore.Reference first = withSize(
+            selfConsistentReference(BUCKET, HOT_KEY, 1, 1), 1_048_576);
+        S3ObjectManifestReferenceStore.Reference second = withSize(
+            selfConsistentReference(BUCKET, HOT_KEY, 2, 2), 2_097_152);
+
+        store.commitLatest(BUCKET, HOT_KEY, ignored -> Optional.of(first)).block();
+        assertEquals(first.size(), store.committedSize(BUCKET, HOT_KEY));
+
+        S3ObjectManifestReferenceStore restarted = newStore();
+        assertEquals(first.size(), restarted.committedSize(BUCKET, HOT_KEY));
+
+        restarted.commitLatest(BUCKET, HOT_KEY, ignored -> Optional.of(second)).block();
+        assertEquals(second.size(), restarted.committedSize(BUCKET, HOT_KEY));
+        restarted.delete(BUCKET, HOT_KEY).block();
+        assertEquals(0, restarted.committedSize(BUCKET, HOT_KEY));
     }
 
     @Test
@@ -360,6 +383,8 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
         assertFalse(store.isManifestLive(first.manifestId().value()));
         assertTrue(store.isManifestLive(second.manifestId().value()),
             "visible uncertain publication must remain live and ineligible for cleanup");
+        assertEquals(second.size(), store.committedSize(BUCKET, HOT_KEY),
+            "visible uncertain publication must reconcile its committed-size snapshot");
     }
 
     // ── helpers ──

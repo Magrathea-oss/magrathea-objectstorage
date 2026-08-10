@@ -40,7 +40,10 @@ public class StorageEngineObservabilityConfig {
 
     @Bean
     public StorageEventListener storageTracingEventListener(ObjectProvider<StorageSpanRecorder> recorder) {
-        return new StorageTracingEventListener(recorder.getIfAvailable(StorageSpanRecorder::noop));
+        StorageSpanRecorder availableRecorder = recorder.getIfAvailable();
+        return availableRecorder == null
+            ? event -> Mono.empty()
+            : new StorageTracingEventListener(availableRecorder);
     }
 
     @Bean

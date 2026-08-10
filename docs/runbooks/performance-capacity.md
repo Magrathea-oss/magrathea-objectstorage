@@ -597,6 +597,12 @@ Current PUT ratios are 1.817–2.809; GET ratios are 0.724–1.449. Versus initi
 is `b17b479a8e51c51d681a94d917b131e2a91edb555aca8ee8b84809d0716b156d`. These are directional
 single-pair observations, not isolated causal magnitudes.
 
+ADR 0078 subsequently short-circuits safe-field hashing/span allocation when no recorder exists and
+reuses finite low-cardinality Micrometer instruments. ADR 0079 extends the startup liveness scan
+with committed sizes and removes the admission-time `referenceStore.find` that preceded the later
+locked authoritative commit read. Their focused mechanism gates pass; do not claim movement until
+a clean matched rerun exists.
+
 ## Evidence format
 
 Each load run writes under:

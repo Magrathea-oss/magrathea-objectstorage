@@ -54,6 +54,12 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String repositoryDirectoryForceBatcherTestSource;
     private String storedObjectRepositorySource;
     private String plainObjectIndexTestSource;
+    private String observabilityConfigSource;
+    private String tracingListenerSource;
+    private String observabilityFieldsSource;
+    private String micrometerListenerSource;
+    private String observabilityAdaptersTestSource;
+    private String referenceConcurrencyTestSource;
 
     @Before
     public void resetStaticArchitectureState() {
@@ -90,6 +96,12 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         repositoryDirectoryForceBatcherTestSource = null;
         storedObjectRepositorySource = null;
         plainObjectIndexTestSource = null;
+        observabilityConfigSource = null;
+        tracingListenerSource = null;
+        observabilityFieldsSource = null;
+        micrometerListenerSource = null;
+        observabilityAdaptersTestSource = null;
+        referenceConcurrencyTestSource = null;
     }
 
     @Given("the S3 API is configured with profile {string} and backend {string}")
@@ -396,6 +408,149 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(plainObjectIndexTestSource.contains(
             "regularFiles(storageRoot.resolve(\"metadata/objects\"))"));
         assertTrue(localRepositorySource.contains("public void reloadFromDisk()"));
+    }
+
+    @Given("the production storage observability configuration and listener sources")
+    public void productionStorageObservabilitySources() throws IOException {
+        observabilityConfigSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/observability/config/StorageEngineObservabilityConfig.java"));
+        tracingListenerSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/observability/StorageTracingEventListener.java"));
+        observabilityFieldsSource = Files.readString(sourcePath(
+            "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/observability/StorageObservabilityFields.java"));
+        micrometerListenerSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/observability/MicrometerStorageEventListener.java"));
+        observabilityAdaptersTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/observability/StorageObservabilityAdaptersTest.java"));
+    }
+
+    @When("the static architecture runner inspects trace and metric event handling")
+    public void inspectTraceAndMetricHandling() {
+        assertTrue(observabilityConfigSource != null && tracingListenerSource != null
+            && observabilityFieldsSource != null && micrometerListenerSource != null
+            && observabilityAdaptersTestSource != null);
+    }
+
+    @Then("an absent span recorder installs a no-op listener before safe-field hashing or span allocation")
+    public void absentTraceSinkShortCircuitsWork() {
+        String factory = methodBody(observabilityConfigSource,
+            "public StorageEventListener storageTracingEventListener(ObjectProvider<StorageSpanRecorder> recorder)");
+        assertTrue(factory.contains("recorder.getIfAvailable()"));
+        assertTrue(factory.contains("availableRecorder == null"));
+        assertTrue(factory.contains("event -> Mono.empty()"));
+        assertFalse(factory.contains("StorageSpanRecorder::noop"));
+    }
+
+    @Then("a configured recorder retains hashed bucket and object-key fields without raw resource values")
+    public void configuredTraceRetainsSafeFields() {
+        assertTrue(tracingListenerSource.contains("StorageObservabilityFields.safeFields(event)"));
+        assertTrue(observabilityFieldsSource.contains(
+            "event.bucket().map(StorageObservabilityFields::sha256Hex)"));
+        assertTrue(observabilityFieldsSource.contains(
+            "event.objectKey().map(StorageObservabilityFields::sha256Hex)"));
+        assertFalse(observabilityFieldsSource.contains("fields.put(\"bucket\","));
+        assertFalse(observabilityFieldsSource.contains("fields.put(\"object.key\","));
+    }
+
+    @Then("stage timers and counters reuse finite low-cardinality caches")
+    public void metricsReuseFiniteCaches() {
+        assertTrue(micrometerListenerSource.contains("MAX_CACHED_METERS = 256"));
+        assertTrue(micrometerListenerSource.contains("timers.putIfAbsent(key, created)"));
+        assertTrue(micrometerListenerSource.contains("counters.putIfAbsent(key, created)"));
+        assertTrue(micrometerListenerSource.contains("cachedTimer(key)"));
+        assertTrue(micrometerListenerSource.contains("cachedCounter(key)"));
+    }
+
+    @Then("no metric cache key contains bucket, object key, manifest identifier, correlation identifier, or failure text")
+    public void metricCacheKeysRemainLowCardinality() {
+        String keys = micrometerListenerSource.substring(
+            micrometerListenerSource.indexOf("private record TimerKey("));
+        assertFalse(keys.contains("bucket"));
+        assertFalse(keys.contains("objectKey"));
+        assertFalse(keys.contains("manifest"));
+        assertFalse(keys.contains("correlation"));
+        assertFalse(keys.contains("reason"));
+        assertTrue(keys.contains("operation"));
+        assertTrue(keys.contains("stage"));
+        assertTrue(keys.contains("outcome"));
+    }
+
+    @Then("focused tests prove no-recorder short-circuit, configured trace safety, and repeated meter reuse")
+    public void focusedObservabilityCostTestsExist() {
+        assertTrue(observabilityAdaptersTestSource.contains(
+            "absentSpanRecorderInstallsNoOpBeforeTraceFieldConstruction"));
+        assertTrue(observabilityAdaptersTestSource.contains(
+            "repeatedEventsReuseLowCardinalityMeters"));
+        assertTrue(observabilityAdaptersTestSource.contains(
+            "successfulPipelineEventRecordsMetricsAndSafeTraceFields"));
+    }
+
+    @Given("the production S3 reference index and capacity-reservation sources")
+    public void productionReferenceSizeSnapshotSources() throws IOException {
+        referenceStoreSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java"));
+        localRepositorySource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java"));
+        referenceConcurrencyTestSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStoreConcurrencyTest.java"));
+    }
+
+    @When("the static architecture runner inspects startup, commit, delete, uncertainty, and reservation sizing")
+    public void inspectReferenceSizeSnapshotLifecycle() {
+        assertTrue(referenceStoreSource != null && localRepositorySource != null
+            && referenceConcurrencyTestSource != null);
+    }
+
+    @Then("startup builds liveness and committed-size snapshots from the same durable reference scan")
+    public void startupBuildsBothReferenceSnapshots() {
+        String rebuild = methodBody(referenceStoreSource,
+            "private void rebuildLiveManifestIndex() throws IOException");
+        assertTrue(rebuild.contains("ReferenceIndexSnapshot snapshot = scanReferenceIndex()"));
+        assertTrue(rebuild.contains("liveManifestReferenceCounts.putAll("));
+        assertTrue(rebuild.contains("committedSizesByKey.putAll("));
+        String scan = methodBody(referenceStoreSource,
+            "private ReferenceIndexSnapshot scanReferenceIndex()");
+        assertTrue(scan.contains("live.merge("));
+        assertTrue(scan.contains("sizes.put("));
+    }
+
+    @Then("successful replacement and delete update the size snapshot under the serialized reference lock")
+    public void serializedCommitUpdatesSizeSnapshot() {
+        String commit = methodBody(referenceStoreSource,
+            "Mono<Void> commitLatest(String bucket, String key,");
+        assertTrue(commit.indexOf("lock.lock()")
+            < commit.indexOf("updateLiveManifestIndex(current, next)"));
+        String update = methodBody(referenceStoreSource,
+            "private void updateLiveManifestIndex(Optional<Reference> current,");
+        assertTrue(update.contains("committedSizesByKey.put("));
+        assertTrue(update.contains("committedSizesByKey.remove("));
+    }
+
+    @Then("visible commit uncertainty rereads authority before reconciling both liveness and size")
+    public void uncertaintyReconcilesSizeAndLiveness() {
+        String commit = methodBody(referenceStoreSource,
+            "Mono<Void> commitLatest(String bucket, String key,");
+        assertTrue(commit.indexOf("Optional<Reference> observed = readReference(bucket, key)")
+            < commit.indexOf("updateLiveManifestIndex(current, observed)"));
+    }
+
+    @Then("capacity reservation reads the process snapshot without calling referenceStore.find")
+    public void reservationUsesCommittedSizeSnapshot() {
+        String reservation = methodBody(localRepositorySource,
+            "private <T> Mono<T> withCapacityReservation(");
+        assertTrue(reservation.contains("referenceStore.committedSize(bucket, key)"));
+        assertFalse(reservation.contains("referenceStore.find("));
+    }
+
+    @Then("focused tests prove startup rebuild, replacement, delete, concurrency, and uncertainty size outcomes")
+    public void referenceSizeSnapshotTestsExist() {
+        assertTrue(referenceConcurrencyTestSource.contains(
+            "committedSizeSnapshotRebuildsAndTracksReplacementAndDelete"));
+        assertTrue(referenceConcurrencyTestSource.contains(
+            "readComposeWriteIsSerializedPerKeyWithoutLostUpdates"));
+        assertTrue(referenceConcurrencyTestSource.contains(
+            "visibleReferenceIsReconciledWhenDirectoryForceFailsAfterAtomicMove"));
+        assertTrue(referenceConcurrencyTestSource.contains("store.committedSize(BUCKET, HOT_KEY)"));
     }
 
     @Given("the production filesystem capacity-ledger source")

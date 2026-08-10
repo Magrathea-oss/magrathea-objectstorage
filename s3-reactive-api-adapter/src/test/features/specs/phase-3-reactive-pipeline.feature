@@ -596,6 +596,39 @@ Ability: Phase 3 staged reactive read and write pipeline
       And dedup-enabled policies still publish their content-address entries after manifest commit
       And focused tests prove plain writes leave zero per-version object-index files while restart reads exact bytes
 
+  Rule: Inactive observability sinks add no per-stage trace work
+    Metrics remain mandatory and low-cardinality. Trace-safe bucket/key hashing and span-map
+    construction MUST run only when a real span recorder is configured, and repeated stage events
+    MUST reuse a finite set of low-cardinality Micrometer instruments rather than rebuilding them.
+
+    @partial @REQ-PERF-024 @non-functional-requirement @performance @observability @bounded-memory @security @static-architecture-required
+    Scenario: Pipeline observability pays only for configured sinks and bounded meter identities
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-024"
+      And the production storage observability configuration and listener sources
+      When the static architecture runner inspects trace and metric event handling
+      Then an absent span recorder installs a no-op listener before safe-field hashing or span allocation
+      And a configured recorder retains hashed bucket and object-key fields without raw resource values
+      And stage timers and counters reuse finite low-cardinality caches
+      And no metric cache key contains bucket, object key, manifest identifier, correlation identifier, or failure text
+      And focused tests prove no-recorder short-circuit, configured trace safety, and repeated meter reuse
+
+  Rule: Capacity replacement sizing reuses the committed latest-reference snapshot
+    Startup already parses every durable latest reference to reconstruct liveness. The same bounded
+    index MUST retain committed size by bucket/key and update only after a durable reference outcome.
+    PutObject admission MUST NOT reread and parse the reference file before the later serialized
+    authoritative commit reads it again.
+
+    @partial @REQ-PERF-025 @functional-requirement @non-functional-requirement @performance @capacity @durability @restart-safety @filesystem @static-architecture-required
+    Scenario: PutObject capacity admission avoids a duplicate latest-reference file read
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-025"
+      And the production S3 reference index and capacity-reservation sources
+      When the static architecture runner inspects startup, commit, delete, uncertainty, and reservation sizing
+      Then startup builds liveness and committed-size snapshots from the same durable reference scan
+      And successful replacement and delete update the size snapshot under the serialized reference lock
+      And visible commit uncertainty rereads authority before reconciling both liveness and size
+      And capacity reservation reads the process snapshot without calling referenceStore.find
+      And focused tests prove startup rebuild, replacement, delete, concurrency, and uncertainty size outcomes
+
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into
     bounded dedup windows and persist them according to downstream demand. It MUST NOT use

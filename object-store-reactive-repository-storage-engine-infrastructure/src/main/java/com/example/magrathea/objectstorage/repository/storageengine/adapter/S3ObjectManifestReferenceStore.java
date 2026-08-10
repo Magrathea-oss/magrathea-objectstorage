@@ -60,6 +60,7 @@ final class S3ObjectManifestReferenceStore {
     private final ReentrantLock[] keyLocks;
     private final ReentrantReadWriteLock referencesLifecycleLock;
     private final ConcurrentHashMap<UUID, Integer> liveManifestReferenceCounts;
+    private final ConcurrentHashMap<String, Long> committedSizesByKey;
     private final ReferenceDurability durability;
 
     S3ObjectManifestReferenceStore(Path referencesRoot) {
@@ -77,6 +78,7 @@ final class S3ObjectManifestReferenceStore {
         }
         this.referencesLifecycleLock = new ReentrantReadWriteLock(true);
         this.liveManifestReferenceCounts = new ConcurrentHashMap<>();
+        this.committedSizesByKey = new ConcurrentHashMap<>();
         try {
             durability.createDirectories(referencesRoot);
             rebuildLiveManifestIndex();
@@ -160,22 +162,30 @@ final class S3ObjectManifestReferenceStore {
         var lifecycle = referencesLifecycleLock.writeLock();
         lifecycle.lock();
         try {
-            return Set.copyOf(scanLiveManifestReferenceCounts().keySet());
+            return Set.copyOf(scanReferenceIndex().liveManifestCounts().keySet());
         } finally {
             lifecycle.unlock();
         }
     }
 
-    private void rebuildLiveManifestIndex() throws IOException {
-        liveManifestReferenceCounts.clear();
-        liveManifestReferenceCounts.putAll(scanLiveManifestReferenceCounts());
+    long committedSize(String bucket, String key) {
+        return committedSizesByKey.getOrDefault(indexKey(bucket, key), 0L);
     }
 
-    private Map<UUID, Integer> scanLiveManifestReferenceCounts() {
+    private void rebuildLiveManifestIndex() throws IOException {
+        ReferenceIndexSnapshot snapshot = scanReferenceIndex();
+        liveManifestReferenceCounts.clear();
+        liveManifestReferenceCounts.putAll(snapshot.liveManifestCounts());
+        committedSizesByKey.clear();
+        committedSizesByKey.putAll(snapshot.committedSizes());
+    }
+
+    private ReferenceIndexSnapshot scanReferenceIndex() {
         if (!Files.isDirectory(referencesRoot)) {
-            return Map.of();
+            return ReferenceIndexSnapshot.empty();
         }
         Map<UUID, Integer> live = new java.util.HashMap<>();
+        Map<String, Long> sizes = new java.util.HashMap<>();
         try {
             Files.walkFileTree(referencesRoot, new SimpleFileVisitor<>() {
                 @Override
@@ -184,18 +194,13 @@ final class S3ObjectManifestReferenceStore {
                     if (!path.getFileName().toString().endsWith(".properties")) {
                         return FileVisitResult.CONTINUE;
                     }
-                    Properties properties = new Properties();
-                    properties.load(new StringReader(Files.readString(path)));
-                    String manifestId = properties.getProperty("manifestId");
-                    if (manifestId == null || manifestId.isBlank()) {
-                        throw new IllegalArgumentException(
-                            "Object reference is missing manifestId: " + path);
-                    }
-                    live.merge(UUID.fromString(manifestId), 1, Integer::sum);
+                    Reference reference = deserialize(Files.readString(path));
+                    live.merge(reference.manifestId().value(), 1, Integer::sum);
+                    sizes.put(indexKey(reference.bucket(), reference.key()), reference.size());
                     return FileVisitResult.CONTINUE;
                 }
             });
-            return Map.copyOf(live);
+            return new ReferenceIndexSnapshot(Map.copyOf(live), Map.copyOf(sizes));
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to list S3 object references", error);
         }
@@ -203,6 +208,14 @@ final class S3ObjectManifestReferenceStore {
 
     private void updateLiveManifestIndex(Optional<Reference> current,
                                          Optional<Reference> next) {
+        current.or(() -> next).ifPresent(reference -> {
+            String key = indexKey(reference.bucket(), reference.key());
+            if (next.isEmpty()) {
+                committedSizesByKey.remove(key);
+            } else {
+                committedSizesByKey.put(key, next.orElseThrow().size());
+            }
+        });
         UUID currentId = current.map(reference -> reference.manifestId().value()).orElse(null);
         UUID nextId = next.map(reference -> reference.manifestId().value()).orElse(null);
         if (java.util.Objects.equals(currentId, nextId)) {
@@ -409,6 +422,19 @@ final class S3ObjectManifestReferenceStore {
     private static String encode(String value) {
         return Base64.getUrlEncoder().withoutPadding()
             .encodeToString(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static String indexKey(String bucket, String key) {
+        return bucket + "\u0000" + key;
+    }
+
+    private record ReferenceIndexSnapshot(
+        Map<UUID, Integer> liveManifestCounts,
+        Map<String, Long> committedSizes) {
+
+        private static ReferenceIndexSnapshot empty() {
+            return new ReferenceIndexSnapshot(Map.of(), Map.of());
+        }
     }
 
     interface ReferenceDurability {

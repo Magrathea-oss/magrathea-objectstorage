@@ -6,8 +6,10 @@ import com.example.magrathea.storageengine.application.pipeline.StorageEvent;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventMeasurements;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventPublisher;
 import com.example.magrathea.storageengine.application.pipeline.StorageOperation;
+import com.example.magrathea.storageengine.infrastructure.observability.config.StorageEngineObservabilityConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -71,6 +73,50 @@ class StorageObservabilityAdaptersTest {
                 .containsEntry("duration.ms", "42");
         assertThat(span.attributes().values()).doesNotContain("customer-private-bucket");
         assertThat(span.attributes().values()).doesNotContain("private/path/customer-secret-object.bin");
+    }
+
+    @Test
+    void repeatedEventsReuseLowCardinalityMeters() {
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        MicrometerStorageEventListener listener =
+            new MicrometerStorageEventListener(meterRegistry);
+        StorageEvent event = new StorageEvent.StageSucceeded(
+            StorageOperation.WRITE,
+            "corr-repeated",
+            "chunk-persistence",
+            Optional.of("private-bucket"),
+            Optional.of("private-key"),
+            Optional.of("manifest-repeated"),
+            Instant.now(),
+            Duration.ofMillis(2),
+            StorageEventMeasurements.writeChunkStage(8192, 2, 1, 1));
+
+        for (int count = 0; count < 100; count++) {
+            listener.onEvent(event).block();
+        }
+
+        assertThat(listener.cachedTimerCount()).isEqualTo(1);
+        assertThat(listener.cachedCounterCount()).isEqualTo(4);
+        assertThat(meterRegistry.getMeters()).hasSize(5);
+        assertThat(meterRegistry.timer(MicrometerStorageEventListener.STAGE_DURATION,
+            "operation", "put-object", "stage", "chunk-persistence", "backend", "filesystem",
+            "outcome", "success").count()).isEqualTo(100);
+    }
+
+    @Test
+    void absentSpanRecorderInstallsNoOpBeforeTraceFieldConstruction() {
+        StorageEngineObservabilityConfig config = new StorageEngineObservabilityConfig();
+        StaticListableBeanFactory empty = new StaticListableBeanFactory();
+        var noRecorder = config.storageTracingEventListener(
+            empty.getBeanProvider(com.example.magrathea.storageengine.application.observability.StorageSpanRecorder.class));
+        assertThat(noRecorder).isNotInstanceOf(StorageTracingEventListener.class);
+
+        InMemoryStorageSpanRecorder recorder = new InMemoryStorageSpanRecorder();
+        StaticListableBeanFactory configured = new StaticListableBeanFactory();
+        configured.addBean("storageSpanRecorder", recorder);
+        var active = config.storageTracingEventListener(
+            configured.getBeanProvider(com.example.magrathea.storageengine.application.observability.StorageSpanRecorder.class));
+        assertThat(active).isInstanceOf(StorageTracingEventListener.class);
     }
 
     @Test

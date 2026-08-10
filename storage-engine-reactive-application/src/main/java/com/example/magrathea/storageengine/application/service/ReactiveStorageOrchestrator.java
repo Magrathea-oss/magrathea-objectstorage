@@ -156,10 +156,9 @@ public class ReactiveStorageOrchestrator {
         this.persistencePlanner = persistencePlanner;
         this.contentAddressIndex = contentAddressIndex;
         this.chunkStorePort = chunkStorePort;
-        // Retain the constructor port for source compatibility while manifests and the outer
-        // latest-reference repository replace its unused per-version filesystem projection.
-        java.util.Objects.requireNonNull(
-            storedObjectRepository, "storedObjectRepository must not be null");
+        // Retain the constructor parameter for source compatibility while manifests and the
+        // outer latest-reference repository replace its unused per-version projection. Legacy
+        // focused fixtures may pass null because the port is deliberately no longer consumed.
         this.objectManifestRepository = objectManifestRepository;
         this.storageEventPublisher = eventPublisher;
         this.defaultChunkSizeBytes = defaultChunkSizeBytes;
