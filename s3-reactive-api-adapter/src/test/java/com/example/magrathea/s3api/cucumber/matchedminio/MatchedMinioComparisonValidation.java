@@ -484,7 +484,7 @@ final class MatchedMinioComparisonValidation {
             "diagnostic JFR runs are profiling-only and cannot publish comparison evidence");
         Path directory = result.resultDirectory();
         Map<String, Object> manifest = new LinkedHashMap<>();
-        manifest.put("schemaVersion", 1);
+        manifest.put("schemaVersion", 2);
         manifest.put("sourceRevision", result.sourceRevision());
         manifest.put("dirtyTree", false);
         manifest.put("mode", MODE);
@@ -529,7 +529,7 @@ final class MatchedMinioComparisonValidation {
         manifest.put("scope", Map.of(
             "matched", List.of("host", "filesystem", "container resource envelope",
                 "SigV4 credentials", "client", "payloads", "concurrency", "warm-up",
-                "phase order", "integrity"),
+                "phase order", "integrity", "phase cgroup boundaries"),
             "productSpecific", List.of("runtime", "metadata layout", "storage-class token",
                 "audit implementation")));
         manifest.put("disclaimer", DISCLAIMER);
@@ -572,6 +572,7 @@ final class MatchedMinioComparisonValidation {
         map.put("sampledPuts", product.curve().sampledPuts());
         map.put("phases", product.curve().phases().stream()
             .map(MatchedMinioComparisonValidation::phaseMap).toList());
+        map.put("phaseResources", new TreeMap<>(product.phaseResources()));
         map.put("resources", Map.of(
             "maximumMemoryBytes", product.resources().maximumMemoryBytes(),
             "maximumCpuPercent", product.resources().maximumCpuPercent(),

@@ -163,6 +163,8 @@ public class MatchedMinioComparisonSteps {
 
     @Then("every measured product phase records cgroup CPU-use and throttling deltas")
     public void phaseCpuTelemetry() throws Exception {
+        assertTrue(Files.readString(result().resultDirectory().resolve("result.json"))
+            .contains("\"phaseResources\""));
         for (var product : java.util.List.of(result().magrathea(), result().minio())) {
             assertEquals(product.curve().byPhaseId().keySet(), product.phaseResources().keySet());
             product.phaseResources().forEach((phaseId, resources) -> {
