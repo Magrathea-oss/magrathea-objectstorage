@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 714
+* Scenarios discovered: 715
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -32,7 +32,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@implemented-and-validated` |422
 |`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
-|`@partial` |5
+|`@partial` |6
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -48,7 +48,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |28
+|`@component-spec-required` |29
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@functional-requirement` |449
-|`@non-functional-requirement` |367
+|`@non-functional-requirement` |368
 |`unknown/not-tagged` |205
 |===
 
@@ -13393,6 +13393,44 @@ spike components.
   And a selected handler without IAM metadata uses fail-closed action "s3:UnclassifiedRoute"
 ----
 
+===== REQ-PERF-028
+
+====== Scenario: Authorization and dispatch share one authoritative handler selection
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:157`
+|Rule |Route-owned IAM metadata reuses one request-scoped route selection
+|Requirement ID(s) |`REQ-PERF-028`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@performance`, `@authorization`, `@router`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@partial`, `@REQ-PERF-028`, `@non-functional-requirement`, `@performance`, `@authorization`, `@router`, `@bounded-memory`, `@component-spec-required`
+|===
+
+.Rule description
+----
+Security MUST still authorize metadata on the exact handler selected by `S3PathRouter`, but the
+same exchange MUST NOT evaluate the complete RouterFunction tree again during handler mapping.
+Memoization is request-scoped and MUST NOT become a second method/path classifier.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the authoritative S3 RouterFunction is wrapped by request-scoped selection memoization
+  When authorization resolves route-owned IAM metadata before handler dispatch
+  Then authorization routes the actual exchange and caches only its selected-handler publisher
+  And authorization reuses one immutable message-reader strategy list rather than rebuilding default codecs per request
+  And later handler mapping receives the same selected handler without evaluating the route tree again
+  And selection state cannot cross exchanges or introduce an HTTP method-path classifier
+  And no-match and unclassified-handler outcomes remain fail closed
+  And focused tests prove one delegate evaluation per exchange, empty-result reuse, and cross-exchange isolation
+----
+
 ===== REQ-SEC-014
 
 ====== Scenario: Arbitrarily fragmented AWS unsigned streaming framing verifies CRC64NVME before publication
@@ -13400,7 +13438,7 @@ spike components.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:154`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:170`
 |Rule |AWS trailer-framed request bodies remain bounded and checksum authenticated
 |Requirement ID(s) |`REQ-SEC-014`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

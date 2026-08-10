@@ -14,6 +14,7 @@ import com.example.magrathea.s3api.adapter.web.S3ObjectMetadataHandler;
 import com.example.magrathea.s3api.adapter.web.S3ObjectOperationsHandler;
 import com.example.magrathea.s3api.adapter.web.S3PathRouter;
 import com.example.magrathea.s3api.adapter.web.S3SessionHandler;
+import com.example.magrathea.s3api.security.S3RouteSelectionMemoizer;
 import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
 import com.example.magrathea.s3api.capacity.S3CapacityProperties;
 import com.example.magrathea.s3api.capacity.S3CapacityWebFilter;
@@ -173,6 +174,6 @@ public class S3ApiConfig {
 
     @Bean
     public RouterFunction<ServerResponse> s3Routes(S3PathRouter router) {
-        return router.s3Routes();
+        return new S3RouteSelectionMemoizer(router.s3Routes());
     }
 }

@@ -148,6 +148,22 @@ Ability: EP-1 production security backing services
       And the authorization manager contains no HTTP method-path action classifier or duplicate route table
       And a selected handler without IAM metadata uses fail-closed action "s3:UnclassifiedRoute"
 
+  Rule: Route-owned IAM metadata reuses one request-scoped route selection
+    Security MUST still authorize metadata on the exact handler selected by `S3PathRouter`, but the
+    same exchange MUST NOT evaluate the complete RouterFunction tree again during handler mapping.
+    Memoization is request-scoped and MUST NOT become a second method/path classifier.
+
+    @partial @REQ-PERF-028 @non-functional-requirement @performance @security @authorization @router @bounded-memory @component-spec-required
+    Scenario: Authorization and dispatch share one authoritative handler selection
+      Given the authoritative S3 RouterFunction is wrapped by request-scoped selection memoization
+      When authorization resolves route-owned IAM metadata before handler dispatch
+      Then authorization routes the actual exchange and caches only its selected-handler publisher
+      And authorization reuses one immutable message-reader strategy list rather than rebuilding default codecs per request
+      And later handler mapping receives the same selected handler without evaluating the route tree again
+      And selection state cannot cross exchanges or introduce an HTTP method-path classifier
+      And no-match and unclassified-handler outcomes remain fail closed
+      And focused tests prove one delegate evaluation per exchange, empty-result reuse, and cross-exchange isolation
+
   Rule: AWS trailer-framed request bodies remain bounded and checksum authenticated
 
     @REQ-SEC-014 @functional-requirement @non-functional-requirement @security @streaming @integrity @backpressure @aws-cli @component-spec-required @implemented-and-validated

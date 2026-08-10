@@ -650,6 +650,14 @@ directions; no CPU, I/O, or throughput magnitude is attributable.
 - Result SHA-256: `7531b1ab56a8ec518a7b9b0b4717a338700303f2dc3ed79d2fb140b0d12ee646`
 - Evidence-manifest SHA-256: `975f1da7e213720ab94d58ae8a88cd08b9fe200b327fb9b2fde4b915086173bc`
 
+A profiling-only post-ADR-0081 run sampled 60.711 GiB allocation weight and 1,744 GCs in 185
+seconds. `S3ReactiveAuthorizationManager.selectedResource` was the first application frame for
+19.54% of allocation weight and 11.03% of execution samples. ADR 0082 / `REQ-PERF-028` preserves
+route-owned IAM and sole `S3PathRouter` authority but shares one exchange-scoped route outcome
+between authorization and dispatch and builds default message readers once. Focused security gates
+pass; the raw JFR is non-evidence and must be deleted, and no performance movement is claimable
+until clean signed S3 and matched gates pass.
+
 ## Evidence format
 
 Each load run writes under:

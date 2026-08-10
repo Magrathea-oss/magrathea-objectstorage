@@ -1,6 +1,7 @@
 package com.example.magrathea.s3api.security;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.codec.HttpMessageReader;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.authorization.AuthorizationResult;
 import org.springframework.security.authorization.ReactiveAuthorizationManager;
@@ -10,13 +11,10 @@ import org.springframework.web.reactive.function.server.HandlerStrategies;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
-import org.springframework.web.server.ServerWebExchange;
-import org.springframework.web.server.ServerWebExchangeDecorator;
 import reactor.core.publisher.Mono;
 
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.List;
 
 /** Authorizes the exact handler selected by the sole S3 RouterFunction. */
 public final class S3ReactiveAuthorizationManager
@@ -25,6 +23,7 @@ public final class S3ReactiveAuthorizationManager
     private final S3SecurityAuthorizer authorizer;
     private final S3SecurityAuditSink auditSink;
     private final RouterFunction<ServerResponse> s3Routes;
+    private final List<HttpMessageReader<?>> messageReaders;
 
     public S3ReactiveAuthorizationManager(S3SecurityAuthorizer authorizer,
                                           S3SecurityAuditSink auditSink,
@@ -32,6 +31,7 @@ public final class S3ReactiveAuthorizationManager
         this.authorizer = authorizer;
         this.auditSink = auditSink;
         this.s3Routes = s3Routes;
+        this.messageReaders = HandlerStrategies.withDefaults().messageReaders();
     }
 
     @Override
@@ -48,9 +48,7 @@ public final class S3ReactiveAuthorizationManager
     }
 
     private Mono<S3RouteAuthorization.Resource> selectedResource(AuthorizationContext context) {
-        ServerRequest request = ServerRequest.create(
-            new IsolatedRoutingExchange(context.getExchange()),
-            HandlerStrategies.withDefaults().messageReaders());
+        ServerRequest request = ServerRequest.create(context.getExchange(), messageReaders);
         return s3Routes.route(request)
             .map(handler -> S3RouteAuthorization.metadata(handler)
                 .map(metadata -> metadata.resolve(request))
@@ -58,19 +56,6 @@ public final class S3ReactiveAuthorizationManager
                     S3RouteAuthorization.UNCLASSIFIED_ACTION, "", "")))
             .defaultIfEmpty(new S3RouteAuthorization.Resource(
                 S3RouteAuthorization.NO_MATCHING_ROUTE_ACTION, "", ""));
-    }
-
-    private static final class IsolatedRoutingExchange extends ServerWebExchangeDecorator {
-        private final Map<String, Object> attributes = new HashMap<>();
-
-        private IsolatedRoutingExchange(ServerWebExchange delegate) {
-            super(delegate);
-        }
-
-        @Override
-        public Map<String, Object> getAttributes() {
-            return attributes;
-        }
     }
 
     private Mono<AuthorizationDecision> authorize(String principal, AuthorizationContext context,

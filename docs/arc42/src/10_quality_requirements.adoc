@@ -114,6 +114,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Write all checksum/manifest/reference temp bytes and call `FileChannel.force(true)` before closing that same descriptor while retaining persisted-payload reread, atomic replacement, directory force, and uncertainty reconciliation
 |`REQ-PERF-027` is `implemented-and-validated`: focused durability 18+10, storage/repository 93+38, static Phase 3 18 applicable, WebTestClient 234, AWS CLI 9+4, capacity 3+3, and clean matched phase-resource gates pass; no performance magnitude is attributed
 
+|Performance / Security / Authorization / Bounded memory
+|Request-scoped authoritative route selection
+|Resolve route-owned IAM metadata and dispatch from one exchange-scoped selected-handler publisher; reuse one message-reader list; retain sole-router and fail-closed semantics
+|`REQ-PERF-028` is `partial`: memoizer 3/3 and EP-1 security-services 19 applicable pass; broad signed S3/AWS CLI and clean matched evidence remain pending
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup

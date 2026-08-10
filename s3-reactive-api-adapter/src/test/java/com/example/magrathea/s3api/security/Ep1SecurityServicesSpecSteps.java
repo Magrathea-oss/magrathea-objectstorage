@@ -66,6 +66,9 @@ public class Ep1SecurityServicesSpecSteps {
     private String corruptedTrailerError;
     private String s3RouteSource;
     private String reactiveAuthorizationSource;
+    private String routeMemoizerSource;
+    private String s3ApiConfigSource;
+    private String routeMemoizerTestSource;
     private String fileAuditSinkSource;
     private String auditAppendSource;
     private S3CredentialStore snapshotCredentialStore;
@@ -141,6 +144,76 @@ public class Ep1SecurityServicesSpecSteps {
     public void unclassifiedHandlerFailsClosed(String action) {
         assertEquals(S3RouteAuthorization.UNCLASSIFIED_ACTION, action);
         assertTrue(reactiveAuthorizationSource.contains("S3RouteAuthorization.UNCLASSIFIED_ACTION"));
+    }
+
+    @Given("the authoritative S3 RouterFunction is wrapped by request-scoped selection memoization")
+    public void authoritativeRouterUsesRequestScopedMemoization() throws Exception {
+        productionS3RouteAndAuthorizationManager();
+        routeMemoizerSource = Files.readString(Path.of(
+            "src/main/java/com/example/magrathea/s3api/security/S3RouteSelectionMemoizer.java"));
+        s3ApiConfigSource = Files.readString(Path.of(
+            "src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java"));
+        routeMemoizerTestSource = Files.readString(Path.of(
+            "src/test/java/com/example/magrathea/s3api/security/S3RouteSelectionMemoizerTest.java"));
+        assertTrue(s3ApiConfigSource.contains(
+            "new S3RouteSelectionMemoizer(router.s3Routes())"));
+    }
+
+    @When("authorization resolves route-owned IAM metadata before handler dispatch")
+    public void authorizationResolvesMemoizedRouteMetadata() {
+        managerUsesSelectedRouterHandler();
+        assertTrue(routeMemoizerSource.contains("implements RouterFunction<ServerResponse>"));
+    }
+
+    @Then("authorization routes the actual exchange and caches only its selected-handler publisher")
+    public void authorizationRoutesActualExchange() {
+        assertTrue(reactiveAuthorizationSource.contains("context.getExchange()"));
+        assertFalse(reactiveAuthorizationSource.contains("IsolatedRoutingExchange"));
+        assertTrue(routeMemoizerSource.contains("Mono.defer(() -> delegate.route(request))"));
+        assertTrue(routeMemoizerSource.contains(".cache()"));
+    }
+
+    @Then("authorization reuses one immutable message-reader strategy list rather than rebuilding default codecs per request")
+    public void authorizationReusesMessageReaders() {
+        assertTrue(reactiveAuthorizationSource.contains(
+            "this.messageReaders = HandlerStrategies.withDefaults().messageReaders()"));
+        String selectedResource = reactiveAuthorizationSource.substring(
+            reactiveAuthorizationSource.indexOf("private Mono<S3RouteAuthorization.Resource> selectedResource"),
+            reactiveAuthorizationSource.indexOf("private Mono<AuthorizationDecision> authorize"));
+        assertTrue(selectedResource.contains("ServerRequest.create(context.getExchange(), messageReaders)"));
+        assertFalse(selectedResource.contains("HandlerStrategies.withDefaults()"));
+    }
+
+    @Then("later handler mapping receives the same selected handler without evaluating the route tree again")
+    public void handlerMappingReusesSelectedHandler() {
+        assertTrue(routeMemoizerSource.contains("request.exchange().getAttributes()"));
+        assertTrue(routeMemoizerSource.contains("attributes.putIfAbsent("));
+        assertTrue(routeMemoizerSource.contains("return selectedHandler(existing)"));
+    }
+
+    @Then("selection state cannot cross exchanges or introduce an HTTP method-path classifier")
+    public void selectionIsExchangeScopedWithoutClassifier() {
+        assertFalse(routeMemoizerSource.contains("HttpMethod"));
+        assertFalse(routeMemoizerSource.contains("getRawPath"));
+        assertFalse(routeMemoizerSource.contains("ConcurrentHashMap"));
+        assertTrue(routeMemoizerTestSource.contains("neverSharesSelectionAcrossExchanges"));
+    }
+
+    @Then("no-match and unclassified-handler outcomes remain fail closed")
+    public void memoizedNoMatchAndUnclassifiedRemainFailClosed() {
+        assertTrue(routeMemoizerTestSource.contains("cachesAnEmptySelectionWithoutTurningItIntoAHandler"));
+        assertTrue(reactiveAuthorizationSource.contains("S3RouteAuthorization.UNCLASSIFIED_ACTION"));
+        assertTrue(reactiveAuthorizationSource.contains("S3RouteAuthorization.NO_MATCHING_ROUTE_ACTION"));
+    }
+
+    @Then("focused tests prove one delegate evaluation per exchange, empty-result reuse, and cross-exchange isolation")
+    public void focusedRouteMemoizationTestsExist() {
+        assertTrue(routeMemoizerTestSource.contains(
+            "reusesOneSelectedHandlerForTwoRequestsOverTheSameExchange"));
+        assertTrue(routeMemoizerTestSource.contains(
+            "cachesAnEmptySelectionWithoutTurningItIntoAHandler"));
+        assertTrue(routeMemoizerTestSource.contains("assertEquals(1, evaluations.get())"));
+        assertTrue(routeMemoizerTestSource.contains("neverSharesSelectionAcrossExchanges"));
     }
 
     @Given("the production file-backed audit sink implementation")
