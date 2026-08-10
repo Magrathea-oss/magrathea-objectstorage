@@ -47,8 +47,24 @@ contract. Reusing an object only after validating the current bytes does not.
   The existing save-then-tamper test now also proves post-cache corruption still fails closed.
 - Static Phase 3 Cucumber passes 19 applicable scenarios (83 discovered / 64 skipped), including
   read/checksum/cache ordering, ID+checksum identity, direct-map bound, and post-force insertion.
-- Broad S3/restart and clean matched/profiling evidence remain pending. `REQ-PERF-029` is `partial`;
-  sampled hotspot weight does not predict throughput or allocation magnitude.
+- Full storage-engine infrastructure passes 95/95. Clean revision `f4934f3` passes 234 applicable
+  broad WebTestClient and Phase 1/2 AWS CLI 9+4 with zero failures.
+- Its clean MinIO-first matched packet passes all 32 phase-resource records, zero request/integrity
+  failures, no OOM/restart, exact convergence, cleanup/redaction, and checksums. It records 222,430
+  Magrathea / 279,862 MinIO operations; PUT ratios are 1.414–3.036 and GET 0.852–1.602. Phase
+  movement remains inconsistent and receives no throughput magnitude.
+- A post-change profiling-only run over the same 185-second workload observes 39.967 GiB sampled
+  allocation weight and 1,150 GCs versus 54.160 GiB / 1,557 immediately before (-26.2% / -26.1%).
+  `FileSystemManifestRepository.deserialize` falls from 7.226 GiB / 150 execution samples to below
+  the reported top-50 application allocation/execution frames. `Properties$LineReader` falls from
+  4.810 to 0.789 GiB (-83.6%), with remaining use primarily in latest-reference parsing. This is
+  directional profiling evidence, not an isolated throughput magnitude.
+- Result SHA-256:
+  `f1ede090e4fc900ac72d122bc233e4ff22c8f840324a22e685f279187ddf9c1e`;
+  evidence-manifest SHA-256:
+  `a53f98ca3a4dcb0cb15e2bf90e6b4522e7197aa26bbe34adf1f4dc50f1be4f69`.
+
+`REQ-PERF-029` is `implemented-and-validated`; raw JFR recordings are deleted after sanitization.
 
 ## Consequences
 

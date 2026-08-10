@@ -669,8 +669,15 @@ The post-ADR-0082 profile then identifies manifest deserialization as the larges
 family: 7.226 GiB (13.34%) sampled allocation and 7.36% of execution samples, with
 `Properties$LineReader` at 4.810 GiB. ADR 0083 / `REQ-PERF-029` retains the current file read and
 SHA-256 verification but reuses a parsed immutable manifest only on a matching ID+verified checksum
-in a fixed 1,024-slot direct map. Tamper/deletion tests pass; clean matched/profiling movement is
-pending.
+in a fixed 1,024-slot direct map. Tamper/deletion, broad S3, and clean matched gates pass. The
+`f4934f3` packet records 222,430 Magrathea / 279,862 MinIO operations, PUT ratios 1.414–3.036,
+GET ratios 0.852–1.602, and zero failures. Post-change profiling records 39.967 GiB sampled
+allocation / 1,150 GCs versus 54.160 GiB / 1,557 (-26.2% / -26.1%); manifest deserialize leaves
+top frames and `Properties$LineReader` falls 83.6%. Raw JFR is deleted, and phase variability still
+prevents a throughput magnitude claim.
+
+- Result SHA-256: `f1ede090e4fc900ac72d122bc233e4ff22c8f840324a22e685f279187ddf9c1e`
+- Evidence-manifest SHA-256: `a53f98ca3a4dcb0cb15e2bf90e6b4522e7197aa26bbe34adf1f4dc50f1be4f69`
 
 ## Evidence format
 

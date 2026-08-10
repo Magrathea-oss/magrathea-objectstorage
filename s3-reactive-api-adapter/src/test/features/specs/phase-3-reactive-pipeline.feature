@@ -649,7 +649,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     checksum. When the verified manifest ID and checksum match a bounded process entry, repeated
     Properties parsing MAY be skipped without hiding deletion or tampering.
 
-    @partial @REQ-PERF-029 @functional-requirement @non-functional-requirement @performance @integrity @durability @bounded-memory @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-PERF-029 @functional-requirement @non-functional-requirement @performance @integrity @durability @bounded-memory @filesystem @static-architecture-required
     Scenario: Repeated immutable-manifest reads reuse a checksum-keyed bounded parse result
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-029"
       And the production filesystem manifest repository and atomic-write tests

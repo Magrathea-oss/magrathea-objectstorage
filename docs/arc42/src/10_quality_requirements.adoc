@@ -122,7 +122,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Durability / Bounded memory
 |Checksum-keyed immutable-manifest parse reuse
 |Read and SHA-256 verify current bytes before one of 1,024 direct-mapped ID+checksum entries may bypass repeated Properties/domain parsing
-|`REQ-PERF-029` is `partial`: manifest atomic/integrity 9/9 and static Phase 3 19 applicable pass; broad S3/restart and clean matched/profiling evidence remain pending
+|`REQ-PERF-029` is `implemented-and-validated`: manifest atomic/integrity 9/9, storage infrastructure 95/95, static Phase 3 19 applicable, WebTestClient 234, AWS CLI 9+4, clean matched, and sanitized profiling gates pass; sampled allocation/GC move -26.2%/-26.1% directionally without a throughput magnitude claim
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

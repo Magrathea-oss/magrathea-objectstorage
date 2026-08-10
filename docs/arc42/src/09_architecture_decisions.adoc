@@ -339,5 +339,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0083-checksum-keyed-bounded-manifest-parse-cache.md[0083]
 |Checksum-keyed bounded manifest parse cache
-|✅ Accepted / pending broad S3 rerun — `REQ-PERF-029` verifies current immutable-manifest bytes before reusing one of 1,024 direct-mapped ID+checksum parse results; deletion/tamper remain fail-closed
+|✅ Accepted / validated — `REQ-PERF-029` verifies current immutable-manifest bytes before reusing one of 1,024 direct-mapped ID+checksum parse results; deletion/tamper, broad S3, matched, and sanitized profiling gates pass
 |===
