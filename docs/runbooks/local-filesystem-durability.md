@@ -1,90 +1,87 @@
-# Local filesystem durability operations
+# Local filesystem persistence and durability evidence
 
-ADR 0070 applies to the single-node `storage-engine` profile. It does not describe Ratis or
-cluster replica durability.
+ADR 0086 governs the current single-node `storage-engine` payload baseline. It does not describe
+Ratis/cluster replica semantics and it does not claim stable-media power-loss durability.
 
-## Required storage contract
+## Current Spring write-completion contract
 
-The filesystem behind `storage.engine.filesystem.root` must run on Linux and support:
+For a local payload, Magrathea:
 
-- same-directory `StandardCopyOption.ATOMIC_MOVE`;
-- file `FileChannel.force(true)`;
-- opening and forcing directories through a read-only `FileChannel`;
-- storage/controller cache settings that honor those operations.
+1. creates one caller-owned `AsynchronousFileChannel` for a unique temporary path;
+2. returns/composes Spring `DataBufferUtils.write(source, channel)` under the owning WebFlux
+   subscription—application code starts no subscription and applies no `subscribeOn`;
+3. releases each buffer after Spring reports its write completion and closes the channel on
+   completion, failure, or cancellation, including controlled pooled-buffer paths;
+4. calculates incoming length and SHA-256 during that same source subscription;
+5. rereads the completed temporary file through a Spring asynchronous channel in bounded 64 KiB
+   buffers and compares its SHA-256 with the incoming digest;
+6. writes the checksum sidecar through the same composed asynchronous-channel lifecycle;
+7. atomically renames checksum first and payload last as the runtime visibility point; and
+8. continues to manifest/reference publication before completing the S3 request.
 
-Magrathea does not fall back to a non-atomic move or ignore a failed directory force on this
-path. Validate these primitives on the exact filesystem, mount, container volume, virtual block
-device, and host used for deployment. Ordinary process restart is not a power-loss test.
+The payload, checksum, and their parent directory are not forced. Completion means that Spring's
+asynchronous write operations completed; it does not mean that controller caches or media survived
+an abrupt loss of power.
 
-## Publication order
+## Required runtime filesystem behavior
 
-For an acknowledged local PutObject, the relevant order is:
+The current visibility protocol requires Linux same-filesystem, same-directory
+`StandardCopyOption.ATOMIC_MOVE`. Unsupported atomic movement fails the operation rather than
+copying a partially visible payload. Atomic rename is a reader-visibility property, not power-loss
+evidence.
 
-1. stream and force the unpublished payload;
-2. re-read its SHA-256 and compare it with the incoming-stream digest;
-3. force checksum metadata;
-4. atomically publish checksum then payload and force their parent;
-5. force and atomically publish the manifest, then force its parent;
-6. force and atomically replace the latest S3 reference, then force its parent;
-7. commit logical capacity in process; durable latest references reconstruct exact usage after restart.
+Validate normal process restart, exact readback, checksum rejection, cancellation cleanup, and
+interrupted-write recovery on the deployment filesystem. Report those outcomes by name; never
+rename ordinary restart evidence as a storage-cache or sudden-power-loss rehearsal.
 
-Supporting authoritative JSON metadata, capacity quota/rejection records, and multipart part
-bodies use the same file/rename/directory ordering. ADRs 0071–0072 keep successful
-reserve/resize/commit/release process-local; quota and rejection records remain strictly
-published. Under ADR 0075, routine background reclamation uses the obsolete manifest as its
-restart record: it directory-forces payload/checksum deletion before directory-forcing manifest
-deletion. Only legacy retirements have a durable pending marker.
+## Transitional metadata mechanisms
 
-ADR 0076 preserves every parent-directory durability boundary while coalescing overlapping callers.
-A caller registers only after its atomic rename or deletion; callers already registered share one
-force generation, arrivals during that force wait for the next, and any generation failure remains
-commit-uncertain for every member. The coordinator has no executor, retains at most 1,024 waiters
-per directory, and removes idle directory gates. It is not permission to skip or defer a force.
+Manifest, latest-reference, JSON metadata, quota/rejection records, multipart parts, and physical
+retirement still contain pre-ADR-0086 file/directory force helpers and some blocking scheduler
+wrappers. They support existing tested process/restart behavior but are transitional and do not
+establish measured stable-media durability. Migrate them requirement-first to composed Spring or
+another evidence-backed persistence boundary.
 
-ADR 0077 stops creating `metadata/objects/<object>/<version>.json`: immutable manifests already
-carry object/version identity and S3 latest references own key visibility/restart. Historical files
-in that directory are non-authoritative residue, but do not delete them manually until a separate
-migration/maintenance procedure is validated. Dedup content-address entries remain authoritative
-for their optimization scope.
+Historical ADR 0070/0076/0081 tests and benchmark packets remain revision-bound traceability. Their
+mechanism results do not describe the current payload path. `REQ-FS-007`, `REQ-FS-008`, and
+`REQ-PERF-027` are `not-implemented` for the current product baseline.
 
 ## Background obsolete-generation retirement
 
-ADR 0073 allows overwrite/delete acknowledgement after latest-reference and logical-capacity
-commit; it does not wait for physical byte deletion. Four `storage-artifact-retirer-*` workers
-share a finite queue, default 256 (`STORAGE_ENGINE_FILESYSTEM_RETIREMENT_THREADS` /
-`STORAGE_ENGINE_FILESYSTEM_RETIREMENT_QUEUE_CAPACITY`). A prepared
-or active read lease defers deletion. Queue rejection is recovered from durable manifests only
-when no PutObject publication is active, and restart resumes legacy markers plus every unmarked
-manifest absent from latest-reference liveness before serving requests. Routine retirements create
-no new pending marker, avoiding one marker file force and two marker-directory forces per obsolete
-generation without changing any foreground publication barrier.
+ADR 0073 allows overwrite/delete acknowledgement before physical byte deletion. Four
+`storage-artifact-retirer-*` workers share a finite queue (default 256). Prepared or active read
+leases defer deletion; startup reconciliation discovers obsolete manifests and legacy markers.
 
-Temporary physical amplification is therefore expected. Do not manually remove manifests,
-whole-object payloads, checksum files, or pending markers. On graceful shutdown accepted work
-drains for up to 30 seconds; anything remaining is restart-recoverable. A clean performance run
-must report the post-phase time to exact reference/manifest/payload convergence and zero pending
-markers separately from measured request phases.
+Temporary physical amplification is expected. Do not manually remove manifests, payloads,
+checksum files, or legacy pending markers. Performance evidence reports exact post-phase
+reference/manifest/payload convergence separately from timed request phases.
 
-## Commit-uncertain response
+## Failure handling
 
-A failure before atomic replacement is an ordinary failed commit. A directory-force failure
-after replacement may leave the new authoritative reference visible. Magrathea then:
+A failure before payload rename leaves an unpublished temporary artifact and no S3 success.
+Checksum-first/data-last publication lets recovery distinguish an interrupted sidecar from a
+visible payload. Cancellation closes the asynchronous channel and performs best-effort cleanup;
+startup scanning handles survivors.
 
-- re-reads the exact latest reference under the per-key/lifecycle lock;
-- reconciles live-manifest reachability;
-- reconciles logical capacity when the replacement/delete is visible;
-- preserves both payload generations and any pending reclamation marker; and
-- returns S3 HTTP 500 `InternalError` without exposing a filesystem path.
-
-Treat this response as retryable. Retry the identical idempotent operation through the S3 API;
-do not manually delete payload, manifest, reference, or GC-marker files. Inspect logs and run the
-normal restart/recovery validation before taking destructive action.
+Metadata paths may still return commit-uncertain errors under their transitional post-move force
+logic. Treat those responses as retryable and do not manually delete referenced generations.
 
 ## Validation status
 
-`REQ-FS-007` is `implemented-not-e2e-validated`. Static ordering, real-filesystem mechanism,
-post-move failure reconciliation, process restart, WebTestClient, and AWS CLI regressions pass.
-The first clean post-change no-EC packet also passes with zero request/integrity failures; its
-uniformly lower PUT observations are characterization, not authority to weaken the protocol.
-A controlled dm-flakey, VM power-cut, or equivalent storage-cache rehearsal is still required
-before claiming end-to-end power-loss durability.
+`REQ-PERF-032` is `partial`:
+
+- focused Spring-write/fault/pooled-lifecycle tests: 10/10 pass;
+- storage infrastructure: 100/100 pass;
+- Phase 3 static architecture: 19 applicable pass;
+- one source subscription and exact completed-write readback are covered;
+- persisted temporary-byte SHA-256 verification remains covered;
+- broad WebTestClient: 234 applicable pass;
+- signed AWS CLI upload/filesystem suites: 9+4 applicable pass;
+- packaged normal Spring restart: 1/1 passes;
+- repository infrastructure: 40/40 passes.
+
+Controlled in-flight pooled-buffer cancellation and asynchronous-error release pass. A
+same-revision matched performance packet remains pending; separate forced/blocking metadata
+adapters remain a broader follow-up outside this local payload slice. Controlled power-loss
+evidence is absent by design; a future strict mode must define and validate real failure outcomes
+before it can make a durability claim.

@@ -5,7 +5,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 Magrathea ObjectStore implements an **AWS S3-compatible object storage** route surface built with Spring Boot 4 WebFlux and Java 21. It is evolving from a reference DDD/reactive implementation toward an enterprise-ready S3-compatible object store. Shared Gherkin defines executable scope and status, focused ADRs record decisions, and `docs/test-report.md` records observed evidence.
 
-It provides an S3-compatible REST API for object CRUD, bucket configuration, and multipart upload, plus a separate internal/admin JSON API for operational configuration. Storage Engine is the default and only supported single-node product backend, with filesystem-durable metadata and content. Legacy in-memory adapters are test/retirement scaffolding and must not be presented as a deployable single-node backend. AWS CLI parity has improved for canonical object CRUD basics and metadata durability; remaining semantic and production-hardening scope is tracked explicitly.
+It provides an S3-compatible REST API for object CRUD, bucket configuration, and multipart upload, plus a separate internal/admin JSON API for operational configuration. Storage Engine is the default and only supported single-node product backend, with filesystem-persisted metadata and content. Current local payload acknowledgement is Spring write completion with verified persisted bytes and atomic runtime visibility; no stable-media power-loss durability is claimed. Legacy in-memory adapters are test/retirement scaffolding and must not be presented as a deployable single-node backend. AWS CLI parity has improved for canonical object CRUD basics and metadata durability; remaining semantic and production-hardening scope is tracked explicitly.
 
 === Goals
 

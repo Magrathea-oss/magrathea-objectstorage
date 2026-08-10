@@ -1,7 +1,8 @@
 # ADR 0070: Strict local filesystem publication durability
 
-- Status: Accepted
+- Status: Historical; superseded for local payload/checksum publication by ADR 0086
 - Date: 2026-08-09
+- Superseded: 2026-08-10; `REQ-FS-007` is now `not-implemented` pending real power-loss evidence
 - Requirement: `REQ-FS-007`
 - Extends: ADR 0064 and ADR 0069
 
@@ -18,9 +19,10 @@ Returning S3 success at that boundary could therefore acknowledge bytes, a manif
 latest authoritative reference whose final name was not persisted. Atomic rename prevents a
 torn reader view but is not, by itself, a complete crash-durability protocol.
 
-`REQ-PIPELINE-016` separately requires re-reading the forced temporary payload and comparing
-its SHA-256 with the incoming-stream digest before publication. Directory durability does not
-replace that integrity barrier.
+At this historical revision, `REQ-PIPELINE-016` separately required re-reading the forced
+temporary payload and comparing its SHA-256 with the incoming-stream digest before publication.
+ADR 0086 retains the reread integrity barrier through an asynchronous channel but removes payload
+force; neither revision's mechanism test is controlled power-loss evidence.
 
 ## Decision
 

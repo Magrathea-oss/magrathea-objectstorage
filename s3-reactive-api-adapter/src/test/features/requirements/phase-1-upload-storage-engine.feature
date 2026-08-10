@@ -1,14 +1,14 @@
 @requirement @phase-1 @upload @storage-engine
 Business Need: Phase 1 upload reliability requirements for the storage-engine backend
   As an S3-compatible client, storage-engine operator, and system owner,
-  I want PutObject and GetObject through the storage-engine backend to be durable,
-  restart-safe, bounded-memory, and integrity-checked,
-  So that uploaded objects survive process restarts and can be trusted in production.
+  I want PutObject and GetObject through the storage-engine backend to be
+  restart-persistent, bounded-memory, and integrity-checked,
+  So that uploaded objects survive normal process restarts with exact committed bytes.
 
-  These backlog scenarios define the Phase 1 requirement set for upload persistence,
-  manifest durability, large-object streaming, failed-upload recovery, immediate
-  read-after-write visibility, and corruption detection when the S3 HTTP API is
-  backed by the durable storage engine.
+  These scenarios define the Phase 1 requirement set for upload persistence across a
+  normal process restart, manifest reload, failed-upload recovery, immediate read-after-write
+  visibility, and corruption detection when the S3 HTTP API uses the filesystem storage engine.
+  They do not claim stable-media or power-loss survival.
 
   This feature is the single source of truth for Phase 1 upload requirements.
   Future WebTestClient and AWS CLI runners should select this same shared feature
@@ -37,7 +37,7 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
   regression examples, but the Phase 1 Cucumber runners exclude scenarios tagged
   with `@bootstrap-integration-required` so that the agreed bootstrap-validation
   boundary stays explicit. The stale REQ-UPLOAD-003 executable scenario has
-  been removed from Phase 1 because it described multiple durable chunks for
+  been removed from Phase 1 because it described multiple persisted chunks for
   large non-dedup uploads; that behavior was intentionally removed and must not
   be reintroduced through Phase 1 tests. REQ-UPLOAD-004 required separate
   validation evidence in both agreed validation modes before it could be
@@ -62,7 +62,7 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
       expected in production.
     - Recovery process/application restart stops the application, discards process
       memory, reloads repositories from the storage-engine filesystem, and verifies
-      only durable state is used after restart.
+      only committed filesystem state is used after a normal restart.
 
   Reusable fixtures for all Phase 1 upload requirements:
     | fixture id         | resource path                                  | project path                                                                      | intended content                                   |
@@ -71,10 +71,10 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
     | corruptible-object | fixtures/upload/corruptible-object.bin        | s3-reactive-api-adapter/src/test/resources/fixtures/upload/corruptible-object.bin | deterministic binary payload for corruption checks |
 
   Reusable PutObject header profiles for storage-engine upload requirements:
-    | header profile                | request headers                                                                                | Phase 1 durable/observable contract                                                                 |
+    | header profile                | request headers                                                                                | Phase 1 restart-persistent/observable contract                                                      |
     | default-put                   | none beyond required bucket, key, and body                                                      | object is readable; default storage class STANDARD is recorded or derived consistently               |
     | content-type-text             | Content-Type: text/plain                                                                       | content type is persisted in the object reference or manifest and returned by HEAD/GET metadata      |
-    | user-metadata                 | x-amz-meta-project: magrathea; x-amz-meta-owner: storage-team                                  | user metadata is durably persisted and returned after immediate reads and restarts                   |
+    | user-metadata                 | x-amz-meta-project: magrathea; x-amz-meta-owner: storage-team                                  | user metadata is persisted and returned after immediate reads and normal restarts                    |
     | standard-storage-class        | x-amz-storage-class: STANDARD                                                                  | explicit storage class is validated, persisted, and reflected in visible object attributes           |
     | checksum-sha256               | x-amz-sdk-checksum-algorithm: SHA256; x-amz-checksum-sha256: computed-sha256-base64-for-fixture | checksum is validated before commit and persisted with object/chunk integrity metadata where supported |
     | content-md5                   | Content-MD5: computed-md5-base64-for-fixture                                                   | MD5 is validated before commit and retained as integrity evidence where supported                    |
@@ -98,11 +98,12 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
     And the storage engine stores bytes, manifests, and object references on a real filesystem
     And each scenario uses a clean storage-engine filesystem root "target/storage-engine-it/<scenario-id>"
 
-  Rule: Committed uploads survive application restart
-    A committed PutObject publishes durable bytes, manifest metadata, and object reference
-    before process restart. Reads after restart must use filesystem state, not discarded memory.
+  Rule: Committed uploads survive a normal application restart
+    A committed PutObject publishes complete verified bytes, manifest metadata, and an object
+    reference before a controlled process restart. Reads after restart use filesystem state, not
+    discarded memory. This rule does not model abrupt power loss or storage-cache survival.
 
-    @REQ-UPLOAD-001 @functional-requirement @non-functional-requirement @durability @restart-safety @bootstrap-integration-required @implemented-and-validated
+    @REQ-UPLOAD-001 @functional-requirement @non-functional-requirement @restart-persistence @restart-safety @bootstrap-integration-required @implemented-and-validated
     Scenario Outline: S3 client reads an uploaded object after application restart
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -141,11 +142,12 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
         | REQ-UPLOAD-001 | awscli          | standard-storage-class | x-amz-storage-class=STANDARD                        | x-amz-storage-class=STANDARD                                 | req-upload-restart-bucket | documents/2026/restart-safe-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-UPLOAD-001-awscli-standard-storage    | STANDARD               |
         | REQ-UPLOAD-001 | awscli          | sse-s3-metadata        | x-amz-server-side-encryption=AES256                 | x-amz-server-side-encryption=AES256                          | req-upload-restart-bucket | documents/2026/restart-safe-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-UPLOAD-001-awscli-sse-s3              | STANDARD               |
 
-  Rule: Object-to-manifest references are durable
+  Rule: Object-to-manifest references reload after a normal restart
     Object references and upload manifests are reloaded independently from the filesystem
-    and still identify the original byte stream and durable metadata.
+    and still identify the original byte stream and persisted metadata. This is normal-restart
+    persistence, not a power-loss guarantee.
 
-    @REQ-UPLOAD-002 @functional-requirement @non-functional-requirement @durability @manifest-durability @bootstrap-integration-required @implemented-and-validated
+    @REQ-UPLOAD-002 @functional-requirement @non-functional-requirement @restart-persistence @restart-safety @bootstrap-integration-required @implemented-and-validated
     Scenario Outline: Storage engine operator can reload committed upload manifests and object references
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -153,16 +155,16 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
       And an S3 client has object content from fixture file "<fixture_file>" for bucket "<bucket>" and key "<object_key>"
       And the S3 client applies PutObject header profile "<header_profile>" with headers "<headers>"
       When the S3 client uploads fixture file "<fixture_file>" to bucket "<bucket>" and key "<object_key>" through the S3 HTTP PutObject API
-      Then the storage engine has a durable committed manifest for the uploaded bytes
+      Then the storage engine has a committed filesystem manifest for the uploaded bytes
       And the manifest records the object byte length, chunk list, checksum metadata, and creation time
       And the manifest records storage class "<expected_storage_class>" for the uploaded object
-      And the manifest records durable object headers and metadata "<expected_manifest_metadata>"
-      And the S3 object repository has a durable reference from bucket "<bucket>" and key "<object_key>" to the manifest identifier
+      And the manifest records persisted object headers and metadata "<expected_manifest_metadata>"
+      And the S3 object repository has a committed reference from bucket "<bucket>" and key "<object_key>" to the manifest identifier
       When the object repository is reloaded from storage-engine filesystem root "<storage_root>"
       And the manifest repository is reloaded from storage-engine filesystem root "<storage_root>"
       Then bucket "<bucket>" and key "<object_key>" still resolve to the same manifest identifier
       And the resolved manifest can be used to stream the original bytes from fixture file "<fixture_file>"
-      And the resolved manifest still exposes durable object headers and metadata "<expected_manifest_metadata>"
+      And the resolved manifest still exposes persisted object headers and metadata "<expected_manifest_metadata>"
 
       @webclient
       Examples: WebTestClient validation
@@ -176,7 +178,7 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
 
   Rule: Failed uploads are not published
     A failed PutObject may leave recovery artifacts, but it must not expose a readable
-    object, committed manifest, or durable object metadata.
+    object, committed manifest, or committed object metadata.
 
     @REQ-UPLOAD-004 @functional-requirement @non-functional-requirement @atomicity @recovery @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: Recovery process does not publish a failed partial upload
@@ -185,11 +187,11 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
       And bucket "<bucket>" exists
       And no object exists in bucket "<bucket>" for key "<object_key>"
       And an S3 client starts uploading fixture file "<fixture_file>" to bucket "<bucket>" and key "<object_key>" with PutObject header profile "<header_profile>" and headers "<headers>"
-      When the upload fails before all bytes are durably written and committed
+      When the upload fails before all bytes complete writing and commit
       Then bucket "<bucket>" and key "<object_key>" are not visible through the S3 HTTP GetObject API
       And bucket "<bucket>" and key "<object_key>" do not resolve to a committed manifest identifier
       And no committed manifest references missing or partial chunks for that failed upload
-      And no durable object headers or metadata "<expected_absent_metadata>" are published for that failed upload
+      And no committed object headers or metadata "<expected_absent_metadata>" are published for that failed upload
       When the recovery process stops the application process
       And the recovery process starts the application again using storage-engine filesystem root "<storage_root>"
       Then bucket "<bucket>" and key "<object_key>" remain unreadable
@@ -205,11 +207,12 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
         | requirement_id | validation_mode | header_profile | headers                                              | expected_absent_metadata                                 | bucket                      | object_key                              | fixture_file                     | storage_root                                            | expected_storage_class |
         | REQ-UPLOAD-004 | awscli          | user-metadata  | x-amz-meta-project=magrathea; x-amz-meta-owner=storage-team | x-amz-meta-project=magrathea; x-amz-meta-owner=storage-team | req-upload-atomicity-bucket | uploads/2026/failed/partial-object.bin | fixtures/upload/large-object.bin | target/storage-engine-it/REQ-UPLOAD-004-awscli-metadata | STANDARD               |
 
-  Rule: Read-after-write uses filesystem persistence
-    A successful PutObject response means the chunks, manifest, object reference, storage
-    class, and headers are already durable and visible through the read path.
+  Rule: Read-after-write uses completed filesystem publication
+    A successful PutObject response means the artifacts, manifest, object reference, storage
+    class, and headers have completed publication and are visible through the read path. This
+    immediate visibility rule makes no stable-media or power-loss claim.
 
-    @REQ-UPLOAD-005 @functional-requirement @durability @read-after-write @webclient-required @awscli-required @implemented-and-validated
+    @REQ-UPLOAD-005 @functional-requirement @filesystem-persistence @read-after-write @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: S3 client immediately reads a successful PutObject from filesystem persistence
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage-engine repositories are backed by storage-engine filesystem root "<storage_root>"
@@ -218,9 +221,9 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
       And the S3 client applies PutObject header profile "<header_profile>" with headers "<headers>"
       When the S3 client uploads fixture file "<fixture_file>" to bucket "<bucket>" and key "<object_key>" through the S3 HTTP PutObject API
       Then the upload is committed before the PutObject response is returned to the client
-      And the filesystem contains the durable chunks, manifest, and S3 object reference for bucket "<bucket>" and key "<object_key>"
+      And the filesystem contains the committed artifacts, manifest, and S3 object reference for bucket "<bucket>" and key "<object_key>"
       And the committed object records storage class "<expected_storage_class>"
-      And the committed object records durable headers and metadata "<expected_observable_headers>"
+      And the committed object records persisted headers and metadata "<expected_observable_headers>"
       When the same S3 client immediately reads bucket "<bucket>" and key "<object_key>" through the S3 HTTP GetObject API
       Then the response body matches fixture file "<fixture_file>"
       And the response attributes and metadata include "<expected_observable_headers>"
@@ -262,7 +265,7 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
       And each stored artifact is re-read and checksum-verified before atomic publication
       And the committed manifest records integrity metadata "<expected_integrity_metadata>" for the complete object and each artifact reference
       And the committed manifest records storage class "<expected_storage_class>"
-      When one durable artifact for bucket "<bucket>" and key "<object_key>" is corrupted outside the application
+      When one committed artifact for bucket "<bucket>" and key "<object_key>" is corrupted outside the application
       And the integrity-checking S3 client reads bucket "<bucket>" and key "<object_key>" through the single-pass S3 HTTP GetObject API
       Then the read result exposes the committed object checksum or ETag without a server-side payload preflight
       And the client detects that the received bytes do not match the committed integrity metadata

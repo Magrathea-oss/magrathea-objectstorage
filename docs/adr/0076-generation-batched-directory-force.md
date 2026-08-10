@@ -1,7 +1,8 @@
 # ADR 0076: Generation-batched directory force
 
-- Status: Accepted
+- Status: Historical; superseded for current payload publication by ADR 0086
 - Date: 2026-08-10
+- Current requirement status: `REQ-FS-008` is `not-implemented`
 - Requirement: `REQ-FS-008`
 - Refines: ADR 0070 strict parent-directory durability and ADR 0075 ordered retirement
 

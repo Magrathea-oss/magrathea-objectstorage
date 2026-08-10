@@ -41,6 +41,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String storageDurabilitySource;
     private String storageDurabilityTestSource;
     private String pipelineFileStoreSource;
+    private String springWriteCancellationTestSource;
     private String manifestRepositorySource;
     private String manifestAtomicWriteTestSource;
     private String storageDeterministicPropertiesSource;
@@ -90,6 +91,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         storageDurabilitySource = null;
         storageDurabilityTestSource = null;
         pipelineFileStoreSource = null;
+        springWriteCancellationTestSource = null;
         manifestRepositorySource = null;
         manifestAtomicWriteTestSource = null;
         storageDeterministicPropertiesSource = null;
@@ -863,6 +865,85 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         }
     }
 
+    @Given("the production Spring local payload persistence source")
+    public void productionSpringLocalPayloadPersistenceSource() throws IOException {
+        pipelineFileStoreSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/FileSystemStorePort.java"));
+        springWriteCancellationTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/pipeline/SpringAsynchronousWriteCancellationTest.java"));
+        atomicChunkWriteSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/AtomicChunkWriteProtocol.java"));
+    }
+
+    @When("the static architecture runner inspects the plain asynchronous payload write")
+    public void inspectPlainAsynchronousPayloadWrite() {
+        assertTrue(pipelineFileStoreSource != null && atomicChunkWriteSource != null);
+    }
+
+    @Then("one caller-owned AsynchronousFileChannel is passed to DataBufferUtils write")
+    public void callerOwnedAsynchronousChannelIsPassedToSpring() {
+        String springWrite = methodBody(pipelineFileStoreSource,
+            "private Mono<Long> writePayloadWithSpring(");
+        assertTrue(springWrite.contains("openAsynchronousWriteChannel(path)"));
+        assertTrue(pipelineFileStoreSource.contains("AsynchronousFileChannel.open("));
+        assertTrue(springWrite.contains("DataBufferUtils.write(source, channel)"));
+        assertFalse(springWrite.contains("DataBufferUtils.write(source, path"));
+    }
+
+    @Then("the returned Flux is composed to completion without application subscribe or subscribeOn")
+    public void springWriteIsComposedWithoutDetachedSubscription() {
+        String springWrite = methodBody(pipelineFileStoreSource,
+            "private Mono<Long> writePayloadWithSpring(");
+        assertTrue(springWrite.contains(".then("));
+        assertFalse(pipelineFileStoreSource.contains(".subscribe("));
+        assertFalse(pipelineFileStoreSource.contains(".subscribeOn("));
+    }
+
+    @Then("every written DataBuffer is released exactly once after Spring reports its write completion")
+    public void springWriteReleasesCompletedBuffers() {
+        String springWrite = methodBody(pipelineFileStoreSource,
+            "private Mono<Long> writePayloadWithSpring(");
+        assertTrue(springWrite.contains("DataBufferUtils.release(buffer)"));
+        assertTrue(springWrite.contains(".doOnDiscard(DataBuffer.class, DataBufferUtils::release)"));
+    }
+
+    @Then("cancellation closes the channel and releases queued or in-flight pooled DataBuffers")
+    public void springWriteCancellationReleasesPooledBuffers() {
+        assertTrue(springWriteCancellationTestSource.contains(
+            "cancellationClosesChannelAndReleasesTheInFlightPooledBuffer"));
+        assertTrue(springWriteCancellationTestSource.contains(
+            "asynchronousWriteFailureClosesChannelAndReleasesThePooledBuffer"));
+        assertTrue(springWriteCancellationTestSource.contains("PooledByteBufAllocator.DEFAULT"));
+        assertTrue(springWriteCancellationTestSource.contains("isAllocated()).isFalse()"));
+    }
+
+    @Then("payload and checksum publication use no FileChannel force or parent-directory force")
+    public void springPayloadPublicationUsesNoForce() {
+        assertFalse(pipelineFileStoreSource.contains(
+            "AtomicChunkWriteProtocol.force(pending.tempData())"));
+        assertFalse(atomicChunkWriteSource.contains("writeAndForceNew("));
+        assertFalse(atomicChunkWriteSource.contains("forceDirectory"));
+        assertFalse(atomicChunkWriteSource.contains("verifyDirectoryForceSupported"));
+    }
+
+    @Then("persisted temporary bytes are still checksum-verified before atomic visibility publication")
+    public void springPayloadRetainsPersistedByteVerification() {
+        String write = methodBody(pipelineFileStoreSource,
+            "private Mono<StorageTrace> streamToStore(StorageUnit unit, Path root, String kind)");
+        String verification = methodBody(pipelineFileStoreSource,
+            "private Mono<VerifiedTemporaryWrite> verifyTemporaryWrite(");
+        assertTrue(write.indexOf("verifyTemporaryWrite(")
+            < write.indexOf("writeChecksumAndPublish("));
+        assertTrue(verification.contains("DataBufferUtils.readAsynchronousFileChannel("));
+        assertTrue(verification.contains("VERIFICATION_BUFFER_SIZE"));
+    }
+
+    @Then("the requirement reports Spring write completion rather than unvalidated power-loss durability")
+    public void springWriteDoesNotClaimPowerLossDurability() {
+        assertTrue(pipelineFileStoreSource.contains(
+            "Spring write completion is not a power-loss durability claim"));
+    }
+
     @Given("the production filesystem capacity-ledger source")
     public void productionFilesystemCapacityLedgerSource() throws IOException {
         capacityStoreSource = Files.readString(sourcePath(
@@ -1285,18 +1366,20 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("artifact persistence compares the incoming digest with an incremental temporary-file SHA-256 before atomic commit")
     public void artifactPersistenceVerifiesTemporaryFileBeforeCommit() {
         assertSourceLoaded();
-        assertTrue(inspectedSource.contains("sha256(pending.tempData())"));
-        int persistedChecksum = inspectedSource.indexOf("sha256(pending.tempData())");
-        int atomicCommit = inspectedSource.indexOf("AtomicChunkWriteProtocol.commit(");
-        assertTrue(persistedChecksum >= 0 && atomicCommit > persistedChecksum);
-        assertTrue(inspectedSource.contains("verified.sourceChecksum().equals("));
+        int persistedChecksum = inspectedSource.indexOf("verifyTemporaryWrite(");
+        int comparison = inspectedSource.indexOf("verified.sourceChecksum().equals(");
+        int atomicCommit = inspectedSource.indexOf("writeChecksumAndPublish(");
+        assertTrue(persistedChecksum >= 0 && comparison > persistedChecksum
+                && atomicCommit > comparison);
         assertTrue(inspectedSource.contains("verified.persistedChecksum()"));
+        assertTrue(inspectedSource.contains("DataBufferUtils.readAsynchronousFileChannel("));
     }
 
     @Then("temporary-file verification uses a bounded 65536-byte block instead of whole-artifact materialization")
     public void temporaryFileVerificationIsBounded() {
         assertSourceLoaded();
-        assertTrue(inspectedSource.contains("byte[] block = new byte[64 * 1024]"));
+        assertTrue(inspectedSource.contains("VERIFICATION_BUFFER_SIZE = 64 * 1024"));
+        assertTrue(inspectedSource.contains("updateDigest(persistedDigest, buffer)"));
         assertFalse(inspectedSource.contains("Files.readAllBytes(pending.tempData())"));
     }
 

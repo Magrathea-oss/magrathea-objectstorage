@@ -31,12 +31,12 @@ import java.util.concurrent.ExecutorService;
  * <ol>
  *   <li>Compute SHA-256 of the data bytes.</li>
  *   <li>Write data to a uniquely-named temp file: {@code chunksDir/{chunkId}.tmp.{UUID}}.</li>
- *   <li>Fsync the temp file channel.</li>
+ *   <li>Wait for the temporary data write to complete.</li>
  *   <li>Write the hex checksum to {@code chunksDir/{chunkId}.sha256.tmp.{UUID}}.</li>
- *   <li>Fsync the checksum temp file.</li>
  *   <li>Atomically rename the checksum temp to the final {@code {chunkId}.sha256} path.</li>
  *   <li>Atomically rename the data temp to the final {@code {chunkId}} path.</li>
  *   <li>On any failure, delete both temp files (best effort).</li>
+ *   <li>Do not claim power-loss durability for this write-completion baseline.</li>
  * </ol>
  *
  * <h2>Read-time checksum verification (REQ-FS-003)</h2>
@@ -102,7 +102,6 @@ public class FileSystemStorageNode {
 
             try {
                 Files.write(pending.tempData(), data, StandardOpenOption.CREATE_NEW);
-                AtomicChunkWriteProtocol.force(pending.tempData());
                 faultInjector.afterChunkTempFileWritten(
                         new FileSystemWriteFaultInjector.ChunkWriteContext(
                                 nodeId, chunkId, pending.tempData(), pending.finalData(), data.length));

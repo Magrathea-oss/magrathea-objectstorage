@@ -1,7 +1,8 @@
 # ADR 0081: One-descriptor temporary-file force
 
-- Status: Accepted
+- Status: Historical; strict force mode deferred by ADR 0086
 - Date: 2026-08-10
+- Current requirement status: `REQ-PERF-027` is `not-implemented`
 - Requirement: `REQ-PERF-027`
 - Refines: ADR 0070 strict local filesystem publication durability
 

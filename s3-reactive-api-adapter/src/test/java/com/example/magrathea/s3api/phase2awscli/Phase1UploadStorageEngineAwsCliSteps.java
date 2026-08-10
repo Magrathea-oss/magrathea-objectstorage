@@ -167,7 +167,7 @@ public class Phase1UploadStorageEngineAwsCliSteps {
         assertFalse(a.chunkFiles().isEmpty(), "at least one committed chunk must exist on filesystem");
     }
 
-    @Then("the filesystem contains the durable chunks, manifest, and S3 object reference for bucket {string} and key {string}")
+    @Then("the filesystem contains the committed artifacts, manifest, and S3 object reference for bucket {string} and key {string}")
     public void filesystemContainsDurableArtifacts(String bucket, String key) {
         ArtifactSet a = artifactsFor(bucket, key);
         assertTrue(Files.exists(a.referenceFile()), "S3 object reference must exist");
@@ -217,7 +217,7 @@ public class Phase1UploadStorageEngineAwsCliSteps {
             "manifest storageClassId mismatch");
     }
 
-    @Then("the committed object records durable headers and metadata {string}")
+    @Then("the committed object records persisted headers and metadata {string}")
     public void committedObjectRecordsDurableHeadersAndMetadata(String expectedHeaders) {
         ArtifactSet a = artifactsFor(ctx.bucket, ctx.objectKey);
         Properties ref = loadProperties(a.referenceFile());
@@ -261,7 +261,7 @@ public class Phase1UploadStorageEngineAwsCliSteps {
         }
     }
 
-    @Then("the storage engine has a durable committed manifest for the uploaded bytes")
+    @Then("the storage engine has a committed filesystem manifest for the uploaded bytes")
     public void storageEngineHasDurableCommittedManifestForUploadedBytes() {
         ArtifactSet a = artifactsFor(ctx.bucket, ctx.objectKey);
         assertTrue(Files.exists(a.manifestFile()), "manifest must exist for committed upload");
@@ -288,12 +288,12 @@ public class Phase1UploadStorageEngineAwsCliSteps {
         committedManifestRecordsStorageClass(expectedStorageClass);
     }
 
-    @Then("the manifest records durable object headers and metadata {string}")
+    @Then("the manifest records persisted object headers and metadata {string}")
     public void manifestRecordsDurableObjectHeadersAndMetadata(String expectedManifestMetadata) {
         committedObjectRecordsDurableHeadersAndMetadata(expectedManifestMetadata);
     }
 
-    @Then("the S3 object repository has a durable reference from bucket {string} and key {string} to the manifest identifier")
+    @Then("the S3 object repository has a committed reference from bucket {string} and key {string} to the manifest identifier")
     public void s3ObjectRepositoryHasDurableReferenceToManifest(String bucket, String key) {
         objectReferencePointsToCommittedManifestIdentifier(bucket, key);
     }
@@ -321,7 +321,7 @@ public class Phase1UploadStorageEngineAwsCliSteps {
         responseBodyMatchesFixtureFile(fixtureFile);
     }
 
-    @Then("the resolved manifest still exposes durable object headers and metadata {string}")
+    @Then("the resolved manifest still exposes persisted object headers and metadata {string}")
     public void resolvedManifestStillExposesDurableHeadersAndMetadata(String expectedManifestMetadata) {
         committedObjectRecordsDurableHeadersAndMetadata(expectedManifestMetadata);
     }
@@ -469,7 +469,7 @@ public class Phase1UploadStorageEngineAwsCliSteps {
         }
     }
 
-    @When("the upload fails before all bytes are durably written and committed")
+    @When("the upload fails before all bytes complete writing and commit")
     public void uploadFailsBeforeAllBytesAreDurablyWrittenAndCommitted() throws Exception {
         try {
             AwsResult result = putObjectWithHeaders(ctx.bucket, ctx.objectKey, ctx.fixtureBytes, ctx.requestHeaders);
@@ -501,7 +501,7 @@ public class Phase1UploadStorageEngineAwsCliSteps {
         assertNoCommittedManifestReferencesMissingChunks();
     }
 
-    @Then("no durable object headers or metadata {string} are published for that failed upload")
+    @Then("no committed object headers or metadata {string} are published for that failed upload")
     public void noDurableObjectHeadersOrMetadataArePublished(String expectedAbsentMetadata) {
         assertNoObjectReference(ctx.bucket, ctx.objectKey);
     }
@@ -565,7 +565,7 @@ public class Phase1UploadStorageEngineAwsCliSteps {
             "manifest storageClassId must match expected");
     }
 
-    @When("one durable artifact for bucket {string} and key {string} is corrupted outside the application")
+    @When("one committed artifact for bucket {string} and key {string} is corrupted outside the application")
     public void oneDurableChunkIsCorruptedOutsideTheApplication(String bucket, String key) {
         ArtifactSet a = artifactsFor(bucket, key);
         assertFalse(a.chunkFiles().isEmpty(), "expected at least one committed chunk file");

@@ -8,7 +8,7 @@ Ability: Phase 3 staged reactive read and write pipeline
 
   This feature is the single source of truth for Phase 3 reactive pipeline requirements.
   It complements the Phase 1 upload and Phase 2 filesystem reliability requirements; it
-  does not restate their durable-upload or checksum contracts. Instead, it defines the
+  does not restate their normal-restart persistence or checksum contracts. Instead, it defines the
   staged pipeline contracts required to satisfy those externally visible S3 behaviors
   without a monolithic orchestrator or whole-object aggregation.
 
@@ -42,7 +42,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     | 3     | chunking                 | pass through a plain object, or segment only for multipart, dedup, or EC     |
     | 4     | dedup-lookup             | identify dedup chunks only when deduplication is enabled                     |
     | 5     | chunk-persistence        | persist whole units or allowed segmented artifacts with bounded demand       |
-    | 6     | manifest-persistence     | publish a manifest only after every referenced storage artifact is durable   |
+    | 6     | manifest-persistence     | publish a manifest only after every referenced storage artifact is complete and verified |
     | 7     | object-index-persistence | publish only policy-required optimization indexes after the manifest         |
 
   Required read pipeline stage order:
@@ -78,13 +78,14 @@ Ability: Phase 3 staged reactive read and write pipeline
     And each scenario uses a clean storage-engine filesystem root "target/storage-engine-it/<scenario-id>"
     And reactive pipeline event capture is enabled for the selected validation mode
 
-  Rule: Upload commit verifies the bytes durably written to temporary storage
+  Rule: Upload commit verifies completed temporary-file bytes
     Before any whole-object, dedup, or EC artifact becomes visible, persistence MUST
     re-read the temporary file incrementally and compare its SHA-256 with the digest
     calculated from the incoming stream. A mismatch MUST fail before artifact rename,
     manifest publication, object-reference publication, or the S3 success response.
+    This observed-byte verification is an integrity gate, not power-loss evidence.
 
-    @implemented-and-validated @REQ-PIPELINE-016 @functional-requirement @non-functional-requirement @integrity @durability @streaming @static-architecture-required
+    @implemented-and-validated @REQ-PIPELINE-016 @functional-requirement @non-functional-requirement @integrity @streaming @static-architecture-required
     Scenario: Atomic artifact publication verifies temporary-file bytes before commit
       Given validation mode "static-architecture" is selected for requirement "REQ-PIPELINE-016"
       And production source path "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/FileSystemStorePort.java" implements atomic streaming artifact persistence
@@ -92,7 +93,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       Then artifact persistence compares the incoming digest with an incremental temporary-file SHA-256 before atomic commit
       And temporary-file verification uses a bounded 65536-byte block instead of whole-artifact materialization
 
-    @implemented-and-validated @REQ-PIPELINE-016 @functional-requirement @non-functional-requirement @integrity @durability @pipeline-unit-required @pipeline-unit
+    @implemented-and-validated @REQ-PIPELINE-016 @functional-requirement @non-functional-requirement @integrity @pipeline-unit-required @pipeline-unit
     Scenario: Corrupted temporary artifact never becomes a committed object
       Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-016"
       And the storage engine operator uses filesystem root "target/storage-engine-it/REQ-PIPELINE-016-unit"
@@ -629,19 +630,20 @@ Ability: Phase 3 staged reactive read and write pipeline
       And capacity reservation reads the process snapshot without calling referenceStore.find
       And focused tests prove startup rebuild, replacement, delete, concurrency, and uncertainty size outcomes
 
-  Rule: Temporary checksum and metadata force reuses the writing descriptor
-    File force remains mandatory before atomic publication. A complete checksum, manifest, or latest
-    reference MUST be written and forced through one owned descriptor rather than closing a convenience
-    writer and reopening the same temporary file solely to force it.
+  Rule: Deferred strict metadata force can reuse the writing descriptor
+    If strict media-durability mode is reintroduced, a complete checksum, manifest, or latest reference
+    SHOULD be written and forced through one owned descriptor rather than closing a convenience writer
+    and reopening the same temporary file solely to force it. The current Spring write-completion baseline
+    does not claim this stronger mode for payload publication.
 
-    @implemented-and-validated @REQ-PERF-027 @non-functional-requirement @performance @durability @filesystem @metadata @static-architecture-required
-    Scenario: Temporary checksums and metadata are forced through their write descriptor
+    @not-implemented @REQ-PERF-027 @non-functional-requirement @performance @durability @filesystem @metadata
+    Scenario: Strict temporary checksum and metadata force remains a deferred mode
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-027"
       And the strict local artifact, manifest, and latest-reference publication sources
       When the static architecture runner inspects temporary checksum and metadata writes
       Then each complete byte sequence is written and forced with FileChannel force true before that channel closes
       And the write path does not close a convenience writer and reopen the same temporary file only to force it
-      And payload and checksum file force, the persisted-payload SHA-256 reread, atomic replacement, parent-directory force, and commit-uncertain reconciliation remain mandatory
+      And a future strict mode retains payload and checksum force, persisted-payload verification, atomic replacement, parent-directory force, and commit-uncertain reconciliation
       And focused durability tests prove complete writes, forced publication, restart visibility, and injected force failure behavior
 
   Rule: Verified immutable manifest parsing is reused only after current-byte validation
@@ -691,6 +693,26 @@ Ability: Phase 3 staged reactive read and write pipeline
       And manifest and latest-reference readers retain schema-version and legacy-file compatibility
       And file force, atomic replacement, parent-directory force, checksum, and commit-uncertain ordering are unchanged
       And focused tests prove deterministic output and complete special-character round trips
+
+  Rule: Plain payload persistence composes Spring asynchronous write completion
+    The current local baseline MUST return Spring's asynchronous file-write publisher to the owning
+    WebFlux chain. Application code MUST NOT start another subscription or move the write through
+    subscribeOn. S3 success waits for every DataBuffer write completion and an exact persisted-byte
+    verification, but this baseline makes no power-loss or stable-media durability claim and performs
+    no payload/checksum file force or parent-directory force.
+
+    @partial @REQ-PERF-032 @functional-requirement @non-functional-requirement @performance @streaming @integrity @reactive @filesystem @static-architecture-required
+    Scenario: Spring owns the single local payload-write subscription before S3 completion
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-032"
+      And the production Spring local payload persistence source
+      When the static architecture runner inspects the plain asynchronous payload write
+      Then one caller-owned AsynchronousFileChannel is passed to DataBufferUtils write
+      And the returned Flux is composed to completion without application subscribe or subscribeOn
+      And every written DataBuffer is released exactly once after Spring reports its write completion
+      And cancellation closes the channel and releases queued or in-flight pooled DataBuffers
+      And payload and checksum publication use no FileChannel force or parent-directory force
+      And persisted temporary bytes are still checksum-verified before atomic visibility publication
+      And the requirement reports Spring write completion rather than unvalidated power-loss durability
 
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into
@@ -868,17 +890,14 @@ Ability: Phase 3 staged reactive read and write pipeline
       And cancellation closes the file channel and releases discarded buffers
       But cluster, range, and legacy byte-array read paths remain separate follow-up scopes
 
-  Rule: Acknowledged local filesystem publication includes durable directory entries
-    For the Linux production filesystem contract, forcing a temporary file is not sufficient:
-    its final directory entry can still be lost across power failure. Artifact, manifest,
-    latest-object-reference, durable JSON metadata, capacity-ledger, and multipart-part
-    publication MUST force the completed file before an atomic same-directory rename and MUST
-    force the parent directory after that rename before success is acknowledged. A provider
-    that cannot supply atomic rename or directory force MUST fail the operation rather than
-    silently claim crash durability. Destructive cleanup has a separate fencing requirement.
+  Rule: Power-loss durability remains deferred until controlled evidence exists
+    File and directory force are possible mechanisms, but they are not accepted as product durability
+    evidence without controlled storage-cache and power-loss observations. The current Spring baseline
+    acknowledges completed asynchronous writes and does not claim stable-media survival. A future strict
+    mode must be requirement-first and validated against real failure evidence.
 
-    @implemented-not-e2e-validated @REQ-FS-007 @non-functional-requirement @durability @restart-safety @crash-consistency @filesystem @static-architecture-required
-    Scenario: Local publication forces each file and final directory entry before acknowledging success
+    @not-implemented @REQ-FS-007 @non-functional-requirement @durability @restart-safety @crash-consistency @filesystem
+    Scenario: Strict power-loss publication remains deferred
       Given validation mode "static-architecture" is selected for requirement "REQ-FS-007"
       And the production local filesystem publication boundary sources
       When the static architecture runner inspects the durable publication protocol
@@ -894,8 +913,8 @@ Ability: Phase 3 staged reactive read and write pipeline
     the next generation. Failure, interruption, or saturation after a visible rename is commit-uncertain;
     no caller may receive success from an earlier or failed generation.
 
-    @implemented-and-validated @REQ-FS-008 @non-functional-requirement @performance @durability @restart-safety @concurrency @filesystem @static-architecture-required
-    Scenario: Same-directory publications coalesce concurrent force syscalls without weakening acknowledgement
+    @not-implemented @REQ-FS-008 @non-functional-requirement @performance @durability @restart-safety @concurrency @filesystem
+    Scenario: Deferred strict publications may coalesce concurrent force syscalls
       Given validation mode "static-architecture" is selected for requirement "REQ-FS-008"
       And the production local filesystem directory-force coordinator sources
       When the static architecture runner inspects concurrent payload, manifest, latest-reference, and retirement directory forcing

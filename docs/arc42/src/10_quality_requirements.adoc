@@ -20,9 +20,9 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Restart-simulation unit tests (`MetadataDurabilityRestartTest`) plus real Spring-context restart test (`StorageEngineRestartSafetyTest`)
 
 |Reliability / Durability / Crash consistency
-|Strict local filesystem publication
-|Force completed files, require same-directory atomic replacement, and force final parent directories before acknowledging local payload, manifest, reference, metadata, capacity, multipart-part, or reclamation mutation; reconcile post-move uncertainty without deleting visible payload
-|`REQ-FS-007` is `implemented-not-e2e-validated`: strict utility tests pass 3/3 + 2/2; the reference concurrency suite passes 6/6 including injected post-move force failure/liveness reconciliation; affected modules pass 83/83 and 26/26; static Phase 3 passes 11 applicable scenarios and shared WebTestClient/AWS CLI regressions remain green. Controlled power-loss/storage-cache validation is pending
+|Evidence-based power-loss durability
+|Do not infer stable-media survival from file/directory force alone; treat Spring write completion, normal restart persistence, and controlled power-loss behavior as separate claims
+|`REQ-FS-007` is `not-implemented`. ADR 0086 supersedes local payload/checksum force with Spring asynchronous write completion and explicitly makes no power-loss claim. Historical Java ordering tests remain traceability evidence only; controlled storage-cache/power-loss evidence is absent
 
 |Performance / Durability / Capacity
 |Process-local capacity reservations
@@ -85,9 +85,9 @@ ifndef::imagesdir[:imagesdir: ../images]
 |`REQ-GC-007` is `implemented-and-validated`: collector 5/5, retirement service 2/2, EP-4 Cucumber 11 applicable, WebTestClient 234 applicable, AWS CLI 9+4 applicable, and clean matched exact convergence with zero markers pass
 
 |Performance / Durability / Concurrency
-|Generation-batched same-directory force
-|Register only after namespace mutation, complete only the caller's force generation, route arrivals during a force to the next generation, and fan out failure as commit uncertainty
-|`REQ-FS-008` is `implemented-and-validated` for Java-level coordination: module-local batchers 2/2 each, storage infrastructure 89/89, repository infrastructure 36/36, static Phase 3 15 applicable, WebTestClient 234 applicable, and AWS CLI 9+4 applicable pass; controlled power loss remains under `REQ-FS-007`
+|Deferred generation-batched same-directory force
+|Retain the historical coordinator only as a candidate for a future strict mode backed by controlled durability evidence
+|`REQ-FS-008` is `not-implemented` for the current product baseline. ADR 0086 removes payload parent-directory force; historical coordinator tests do not establish power-loss durability
 
 |Performance / Durability / Restart safety
 |Manifest-authoritative plain object index
@@ -110,9 +110,9 @@ ifndef::imagesdir[:imagesdir: ../images]
 |`REQ-PERF-026` is `implemented-and-validated`: clean revision `f60520f` runs MinIO first and passes all 32 phase-resource records, zero request/integrity failures, exact convergence, cleanup/redaction, and verified checksums; ABBA/randomized repetitions remain pending
 
 |Performance / Durability / Filesystem
-|One-descriptor temporary-file force
-|Write all checksum/manifest/reference temp bytes and call `FileChannel.force(true)` before closing that same descriptor while retaining persisted-payload reread, atomic replacement, directory force, and uncertainty reconciliation
-|`REQ-PERF-027` is `implemented-and-validated`: focused durability 18+10, storage/repository 93+38, static Phase 3 18 applicable, WebTestClient 234, AWS CLI 9+4, capacity 3+3, and clean matched phase-resource gates pass; no performance magnitude is attributed
+|Deferred one-descriptor strict force
+|If an evidence-backed strict mode returns, force complete bytes through their owned descriptor rather than reopening solely for force
+|`REQ-PERF-027` is `not-implemented` in the Spring write-completion baseline. Its prior test and matched packets remain historical revision-bound observations
 
 |Performance / Security / Authorization / Bounded memory
 |Request-scoped authoritative route selection
@@ -131,8 +131,13 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 |Performance / Durability / Compatibility / Metadata
 |Deterministic hot Properties serialization
-|Sort keys and fully escape compatible UTF-8 key/value text without timestamped `Properties.store`; retain schema readers and every publication barrier
-|`REQ-PERF-031` is `implemented-and-validated`: writers 2+2, storage/repository 97+40, static Phase 3 21 applicable, WebTestClient 234, AWS CLI 9+4, clean matched, and sanitized profiling gates pass; serializer-family allocation/execution move -51.7%/-62.3% directionally without a throughput magnitude claim
+|Sort keys and fully escape compatible UTF-8 key/value text without timestamped `Properties.store`; retain schema-compatible readers independently of the selected persistence-strength mode
+|`REQ-PERF-031` is `implemented-and-validated`: writers 2+2, storage/repository 97+40, WebTestClient 234, AWS CLI 9+4, clean matched, and sanitized profiling gates passed at its revision; serializer-family allocation/execution moved -51.7%/-62.3% directionally without a throughput magnitude claim
+
+|Performance / Streaming / Integrity / Reactive filesystem
+|Spring-owned local payload write completion
+|Compose one caller-owned asynchronous channel through `DataBufferUtils.write`, release buffers after write completion, start no application subscription/scheduler, retain persisted-byte verification, and make no stable-media claim
+|`REQ-PERF-032` is `partial`: storage infrastructure 100/100, focused write/fault/pooled-lifecycle tests 10/10, and static Phase 3 19 applicable pass. WebTestClient 234 applicable, signed AWS CLI 9+4 applicable, packaged normal restart 1/1, and repository infrastructure 40/40 also pass. The payload adapter contains no application `subscribe`/`subscribeOn`; its payload verification and checksum write are asynchronous-channel publishers. A same-revision matched performance packet remains pending; separate forced/blocking metadata adapters remain broader follow-up scope
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
@@ -597,7 +602,7 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 - **Context:** A custom test-only cluster runs three real `RaftServer` voters continuously with the production `ClusterControlStateMachine`, codec, fixed group ID/UUID peers, UUID-bound mTLS, identity persistence, snapshots, and filesystem semantics. Advertised peer targets use TLS-transparent opaque proxy ingresses `30801/30802/30803` to direct server backends `19801/19802/19803`; coordinator client `19701/19702/19703`, admin `19601/19602/19603`, filesystem, and replica-data paths remain direct.
 - **Stimulus:** Forward all routes; block B target ingress and restore it; block B+C target ingress for a stable one-second observation; restore both, reconcile committed state, and issue at most one exact same-operation retry.
 - **Response:** Baseline commits one generation. With B blocked, A+C retain majority and commit while B's applied state lags; restoration catches B up without artifact recopy. With B+C blocked, no apply or commit occurs during the stable observation and copied artifacts remain non-authoritative, but A's possible local append is explicitly uncertain. Restoration may replicate that pending entry; reconciliation plus exact retry returns the same result, creates at most one authoritative generation, and performs no filesystem or grpc-java recopy.
-- **Metric:** Exact experiment/target/attempt/endpoint/direction bindings, finite fail-closed controls/capacities, direct applied/committed-state observations, opaque payload-free counters, restoration, compatibility assertions, and zero owned-resource leaks pass. Two consecutive focused `045` runs pass; `041` and `044` regressions pass independently. The exact configured 27-runner current-tree selector through `047` passed locally under a user-confirmed systemd sleep inhibitor with `BUILD SUCCESS` in 16:27; all 27 unique expected Surefire runner reports are present with zero failures/errors in `target/ci-ep10/req-cluster-008-015-021-047-focused-mechanisms-local.log`. No remote result exists, and remote CI is not claimed green. Generated requirements are fresh at 718 source scenarios from 35 feature files.
+- **Metric:** Exact experiment/target/attempt/endpoint/direction bindings, finite fail-closed controls/capacities, direct applied/committed-state observations, opaque payload-free counters, restoration, compatibility assertions, and zero owned-resource leaks pass. Two consecutive focused `045` runs pass; `041` and `044` regressions pass independently. The exact configured 27-runner current-tree selector through `047` passed locally under a user-confirmed systemd sleep inhibitor with `BUILD SUCCESS` in 16:27; all 27 unique expected Surefire runner reports are present with zero failures/errors in `target/ci-ep10/req-cluster-008-015-021-047-focused-mechanisms-local.log`. No remote result exists, and remote CI is not claimed green. Generated requirements are fresh at 719 source scenarios from 35 feature files.
 - **Limitations:** Production and C4 remain unchanged. This is target-wide peer ingress, not voter stop, generalized quorum partition, client-ingress loss, source-specific pair filtering, IP packets, or election/stale-leader/split-brain evidence. Proxies do not terminate TLS or parse/classify Raft/protobuf content. Leader isolation, election timeout changes, delay/reorder/duplication, selective response loss, duplicate identity, dynamic membership, scale/readiness, broad `REQ-CLUSTER-018`, EP-10 completion, and production availability remain excluded.
 
 ==== Scenario 31 — Bounded Network-induced Leader-transition Safety (`REQ-CLUSTER-046`)

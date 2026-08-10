@@ -1,15 +1,13 @@
 @spec @phase-2 @filesystem-reliability @storage-engine @implemented-and-validated
 Ability: Phase 2 filesystem reliability for the storage-engine backend
   As a storage-engine operator, S3-compatible client, and system owner,
-  I want filesystem-backed chunks, manifests, and object references to be protected
-  against partial writes, corruption, process crashes, and concurrent access,
-  So that stored objects remain durable and correct under failure conditions,
-  recovery scenarios, and concurrent upload load.
+  I want filesystem-backed artifacts, manifests, and object references to be protected
+  against partial application writes, corruption, controlled process restart, and concurrent access,
+  So that committed objects remain restart-visible and correct under the declared failure scenarios.
 
-  This feature covers internal filesystem reliability abilities (atomic write protocol,
-  recovery scanner) that directly support the S3-visible durability promise, and
-  S3-visible behaviors (checksum mismatch detection, concurrent-write isolation) that
-  manifest as observable GetObject errors or clean PUT outcomes.
+  This feature covers internal filesystem reliability abilities (atomic write protocol and
+  recovery scanner) plus S3-visible integrity and concurrent-write outcomes. It distinguishes
+  normal restart persistence from stable-media or power-loss durability, which is deferred.
 
   REQ-FS-003 and REQ-FS-004 produce directly observable S3 client outcomes: clients detect
   corrupted payload artifacts through committed checksum/ETag metadata, while a corrupted
@@ -39,9 +37,9 @@ Ability: Phase 2 filesystem reliability for the storage-engine backend
       recovery scanner behavior by inspecting filesystem state before and after each step.
     - S3 client validates corruption detection through GetObject responses and concurrent
       write outcomes through PutObject/GetObject sequences using WebTestClient and AWS CLI.
-    - Recovery process/application restart stops the application, discards process memory,
-      starts the application again using a filesystem root, and verifies only durable
-      committed state is visible after restart.
+    - Recovery process/application restart stops the application cleanly, discards process memory,
+      starts the application again using a filesystem root, and verifies only committed
+      filesystem state is visible after the normal restart.
     - Corruption injector writes arbitrary bytes into a chunk or manifest file on disk
       outside the running application, simulating storage media corruption.
     - Concurrency harness issues multiple parallel PutObject requests and collects all
@@ -70,15 +68,15 @@ Ability: Phase 2 filesystem reliability for the storage-engine backend
     And the storage engine stores bytes, manifests, and object references on a real filesystem
     And each scenario uses a clean storage-engine filesystem root "target/storage-engine-it/<scenario-id>"
 
-  Rule: Chunk writes use a temporary-file-then-rename protocol
-    The storage engine MUST write each chunk to a uniquely named temporary file in the
-    same directory as the final chunk path, then atomically rename it to the final chunk
-    path only when the chunk bytes are fully written and fsynced. An interrupted write
-    MUST NOT leave a partial file at the final chunk path. A partial temporary file MAY
-    remain as a recovery artifact but MUST NOT be served as a committed chunk or
-    referenced by any committed manifest.
+  Rule: Artifact writes use a temporary-file-then-rename protocol
+    The storage engine MUST write each artifact to a uniquely named temporary file in the
+    same directory as the final path, wait for Spring asynchronous write completion, re-read
+    and verify the temporary bytes, then atomically rename it to the final path. An interrupted
+    write MUST NOT leave a partial file at the final path. A partial temporary file MAY remain
+    as a recovery artifact but MUST NOT be served or referenced by any committed manifest.
+    This atomic visibility rule does not claim power-loss survival.
 
-    @REQ-FS-001 @functional-requirement @non-functional-requirement @atomicity @durability @webclient-required @implemented-and-validated
+    @REQ-FS-001 @functional-requirement @non-functional-requirement @atomicity @integrity @restart-safety @webclient-required @implemented-and-validated
     Scenario Outline: Interrupted chunk write does not expose a partial chunk at the committed path
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -103,12 +101,13 @@ Ability: Phase 2 filesystem reliability for the storage-engine backend
 
   Rule: Manifest writes use a temporary-file-then-rename protocol
     The storage engine MUST write each upload manifest to a uniquely named temporary file,
-    then atomically rename it to the final committed manifest path only after all chunk
-    references, checksums, and metadata are fully written and fsynced. An interrupted
-    manifest write MUST NOT expose a partial or unparseable manifest at the committed path.
-    A file present at a committed manifest path MUST always be a complete, parseable manifest.
+    then atomically rename it to the final committed manifest path only after all artifact
+    references, checksums, and metadata are complete. An interrupted manifest write MUST NOT
+    expose a partial or unparseable manifest at the committed path. A committed manifest path
+    MUST contain a complete, parseable manifest. Normal-restart evidence does not establish
+    storage-cache or power-loss survival.
 
-    @REQ-FS-002 @functional-requirement @non-functional-requirement @atomicity @durability @webclient-required @implemented-and-validated
+    @REQ-FS-002 @functional-requirement @non-functional-requirement @atomicity @integrity @restart-safety @webclient-required @implemented-and-validated
     Scenario Outline: Interrupted manifest write does not expose a partial manifest at the committed path
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"

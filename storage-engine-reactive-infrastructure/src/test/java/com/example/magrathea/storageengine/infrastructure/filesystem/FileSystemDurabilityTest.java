@@ -65,14 +65,13 @@ class FileSystemDurabilityTest {
     }
 
     @Test
-    void chunkCommitPublishesForcedChecksumAndDataAsOneDirectoryCommit() throws Exception {
+    void chunkCommitPublishesChecksumAndDataAfterCompletedWrites() throws Exception {
         Path chunks = temporaryRoot.resolve("chunks");
         FileSystemDurability.createDirectoriesDurably(chunks);
         ChunkId chunkId = ChunkId.generate();
         AtomicChunkWriteProtocol.PendingWrite pending =
             AtomicChunkWriteProtocol.prepare(chunks, chunkId);
         Files.writeString(pending.tempData(), "payload", StandardOpenOption.CREATE_NEW);
-        AtomicChunkWriteProtocol.force(pending.tempData());
 
         AtomicChunkWriteProtocol.commit(pending, "expected-sha256");
 

@@ -10,7 +10,6 @@ import com.example.magrathea.storageengine.domain.valueobject.FingerprintAlgorit
 import com.example.magrathea.storageengine.domain.valueobject.NodeId;
 import com.example.magrathea.storageengine.infrastructure.filesystem.AtomicChunkWriteProtocol;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemCapacityErrors;
-import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemDurability;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteInterruptedException;
 import com.example.magrathea.storageengine.fault.application.FaultInjectionException;
@@ -18,11 +17,14 @@ import com.example.magrathea.storageengine.fault.application.LocalFaultOutcomeV1
 import com.example.magrathea.storageengine.fault.application.StorageFaultInjectionPort;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.SignalType;
-import reactor.core.scheduler.Schedulers;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.channels.AsynchronousFileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -33,9 +35,9 @@ import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
+import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
 
 /**
@@ -47,6 +49,8 @@ import static java.nio.file.StandardOpenOption.WRITE;
  * the DataBuffer read position, so both the digest and the write see the full bytes.
  *
  * After streaming, atomically renames temp → final path named by SHA-256.
+ * Spring write completion is not a power-loss durability claim; stronger stable-media
+ * barriers remain a separately validated storage mode rather than being inferred here.
  *
  * Unit type dispatch (single instanceof point in the pipeline):
  *   FileUnit     → directObjectsRoot / &lt;uuid&gt; (with &lt;uuid&gt;.sha256 sidecar)
@@ -66,6 +70,9 @@ import static java.nio.file.StandardOpenOption.WRITE;
 public class FileSystemStorePort implements StorePort, AutoCloseable {
 
     private static final NodeId DEFAULT_NODE_ID = NodeId.of("node-001");
+    private static final int VERIFICATION_BUFFER_SIZE = 64 * 1024;
+    private static final DefaultDataBufferFactory VERIFICATION_BUFFER_FACTORY =
+            new DefaultDataBufferFactory();
 
     private final Path directObjectsRoot;
     private final Path chunksRoot;
@@ -141,6 +148,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
         this.nodeId = java.util.Objects.requireNonNull(nodeId,
                 "nodeId must not be null");
         this.localFaultAdapter = localFaultAdapter;
+        createWriteRoots();
     }
 
     @Override
@@ -208,22 +216,20 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
 
     /**
      * Streams one unit into the shared atomic chunk protocol. Both FileUnit and ChunkUnit
-     * therefore use UUID references, forced temp data/checksum files, sidecar-first atomic
-     * renames, and the same error/cancellation cleanup behavior as FileSystemStorageNode.
+     * therefore use UUID references, completed and verified temporary data, a completed
+     * checksum sidecar, sidecar-first atomic renames, and the same error/cancellation cleanup
+     * behavior as FileSystemStorageNode. This baseline does not force payload publication.
      */
     private Mono<StorageTrace> streamToStore(StorageUnit unit, Path root, String kind) {
-        return Mono.fromCallable(() -> {
-                    FileSystemDurability.createDirectoriesDurably(root);
-                    return AtomicChunkWriteProtocol.prepare(root, ChunkId.generate());
-                })
-                .subscribeOn(Schedulers.boundedElastic())
-                .flatMap(pending -> {
+        return Mono.defer(() -> {
+                    AtomicChunkWriteProtocol.PendingWrite pending =
+                            AtomicChunkWriteProtocol.prepare(root, ChunkId.generate());
                     long declaredLength = unit.info().contentLengthHint();
                     if (localFaultAdapter != null && declaredLength < 0) {
                         return Mono.error(new IllegalArgumentException(
                                 "active local fault binding requires a finite representation length"));
                     }
-                    AtomicReference<MessageDigest> digest = new AtomicReference<>(sha256());
+                    MessageDigest digest = sha256();
                     AtomicLong size = new AtomicLong(0);
                     AtomicLong frameOffset = new AtomicLong(0);
                     AtomicBoolean cancelled = new AtomicBoolean();
@@ -231,11 +237,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                     Flux<DataBuffer> tracked = Flux.from(unit.data())
                             .doOnNext(buffer -> {
                                 size.addAndGet(buffer.readableByteCount());
-                                try (DataBuffer.ByteBufferIterator iterator = buffer.readableByteBuffers()) {
-                                    while (iterator.hasNext()) {
-                                        digest.get().update(iterator.next());
-                                    }
-                                }
+                                updateDigest(digest, buffer);
                             })
                             .map(buffer -> {
                                 long start = frameOffset.getAndAdd(buffer.readableByteCount());
@@ -245,16 +247,12 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                             })
                             .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
 
-                    Mono<Long> completedTemporaryWrite = DataBufferUtils.write(
-                                    tracked, pending.tempData(), CREATE_NEW, WRITE)
-                            .then(Mono.fromRunnable(() -> {
+                    Mono<Long> completedTemporaryWrite = writePayloadWithSpring(
+                            tracked, pending.tempData())
+                            .doOnSuccess(stored -> {
                                 if (localFaultAdapter != null) {
                                     localFaultAdapter.copiedFramesReleasedAfterWrite();
                                 }
-                            }))
-                            .then(Mono.fromCallable(() -> {
-                                AtomicChunkWriteProtocol.force(pending.tempData());
-                                long stored = Files.size(pending.tempData());
                                 if (localFaultAdapter != null && stored != declaredLength) {
                                     throw new IllegalStateException(
                                             "active local representation length differs from binding");
@@ -263,18 +261,14 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                                         new FileSystemWriteFaultInjector.ChunkWriteContext(
                                                 nodeId, pending.chunkId(),
                                                 pending.tempData(), pending.finalData(), stored));
-                                return stored;
-                            }).subscribeOn(Schedulers.boundedElastic()));
+                            });
 
                     Mono<StorageTrace> write = completedTemporaryWrite
                             .flatMap(stored -> localFaultAdapter == null ? Mono.just(stored)
                                     : localFaultAdapter.afterTemporaryWrite(pending.tempData(), stored)
                                             .thenReturn(stored))
-                            .flatMap(stored -> Mono.fromCallable(() -> new VerifiedTemporaryWrite(
-                                            stored,
-                                            HexFormat.of().formatHex(digest.get().digest()),
-                                            sha256(pending.tempData())))
-                                    .subscribeOn(Schedulers.boundedElastic()))
+                            .flatMap(stored -> verifyTemporaryWrite(
+                                    pending.tempData(), stored, digest))
                             .flatMap(verified -> {
                                 if (!verified.sourceChecksum().equals(
                                         verified.persistedChecksum())) {
@@ -286,28 +280,8 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                                     return evidence.then(Mono.error(new IllegalStateException(
                                             "Persisted temporary artifact checksum mismatch before commit")));
                                 }
-                                return Mono.fromCallable(() -> {
-                                            if (cancelled.get()) {
-                                                cleanupCancelledWrite(pending);
-                                                throw new CancellationException(
-                                                        "chunk write cancelled before commit");
-                                            }
-                                            AtomicChunkWriteProtocol.commit(
-                                                    pending, verified.sourceChecksum());
-                                            if (cancelled.get()) {
-                                                cleanupCancelledWrite(pending);
-                                                throw new CancellationException(
-                                                        "chunk write cancelled during commit");
-                                            }
-                                            return new StorageTrace(
-                                                    unit.info(), kind,
-                                                    Optional.of(Fingerprint.of(
-                                                            FingerprintAlgorithm.SHA256,
-                                                            verified.sourceChecksum())),
-                                                    Optional.of(pending.chunkId().value().toString()),
-                                                    false, size.get(), verified.stored(),
-                                                    List.of(nodeId));
-                                        }).subscribeOn(Schedulers.boundedElastic())
+                                return writeChecksumAndPublish(
+                                            pending, verified, unit, kind, size, cancelled)
                                         .flatMap(trace -> {
                                             if (localFaultAdapter == null) return Mono.just(trace);
                                             localFaultAdapter.recordTerminal(
@@ -344,8 +318,123 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 });
     }
 
+    private Mono<VerifiedTemporaryWrite> verifyTemporaryWrite(
+            Path path, long stored, MessageDigest sourceDigest) {
+        MessageDigest persistedDigest = sha256();
+        AtomicLong persistedBytes = new AtomicLong();
+        return DataBufferUtils.readAsynchronousFileChannel(
+                    () -> AsynchronousFileChannel.open(path, READ),
+                    VERIFICATION_BUFFER_FACTORY,
+                    VERIFICATION_BUFFER_SIZE)
+                .doOnNext(buffer -> {
+                    persistedBytes.addAndGet(buffer.readableByteCount());
+                    updateDigest(persistedDigest, buffer);
+                })
+                .doOnNext(DataBufferUtils::release)
+                .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
+                .then(Mono.fromSupplier(() -> {
+                    if (persistedBytes.get() != stored) {
+                        throw new IllegalStateException(
+                                "Persisted temporary artifact length mismatch before commit");
+                    }
+                    return new VerifiedTemporaryWrite(
+                            stored,
+                            HexFormat.of().formatHex(sourceDigest.digest()),
+                            HexFormat.of().formatHex(persistedDigest.digest()));
+                }));
+    }
+
+    private Mono<StorageTrace> writeChecksumAndPublish(
+            AtomicChunkWriteProtocol.PendingWrite pending,
+            VerifiedTemporaryWrite verified,
+            StorageUnit unit,
+            String kind,
+            AtomicLong size,
+            AtomicBoolean cancelled) {
+        byte[] checksumBytes = verified.sourceChecksum()
+                .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        Flux<DataBuffer> checksum = Flux.just(VERIFICATION_BUFFER_FACTORY.wrap(checksumBytes));
+        return writePayloadWithSpring(checksum, pending.tempChecksum())
+                .flatMap(writtenChecksumBytes -> Mono.defer(() -> {
+                    if (writtenChecksumBytes != checksumBytes.length) {
+                        return Mono.error(new IllegalStateException(
+                                "Temporary checksum sidecar length mismatch before commit"));
+                    }
+                    if (cancelled.get()) {
+                        cleanupCancelledWrite(pending);
+                        return Mono.error(new CancellationException(
+                                "chunk write cancelled before commit"));
+                    }
+                    try {
+                        AtomicChunkWriteProtocol.publishCompleted(pending);
+                    } catch (IOException failure) {
+                        return Mono.error(failure);
+                    }
+                    if (cancelled.get()) {
+                        cleanupCancelledWrite(pending);
+                        return Mono.error(new CancellationException(
+                                "chunk write cancelled during commit"));
+                    }
+                    return Mono.just(new StorageTrace(
+                            unit.info(), kind,
+                            Optional.of(Fingerprint.of(
+                                    FingerprintAlgorithm.SHA256,
+                                    verified.sourceChecksum())),
+                            Optional.of(pending.chunkId().value().toString()),
+                            false, size.get(), verified.stored(),
+                            List.of(nodeId)));
+                }));
+    }
+
+    private Mono<Long> writePayloadWithSpring(Flux<DataBuffer> source, Path path) {
+        AtomicLong writtenBytes = new AtomicLong();
+        return Flux.using(
+                    () -> openAsynchronousWriteChannel(path),
+                    channel -> DataBufferUtils.write(source, channel)
+                            .doOnNext(buffer -> {
+                                writtenBytes.addAndGet(buffer.readableByteCount());
+                                DataBufferUtils.release(buffer);
+                            })
+                            .doOnDiscard(DataBuffer.class, DataBufferUtils::release),
+                    FileSystemStorePort::closeAsynchronousWriteChannel)
+                .then(Mono.fromSupplier(writtenBytes::get));
+    }
+
+    private static AsynchronousFileChannel openAsynchronousWriteChannel(Path path) {
+        try {
+            return AsynchronousFileChannel.open(path, CREATE_NEW, WRITE);
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot open asynchronous payload target", failure);
+        }
+    }
+
+    private static void closeAsynchronousWriteChannel(AsynchronousFileChannel channel) {
+        try {
+            channel.close();
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot close asynchronous payload target", failure);
+        }
+    }
+
     private record VerifiedTemporaryWrite(
             long stored, String sourceChecksum, String persistedChecksum) { }
+
+    private void createWriteRoots() {
+        try {
+            Files.createDirectories(directObjectsRoot);
+            Files.createDirectories(chunksRoot);
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot create local payload roots", failure);
+        }
+    }
+
+    private static void updateDigest(MessageDigest digest, DataBuffer buffer) {
+        try (DataBuffer.ByteBufferIterator iterator = buffer.readableByteBuffers()) {
+            while (iterator.hasNext()) {
+                digest.update(iterator.next());
+            }
+        }
+    }
 
     private static EcShardLayout explicitEcShardLayout(StorageUnit.ECShardUnit shard) {
         if (shard.stripeLogicalLength() < 0) {
@@ -374,18 +463,6 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
         } catch (java.io.IOException ignored) {
             // Cancellation cleanup is best-effort here; pipeline cleanup retries by chunk id.
         }
-    }
-
-    private static String sha256(Path path) throws java.io.IOException {
-        MessageDigest digest = sha256();
-        try (var input = Files.newInputStream(path)) {
-            byte[] block = new byte[64 * 1024];
-            int read;
-            while ((read = input.read(block)) >= 0) {
-                digest.update(block, 0, read);
-            }
-        }
-        return HexFormat.of().formatHex(digest.digest());
     }
 
     public Optional<LocalPipelineFaultAdapter> localFaultAdapter() {

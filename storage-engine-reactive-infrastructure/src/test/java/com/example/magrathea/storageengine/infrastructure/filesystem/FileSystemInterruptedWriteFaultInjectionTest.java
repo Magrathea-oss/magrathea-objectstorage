@@ -42,6 +42,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -77,6 +79,32 @@ class FileSystemInterruptedWriteFaultInjectionTest {
         ManifestId latestManifest = latest.manifestId();
         StepVerifier.create(orchestrator.read(latestManifest).reduce(this::concat))
             .assertNext(actual -> assertThat(actual).isEqualTo(content))
+            .verifyComplete();
+    }
+
+    @Test
+    void springPayloadWriteUsesOneSubscriptionAndCompletesBeforeVisibility() {
+        byte[] first = "Spring ".getBytes(StandardCharsets.UTF_8);
+        byte[] second = "write completion".getBytes(StandardCharsets.UTF_8);
+        byte[] expected = concat(first, second);
+        AtomicInteger subscriptions = new AtomicInteger();
+        AtomicReference<ManifestId> manifestId = new AtomicReference<>();
+        FileSystemStorageCluster cluster = new FileSystemStorageCluster(storageRoot, 1);
+        ReactiveStorageOrchestrator orchestrator = orchestrator(cluster);
+        Flux<DataBuffer> content = Flux.defer(() -> {
+            subscriptions.incrementAndGet();
+            return Flux.just(BUFFER_FACTORY.wrap(first), BUFFER_FACTORY.wrap(second));
+        });
+
+        StepVerifier.create(orchestrator.store(
+                command("spring-write-bucket", "spring/one-subscription.bin", expected.length),
+                content))
+            .assertNext(stored -> manifestId.set(stored.manifestId()))
+            .verifyComplete();
+
+        assertThat(subscriptions).hasValue(1);
+        StepVerifier.create(orchestrator.read(manifestId.get()).reduce(this::concat))
+            .assertNext(actual -> assertThat(actual).isEqualTo(expected))
             .verifyComplete();
     }
 

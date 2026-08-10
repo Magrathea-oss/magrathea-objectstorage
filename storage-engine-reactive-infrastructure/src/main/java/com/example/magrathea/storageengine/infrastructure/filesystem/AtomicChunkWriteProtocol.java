@@ -11,12 +11,12 @@ import java.util.UUID;
 /**
  * Shared filesystem protocol for publishing a chunk and its checksum sidecar atomically.
  *
- * <p>Data is written and forced at {@link PendingWrite#tempData()}, then the checksum is
- * written and forced at {@link PendingWrite#tempChecksum()}. The checksum is atomically
- * renamed first and the data is atomically renamed last, making the data rename the commit
- * point. The parent directory is forced after both renames and before commit returns. A
- * recovery scan can therefore distinguish committed chunks from interrupted temp files and
- * a sidecar left in the narrow interval before the data commit.</p>
+ * <p>Spring completes the temporary data write before this protocol writes its checksum.
+ * The checksum is atomically renamed first and the data is atomically renamed last, making
+ * the data rename the visibility point. This baseline does not force either file or the
+ * parent directory and therefore makes no power-loss durability claim. A recovery scan can
+ * distinguish visible chunks from interrupted temp files and a sidecar left in the narrow
+ * interval before the data rename.</p>
  */
 public final class AtomicChunkWriteProtocol {
 
@@ -37,24 +37,23 @@ public final class AtomicChunkWriteProtocol {
                 chunkId);
     }
 
-    public static void force(Path file) throws IOException {
-        FileSystemDurability.forceFile(file);
-    }
-
     public static void commit(PendingWrite pending, String checksumHex) throws IOException {
         try {
-            FileSystemDurability.writeAndForceNew(
-                    pending.tempChecksum(), checksumHex.getBytes(StandardCharsets.US_ASCII));
-            Path parent = pending.finalData().toAbsolutePath().normalize().getParent();
-            FileSystemDurability.verifyDirectoryForceSupported(parent);
+            Files.write(pending.tempChecksum(), checksumHex.getBytes(StandardCharsets.US_ASCII),
+                    java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE);
+            publishCompleted(pending);
+        } catch (IOException | RuntimeException failure) {
+            cleanupUncommitted(pending, false);
+            throw failure;
+        }
+    }
+
+    /** Publishes temporary data and checksum files whose writes have already completed. */
+    public static void publishCompleted(PendingWrite pending) throws IOException {
+        try {
             FileSystemDurability.atomicReplace(pending.tempChecksum(), pending.finalChecksum());
             FileSystemDurability.atomicReplace(pending.tempData(), pending.finalData());
-            try {
-                FileSystemDurability.forceDirectoryAfterChange(parent);
-            } catch (Exception directoryFailure) {
-                throw new FileSystemCommitUncertainException(
-                    pending.finalData(), directoryFailure);
-            }
         } catch (IOException | RuntimeException failure) {
             cleanupUncommitted(pending, false);
             throw failure;

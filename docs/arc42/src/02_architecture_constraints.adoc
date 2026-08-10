@@ -66,7 +66,7 @@ Historical architecture-contract checkpoint retained explicitly: **EP-10 bounded
 
 === Durability Constraints (Storage Engine backend)
 
-- Every durable local metadata document (bucket registry, multipart upload state, per-object configuration, S3 object manifest references) follows ADR 0070: create target directories durably, write and force a same-directory temp file, require strict `ATOMIC_MOVE`, then force the final parent directory before success (`DurableJson`, `S3ObjectManifestReferenceStore`). Unsupported atomic move/directory force fails closed; post-move force failure is reconciled as commit-uncertain rather than triggering destructive cleanup. Controlled power-loss validation remains pending.
+- Local persistence claims are evidence-scoped. ADR 0086 makes Spring asynchronous write completion—not inferred stable-media durability—the current payload/checksum baseline: one caller-owned channel, no application subscription/scheduler in the write helper, persisted-byte verification, checksum-first/data-last atomic visibility, and no payload/checksum or parent-directory force. Existing forced metadata helpers remain transitional and prove only their tested process/restart behavior. `REQ-FS-007/008` are `not-implemented` until a future strict mode has controlled power-loss/storage-cache evidence.
 - Concurrent mutation of the same durable key is serialized through striped per-key `ReentrantLock`s (typically 64 stripes); unrelated keys use independent stripes and are not serialized against each other.
 - The Storage Engine backend is the default and only supported single-node product backend; in-memory adapters are test-only under `legacy-in-memory-test` and do not persist across restarts.
 

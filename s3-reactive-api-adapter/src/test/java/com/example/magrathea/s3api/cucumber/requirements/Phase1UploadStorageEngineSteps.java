@@ -130,7 +130,7 @@ public class Phase1UploadStorageEngineSteps {
             "committed upload should have at least one durable chunk before the client observes the response");
     }
 
-    @Then("the filesystem contains the durable chunks, manifest, and S3 object reference for bucket {string} and key {string}")
+    @Then("the filesystem contains the committed artifacts, manifest, and S3 object reference for bucket {string} and key {string}")
     public void filesystemContainsDurableArtifacts(String bucket, String key) {
         ArtifactSet artifacts = artifactsFor(bucket, key);
         assertTrue(Files.exists(artifacts.referenceFile()), "S3 object reference should exist");
@@ -179,7 +179,7 @@ public class Phase1UploadStorageEngineSteps {
         assertEquals(expectedStorageClass, manifest.getProperty("storageClassId"));
     }
 
-    @Then("the committed object records durable headers and metadata {string}")
+    @Then("the committed object records persisted headers and metadata {string}")
     public void committedObjectRecordsDurableHeadersAndMetadata(String expectedHeaders) {
         ArtifactSet artifacts = artifactsFor(state.bucket, state.objectKey);
         Properties reference = loadProperties(artifacts.referenceFile());
@@ -198,7 +198,7 @@ public class Phase1UploadStorageEngineSteps {
         }
     }
 
-    @Then("the storage engine has a durable committed manifest for the uploaded bytes")
+    @Then("the storage engine has a committed filesystem manifest for the uploaded bytes")
     public void storageEngineHasDurableCommittedManifestForUploadedBytes() {
         ArtifactSet artifacts = artifactsFor(state.bucket, state.objectKey);
         assertTrue(Files.exists(artifacts.manifestFile()), "manifest should exist for committed upload");
@@ -227,12 +227,12 @@ public class Phase1UploadStorageEngineSteps {
         committedManifestRecordsStorageClass(expectedStorageClass);
     }
 
-    @Then("the manifest records durable object headers and metadata {string}")
+    @Then("the manifest records persisted object headers and metadata {string}")
     public void manifestRecordsDurableObjectHeadersAndMetadata(String expectedManifestMetadata) {
         committedObjectRecordsDurableHeadersAndMetadata(expectedManifestMetadata);
     }
 
-    @Then("the S3 object repository has a durable reference from bucket {string} and key {string} to the manifest identifier")
+    @Then("the S3 object repository has a committed reference from bucket {string} and key {string} to the manifest identifier")
     public void s3ObjectRepositoryHasDurableReferenceToManifest(String bucket, String key) {
         objectReferencePointsToCommittedManifestIdentifier(bucket, key);
     }
@@ -259,12 +259,12 @@ public class Phase1UploadStorageEngineSteps {
         responseBodyMatchesFixtureFile(fixtureFile);
     }
 
-    @Then("the resolved manifest still exposes durable object headers and metadata {string}")
+    @Then("the resolved manifest still exposes persisted object headers and metadata {string}")
     public void resolvedManifestStillExposesDurableHeadersAndMetadata(String expectedManifestMetadata) {
         committedObjectRecordsDurableHeadersAndMetadata(expectedManifestMetadata);
     }
 
-    @When("one durable artifact for bucket {string} and key {string} is corrupted outside the application")
+    @When("one committed artifact for bucket {string} and key {string} is corrupted outside the application")
     public void oneDurableChunkIsCorruptedOutsideTheApplication(String bucket, String key) {
         ArtifactSet artifacts = artifactsFor(bucket, key);
         assertFalse(artifacts.chunkFiles().isEmpty(), "expected at least one committed chunk file");
@@ -427,7 +427,7 @@ public class Phase1UploadStorageEngineSteps {
         assertArrayEquals(state.fixtureBytes.get(state.fixtureFile), readAfterRepositoryReset.body());
     }
 
-    @When("the upload fails before all bytes are durably written and committed")
+    @When("the upload fails before all bytes complete writing and commit")
     public void uploadFailsBeforeAllBytesAreDurablyWrittenAndCommitted() {
         try {
             failedUploadResponse = putObjectWithHeaders(state.bucket, state.objectKey,
@@ -449,7 +449,7 @@ public class Phase1UploadStorageEngineSteps {
         assertNoCommittedManifestReferencesMissingChunks();
     }
 
-    @Then("no durable object headers or metadata {string} are published for that failed upload")
+    @Then("no committed object headers or metadata {string} are published for that failed upload")
     public void noDurableObjectHeadersOrMetadataArePublished(String expectedAbsentMetadata) {
         assertNoObjectReference(state.bucket, state.objectKey);
     }

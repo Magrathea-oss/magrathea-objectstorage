@@ -695,8 +695,8 @@ variation, so no total-allocation or throughput magnitude is claimed.
 The post-ADR-0084 profile identifies manifest serialization at 1.569 GiB allocation / 4.94% of
 execution samples and reference serialization at 0.478 GiB, with `Properties.saveConvert`,
 `store0`, and `BufferedWriter` visible. ADR 0085 / `REQ-PERF-031` emits sorted, fully escaped,
-comment-free compatible Properties text through module-local writers; existing readers and all
-publication barriers remain. Compatibility, broad S3, and clean matched gates pass. The `5030305`
+comment-free compatible Properties text through module-local writers; at that revision existing readers and
+publication barriers remained. Compatibility, broad S3, and clean matched gates pass. The `5030305`
 packet records 245,046 Magrathea / 321,288 MinIO operations, PUT ratios 1.680–2.750, GET ratios
 0.857–1.691, and zero failures. Profiling reduces the serializer family 51.7% in sampled
 allocation and 62.3% in execution samples; `saveConvert`, `store0`, and `BufferedWriter` leave top
@@ -705,6 +705,17 @@ frames. Whole-run allocation/GC moves -4.8%/-4.6%, but both products' operation 
 
 - Result SHA-256: `f62078d211b11a4d4ecc9e92702b1b95c871ec2b5a553e37455f1642d92cd3a6`
 - Evidence-manifest SHA-256: `cd6941a3fad000533d78b7ce7c691782b2196fe9fe53a497a3911a2399517e43`
+
+ADR 0086 / `REQ-PERF-032` changes the current payload baseline after that packet. One
+caller-owned `AsynchronousFileChannel` is composed through Spring `DataBufferUtils.write` with no
+application `subscribe` or `subscribeOn`; completed/discarded buffers are released, persisted bytes
+remain SHA-256 verified, and checksum-first/data-last rename retains runtime visibility. Local
+payload/checksum file force and their parent-directory force are removed. This is Spring write
+completion, not a power-loss durability claim. Focused write/fault/pooled-lifecycle tests pass
+10/10, storage infrastructure 100/100, static Phase 3 19 applicable, broad WebTestClient 234,
+signed AWS CLI 9+4, repository 40/40, and packaged normal restart 1/1. No throughput, MinIO ratio,
+cgroup, or allocation result exists yet for ADR 0086; all earlier packets remain bound to their
+prior forced implementations.
 
 ## Evidence format
 
