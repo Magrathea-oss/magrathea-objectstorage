@@ -600,8 +600,17 @@ single-pair observations, not isolated causal magnitudes.
 ADR 0078 subsequently short-circuits safe-field hashing/span allocation when no recorder exists and
 reuses finite low-cardinality Micrometer instruments. ADR 0079 extends the startup liveness scan
 with committed sizes and removes the admission-time `referenceStore.find` that preceded the later
-locked authoritative commit read. Their focused mechanism gates pass; do not claim movement until
-a clean matched rerun exists.
+locked authoritative commit read. Their semantic, capacity, and restart gates pass. Two consecutive clean same-revision
+(`343d3a6`) matched runs also pass with zero failures and exact 11-ms convergence:
+
+| Run | Magrathea ops | MinIO ops | PUT ratio range | GET ratio range | Result SHA-256 | Evidence-manifest SHA-256 |
+|---|---:|---:|---:|---:|---|---|
+| 1 | 213,482 | 295,200 | 2.066–3.490 | 0.943–1.592 | `2ef5d15f5366354d7ac441b8aa4d13a1c5967906ff32f1b5c85190d211da6d62` | `474f98177c5290abda3b374e3408539b7adaaa011bad23b1245a6a63a5d36f5f` |
+| 2 | 234,832 | 282,836 | 1.321–2.740 | 0.871–1.428 | `08e198c83e6d0efd66ac1cc6cde2dd56204f5089af1b91281ace28b83dba3517` | `79633c75c2e59f30ffc48a45f5451fe4683f78580749c978ebe5eea0af085e6d` |
+
+Magrathea totals differed by 10.0% at one revision and individual phases moved more widely;
+therefore do not assign either ADR an isolated throughput magnitude or use either pair as a new
+universal baseline. The latest packet on disk is run 2.
 
 ## Evidence format
 

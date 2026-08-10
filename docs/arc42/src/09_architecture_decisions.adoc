@@ -319,9 +319,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0078-sink-aware-bounded-storage-observability.md[0078]
 |Sink-aware bounded storage observability
-|✅ Accepted / pending clean S3 rerun — `REQ-PERF-024` skips trace hashing/span allocation when no recorder exists and reuses finite low-cardinality Micrometer instruments without removing configured observability
+|✅ Accepted / validated — `REQ-PERF-024` skips trace hashing/span allocation when no recorder exists and reuses finite low-cardinality Micrometer instruments without removing configured observability; semantic and repeated clean matched gates pass without an attributed throughput magnitude
 
 |link:../../adr/0079-committed-reference-size-snapshot.md[0079]
 |Committed latest-reference size snapshot
-|✅ Accepted / pending clean S3 rerun — `REQ-PERF-025` reconstructs liveness and committed size from one startup scan and removes the duplicate pre-reservation reference read while retaining locked durable commit authority
+|✅ Accepted / validated — `REQ-PERF-025` reconstructs liveness and committed size from one startup scan and removes the duplicate pre-reservation reference read while retaining locked durable commit authority; capacity/restart/matched gates pass
 |===

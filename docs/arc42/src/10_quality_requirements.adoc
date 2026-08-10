@@ -97,12 +97,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Observability / Security / Bounded memory
 |Sink-aware trace and metric cost
 |Install no tracing listener without a recorder; preserve safe hashes with a recorder; reuse at most 256 low-cardinality timers and counters per cache
-|`REQ-PERF-024` is `partial`: observability adapters 4/4, storage infrastructure 92/92, and static Phase 3 17 applicable pass; clean S3 and matched reruns remain pending
+|`REQ-PERF-024` is `implemented-and-validated`: observability 4/4, storage infrastructure 92/92, static Phase 3 17 applicable, WebTestClient 234 applicable, AWS CLI 9+4, capacity 3+3, and two clean matched runs pass; no throughput magnitude is attributed
 
 |Performance / Capacity / Durability / Restart safety
 |Committed latest-reference size snapshot
 |Build liveness and size from one startup scan, update under the reference lock after durable outcome, and size reservations without a duplicate reference file read
-|`REQ-PERF-025` is `partial`: reference concurrency 7/7, repository 37/37, and static Phase 3 17 applicable pass; clean capacity/S3/restart and matched reruns remain pending
+|`REQ-PERF-025` is `implemented-and-validated`: reference concurrency 7/7, repository 37/37, static Phase 3 17 applicable, WebTestClient 234 applicable, AWS CLI 9+4, capacity 3+3, and two clean matched runs pass; no throughput magnitude is attributed
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

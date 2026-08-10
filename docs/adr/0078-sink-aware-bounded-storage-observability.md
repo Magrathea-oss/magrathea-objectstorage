@@ -43,8 +43,20 @@ traces are requirements; work for an absent sink and repeated instrument constru
 - Static Phase 3 Cucumber passes 17 applicable scenarios (81 discovered / 64 skipped), including
   the sink short circuit, bounded keys, low-cardinality contract, and focused evidence.
 - Storage-engine infrastructure passes 92/92 tests with the combined ADR 0078/0079 tree.
-- Clean S3/restart and matched performance reruns are pending. `REQ-PERF-024` remains `partial`;
-  sampled historical allocation does not predict a throughput magnitude.
+- Clean revision `343d3a6` passes 234 applicable WebTestClient, 9 Phase 1 AWS CLI, 4 Phase 2
+  AWS CLI, and 3+3 capacity scenarios with zero failures.
+- Two consecutive clean matched runs at the same revision pass with zero request/integrity
+  failures, OOMs, or restarts and exact 11-ms convergence. Run 1 recorded 213,482 Magrathea /
+  295,200 MinIO operations and PUT ratios 2.066–3.490; run 2 recorded 234,832 / 282,836 and
+  ratios 1.321–2.740. The wide same-revision movement establishes no isolated performance
+  magnitude for ADR 0078/0079.
+- Run-1 result/evidence-manifest SHA-256:
+  `2ef5d15f5366354d7ac441b8aa4d13a1c5967906ff32f1b5c85190d211da6d62` /
+  `474f98177c5290abda3b374e3408539b7adaaa011bad23b1245a6a63a5d36f5f`; run 2:
+  `08e198c83e6d0efd66ac1cc6cde2dd56204f5089af1b91281ace28b83dba3517` /
+  `79633c75c2e59f30ffc48a45f5451fe4683f78580749c978ebe5eea0af085e6d`.
+
+`REQ-PERF-024` is `implemented-and-validated`; no throughput claim is attached.
 
 ## Consequences
 

@@ -601,7 +601,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     construction MUST run only when a real span recorder is configured, and repeated stage events
     MUST reuse a finite set of low-cardinality Micrometer instruments rather than rebuilding them.
 
-    @partial @REQ-PERF-024 @non-functional-requirement @performance @observability @bounded-memory @security @static-architecture-required
+    @implemented-and-validated @REQ-PERF-024 @non-functional-requirement @performance @observability @bounded-memory @security @static-architecture-required
     Scenario: Pipeline observability pays only for configured sinks and bounded meter identities
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-024"
       And the production storage observability configuration and listener sources
@@ -618,7 +618,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     PutObject admission MUST NOT reread and parse the reference file before the later serialized
     authoritative commit reads it again.
 
-    @partial @REQ-PERF-025 @functional-requirement @non-functional-requirement @performance @capacity @durability @restart-safety @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-PERF-025 @functional-requirement @non-functional-requirement @performance @capacity @durability @restart-safety @filesystem @static-architecture-required
     Scenario: PutObject capacity admission avoids a duplicate latest-reference file read
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-025"
       And the production S3 reference index and capacity-reservation sources

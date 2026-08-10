@@ -47,8 +47,14 @@ second filesystem read, Properties parse, bounded-elastic task, or allocation bu
   read; full repository infrastructure passes 37/37 with the combined ADR 0078/0079 tree.
 - Static Phase 3 Cucumber passes 17 applicable scenarios (81 / 64), including explicit source
   checks that reservation uses `committedSize` and not `referenceStore.find`.
-- Clean S3/restart, capacity, and matched performance reruns are pending. `REQ-PERF-025` remains
-  `partial`; no performance magnitude is attributed yet.
+- Clean revision `343d3a6` passes 234 applicable WebTestClient, 9 Phase 1 AWS CLI, 4 Phase 2
+  AWS CLI, and 3+3 capacity scenarios with zero failures.
+- Two consecutive clean matched runs pass with exact 11-ms physical convergence and no failures.
+  Their Magrathea totals differ by 10.0% and individual PUT ratios span 1.321–3.490 across the
+  pair, so no isolated throughput magnitude is assigned to the removed read. Exact run hashes are
+  recorded in ADR 0078 and the performance runbook.
+
+`REQ-PERF-025` is `implemented-and-validated`; durable reference authority remains unchanged.
 
 ## Consequences
 
