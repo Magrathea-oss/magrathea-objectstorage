@@ -86,10 +86,12 @@ MinIO-first evidence at `0d5ff5a` also passes with zero failures, 274,336 / 326,
 ratios 2.151–5.340, and GET ratios 0.865–1.196. This validates the contract but does not establish a
 performance improvement.
 
-`REQ-PERF-033` is `partial`: storage infrastructure 103/103, focused write/fault/pooled lifecycle
-13/13, static Phase 3 20 applicable, broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4,
-repository 40/40, and normal restart 1/1 pass. Clean matched and profiling confirmation remain
-pending. Separate
+`REQ-PERF-033` is `implemented-and-validated`: storage infrastructure 103/103, focused
+write/fault/pooled lifecycle 13/13, static Phase 3 20 applicable, broad WebTestClient 234+9+7
+applicable, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1 pass. Clean MinIO-first
+revision `539330d` also passes with zero failures and exact convergence; profiling-only sampled
+`HeapByteBuffer.<init>` weight falls 93.69%. This validates the reusable-buffer lifecycle/allocation
+contract, not power-loss durability or a causal PUT improvement. Separate
 forced/blocking metadata adapters remain broader follow-up scope. Controlled power-loss evidence
 is absent by design; a future strict mode must define and validate real failure outcomes before it
 can make a durability claim.

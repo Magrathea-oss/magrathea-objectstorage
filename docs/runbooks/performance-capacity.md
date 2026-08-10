@@ -725,12 +725,33 @@ a causal magnitude to one pair.
 - Result SHA-256: `f173e1674c9fc874ccbcf68886a0fbe50360979295fa943215d7633754027c37`
 - Evidence-manifest SHA-256: `6d31082c6ae2e12630f3b4387bcb7c921360e358b87999802de5267044ebe6b0`
 
-A profiling-only ADR 0086 run then samples 66.330 GiB allocation weight, including 21.528 GiB /
-32.46% at `HeapByteBuffer.<init>` from the per-block Spring verification reader. ADR 0087 /
-`REQ-PERF-033` replaces that reader with one reused 64 KiB ByteBuffer on one caller-owned
-asynchronous channel while retaining exact length/SHA-256 gating. Focused/static gates pass;
-clean matched and profiling confirmation remain pending. The raw ADR 0086 JFR is deleted and no
-exact allocation or causal throughput magnitude is claimed.
+A profiling-only ADR 0086 run then samples 66,330,287,368 bytes of allocation weight, including
+21,527,965,320 bytes / 32.46% at `HeapByteBuffer.<init>` from the per-block Spring verification
+reader. ADR 0087 / `REQ-PERF-033` replaces that reader with one reused 64 KiB ByteBuffer on one
+caller-owned asynchronous channel while retaining exact length/SHA-256 gating. Storage
+infrastructure 103/103, focused write/fault/pooled lifecycle 13/13, static Phase 3 20 applicable,
+broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4, repository 40/40, and normal restart
+1/1 pass.
+
+The clean MinIO-first packet at `539330d` passes with 273,095 / 320,649 operations, zero
+request/integrity/OOM/restart failures, exact 249-reference/manifest/payload convergence in 6 ms,
+and complete cleanup/redaction. PUT ratios are 2.315–3.156, GET ratios 0.889–1.190, and Magrathea
+PUT p99 231–781 ms. Average PUT-correlated CPU is 6,871 / 3,682 microseconds per operation and
+block-write operations are 32.66 / 21.75 for Magrathea/MinIO. Versus ADR 0086, Magrathea PUT
+phases move -9.2% to +74.6%, GET -3.1% to +0.7%, average PUT CPU -10.1%, and block-write
+operations -8.5%; the mixed phase movement and one ordered pair prohibit a causal magnitude or
+performance-improvement claim.
+
+- Result SHA-256: `9bc28e1ea44747ab91bfffb499714124ccb4975a32fd987f76c732f680fd11bc`
+- Evidence-manifest SHA-256: `8e89a830dd274e524dbf2e640536ecb3b62a7a55cedf57e5ea880ee12fbde911`
+
+A separate 185-second profiling-only run is blocked from evidence publication by design. Sampled
+allocation weight moves from 66,330,287,368 to 46,526,275,328 bytes, while
+`HeapByteBuffer.<init>` moves from 21,527,965,320 bytes / 32.46% to 1,358,817,064 bytes / 2.92%
+(-93.69% sampled weight). Its first application frame is the intended once-per-artifact
+`AsynchronousChecksumReader` constructor. These sampled weights are directional rather than exact
+allocation or isolated causal evidence. Both raw JFR recordings are deleted. `REQ-PERF-033` is
+implemented and validated for this bounded allocation/lifecycle contract.
 
 ## Evidence format
 

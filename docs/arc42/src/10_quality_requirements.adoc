@@ -142,7 +142,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Allocation / Streaming / Integrity / Reactive filesystem
 |Reusable asynchronous persisted-byte verification
 |Reuse one 64 KiB ByteBuffer and one caller-owned asynchronous read channel across the complete post-write SHA-256 pass instead of allocating a Spring DataBuffer for every persisted block
-|`REQ-PERF-033` is `partial`: storage infrastructure 103/103, focused write/fault/pooled lifecycle 13/13, static Phase 3 20 applicable, broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1 pass. The ADR 0086 profiling-only baseline attributed 21.528 GiB / 32.46% of 66.330 GiB sampled allocation weight to `HeapByteBuffer.<init>` after the per-block Spring reader was introduced. Clean matched and profiling confirmation remain pending; no causal throughput or exact allocation magnitude is claimed
+|`REQ-PERF-033` is `implemented-and-validated`: storage infrastructure 103/103, focused write/fault/pooled lifecycle 13/13, static Phase 3 20 applicable, broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1 pass. Clean MinIO-first `539330d` passes 273,095 / 320,649 operations with zero failures, exact convergence, PUT ratios 2.315–3.156, and GET ratios 0.889–1.190. Profiling-only `HeapByteBuffer.<init>` sampled weight moves from 21,527,965,320 bytes / 32.46% to 1,358,817,064 / 2.92% (-93.69%); raw JFR is deleted. No causal throughput or exact allocation magnitude is claimed
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

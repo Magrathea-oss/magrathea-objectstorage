@@ -720,7 +720,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     reuse one bounded byte buffer for the complete incremental SHA-256 pass, close on every terminal
     path, and preserve the same length/digest gate before atomic visibility.
 
-    @partial @REQ-PERF-033 @functional-requirement @non-functional-requirement @performance @allocation @streaming @integrity @reactive @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-PERF-033 @functional-requirement @non-functional-requirement @performance @allocation @streaming @integrity @reactive @filesystem @static-architecture-required
     Scenario: Temporary-file SHA-256 reread reuses one asynchronous 64 KiB buffer
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-033"
       And the production Spring local payload persistence source

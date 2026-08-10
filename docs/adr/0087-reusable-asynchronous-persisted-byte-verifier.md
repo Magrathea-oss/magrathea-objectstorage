@@ -1,6 +1,6 @@
 # ADR 0087: Reusable asynchronous persisted-byte verifier
 
-- Status: Accepted; clean comparative and allocation confirmation pending
+- Status: Accepted and validated for the declared persisted-verification allocation slice
 - Date: 2026-08-10
 - Requirement: `REQ-PERF-033`
 - Refines: ADR 0086 Spring-owned asynchronous payload write completion
@@ -24,8 +24,9 @@ improve and several high-concurrency PUT phases regressed materially.
 
 A profiling-only run then identified the mechanism introduced by ADR 0086's first implementation:
 `DataBufferUtils.readAsynchronousFileChannel` allocated one new 64 KiB heap `DataBuffer` for every
-persisted block reread. The 185-second JFR sampled 66.330 GiB of allocation weight, of which
-`java.nio.HeapByteBuffer.<init>` represented 21.528 GiB / 32.46%. This is directional profiling,
+persisted block reread. The 185-second JFR sampled 66,330,287,368 bytes of allocation weight, of
+which `java.nio.HeapByteBuffer.<init>` represented 21,527,965,320 bytes / 32.46%. This is
+directional profiling,
 not an exact allocation total or throughput attribution. The raw JFR is not evidence and is deleted
 after sanitized analysis.
 
@@ -55,10 +56,22 @@ one wrapper and byte buffer per block.
 - Storage infrastructure 103/103, focused write/fault/pooled lifecycle 13/13, static architecture
   20 applicable, broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4, repository 40/40,
   and normal restart 1/1 remain green.
-- A clean same-order matched packet must record phase throughput, p99, integrity, representation,
-  cgroup resources, and cleanup without assigning a causal magnitude.
-- A later profiling-only run may confirm removal of the per-block `HeapByteBuffer` signature; raw JFR
-  must be deleted.
+- Clean MinIO-first revision `539330d` passes with zero request/integrity/OOM/restart failures,
+  exact 249-reference/manifest/payload convergence in 6 ms, and complete cleanup/redaction. It
+  records 273,095 / 320,649 operations, PUT ratios 2.315–3.156, GET ratios 0.889–1.190, and
+  Magrathea PUT p99 231–781 ms. Average PUT-correlated CPU is 6,871 / 3,682 microseconds per
+  operation and block-write operations are 32.66 / 21.75 for Magrathea/MinIO. Phase movement
+  versus ADR 0086 remains mixed, so no throughput or causal resource magnitude is assigned.
+- Result SHA-256 is
+  `9bc28e1ea44747ab91bfffb499714124ccb4975a32fd987f76c732f680fd11bc`;
+  evidence-manifest SHA-256 is
+  `8e89a830dd274e524dbf2e640536ecb3b62a7a55cedf57e5ea880ee12fbde911`.
+- A separate 185-second profiling-only run is blocked from evidence publication by design. Sampled
+  allocation weight moves from 66,330,287,368 to 46,526,275,328 bytes. The
+  `HeapByteBuffer.<init>` signature moves from 21,527,965,320 bytes / 32.46% to
+  1,358,817,064 bytes / 2.92% (-93.69% sampled weight); its first application frame is now the
+  intended once-per-artifact `AsynchronousChecksumReader` constructor. These are directional
+  sampled weights, not exact allocations or isolated causal magnitudes. The raw JFR is deleted.
 
 ## Consequences
 
@@ -66,6 +79,6 @@ one wrapper and byte buffer per block.
   per persisted block.
 - The default asynchronous channel group still executes the underlying reads. Executor isolation or
   further callback reduction requires separate evidence if it remains material.
-- `REQ-PERF-033` remains `partial` until clean matched evidence is observed. ADR 0086 /
-  `REQ-PERF-032` is implemented and validated for its declared Spring write-completion contract,
-  including the first clean matched packet; that status is not a claim that performance improved.
+- `REQ-PERF-033` is `implemented-and-validated` for its declared reusable persisted-verification
+  buffer contract. ADR 0086 / `REQ-PERF-032` remains implemented and validated for Spring write
+  completion; neither status is a claim that PUT throughput improved.
