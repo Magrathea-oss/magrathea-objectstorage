@@ -105,9 +105,11 @@ revision `539330d` also passes with zero failures and exact convergence; profili
 `HeapByteBuffer.<init>` weight falls 93.69%. This validates the reusable-buffer lifecycle/allocation
 contract, not power-loss durability or a causal PUT improvement.
 
-`REQ-PERF-034` is `partial`: manifest atomic/integrity/lifecycle tests 12/12, storage infrastructure
-106/106, static Phase 3 21 applicable, broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4,
-repository 40/40, and normal restart 1/1 pass. Clean comparative confirmation remains pending.
-Latest-reference, retirement, and other forced/blocking metadata adapters remain broader follow-up
-scope. Controlled power-loss evidence is absent by design; a future strict mode must define and
+`REQ-PERF-034` is `implemented-and-validated`: manifest atomic/integrity/lifecycle tests 12/12,
+storage infrastructure 106/106, static Phase 3 21 applicable, broad WebTestClient 234+9+7
+applicable, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1 pass. Clean MinIO-first
+revision `988327b` also passes with zero failures and exact convergence. Profiling confirms manifest
+temporary-file force leaves the reported top paths, while total force/allocation remains variable;
+no causal improvement follows. Latest-reference, retirement, and other forced/blocking metadata
+adapters remain broader follow-up scope. Controlled power-loss evidence is absent by design; a future strict mode must define and
 validate real failure outcomes before it can make a durability claim.

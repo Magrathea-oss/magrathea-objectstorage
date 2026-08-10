@@ -147,7 +147,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Atomicity / Reactive filesystem
 |Asynchronous immutable-manifest publication
 |Write one deterministic checksum-bearing manifest through a caller-owned asynchronous channel and reused ByteBuffer; require exact completion before fault injection, atomic visibility, and cache installation; make no stable-media claim
-|`REQ-PERF-034` is `partial`: manifest atomic/integrity/lifecycle passes 12/12, storage infrastructure 106/106, static Phase 3 21 applicable, broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1. Clean comparative confirmation remains pending; latest-reference and retirement force remain separate boundaries
+|`REQ-PERF-034` is `implemented-and-validated`: manifest atomic/integrity/lifecycle passes 12/12, storage infrastructure 106/106, static Phase 3 21 applicable, broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1. Clean MinIO-first `988327b` passes 279,428 / 328,562 operations with zero failures, exact convergence, PUT ratios 1.964–4.425, and GET ratios 0.865–1.169. Profiling confirms the targeted manifest-temp force leaves the reported top paths, while total force/allocation rises under variation; no causal magnitude is claimed and latest-reference/retirement force remain separate boundaries
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

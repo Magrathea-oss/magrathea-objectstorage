@@ -739,7 +739,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     Manifest publication MUST NOT force the temporary file or parent directory in this baseline.
     Atomic rename provides runtime visibility and normal-restart evidence only, not power-loss durability.
 
-    @partial @REQ-PERF-034 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-PERF-034 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @static-architecture-required
     Scenario: Immutable manifest publication owns one asynchronous write lifecycle
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-034"
       And the production filesystem manifest repository and atomic-write lifecycle tests

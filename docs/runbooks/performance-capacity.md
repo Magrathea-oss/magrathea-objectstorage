@@ -753,14 +753,31 @@ allocation weight moves from 66,330,287,368 to 46,526,275,328 bytes, while
 allocation or isolated causal evidence. Both raw JFR recordings are deleted. `REQ-PERF-033` is
 implemented and validated for this bounded allocation/lifecycle contract.
 
-ADR 0088 / partial `REQ-PERF-034` next replaces request-time manifest `FileChannel` write/file force
-and manifest-directory force with one caller-owned `AsynchronousFileChannel`, one reused ByteBuffer,
-exact byte completion, and same-directory atomic visibility. The ADR 0087 profiling-only recording
-observed 547 `jdk.FileForce` events; the manifest directory was its largest aggregated path at 147
-events / 3.951 seconds. That is directional whole-recording correlation, not request attribution.
-Manifest atomic/integrity/lifecycle 12/12, storage 106/106, static Phase 3 21 applicable, broad
-WebTestClient 234+9+7, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1 pass. Clean
-matched confirmation remains pending. Latest-reference and retirement force are unchanged.
+ADR 0088 / `REQ-PERF-034` next replaces request-time manifest `FileChannel` write/file force and
+manifest-directory force with one caller-owned `AsynchronousFileChannel`, one reused ByteBuffer,
+exact byte completion, and same-directory atomic visibility. Manifest atomic/integrity/lifecycle
+12/12, storage 106/106, static Phase 3 21 applicable, broad WebTestClient 234+9+7, signed AWS CLI
+9+4, repository 40/40, and normal restart 1/1 pass.
+
+The clean MinIO-first packet at `988327b` passes with 279,428 / 328,562 operations, zero
+request/integrity/OOM/restart failures, exact 249-reference/manifest/payload convergence in 7 ms,
+and complete cleanup/redaction. PUT ratios are 1.964–4.425, GET ratios 0.865–1.169, and Magrathea
+PUT p99 257–673 ms. Average PUT-correlated CPU is 7,295 / 3,573 microseconds per operation and
+block-write operations are 29.59 / 21.45 for Magrathea/MinIO. Versus ADR 0087, seven Magrathea PUT
+phases move +12.3% to +39.6%, one moves -32.7%, and GET moves +0.2% to +4.1%; CPU moves +6.2%,
+block-write operations -9.4%, and throttled time +92.8%. One mixed pair establishes no causal or
+general performance/resource improvement.
+
+- Result SHA-256: `29b26196e126ed192dbc159553a13dfcad21d2f0f8b51ca9461365bfefaa445a`
+- Evidence-manifest SHA-256: `ae39db5d44f45e0f52ca453dd99f2ae9312cfb099b0d85981f58d06b8d8114d6`
+
+A separate 185-second profiling-only recording is blocked from publication by design. Manifest temp
+files fall from 26 to zero among the reported top 60 force paths, confirming the targeted source
+boundary. Total `jdk.FileForce` events nevertheless rise 547→764, manifest-directory events rise
+147→184, sampled allocation weight rises 46,526,275,328→50,082,981,240 bytes, and GC events rise
+1,341→1,443 under other-force/run variation. No aggregate force/allocation or causal throughput
+reduction is claimed. Raw JFR is deleted. Latest-reference and retirement force are unchanged;
+`REQ-PERF-034` is implemented and validated only for its declared manifest-publication slice.
 
 ## Evidence format
 

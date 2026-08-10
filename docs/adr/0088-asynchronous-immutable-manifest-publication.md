@@ -1,6 +1,6 @@
 # ADR 0088: Asynchronous immutable-manifest publication
 
-- Status: Accepted; clean comparative confirmation pending
+- Status: Accepted and validated for the declared immutable-manifest publication slice
 - Date: 2026-08-10
 - Requirement: `REQ-PERF-034`
 - Follows: ADR 0087 reusable asynchronous persisted-byte verifier
@@ -50,9 +50,25 @@ integrity, and normal-restart readback. It does not promise stable-media or powe
   cache ordering.
 - Broad WebTestClient passes 234+9+7 applicable scenarios; signed AWS CLI passes 9+4; repository
   infrastructure passes 40/40; packaged normal restart passes 1/1.
-- A clean MinIO-first matched packet and optional profiling-only confirmation remain pending. Any
-  result must report phase-specific movement and force signatures without assigning a causal
-  magnitude.
+- Clean MinIO-first revision `988327b` passes with zero request/integrity/OOM/restart failures,
+  exact 249-reference/manifest/payload convergence in 7 ms, and complete cleanup/redaction. It
+  records 279,428 / 328,562 operations, PUT ratios 1.964–4.425, GET ratios 0.865–1.169, and
+  Magrathea PUT p99 257–673 ms. Average PUT-correlated CPU is 7,295 / 3,573 microseconds per
+  operation and block-write operations are 29.59 / 21.45 for Magrathea/MinIO.
+- Versus ADR 0087, seven Magrathea PUT phases move +12.3% to +39.6%, one moves -32.7%, and GET
+  moves +0.2% to +4.1%. PUT-correlated CPU moves +6.2%, block-write operations -9.4%, and
+  throttled time +92.8%. This mixed one-pair movement supports no causal performance/resource
+  magnitude or general improvement claim.
+- Result SHA-256 is
+  `29b26196e126ed192dbc159553a13dfcad21d2f0f8b51ca9461365bfefaa445a`;
+  evidence-manifest SHA-256 is
+  `ae39db5d44f45e0f52ca453dd99f2ae9312cfb099b0d85981f58d06b8d8114d6`.
+- A separate 185-second profiling-only run is blocked from publication by design. Manifest temp
+  files disappear from the reported top 60 force paths, but total `jdk.FileForce` events rise
+  547→764 and manifest-directory events rise 147→184 under other-force/run variation. Sampled
+  allocation weight and GC also rise from 46,526,275,328 bytes / 1,341 events to
+  50,082,981,240 / 1,443. The targeted source boundary is absent, but no aggregate force,
+  allocation, or causal throughput reduction is claimed. The raw JFR is deleted.
 
 ## Consequences
 
@@ -62,4 +78,5 @@ integrity, and normal-restart readback. It does not promise stable-media or powe
   already outside the validated baseline and remains explicit.
 - Latest-reference publication and retirement can still dominate or contend on metadata force. This
   ADR does not claim the whole PutObject metadata path is asynchronous.
-- `REQ-PERF-034` remains `partial` until the implementation and agreed validation complete.
+- `REQ-PERF-034` is `implemented-and-validated` for its declared asynchronous immutable-manifest
+  publication contract. Latest-reference and retirement force remain separate follow-up scopes.

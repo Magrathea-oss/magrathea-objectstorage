@@ -359,5 +359,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0088-asynchronous-immutable-manifest-publication.md[0088]
 |Asynchronous immutable-manifest publication
-|⚠️ Accepted / partial — `REQ-PERF-034` writes deterministic checksum-bearing manifest bytes through one caller-owned asynchronous channel and one reused ByteBuffer, verifies exact completion, then atomically renames without request-time file or parent-directory force. Semantic and normal-restart gates pass; clean comparative confirmation remains pending and no power-loss claim follows
+|✅ Accepted / implemented and validated — `REQ-PERF-034` writes deterministic checksum-bearing manifest bytes through one caller-owned asynchronous channel and one reused ByteBuffer, verifies exact completion, then atomically renames without request-time file or parent-directory force. Semantic, restart, clean matched, and profiling-only gates pass; total force/allocation movement remains variable and no power-loss or causal performance claim follows
 |===
