@@ -43,7 +43,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String pipelineFileStoreSource;
     private String manifestRepositorySource;
     private String manifestAtomicWriteTestSource;
+    private String storageDeterministicPropertiesSource;
+    private String storageDeterministicPropertiesTestSource;
     private String referenceStoreSource;
+    private String repositoryDeterministicPropertiesSource;
+    private String repositoryDeterministicPropertiesTestSource;
     private String durableFileCommitSource;
     private String durableFileCommitTestSource;
     private String durableJsonSource;
@@ -88,7 +92,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         pipelineFileStoreSource = null;
         manifestRepositorySource = null;
         manifestAtomicWriteTestSource = null;
+        storageDeterministicPropertiesSource = null;
+        storageDeterministicPropertiesTestSource = null;
         referenceStoreSource = null;
+        repositoryDeterministicPropertiesSource = null;
+        repositoryDeterministicPropertiesTestSource = null;
         durableFileCommitSource = null;
         durableFileCommitTestSource = null;
         durableJsonSource = null;
@@ -759,6 +767,100 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "buildContentWithChecksumAppendsVerifiableTrailer"));
         assertTrue(manifestAtomicWriteTestSource.contains(
             "removingChecksumTrailerThrowsManifestIntegrityException"));
+    }
+
+    @Given("the production manifest and latest-reference serializers plus their compatibility tests")
+    public void deterministicMetadataSerializationSources() throws IOException {
+        manifestRepositorySource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepository.java"));
+        storageDeterministicPropertiesSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/DeterministicProperties.java"));
+        storageDeterministicPropertiesTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/DeterministicPropertiesTest.java"));
+        referenceStoreSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java"));
+        repositoryDeterministicPropertiesSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DeterministicProperties.java"));
+        repositoryDeterministicPropertiesTestSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DeterministicPropertiesTest.java"));
+    }
+
+    @When("the static architecture runner inspects hot Properties serialization")
+    public void inspectDeterministicMetadataSerialization() {
+        assertTrue(manifestRepositorySource != null && referenceStoreSource != null
+            && storageDeterministicPropertiesSource != null
+            && repositoryDeterministicPropertiesSource != null
+            && storageDeterministicPropertiesTestSource != null
+            && repositoryDeterministicPropertiesTestSource != null);
+    }
+
+    @Then("each module sorts property keys and writes escaped key-value lines without a timestamp comment")
+    public void metadataSerializationIsSortedAndUntimestamped() {
+        for (String serializer : java.util.List.of(
+                storageDeterministicPropertiesSource,
+                repositoryDeterministicPropertiesSource)) {
+            assertTrue(serializer.contains("names.sort(String::compareTo)"));
+            assertTrue(serializer.contains("output.append('=')"));
+            assertTrue(serializer.contains("appendEscaped(output"));
+            assertFalse(serializer.contains("properties.store("));
+            assertFalse(serializer.contains("new Date"));
+        }
+        String manifestSerialize = methodBody(manifestRepositorySource,
+            "private String serialize(ObjectManifest manifest)");
+        String referenceSerialize = methodBody(referenceStoreSource,
+            "private String serialize(Reference reference)");
+        assertTrue(manifestSerialize.contains("DeterministicProperties.serialize(properties)"));
+        assertTrue(referenceSerialize.contains("DeterministicProperties.serialize(properties)"));
+        assertFalse(manifestSerialize.contains("properties.store("));
+        assertFalse(referenceSerialize.contains("properties.store("));
+    }
+
+    @Then("spaces, separators, comment markers, backslashes, controls, and arbitrary UTF-8 values round-trip through Properties load")
+    public void deterministicMetadataEscapingIsCompatible() {
+        for (String serializer : java.util.List.of(
+                storageDeterministicPropertiesSource,
+                repositoryDeterministicPropertiesSource)) {
+            assertTrue(serializer.contains("case ' '"));
+            assertTrue(serializer.contains("case '=', ':', '#', '!'"));
+            assertTrue(serializer.contains("case '\\\\'"));
+            assertTrue(serializer.contains("character < 0x20"));
+        }
+        for (String test : java.util.List.of(
+                storageDeterministicPropertiesTestSource,
+                repositoryDeterministicPropertiesTestSource)) {
+            assertTrue(test.contains("Properties restored = new Properties()"));
+            assertTrue(test.contains("restored.load(new StringReader(serialized))"));
+            assertTrue(test.contains("日本語-€"));
+        }
+    }
+
+    @Then("manifest and latest-reference readers retain schema-version and legacy-file compatibility")
+    public void deterministicWritersRetainCompatibleReaders() {
+        assertTrue(manifestRepositorySource.contains(
+            "properties.load(new StringReader(manifestData))"));
+        assertTrue(manifestRepositorySource.contains("LEGACY_SCHEMA_VERSION"));
+        assertTrue(referenceStoreSource.contains("properties.load(new StringReader(data))"));
+        assertTrue(referenceStoreSource.contains("LEGACY_SCHEMA_VERSION"));
+    }
+
+    @Then("file force, atomic replacement, parent-directory force, checksum, and commit-uncertain ordering are unchanged")
+    public void deterministicWritersRetainPublicationOrdering() {
+        assertTrue(manifestRepositorySource.contains("buildContentWithChecksum(serialize(manifest))"));
+        assertTrue(manifestRepositorySource.contains(
+            "FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath)"));
+        assertTrue(referenceStoreSource.contains("durability.writeAndForce(temp, serialize(reference))"));
+        assertTrue(referenceStoreSource.contains("durability.atomicReplaceAndForceParent(temp, path)"));
+        assertTrue(referenceStoreSource.contains("catch (DurableCommitUncertainException uncertain)"));
+    }
+
+    @Then("focused tests prove deterministic output and complete special-character round trips")
+    public void deterministicMetadataTestsExist() {
+        for (String test : java.util.List.of(
+                storageDeterministicPropertiesTestSource,
+                repositoryDeterministicPropertiesTestSource)) {
+            assertTrue(test.contains("outputIsSortedDeterministicAndHasNoTimestampComment"));
+            assertTrue(test.contains("specialCharactersControlsAndUtf8RoundTripThroughPropertiesLoad"));
+        }
     }
 
     @Given("the production filesystem capacity-ledger source")

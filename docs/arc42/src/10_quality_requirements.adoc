@@ -129,6 +129,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Locate the persisted trailer and hash the exact byte prefix; return a verified cache hit before whole-document UTF-8 decode; retain Properties parsing on misses
 |`REQ-PERF-030` is `implemented-and-validated`: manifest 9/9, storage 95/95, static Phase 3 20 applicable, WebTestClient 234, AWS CLI 9+4, clean matched, and sanitized profiling gates pass; targeted UTF-8/checksum allocation signatures fall 52.7%/53.6%, while variable whole-run totals prohibit a broad magnitude claim
 
+|Performance / Durability / Compatibility / Metadata
+|Deterministic hot Properties serialization
+|Sort keys and fully escape compatible UTF-8 key/value text without timestamped `Properties.store`; retain schema readers and every publication barrier
+|`REQ-PERF-031` is `partial`: deterministic writers 2+2, manifest 9, reference 7, and static Phase 3 21 applicable pass; broad S3/restart and clean matched/profiling evidence remain pending
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup

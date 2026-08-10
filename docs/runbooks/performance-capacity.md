@@ -692,6 +692,13 @@ variation, so no total-allocation or throughput magnitude is claimed.
 - Result SHA-256: `75dfbd491a912fe6b82975b1d000a4ec7adf13db0de8d5ca62bde701e557b106`
 - Evidence-manifest SHA-256: `e67d31886cb2df92e296b0409307e287a9358ceedb7bdf06162cb4050c020d01`
 
+The post-ADR-0084 profile identifies manifest serialization at 1.569 GiB allocation / 4.94% of
+execution samples and reference serialization at 0.478 GiB, with `Properties.saveConvert`,
+`store0`, and `BufferedWriter` visible. ADR 0085 / `REQ-PERF-031` emits sorted, fully escaped,
+comment-free compatible Properties text through module-local writers; existing readers and all
+publication barriers remain. Focused compatibility/static gates pass; clean matched/profiling
+movement is pending.
+
 ## Evidence format
 
 Each load run writes under:

@@ -12,7 +12,6 @@ import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
@@ -347,12 +346,7 @@ final class S3ObjectManifestReferenceStore {
             tagIndex++;
         }
 
-        try (StringWriter writer = new StringWriter()) {
-            properties.store(writer, "Magrathea storage-engine S3 object manifest reference");
-            return writer.toString();
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to serialize S3 object reference", e);
-        }
+        return DeterministicProperties.serialize(properties);
     }
 
     private Reference deserialize(String data) {

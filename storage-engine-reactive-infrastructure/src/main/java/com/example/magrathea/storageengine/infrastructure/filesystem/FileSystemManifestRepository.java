@@ -35,7 +35,6 @@ import reactor.core.publisher.Mono;
 
 import java.io.IOException;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -390,12 +389,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             }
         }
 
-        try (StringWriter writer = new StringWriter()) {
-            properties.store(writer, "Magrathea storage-engine object manifest");
-            return writer.toString();
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to serialize manifest", e);
-        }
+        return DeterministicProperties.serialize(properties);
     }
 
     private static int schemaVersionFor(ObjectManifest manifest) {

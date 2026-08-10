@@ -676,6 +676,22 @@ Ability: Phase 3 staged reactive read and write pipeline
       But a verified cache miss decodes UTF-8 and retains schema-compatible Properties parsing
       And focused tests retain checksum, tamper, deletion, and repeated-read behavior
 
+  Rule: Hot manifest and reference serialization is deterministic and Properties-compatible
+    Production metadata MUST retain the existing Properties reader/schema contract, arbitrary UTF-8
+    values, and escaping semantics without allocating a timestamped `Properties.store` writer graph
+    for every PutObject.
+
+    @partial @REQ-PERF-031 @functional-requirement @non-functional-requirement @performance @durability @compatibility @metadata @static-architecture-required
+    Scenario: Manifest and latest-reference writers use deterministic compatible text
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-031"
+      And the production manifest and latest-reference serializers plus their compatibility tests
+      When the static architecture runner inspects hot Properties serialization
+      Then each module sorts property keys and writes escaped key-value lines without a timestamp comment
+      And spaces, separators, comment markers, backslashes, controls, and arbitrary UTF-8 values round-trip through Properties load
+      And manifest and latest-reference readers retain schema-version and legacy-file compatibility
+      And file force, atomic replacement, parent-directory force, checksum, and commit-uncertain ordering are unchanged
+      And focused tests prove deterministic output and complete special-character round trips
+
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into
     bounded dedup windows and persist them according to downstream demand. It MUST NOT use
