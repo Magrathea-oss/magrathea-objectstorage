@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |415
+|`@implemented-and-validated` |418
 |`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
-|`@partial` |8
+|`@partial` |5
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -15221,9 +15221,9 @@ and the S3 reference MUST NOT run before their earlier required boundary has suc
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@performance`, `@durability`, `@restart-safety`, `@filesystem`
 |Validation mode tags |`@static-architecture-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@partial`, `@REQ-PERF-023`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@durability`, `@restart-safety`, `@filesystem`, `@static-architecture-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PERF-023`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@durability`, `@restart-safety`, `@filesystem`, `@static-architecture-required`
 |===
 
 .Rule description
@@ -15749,9 +15749,9 @@ silently claim crash durability. Destructive cleanup has a separate fencing requ
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@performance`, `@durability`, `@restart-safety`, `@concurrency`, `@filesystem`
 |Validation mode tags |`@static-architecture-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@partial`, `@REQ-FS-008`, `@non-functional-requirement`, `@performance`, `@durability`, `@restart-safety`, `@concurrency`, `@filesystem`, `@static-architecture-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-FS-008`, `@non-functional-requirement`, `@performance`, `@durability`, `@restart-safety`, `@concurrency`, `@filesystem`, `@static-architecture-required`
 |===
 
 .Rule description
@@ -23017,9 +23017,9 @@ MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@filesystem`
 |Validation mode tags |`@component-spec-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@partial`, `@REQ-GC-007`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@filesystem`, `@component-spec-required`
+|All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@implemented-and-validated`, `@REQ-GC-007`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@filesystem`, `@component-spec-required`
 |===
 
 .Rule description

@@ -60,8 +60,23 @@ ineligible for the production hot path.
   files.
 - Phase 3 pipeline-unit Cucumber: 14 applicable pass (79 / 65); static architecture: 15 applicable
   pass (79 / 64), including `REQ-PERF-023` and the corrected stage authority.
-- Clean restart/AWS CLI and matched performance reruns are pending. `REQ-PERF-023` remains
-  `partial`; no performance movement is attributed yet.
+- Clean S3/restart regression passes: WebTestClient 234 applicable scenarios (260 / 26 skipped),
+  Phase 1 AWS CLI 9 applicable (28 / 19), and Phase 2 AWS CLI 4 applicable (11 / 7), all with zero
+  failures.
+- Clean revision `1cb00f0` passed the matched gate in 428 seconds with zero request/integrity
+  failures, OOMs, or restarts. Magrathea completed 236,816 operations / 231.266 GiB and MinIO
+  300,850 / 293.799 GiB. Magrathea converged to exactly 249 references, manifests, and payloads,
+  zero duplicate object-index files, zero markers/temp files, in 10 ms.
+- All concurrency-4/8/16 Magrathea PUT observations were 250.22–392.99 MiB/s with 21–510 ms p99.
+  Versus the initial `f84ffdc` matched baseline, throughput increased 12.9–57.9% and p99 decreased
+  22.0–91.5% in all six of those phases. Versus ADR 0076, seven of eight PUT rates increased
+  except early concurrency 4 (-3.3%); the late concurrency-4 phase increased 74.9% and fell from
+  650 to 21 ms p99. This is coherent directional evidence, not a causal/statistical magnitude.
+- Current MinIO/Magrathea ratios are PUT 1.817–2.809 and GET 0.724–1.449. Result SHA-256:
+  `f390ff57ff818e89b9002aa753ecebf9755c85eec067050178aa702e0a5896df`; evidence-manifest
+  SHA-256: `b17b479a8e51c51d681a94d917b131e2a91edb555aca8ee8b84809d0716b156d`.
+
+`REQ-PERF-023` is `implemented-and-validated` for the declared local plain-object scope.
 
 ## Consequences
 
@@ -72,5 +87,5 @@ ineligible for the production hot path.
   validated migration/maintenance procedure.
 - Storage-engine clients that someday require version lookup must define a real authority and
   retention contract rather than silently reviving this unused projection.
-- The matched harness now requires `storedObjectIndexFiles=0` at exact convergence, so a regression
+- The matched harness requires `storedObjectIndexFiles=0` at exact convergence, so a regression
   cannot hide behind unchanged reference/manifest/payload counts.

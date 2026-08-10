@@ -585,7 +585,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     record that no production read or recovery path consumes. Dedup content-address entries remain
     policy-required and separate.
 
-    @partial @REQ-PERF-023 @functional-requirement @non-functional-requirement @performance @durability @restart-safety @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-PERF-023 @functional-requirement @non-functional-requirement @performance @durability @restart-safety @filesystem @static-architecture-required
     Scenario: Manifest and latest reference replace the unused per-version StoredObject file
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-023"
       And the production write-pipeline object-index and S3 latest-reference sources
@@ -798,7 +798,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     the next generation. Failure, interruption, or saturation after a visible rename is commit-uncertain;
     no caller may receive success from an earlier or failed generation.
 
-    @partial @REQ-FS-008 @non-functional-requirement @performance @durability @restart-safety @concurrency @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-FS-008 @non-functional-requirement @performance @durability @restart-safety @concurrency @filesystem @static-architecture-required
     Scenario: Same-directory publications coalesce concurrent force syscalls without weakening acknowledgement
       Given validation mode "static-architecture" is selected for requirement "REQ-FS-008"
       And the production local filesystem directory-force coordinator sources

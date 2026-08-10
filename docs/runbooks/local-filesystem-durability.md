@@ -41,6 +41,12 @@ force generation, arrivals during that force wait for the next, and any generati
 commit-uncertain for every member. The coordinator has no executor, retains at most 1,024 waiters
 per directory, and removes idle directory gates. It is not permission to skip or defer a force.
 
+ADR 0077 stops creating `metadata/objects/<object>/<version>.json`: immutable manifests already
+carry object/version identity and S3 latest references own key visibility/restart. Historical files
+in that directory are non-authoritative residue, but do not delete them manually until a separate
+migration/maintenance procedure is validated. Dedup content-address entries remain authoritative
+for their optimization scope.
+
 ## Background obsolete-generation retirement
 
 ADR 0073 allows overwrite/delete acknowledgement after latest-reference and logical-capacity

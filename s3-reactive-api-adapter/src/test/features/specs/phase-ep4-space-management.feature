@@ -59,7 +59,7 @@ Ability: Type-aware storage reclamation and integrity hygiene
     Routine background retirement therefore MUST NOT add and remove a second durable pending-marker
     transaction for the same generation; legacy markers remain recoverable.
 
-    @partial @REQ-GC-007 @functional-requirement @non-functional-requirement @performance @garbage-collection @durability @restart-safety @filesystem @component-spec-required
+    @implemented-and-validated @REQ-GC-007 @functional-requirement @non-functional-requirement @performance @garbage-collection @durability @restart-safety @filesystem @component-spec-required
     Scenario: Unmarked retirement preserves crash recovery while avoiding two marker directory transactions
       Given the production background artifact collector and restart recovery sources
       When the maintainer inspects one unreferenced whole-object retirement

@@ -579,6 +579,24 @@ but other phase/aggregate movement remained mixed. Result SHA-256 was
 was `c272b66e59db2532c7d465e799001057b1153544282032e87febe0f6081aadd4`. Treat the movement as
 directional only.
 
+Clean ADR 0077 revision `1cb00f0` passed with zero failures, zero per-version object-index files,
+and exact 10-ms physical convergence. Magrathea completed 236,816 operations / 231.266 GiB and
+MinIO 300,850 / 293.799 GiB. PUT observations (`MiB/s / p99 ms`) were:
+
+| Concurrency | Magrathea repetition 1 | Magrathea repetition 2 | MinIO repetition 1 | MinIO repetition 2 |
+|---:|---:|---:|---:|---:|
+| 1 | 93.51 / 14 | 92.92 / 15 | 170.11 / 7 | 168.85 / 7 |
+| 4 | 250.22 / 22 | 256.39 / 21 | 495.34 / 12 | 525.73 / 10 |
+| 8 | 355.26 / 56 | 349.36 / 73 | 659.83 / 20 | 981.44 / 11 |
+| 16 | 392.99 / 455 | 382.53 / 510 | 727.70 / 57 | 766.24 / 64 |
+
+Current PUT ratios are 1.817–2.809; GET ratios are 0.724–1.449. Versus initial matched revision
+`f84ffdc`, all six concurrency-4/8/16 Magrathea rates improved 12.9–57.9% and p99 fell
+22.0–91.5%. Result SHA-256 is
+`f390ff57ff818e89b9002aa753ecebf9755c85eec067050178aa702e0a5896df`; evidence-manifest SHA-256
+is `b17b479a8e51c51d681a94d917b131e2a91edb555aca8ee8b84809d0716b156d`. These are directional
+single-pair observations, not isolated causal magnitudes.
+
 ## Evidence format
 
 Each load run writes under:

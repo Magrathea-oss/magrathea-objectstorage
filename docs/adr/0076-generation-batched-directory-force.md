@@ -70,8 +70,10 @@ force begins after every included mutation.
   aggregate movement remained mixed. Result SHA-256:
   `3d8f1b12f87528f7346240c32594f4cd189eab17acab5921d5237069b9ffcb6c`; evidence-manifest
   SHA-256: `c272b66e59db2532c7d465e799001057b1153544282032e87febe0f6081aadd4`.
-- A clean WebTestClient/AWS CLI restart regression remains pending. `REQ-FS-008` remains `partial`;
-  the concurrency-8 movement is directional, not a causal or general throughput magnitude.
+- Clean revision `1cb00f0` subsequently passes 234 applicable WebTestClient, 9 Phase 1 AWS CLI,
+  and 4 Phase 2 AWS CLI scenarios. The next matched run also remains exact and failure-free.
+  `REQ-FS-008` is `implemented-and-validated` for the Java-level generation-coordination scope;
+  controlled power-loss evidence remains separately pending under `REQ-FS-007`.
 
 ## Consequences
 

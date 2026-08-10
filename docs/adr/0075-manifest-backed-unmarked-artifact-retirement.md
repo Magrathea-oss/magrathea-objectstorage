@@ -60,7 +60,9 @@ acknowledged object is prohibited; removing a redundant post-acknowledgement tra
   241,983 operations and MinIO 330,537; PUT ratios were 1.817–3.978 and GET 0.907–1.769. Movement
   versus `f84ffdc` was inconsistent, so no causal magnitude is attributed. Result SHA-256:
   `269aceed8e262701d11a12407ade58f584762707899b23564799a5070e41e5ff`.
-- Clean S3/restart regression remains pending. `REQ-GC-007` remains `partial` until it passes.
+- Clean revision `1cb00f0` subsequently passes 234 applicable WebTestClient, 9 Phase 1 AWS CLI,
+  and 4 Phase 2 AWS CLI scenarios plus exact matched physical convergence with zero pending markers.
+  `REQ-GC-007` is `implemented-and-validated` for the declared local background-retirement scope.
 
 ## Consequences
 
