@@ -81,6 +81,8 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     static final String CHECKSUM_KEY = "manifest.checksum";
     /** Separator that appears immediately before the checksum trailer line. */
     private static final String CHECKSUM_LINE_PREFIX = "\n" + CHECKSUM_KEY + "=";
+    private static final byte[] CHECKSUM_LINE_PREFIX_BYTES =
+        CHECKSUM_LINE_PREFIX.getBytes(StandardCharsets.US_ASCII);
     private static final String TMP_SUFFIX_FORMAT = ".tmp.";
     static final int VERIFIED_MANIFEST_CACHE_SIZE = 1024;
 
@@ -153,13 +155,14 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                     if (!Files.exists(manifestFile)) {
                         throw new java.util.NoSuchElementException("Manifest not found: " + manifestId.value());
                     }
-                    String rawContent = Files.readString(manifestFile);
+                    byte[] rawContent = Files.readAllBytes(manifestFile);
                     String verifiedChecksum = verifiedManifestChecksum(rawContent, manifestId);
                     ObjectManifest cached = cachedManifest(manifestId, verifiedChecksum);
                     if (cached != null) {
                         return cached;
                     }
-                    ObjectManifest parsed = deserialize(rawContent);
+                    ObjectManifest parsed = deserialize(
+                        new String(rawContent, StandardCharsets.UTF_8));
                     cacheVerifiedManifest(parsed, verifiedChecksum);
                     return parsed;
                 });
@@ -191,28 +194,45 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
      * @throws ManifestIntegrityException if the trailer is absent or the checksum does not match.
      */
     static void verifyManifestChecksum(String rawContent, ManifestId manifestId) {
-        verifiedManifestChecksum(rawContent, manifestId);
+        verifiedManifestChecksum(rawContent.getBytes(StandardCharsets.UTF_8), manifestId);
     }
 
     private static String verifiedManifestChecksum(
-            String rawContent, ManifestId manifestId) {
-        int idx = rawContent.lastIndexOf(CHECKSUM_LINE_PREFIX);
+            byte[] rawContent, ManifestId manifestId) {
+        int idx = lastIndexOf(rawContent, CHECKSUM_LINE_PREFIX_BYTES);
         if (idx < 0) {
-            // The manifest may be a legacy file written without a checksum — treat as missing
+            // The manifest may be a legacy file written without a checksum — treat as missing.
             throw new ManifestIntegrityException(
                     "Manifest checksum trailer missing for manifest: " + manifestId.value());
         }
-        // Content that was checksummed = everything up to and including the \n before the trailer
-        String contentForVerification = rawContent.substring(0, idx + 1);
-        String checksumLine = rawContent.substring(idx + 1);              // "manifest.checksum=<hex>\n"
-        String storedHex = checksumLine.substring(CHECKSUM_KEY.length() + 1).trim(); // strip key= and trailing whitespace
-        String computedHex = sha256Hex(contentForVerification);
+        int checksumStart = idx + CHECKSUM_LINE_PREFIX_BYTES.length;
+        int checksumEnd = rawContent.length;
+        while (checksumEnd > checksumStart
+                && (rawContent[checksumEnd - 1] & 0xff) <= ' ') {
+            checksumEnd--;
+        }
+        String storedHex = new String(rawContent, checksumStart,
+            checksumEnd - checksumStart, StandardCharsets.US_ASCII);
+        String computedHex = sha256Hex(rawContent, 0, idx + 1);
         if (!computedHex.equals(storedHex)) {
             throw new ManifestIntegrityException(
                     "Manifest checksum mismatch for manifest: " + manifestId.value()
                     + " — stored=" + storedHex + " computed=" + computedHex);
         }
         return storedHex;
+    }
+
+    private static int lastIndexOf(byte[] value, byte[] target) {
+        for (int offset = value.length - target.length; offset >= 0; offset--) {
+            int index = 0;
+            while (index < target.length && value[offset + index] == target[index]) {
+                index++;
+            }
+            if (index == target.length) {
+                return offset;
+            }
+        }
+        return -1;
     }
 
     private static String storedChecksum(String rawContent) {
@@ -257,9 +277,14 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     }
 
     static String sha256Hex(byte[] data) {
+        return sha256Hex(data, 0, data.length);
+    }
+
+    private static String sha256Hex(byte[] data, int offset, int length) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(md.digest(data));
+            md.update(data, offset, length);
+            return HexFormat.of().formatHex(md.digest());
         } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException("SHA-256 not available", e);
         }

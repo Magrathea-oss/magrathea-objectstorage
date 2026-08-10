@@ -679,6 +679,12 @@ prevents a throughput magnitude claim.
 - Result SHA-256: `f1ede090e4fc900ac72d122bc233e4ff22c8f840324a22e685f279187ddf9c1e`
 - Evidence-manifest SHA-256: `a53f98ca3a4dcb0cb15e2bf90e6b4522e7197aa26bbe34adf1f4dc50f1be4f69`
 
+After parse reuse, the profile still attributes 1.771 GiB to `String.encodeUTF8` and 2.791 GiB
+to manifest checksum/find frames because cache hits decoded the complete file and encoded it again
+for SHA-256. ADR 0084 / `REQ-PERF-030` hashes the exact byte prefix and constructs the whole
+manifest String only on a verified cache miss. Focused integrity/static gates pass; clean
+matched/profiling movement is pending.
+
 ## Evidence format
 
 Each load run writes under:

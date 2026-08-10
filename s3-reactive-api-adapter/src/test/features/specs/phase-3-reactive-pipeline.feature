@@ -660,6 +660,22 @@ Ability: Phase 3 staged reactive read and write pipeline
       And only successful forced publication installs a newly written manifest in the cache
       And focused tests prove repeated parse reuse while deletion and post-cache tampering still fail closed
 
+  Rule: Manifest integrity verifies current bytes before optional UTF-8 parsing
+    A parse-cache hit MUST NOT decode the complete manifest to a String and encode it back to bytes
+    merely to compute SHA-256. Integrity MUST be calculated over the exact persisted byte prefix;
+    UTF-8 decoding is required only on a verified cache miss.
+
+    @partial @REQ-PERF-030 @functional-requirement @non-functional-requirement @performance @integrity @bounded-memory @filesystem @static-architecture-required
+    Scenario: Verified manifest cache hits avoid whole-document text round trips
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-030"
+      And the production filesystem manifest byte-verification source and atomic-write tests
+      When the static architecture runner inspects manifest read and checksum ordering
+      Then each read locates the checksum trailer and hashes the exact persisted byte prefix
+      And checksum failure occurs before parsed-cache lookup or UTF-8 whole-document decoding
+      And a matching cached manifest returns without constructing a whole-document String
+      But a verified cache miss decodes UTF-8 and retains schema-compatible Properties parsing
+      And focused tests retain checksum, tamper, deletion, and repeated-read behavior
+
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into
     bounded dedup windows and persist them according to downstream demand. It MUST NOT use

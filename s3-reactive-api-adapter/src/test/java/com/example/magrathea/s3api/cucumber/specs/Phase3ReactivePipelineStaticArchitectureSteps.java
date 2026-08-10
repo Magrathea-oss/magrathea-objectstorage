@@ -660,7 +660,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         String find = methodBody(manifestRepositorySource,
             "public Mono<ObjectManifest> findBy(ManifestId manifestId)");
         assertTrue(find.indexOf("if (!Files.exists(manifestFile))")
-            < find.indexOf("String rawContent = Files.readString(manifestFile)"));
+            < find.indexOf("byte[] rawContent = Files.readAllBytes(manifestFile)"));
         assertTrue(find.indexOf("verifiedManifestChecksum(rawContent, manifestId)")
             < find.indexOf("cachedManifest(manifestId, verifiedChecksum)"));
     }
@@ -702,6 +702,63 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "cachedParseCannotHideADeletedManifestFile"));
         assertTrue(manifestAtomicWriteTestSource.contains(
             "corruptingManifestBytesThrowsManifestIntegrityException"));
+    }
+
+    @Given("the production filesystem manifest byte-verification source and atomic-write tests")
+    public void manifestByteVerificationSources() throws IOException {
+        verifiedManifestParseCacheSources();
+    }
+
+    @When("the static architecture runner inspects manifest read and checksum ordering")
+    public void inspectManifestByteVerification() {
+        assertTrue(manifestRepositorySource != null && manifestAtomicWriteTestSource != null);
+    }
+
+    @Then("each read locates the checksum trailer and hashes the exact persisted byte prefix")
+    public void manifestIntegrityHashesPersistedBytes() {
+        String verification = methodBody(manifestRepositorySource,
+            "private static String verifiedManifestChecksum(");
+        assertTrue(verification.contains(
+            "lastIndexOf(rawContent, CHECKSUM_LINE_PREFIX_BYTES)"));
+        assertTrue(verification.contains("sha256Hex(rawContent, 0, idx + 1)"));
+    }
+
+    @Then("checksum failure occurs before parsed-cache lookup or UTF-8 whole-document decoding")
+    public void checksumFailurePrecedesCacheAndDecode() {
+        String find = methodBody(manifestRepositorySource,
+            "public Mono<ObjectManifest> findBy(ManifestId manifestId)");
+        assertTrue(find.indexOf("verifiedManifestChecksum(rawContent, manifestId)")
+            < find.indexOf("cachedManifest(manifestId, verifiedChecksum)"));
+        assertTrue(find.indexOf("verifiedManifestChecksum(rawContent, manifestId)")
+            < find.indexOf("new String(rawContent, StandardCharsets.UTF_8)"));
+    }
+
+    @Then("a matching cached manifest returns without constructing a whole-document String")
+    public void manifestCacheHitAvoidsWholeDocumentString() {
+        String find = methodBody(manifestRepositorySource,
+            "public Mono<ObjectManifest> findBy(ManifestId manifestId)");
+        assertTrue(find.indexOf("if (cached != null)")
+            < find.indexOf("new String(rawContent, StandardCharsets.UTF_8)"));
+        assertTrue(find.indexOf("return cached")
+            < find.indexOf("new String(rawContent, StandardCharsets.UTF_8)"));
+    }
+
+    @Then("a verified cache miss decodes UTF-8 and retains schema-compatible Properties parsing")
+    public void cacheMissRetainsCompatibleManifestParser() {
+        String find = methodBody(manifestRepositorySource,
+            "public Mono<ObjectManifest> findBy(ManifestId manifestId)");
+        assertTrue(find.contains("new String(rawContent, StandardCharsets.UTF_8)"));
+        assertTrue(manifestRepositorySource.contains(
+            "properties.load(new StringReader(manifestData))"));
+    }
+
+    @Then("focused tests retain checksum, tamper, deletion, and repeated-read behavior")
+    public void manifestByteVerificationTestsRemain() {
+        verifiedManifestParseCacheTestsExist();
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "buildContentWithChecksumAppendsVerifiableTrailer"));
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "removingChecksumTrailerThrowsManifestIntegrityException"));
     }
 
     @Given("the production filesystem capacity-ledger source")
