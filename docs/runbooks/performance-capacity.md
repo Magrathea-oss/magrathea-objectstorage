@@ -872,6 +872,18 @@ only and is rejected as quantitative performance evidence; a clean-host rerun re
 Do not use its throughput, p99, CPU, I/O, memory, ratio, or operation-count observations for a
 cross-revision, parity, sizing, or causal claim.
 
+A separate Magrathea-first profiling-only recording at exact revision
+`bb8616074c921d0fadfbc92a19bad6f60c85698f` ran for 185 seconds to re-audit current thread
+placement. No sampled filesystem native method ran on a `reactor-http-*` event-loop thread. The JDK
+default AIO provider started 33 unnamed workers and owned sampled payload/audit/metadata
+`pwrite0`, persisted-verification `pread0`, `open0`, and `rename0` work. Detached artifact
+retirement was the only thresholded `FileForce` source: 196 events, 10.759 seconds total, 74.552 ms
+maximum. The same unrelated `llama-server` occupied 186–187% CPU and 19.5–19.8% memory, the
+profiling runner correctly refused comparison publication, and its MinIO administration phase also
+failed. Use this packet only for sampled thread placement; it is neither a successful matched
+comparison nor quantitative performance evidence. Raw JFR and expanded events were deleted after
+aggregate extraction.
+
 ## Evidence format
 
 Each load run writes under:

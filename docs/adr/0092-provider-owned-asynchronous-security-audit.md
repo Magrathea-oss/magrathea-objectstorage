@@ -73,6 +73,13 @@ SHA-256 is `2c80aa1e90faec06b392317d8c9be701e2cb4f50b868949d072953e078c03426`. T
 functional runner completion only: no throughput, p99, CPU, allocation, parity, cross-revision, or
 causal improvement is claimed for this ADR.
 
+A separate 185-second profiling-only thread audit at exact revision
+`bb8616074c921d0fadfbc92a19bad6f60c85698f` sampled no filesystem native method on a
+`reactor-http-*` event-loop thread. Audit, payload, verification, manifest, and reference AIO share
+the JDK provider boundary; the recording started 33 unnamed default-AIO workers. This is sampled
+thread-placement evidence only, not proof of thread-free I/O, a bounded provider pool, or a
+performance improvement. Raw recording data was deleted after sanitized aggregation.
+
 ## Consequences
 
 - The normal signed PutObject chain no longer enters an application-owned audit worker or a parallel

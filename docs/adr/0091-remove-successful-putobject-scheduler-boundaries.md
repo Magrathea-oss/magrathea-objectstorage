@@ -81,6 +81,16 @@ as contaminated and is not accepted as quantitative performance evidence. No thr
 CPU-cost, allocation, parity, or causal improvement claim follows. A clean-host repetition remains
 required before publishing comparative numbers.
 
+A later 185-second profiling-only recording at exact revision
+`bb8616074c921d0fadfbc92a19bad6f60c85698f` re-audited thread placement after ADR 0092. It
+started 33 unnamed JDK default-AIO workers and sampled 1,535 `pwrite0`, 23 `pread0`, 35 `open0`,
+27 `rename0`, and one `mkdir0` on them, with no sampled filesystem native method on a
+`reactor-http-*` event-loop thread. The only thresholded `FileForce` source was detached artifact
+retirement: 196 events, 10.759 seconds total, 74.552 ms maximum. Sampling supports placement, not
+operation counts or proof that every fast syscall is absent. The host remained contaminated, the
+profiling runner was ineligible for comparison publication by design, and the raw JFR was deleted
+after aggregate extraction; no quantitative performance conclusion follows.
+
 ## Consequences
 
 - A successful local signed `PLAIN` PutObject no longer performs three global scheduler handoffs for
@@ -91,7 +101,8 @@ required before publishing comparative numbers.
   removed.
 - The JDK asynchronous-file provider now owns reference byte workers. This removes an application
   queue but also removes its explicit worker/queue bound; congestion can move to the provider.
-- Synchronous namespace calls are still synchronous. Their placement and latency require clean
-  runtime evidence; this ADR must not be cited as proof of a fully non-blocking filesystem.
+- Synchronous namespace calls are still synchronous. Current profiling sampled them on JDK AIO
+  continuation workers rather than Netty, but this ADR must not be cited as proof of a fully
+  non-blocking filesystem or a guarantee for differently composed callers.
 - Audit, rejection/configuration persistence, deletion, retirement, GET, multipart, EC, and cluster
   executor policies remain separate requirements and are not silently weakened here.
