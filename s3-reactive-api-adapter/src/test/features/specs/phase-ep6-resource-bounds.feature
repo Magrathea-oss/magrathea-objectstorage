@@ -93,7 +93,7 @@ Ability: Reproducible EP-6 resource-bound validation
     MUST NOT create an executor. Runtime retirement remains independently selectable and is disabled
     for this diagnostic. GET reader sizing and cluster healing semantics are outside this requirement.
 
-    @partial @REQ-PERF-040 @non-functional-requirement @performance @resource-bounds @threading @single-node @no-ec @plain-put @component-spec-required
+    @implemented-and-validated @REQ-PERF-040 @non-functional-requirement @performance @resource-bounds @threading @single-node @no-ec @plain-put @component-spec-required
     Scenario: PLAIN write wiring contains no eager or per-request executor creation
       Given the production non-cluster storage-engine configuration and signed PutObject sources
       When the component runner inspects PLAIN write execution resources

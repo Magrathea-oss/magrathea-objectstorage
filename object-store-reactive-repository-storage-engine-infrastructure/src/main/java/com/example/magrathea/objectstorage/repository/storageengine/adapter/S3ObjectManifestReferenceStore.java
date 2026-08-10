@@ -35,6 +35,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
@@ -72,6 +73,13 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
 
     S3ObjectManifestReferenceStore(Path referencesRoot) {
         this(referencesRoot, ReferencePublication.atomicVisibility());
+    }
+
+    S3ObjectManifestReferenceStore(
+            Path referencesRoot, ExecutorService asyncFileExecutor) {
+        this(referencesRoot, ReferencePublication.atomicVisibility(),
+            path -> openAsynchronousReferenceChannel(path, asyncFileExecutor),
+            new BoundedReactiveStripedLease());
     }
 
     S3ObjectManifestReferenceStore(
@@ -364,6 +372,19 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             Path path) {
         try {
             return AsynchronousFileChannel.open(path, CREATE_NEW, WRITE);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(
+                "Cannot open asynchronous latest-reference target", failure);
+        }
+    }
+
+    private static AsynchronousFileChannel openAsynchronousReferenceChannel(
+            Path path, ExecutorService asyncFileExecutor) {
+        try {
+            return AsynchronousFileChannel.open(
+                path, Set.of(CREATE_NEW, WRITE),
+                java.util.Objects.requireNonNull(
+                    asyncFileExecutor, "asyncFileExecutor must not be null"));
         } catch (IOException failure) {
             throw new UncheckedIOException(
                 "Cannot open asynchronous latest-reference target", failure);

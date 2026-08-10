@@ -53,6 +53,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -104,7 +105,7 @@ public class StorageEngineReactiveS3ObjectRepository
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
             DEFAULT_RESPONSE_BUFFER_FACTORY, true,
             FileSystemArtifactRetirementService.DEFAULT_THREADS,
-            FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY);
+            FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY, null);
     }
 
     StorageEngineReactiveS3ObjectRepository(
@@ -115,7 +116,7 @@ public class StorageEngineReactiveS3ObjectRepository
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
             responseBufferFactory, true,
             FileSystemArtifactRetirementService.DEFAULT_THREADS,
-            FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY);
+            FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY, null);
     }
 
     @Autowired
@@ -124,6 +125,8 @@ public class StorageEngineReactiveS3ObjectRepository
             ReactiveStorageOrchestrator orchestrator,
             @Value("${storage.engine.filesystem.root:}") String storageRoot,
             BucketCapacityPort bucketCapacity,
+            @Qualifier("storageEngineAsyncFileExecutor")
+            ExecutorService asyncFileExecutor,
             @Qualifier(RESPONSE_BUFFER_FACTORY)
             ObjectProvider<DataBufferFactory> responseBufferFactories,
             @Value("${storage.engine.filesystem.retirement-enabled:true}")
@@ -134,7 +137,8 @@ public class StorageEngineReactiveS3ObjectRepository
             int retirementQueueCapacity) {
         this(translator, orchestrator, storageRoot, bucketCapacity,
             responseBufferFactories.getIfAvailable(() -> DEFAULT_RESPONSE_BUFFER_FACTORY),
-            retirementEnabled, retirementThreads, retirementQueueCapacity);
+            retirementEnabled, retirementThreads, retirementQueueCapacity,
+            asyncFileExecutor);
     }
 
     private StorageEngineReactiveS3ObjectRepository(
@@ -145,7 +149,8 @@ public class StorageEngineReactiveS3ObjectRepository
             DataBufferFactory responseBufferFactory,
             boolean retirementEnabled,
             int retirementThreads,
-            int retirementQueueCapacity) {
+            int retirementQueueCapacity,
+            ExecutorService asyncFileExecutor) {
         this.translator = translator;
         this.orchestrator = orchestrator;
         this.bucketCapacity = bucketCapacity;
@@ -153,8 +158,11 @@ public class StorageEngineReactiveS3ObjectRepository
             responseBufferFactory, "responseBufferFactory must not be null");
         Path resolvedStorageRoot = resolveStorageRoot(storageRoot);
         Path metadataRoot = resolvedStorageRoot.resolve("metadata");
-        this.referenceStore = new S3ObjectManifestReferenceStore(
-            metadataRoot.resolve("s3-object-references"));
+        Path referencesRoot = metadataRoot.resolve("s3-object-references");
+        this.referenceStore = asyncFileExecutor == null
+            ? new S3ObjectManifestReferenceStore(referencesRoot)
+            : new S3ObjectManifestReferenceStore(
+                referencesRoot, asyncFileExecutor);
         this.garbageCollector = new FileSystemArtifactGarbageCollector(resolvedStorageRoot);
         var liveAtStartup = referenceStore.liveManifestIdsSnapshot();
         this.garbageCollector.resume(liveAtStartup);

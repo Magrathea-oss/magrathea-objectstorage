@@ -12,6 +12,8 @@ import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -26,16 +28,28 @@ public final class S3CapacityWebFilter implements WebFilter, Ordered {
     private final S3CapacityMetrics metrics;
     private final Semaphore permits;
     private final S3TokenBucket tokenBucket;
+    private final Scheduler requestDeadlineScheduler;
 
     public S3CapacityWebFilter(S3CapacityProperties properties, S3CapacityMetrics metrics) {
-        this(properties, metrics, Clock.systemUTC());
+        this(properties, metrics, Clock.systemUTC(), Schedulers.single());
     }
 
     public S3CapacityWebFilter(S3CapacityProperties properties, S3CapacityMetrics metrics, Clock clock) {
+        this(properties, metrics, clock, Schedulers.single());
+    }
+
+    public S3CapacityWebFilter(
+            S3CapacityProperties properties,
+            S3CapacityMetrics metrics,
+            Clock clock,
+            Scheduler requestDeadlineScheduler) {
         this.properties = properties;
         this.metrics = metrics;
         this.permits = new Semaphore(properties.getMaxConcurrentRequests());
-        this.tokenBucket = new S3TokenBucket(properties.getRateLimitPerSecond(), properties.getRateLimitBurst(), clock);
+        this.tokenBucket = new S3TokenBucket(
+            properties.getRateLimitPerSecond(), properties.getRateLimitBurst(), clock);
+        this.requestDeadlineScheduler = java.util.Objects.requireNonNull(
+            requestDeadlineScheduler, "requestDeadlineScheduler must not be null");
     }
 
     @Override
@@ -69,7 +83,7 @@ public final class S3CapacityWebFilter implements WebFilter, Ordered {
         metrics.admitted(operation);
         ServerWebExchange bounded = bodyLimit > 0 ? withBoundedBody(exchange, bodyLimit) : exchange;
         return chain.filter(bounded)
-            .timeout(properties.getRequestTimeout())
+            .timeout(properties.getRequestTimeout(), requestDeadlineScheduler)
             .onErrorResume(S3EntityTooLargeException.class, error -> {
                 metrics.entityTooLarge(operation);
                 return xmlError(exchange, HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
@@ -92,7 +106,6 @@ public final class S3CapacityWebFilter implements WebFilter, Ordered {
             public Flux<DataBuffer> getBody() {
                 var received = new AtomicLong();
                 return super.getBody()
-                    .timeout(properties.getRequestTimeout())
                     .handle((buffer, sink) -> {
                         if (received.addAndGet(buffer.readableByteCount()) > maximumBytes) {
                             sink.error(new S3EntityTooLargeException(maximumBytes));

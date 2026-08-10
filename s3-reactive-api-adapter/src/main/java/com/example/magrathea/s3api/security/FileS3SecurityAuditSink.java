@@ -18,6 +18,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -41,6 +43,12 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
     public FileS3SecurityAuditSink(Path file) {
         this(file, WRITER_QUEUE_CAPACITY,
             FileS3SecurityAuditSink::openAsynchronousAuditChannel);
+    }
+
+    public FileS3SecurityAuditSink(
+            Path file, ExecutorService asyncFileExecutor) {
+        this(file, WRITER_QUEUE_CAPACITY,
+            path -> openAsynchronousAuditChannel(path, asyncFileExecutor));
     }
 
     FileS3SecurityAuditSink(
@@ -321,6 +329,14 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
             throws IOException {
         return AsynchronousFileChannel.open(
             path, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+    }
+
+    private static AsynchronousFileChannel openAsynchronousAuditChannel(
+            Path path, ExecutorService asyncFileExecutor) throws IOException {
+        return AsynchronousFileChannel.open(
+            path, Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE),
+            java.util.Objects.requireNonNull(
+                asyncFileExecutor, "asyncFileExecutor must not be null"));
     }
 
     private static String serializeFields(AuditEvent event) {

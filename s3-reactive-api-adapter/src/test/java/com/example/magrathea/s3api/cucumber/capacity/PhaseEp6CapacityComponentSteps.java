@@ -45,6 +45,16 @@ public class PhaseEp6CapacityComponentSteps {
     private String retirementRepositorySource;
     private String retirementServiceSource;
     private String retirementServiceTestSource;
+    private String pipelineConfigurationSource;
+    private String filesystemConfigurationSource;
+    private String filesystemStoreSource;
+    private String manifestRepositorySource;
+    private String referenceStoreSource;
+    private String auditSinkSource;
+    private String capacityFilterSource;
+    private String s3ApiConfigurationSource;
+    private String scrubConditionSource;
+    private String clusterProfileConfigurationSource;
 
     @Given("a default S3 capacity configuration")
     public void defaultConfiguration() { properties = new S3CapacityProperties(); }
@@ -330,6 +340,126 @@ public class PhaseEp6CapacityComponentSteps {
         assertThat(objectHandlerSource).contains("plaintextMeasurements.length()");
         assertThat(objectHandlerSource).contains("plaintextMeasurements.etag()");
         assertThat(objectHandlerSource).contains("objectService.saveObject(measured)");
+    }
+
+    @Given("the production non-cluster storage-engine configuration and signed PutObject sources")
+    public void productionPlainPutExecutionResourceSources() throws Exception {
+        objectHandlerSource = readProjectSource(
+            "src/main/java/com/example/magrathea/s3api/adapter/web/"
+                + "S3ObjectOperationsHandler.java");
+        storageRepositorySource = readProjectSource(
+            "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
+                + "com/example/magrathea/objectstorage/repository/storageengine/adapter/"
+                + "StorageEngineReactiveS3ObjectRepository.java");
+        retirementRepositorySource = storageRepositorySource;
+        pipelineConfigurationSource = readProjectSource(
+            "../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/"
+                + "storageengine/infrastructure/filesystem/config/StorageEnginePipelineConfig.java");
+        filesystemConfigurationSource = readProjectSource(
+            "../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/"
+                + "storageengine/infrastructure/filesystem/config/StorageEngineFilesystemConfig.java");
+        filesystemStoreSource = readProjectSource(
+            "../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/"
+                + "storageengine/infrastructure/pipeline/FileSystemStorePort.java");
+        manifestRepositorySource = readProjectSource(
+            "../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/"
+                + "storageengine/infrastructure/filesystem/FileSystemManifestRepository.java");
+        referenceStoreSource = readProjectSource(
+            "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
+                + "com/example/magrathea/objectstorage/repository/storageengine/adapter/"
+                + "S3ObjectManifestReferenceStore.java");
+        auditSinkSource = readProjectSource(
+            "src/main/java/com/example/magrathea/s3api/security/FileS3SecurityAuditSink.java");
+        capacityFilterSource = readProjectSource(
+            "src/main/java/com/example/magrathea/s3api/capacity/S3CapacityWebFilter.java");
+        s3ApiConfigurationSource = readProjectSource(
+            "src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java");
+        scrubConditionSource = readProjectSource(
+            "../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/"
+                + "storageengine/infrastructure/filesystem/config/"
+                + "StorageEngineIntegrityScrubEnabledCondition.java");
+        clusterProfileConfigurationSource = readProjectSource(
+            "../bootstrap-application/src/main/java/com/example/magrathea/bootstrap/"
+                + "ClusterProfileConfiguration.java");
+    }
+
+    @When("the component runner inspects PLAIN write execution resources")
+    public void inspectPlainPutExecutionResources() {
+        assertThat(pipelineConfigurationSource).doesNotContain(
+            "boundedEcReconstructionScheduler", "Schedulers.newBoundedElastic");
+        assertThat(filesystemConfigurationSource).contains(
+            "storageEngineAsyncFileExecutor", "new ThreadPoolExecutor(");
+    }
+
+    @Then("no EC reconstruction, integrity scrub, cluster healing, or retirement scheduler is constructed for the diagnostic runtime")
+    public void noUnrelatedDiagnosticSchedulerIsConstructed() {
+        assertThat(pipelineConfigurationSource).doesNotContain(
+            "boundedEcReconstructionScheduler", "boundedEcReconstructionPort");
+        assertThat(scrubConditionSource).contains(
+            "storage.engine.integrity.scrub.enabled", "Boolean.class, false");
+        assertThat(clusterProfileConfigurationSource).contains(
+            "@Profile(\"storage-engine & cluster\")");
+        assertThat(retirementRepositorySource).contains(
+            "retirementEnabled", "FileSystemArtifactRetirementService.disabled(");
+    }
+
+    @Then("request deadlines use one shared timer rather than the default Reactor parallel scheduler")
+    public void requestDeadlinesUseOneSharedTimer() {
+        assertThat(s3ApiConfigurationSource).contains(
+            "Schedulers.newSingle(\"s3-request-deadline\")",
+            "@Bean(name = \"s3RequestDeadlineScheduler\", destroyMethod = \"dispose\")");
+        assertThat(capacityFilterSource).containsOnlyOnce(
+            ".timeout(properties.getRequestTimeout(), requestDeadlineScheduler)");
+        assertThat(capacityFilterSource).doesNotContain(
+            "Schedulers.parallel()", ".timeout(properties.getRequestTimeout())");
+    }
+
+    @Then("payload, manifest, latest-reference, and audit asynchronous channels use one shared bounded filesystem executor")
+    public void asynchronousWritesShareOneBoundedExecutor() {
+        assertThat(filesystemConfigurationSource).contains(
+            "@Bean(name = \"storageEngineAsyncFileExecutor\", destroyMethod = \"shutdown\")",
+            "storage.engine.filesystem.async-io-threads:16",
+            "storage.engine.filesystem.async-io-queue-capacity:256",
+            "new ArrayBlockingQueue<>(queueCapacity)",
+            "new ThreadPoolExecutor.AbortPolicy()");
+        assertThat(filesystemStoreSource).contains(
+            "Set.of(CREATE_NEW, WRITE), asyncFileExecutor",
+            "Set.of(READ), asyncFileExecutor");
+        assertThat(manifestRepositorySource).contains(
+            "Set.of(CREATE_NEW, WRITE), asyncFileExecutor");
+        assertThat(referenceStoreSource).contains(
+            "Set.of(CREATE_NEW, WRITE)", "asyncFileExecutor");
+        assertThat(auditSinkSource).contains(
+            "Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE)",
+            "asyncFileExecutor");
+    }
+
+    @Then("no request handler, repository save method, or asynchronous-channel factory creates an executor or thread")
+    public void requestPathDoesNotCreateExecutionResources() {
+        assertThat(objectHandlerSource).doesNotContain(
+            "Executors.", "new Thread(", "Thread.ofPlatform", "Thread.ofVirtual");
+        assertThat(storageRepositorySource).doesNotContain(
+            "Executors.", "new Thread(", "Thread.ofPlatform", "Thread.ofVirtual");
+        assertThat(filesystemStoreSource).doesNotContain("Executors.");
+        assertThat(manifestRepositorySource).doesNotContain("Executors.");
+        assertThat(referenceStoreSource).doesNotContain("Executors.");
+        assertThat(auditSinkSource).doesNotContain("Executors.");
+    }
+
+    @Then("executor shutdown remains owned by the Spring application lifecycle")
+    public void executorShutdownIsLifecycleOwned() {
+        assertThat(filesystemConfigurationSource).contains(
+            "@Bean(name = \"storageEngineAsyncFileExecutor\", destroyMethod = \"shutdown\")");
+        assertThat(s3ApiConfigurationSource).contains(
+            "@Bean(name = \"s3RequestDeadlineScheduler\", destroyMethod = \"dispose\")");
+        assertThat(filesystemStoreSource).doesNotContain("asyncFileExecutor.shutdown");
+        assertThat(manifestRepositorySource).doesNotContain("asyncFileExecutor.shutdown");
+        assertThat(referenceStoreSource).doesNotContain("asyncFileExecutor.shutdown");
+        assertThat(auditSinkSource).doesNotContain("asyncFileExecutor.shutdown");
+    }
+
+    private static String readProjectSource(String path) throws Exception {
+        return Files.readString(Path.of(path));
     }
 
     private void resetFilterForConcurrency() {

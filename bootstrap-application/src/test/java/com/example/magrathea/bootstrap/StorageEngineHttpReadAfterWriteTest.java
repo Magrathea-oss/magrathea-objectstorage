@@ -143,7 +143,7 @@ class StorageEngineHttpReadAfterWriteTest {
         assertThat(objectsRoot).isDirectory();
         assertThat(chunksRoot).isDirectory();
         assertThat(hasRegularFileEnding(manifestsRoot, ".properties")).isTrue();
-        assertThat(hasRegularFileEnding(objectsRoot, ".json")).isTrue();
+        assertThat(hasRegularFileEnding(objectsRoot, ".json")).isFalse();
         assertThat(hasAnyRegularFile(chunksRoot)).isTrue();
     }
 

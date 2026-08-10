@@ -54,6 +54,7 @@ public class StorageEngineFilesystemConfig {
     public FileSystemStorageCluster fileSystemStorageCluster(
             @Value("${storage.engine.filesystem.root:}") String root,
             @Value("${storage.engine.filesystem.node-count:1}") int nodeCount,
+            @Qualifier("storageEngineAsyncFileExecutor") ExecutorService asyncFileExecutor,
             @Value("${storage.engine.filesystem.fault-injection.interrupt-after-chunk-temp-write:false}")
                     boolean interruptAfterChunkTempWrite,
             @Value("${storage.engine.filesystem.fault-injection.interrupt-after-manifest-temp-write:false}")
@@ -72,7 +73,29 @@ public class StorageEngineFilesystemConfig {
                         interruptAfterChunkTempWrite,
                         interruptAfterManifestTempWrite,
                         leavePartialTemporaryArtifacts,
-                        enospcOnChunkWriteAttempt));
+                        enospcOnChunkWriteAttempt),
+                asyncFileExecutor);
+    }
+
+    /** Shared finite worker budget for Linux asynchronous-file-channel operations. */
+    @Bean(name = "storageEngineAsyncFileExecutor", destroyMethod = "shutdown")
+    public ExecutorService storageEngineAsyncFileExecutor(
+            @Value("${storage.engine.filesystem.async-io-threads:16}") int threads,
+            @Value("${storage.engine.filesystem.async-io-queue-capacity:256}") int queueCapacity) {
+        if (threads < 1 || queueCapacity < 1) {
+            throw new IllegalArgumentException(
+                "Filesystem asynchronous I/O threads and queue capacity must be positive");
+        }
+        AtomicInteger sequence = new AtomicInteger();
+        return new ThreadPoolExecutor(
+            threads,
+            threads,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(queueCapacity),
+            runnable -> new Thread(runnable,
+                "storage-async-file-" + sequence.incrementAndGet()),
+            new ThreadPoolExecutor.AbortPolicy());
     }
 
     @Bean

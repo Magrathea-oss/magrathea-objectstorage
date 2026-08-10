@@ -51,7 +51,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
@@ -109,6 +111,14 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             Path manifestsRoot, FileSystemWriteFaultInjector faultInjector) {
         this(manifestsRoot, faultInjector,
             FileSystemManifestRepository::openAsynchronousManifestChannel);
+    }
+
+    public FileSystemManifestRepository(
+            Path manifestsRoot,
+            FileSystemWriteFaultInjector faultInjector,
+            ExecutorService asyncFileExecutor) {
+        this(manifestsRoot, faultInjector,
+            path -> openAsynchronousManifestChannel(path, asyncFileExecutor));
     }
 
     FileSystemManifestRepository(
@@ -215,6 +225,17 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     private static AsynchronousFileChannel openAsynchronousManifestChannel(Path path) {
         try {
             return AsynchronousFileChannel.open(path, CREATE_NEW, WRITE);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(
+                "Cannot open asynchronous manifest target", failure);
+        }
+    }
+
+    private static AsynchronousFileChannel openAsynchronousManifestChannel(
+            Path path, ExecutorService asyncFileExecutor) {
+        try {
+            return AsynchronousFileChannel.open(
+                path, Set.of(CREATE_NEW, WRITE), asyncFileExecutor);
         } catch (IOException failure) {
             throw new UncheckedIOException(
                 "Cannot open asynchronous manifest target", failure);

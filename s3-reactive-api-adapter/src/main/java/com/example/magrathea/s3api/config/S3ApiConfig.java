@@ -29,6 +29,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.reactor.netty.NettyReactiveWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
@@ -38,6 +39,8 @@ import org.springframework.core.io.buffer.NettyDataBufferFactory;
 import java.nio.file.Path;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 import reactor.netty.ConnectionObserver;
 
 /**
@@ -71,10 +74,20 @@ public class S3ApiConfig {
         return new S3CapacityMetrics(meterRegistry);
     }
 
+    @Bean(name = "s3RequestDeadlineScheduler", destroyMethod = "dispose")
+    public Scheduler s3RequestDeadlineScheduler() {
+        return Schedulers.newSingle("s3-request-deadline");
+    }
+
     @Bean
-    public S3CapacityWebFilter s3CapacityWebFilter(S3CapacityProperties properties,
-                                                   S3CapacityMetrics metrics) {
-        return new S3CapacityWebFilter(properties, metrics);
+    public S3CapacityWebFilter s3CapacityWebFilter(
+            S3CapacityProperties properties,
+            S3CapacityMetrics metrics,
+            @Qualifier("s3RequestDeadlineScheduler")
+            Scheduler s3RequestDeadlineScheduler) {
+        return new S3CapacityWebFilter(
+            properties, metrics, java.time.Clock.systemUTC(),
+            s3RequestDeadlineScheduler);
     }
 
     @Bean

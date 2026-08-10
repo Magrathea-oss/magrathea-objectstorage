@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 
 /**
  * Manages multiple FileSystemStorageNode instances and creates the directory structure:
@@ -25,6 +26,7 @@ public class FileSystemStorageCluster {
     private final Path clusterRoot;
     private final List<FileSystemStorageNode> nodes;
     private final FileSystemWriteFaultInjector faultInjector;
+    private final ExecutorService asyncFileExecutor;
 
     /** Returns the write fault injector shared by all storage nodes in this cluster. */
     public FileSystemWriteFaultInjector faultInjector() {
@@ -39,8 +41,17 @@ public class FileSystemStorageCluster {
             Path clusterRoot,
             int nodeCount,
             FileSystemWriteFaultInjector faultInjector) {
+        this(clusterRoot, nodeCount, faultInjector, null);
+    }
+
+    public FileSystemStorageCluster(
+            Path clusterRoot,
+            int nodeCount,
+            FileSystemWriteFaultInjector faultInjector,
+            ExecutorService asyncFileExecutor) {
         this.clusterRoot = java.util.Objects.requireNonNull(clusterRoot, "clusterRoot must not be null");
         this.faultInjector = java.util.Objects.requireNonNull(faultInjector, "faultInjector must not be null");
+        this.asyncFileExecutor = asyncFileExecutor;
         if (nodeCount < 1) {
             throw new IllegalArgumentException("nodeCount must be >= 1: " + nodeCount);
         }
@@ -105,8 +116,11 @@ public class FileSystemStorageCluster {
      * Returns a FileSystemManifestRepository rooted at metadata/manifests/.
      */
     public FileSystemManifestRepository manifestRepository() {
-        return new FileSystemManifestRepository(
-                clusterRoot.resolve("metadata").resolve("manifests"), faultInjector);
+        Path manifestsRoot = clusterRoot.resolve("metadata").resolve("manifests");
+        return asyncFileExecutor == null
+                ? new FileSystemManifestRepository(manifestsRoot, faultInjector)
+                : new FileSystemManifestRepository(
+                    manifestsRoot, faultInjector, asyncFileExecutor);
     }
 
     /**

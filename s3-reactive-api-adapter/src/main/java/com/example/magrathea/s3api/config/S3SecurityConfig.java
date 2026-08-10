@@ -19,6 +19,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
@@ -32,6 +33,8 @@ import org.springframework.security.web.server.authentication.ServerAuthenticati
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
+
+import java.util.concurrent.ExecutorService;
 
 import java.nio.file.Path;
 
@@ -129,9 +132,16 @@ public class S3SecurityConfig {
 
     @Bean(destroyMethod = "close")
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
-    public S3SecurityAuditSink s3SecurityAuditSink(S3SecurityProperties properties) {
+    public S3SecurityAuditSink s3SecurityAuditSink(
+            S3SecurityProperties properties,
+            @Qualifier("storageEngineAsyncFileExecutor")
+            ObjectProvider<ExecutorService> asyncFileExecutors) {
         if (properties.getAuditFile() != null && !properties.getAuditFile().isBlank()) {
-            return new FileS3SecurityAuditSink(Path.of(properties.getAuditFile()));
+            ExecutorService asyncFileExecutor = asyncFileExecutors.getIfAvailable();
+            return asyncFileExecutor == null
+                ? new FileS3SecurityAuditSink(Path.of(properties.getAuditFile()))
+                : new FileS3SecurityAuditSink(
+                    Path.of(properties.getAuditFile()), asyncFileExecutor);
         }
         return new InMemoryS3SecurityAuditSink();
     }

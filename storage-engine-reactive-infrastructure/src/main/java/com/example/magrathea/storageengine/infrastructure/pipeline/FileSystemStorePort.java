@@ -35,7 +35,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -83,6 +85,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
     private final FileSystemWriteFaultInjector faultInjector;
     private final NodeId nodeId;
     private final LocalPipelineFaultAdapter localFaultAdapter;
+    private final ExecutorService asyncFileExecutor;
     private final AtomicBoolean activeWriteClaimed = new AtomicBoolean();
 
     /** No-fault-injection constructor (unit tests and non-reliability integration paths). */
@@ -105,7 +108,20 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
             Path chunksRoot,
             FileSystemWriteFaultInjector faultInjector,
             NodeId nodeId) {
-        this(directObjectsRoot, chunksRoot, faultInjector, nodeId, null);
+        this(directObjectsRoot, chunksRoot, faultInjector, nodeId,
+                (LocalPipelineFaultAdapter) null, (ExecutorService) null);
+    }
+
+    /** Production constructor using the lifecycle-owned asynchronous-file worker budget. */
+    public FileSystemStorePort(
+            Path directObjectsRoot,
+            Path chunksRoot,
+            FileSystemWriteFaultInjector faultInjector,
+            NodeId nodeId,
+            ExecutorService asyncFileExecutor) {
+        this(directObjectsRoot, chunksRoot, faultInjector, nodeId, null,
+                java.util.Objects.requireNonNull(
+                    asyncFileExecutor, "asyncFileExecutor must not be null"));
     }
 
     /** Active local experiment constructor with coordinator-supplied opaque identities. */
@@ -134,7 +150,8 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                         java.util.Objects.requireNonNull(faultPort, "faultPort"),
                         java.util.Objects.requireNonNull(binding, "binding"),
                         new BoundedLocalFaultExecutor(),
-                        java.util.Objects.requireNonNull(bufferObserver, "bufferObserver")));
+                        java.util.Objects.requireNonNull(bufferObserver, "bufferObserver")),
+                null);
     }
 
     private FileSystemStorePort(
@@ -142,7 +159,8 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
             Path chunksRoot,
             FileSystemWriteFaultInjector faultInjector,
             NodeId nodeId,
-            LocalPipelineFaultAdapter localFaultAdapter) {
+            LocalPipelineFaultAdapter localFaultAdapter,
+            ExecutorService asyncFileExecutor) {
         this.directObjectsRoot = java.util.Objects.requireNonNull(
                 directObjectsRoot, "directObjectsRoot must not be null");
         this.chunksRoot = java.util.Objects.requireNonNull(
@@ -152,6 +170,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
         this.nodeId = java.util.Objects.requireNonNull(nodeId,
                 "nodeId must not be null");
         this.localFaultAdapter = localFaultAdapter;
+        this.asyncFileExecutor = asyncFileExecutor;
         createWriteRoots();
     }
 
@@ -410,17 +429,23 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 .then(Mono.fromSupplier(writtenBytes::get));
     }
 
-    private static AsynchronousFileChannel openAsynchronousWriteChannel(Path path) {
+    private AsynchronousFileChannel openAsynchronousWriteChannel(Path path) {
         try {
-            return AsynchronousFileChannel.open(path, CREATE_NEW, WRITE);
+            return asyncFileExecutor == null
+                ? AsynchronousFileChannel.open(path, CREATE_NEW, WRITE)
+                : AsynchronousFileChannel.open(
+                    path, Set.of(CREATE_NEW, WRITE), asyncFileExecutor);
         } catch (IOException failure) {
             throw new UncheckedIOException("Cannot open asynchronous payload target", failure);
         }
     }
 
-    private static AsynchronousFileChannel openAsynchronousReadChannel(Path path) {
+    private AsynchronousFileChannel openAsynchronousReadChannel(Path path) {
         try {
-            return AsynchronousFileChannel.open(path, READ);
+            return asyncFileExecutor == null
+                ? AsynchronousFileChannel.open(path, READ)
+                : AsynchronousFileChannel.open(
+                    path, Set.of(READ), asyncFileExecutor);
         } catch (IOException failure) {
             throw new UncheckedIOException("Cannot open asynchronous verification source", failure);
         }
