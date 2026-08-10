@@ -1,8 +1,8 @@
 # Local filesystem persistence and durability evidence
 
 ADR 0086 governs the current single-node `storage-engine` payload baseline; ADR 0088 refines
-immutable-manifest publication. Neither describes Ratis/cluster replica semantics or claims
-stable-media power-loss durability.
+immutable-manifest publication; ADR 0089 refines latest-reference publication. None describes
+Ratis/cluster replica semantics or claims stable-media power-loss durability.
 
 ## Current Spring write-completion contract
 
@@ -19,8 +19,10 @@ For a local payload, Magrathea:
    digest;
 6. writes the checksum sidecar through the same composed asynchronous-channel lifecycle;
 7. atomically renames checksum first and payload last as the runtime visibility point; and
-8. asynchronously writes and atomically publishes the immutable manifest, then continues to
-   latest-reference publication before completing the S3 request.
+8. asynchronously writes and atomically publishes the immutable manifest; and
+9. serializes the same-key latest-reference mutation through a bounded reactive lease, writes its
+   deterministic bytes through one caller-owned asynchronous channel, and atomically publishes it
+   before completing the S3 request.
 
 The payload, checksum, and their parent directory are not forced. Completion means that Spring's
 asynchronous write operations completed; it does not mean that controller caches or media survived
@@ -46,13 +48,23 @@ Completion, error, and cancellation close the channel. Request-time manifest pub
 no temporary-file or parent-directory force. Manifest integrity and normal restart remain tested;
 power-loss survival is not claimed.
 
+## Current latest-reference visibility contract
+
+ADR 0089 rebuilds exact current-reference, liveness, and committed-size snapshots from one startup
+scan. Same-key read-compose-write uses a bounded cancellation-aware reactive lease without parking a
+worker. Deterministic UTF-8 bytes complete through one caller-owned `AsynchronousFileChannel`; exact
+completion precedes same-filesystem atomic replacement and process-snapshot update. Open, rename,
+delete, and cleanup have no asynchronous JDK API, so four lifecycle-owned `s3-reference-io-*` workers
+and one 256-task queue own them. Saturation fails the operation rather than spilling work onto Netty
+or Reactor's global bounded-elastic scheduler. No reference file or parent directory is forced.
+
 ## Transitional metadata mechanisms
 
-Manifest reads, latest-reference, JSON metadata, quota/rejection records, multipart parts, and
-physical retirement still contain blocking scheduler wrappers or pre-ADR-0086 file/directory force
-helpers. They support existing tested process/restart behavior but are transitional and do not
-establish measured stable-media durability. Migrate them requirement-first to composed asynchronous
-or another evidence-backed persistence boundary.
+Manifest reads, JSON metadata, quota/rejection records, multipart parts, and physical retirement
+still contain blocking scheduler wrappers or pre-ADR-0086 file/directory force helpers. They support
+existing tested process/restart behavior but are transitional and do not establish measured
+stable-media durability. Migrate them requirement-first to composed asynchronous or another
+evidence-backed persistence boundary.
 
 Historical ADR 0070/0076/0081 tests and benchmark packets remain revision-bound traceability. Their
 mechanism results do not describe the current payload path. `REQ-FS-007`, `REQ-FS-008`, and
@@ -75,9 +87,9 @@ Checksum-first/data-last publication lets recovery distinguish an interrupted si
 visible payload. Cancellation closes the asynchronous channel and performs best-effort cleanup;
 startup scanning handles survivors.
 
-Latest-reference and other transitional metadata paths may still return commit-uncertain errors
-under post-move force logic. Treat those responses as retryable and do not manually delete
-referenced generations.
+A latest-reference adapter can still report post-move uncertainty when the namespace operation
+reports failure after visibility; it rereads authority on the finite I/O executor before updating
+snapshots. Treat that response as retryable and do not manually delete referenced generations.
 
 ## Validation status
 
@@ -110,6 +122,15 @@ storage infrastructure 106/106, static Phase 3 21 applicable, broad WebTestClien
 applicable, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1 pass. Clean MinIO-first
 revision `988327b` also passes with zero failures and exact convergence. Profiling confirms manifest
 temporary-file force leaves the reported top paths, while total force/allocation remains variable;
-no causal improvement follows. Latest-reference, retirement, and other forced/blocking metadata
-adapters remain broader follow-up scope. Controlled power-loss evidence is absent by design; a future strict mode must define and
-validate real failure outcomes before it can make a durability claim.
+no causal improvement follows.
+
+`REQ-PERF-035` is `implemented-and-validated`: focused latest-reference lifecycle/concurrency tests
+pass 14/14, repository infrastructure 39/39, static Phase 3 22 applicable, shared WebTestClient Phase
+1/2 9+7 applicable, and shared AWS CLI Phase 1/2 9+4 applicable. A clean-tree-equivalent dedicated-
+host MinIO-first packet also passes 2 applicable scenarios with zero failures, exact 249-reference/
+manifest/payload convergence in 17 ms, PUT ratios 1.182–4.046, and GET ratios 0.714–1.909. It
+characterizes the current gap only: the preceding packet ran on a different host, so no causal or
+cross-revision throughput magnitude follows. Retirement, multipart, and other forced/blocking
+metadata adapters remain broader follow-up scope. Controlled power-loss evidence is absent by
+design; a future strict mode must define and validate real failure outcomes before it can make a
+durability claim.

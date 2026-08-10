@@ -613,19 +613,19 @@ Ability: Phase 3 staged reactive read and write pipeline
       And no metric cache key contains bucket, object key, manifest identifier, correlation identifier, or failure text
       And focused tests prove no-recorder short-circuit, configured trace safety, and repeated meter reuse
 
-  Rule: Capacity replacement sizing reuses the committed latest-reference snapshot
-    Startup already parses every durable latest reference to reconstruct liveness. The same bounded
-    index MUST retain committed size by bucket/key and update only after a durable reference outcome.
-    PutObject admission MUST NOT reread and parse the reference file before the later serialized
-    authoritative commit reads it again.
+  Rule: Capacity replacement sizing reuses the reconstructed latest-reference snapshot
+    Startup parses every durable latest reference once to reconstruct the exact current reference,
+    liveness, and committed size by bucket/key. PutObject admission and the later serialized commit
+    MUST reuse that process snapshot and update it only after atomic reference publication. A physical
+    reference reread is reserved for explicit post-move uncertainty reconciliation.
 
     @implemented-and-validated @REQ-PERF-025 @functional-requirement @non-functional-requirement @performance @capacity @durability @restart-safety @filesystem @static-architecture-required
     Scenario: PutObject capacity admission avoids a duplicate latest-reference file read
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-025"
       And the production S3 reference index and capacity-reservation sources
       When the static architecture runner inspects startup, commit, delete, uncertainty, and reservation sizing
-      Then startup builds liveness and committed-size snapshots from the same durable reference scan
-      And successful replacement and delete update the size snapshot under the serialized reference lock
+      Then startup builds current-reference, liveness, and committed-size snapshots from the same durable scan
+      And successful replacement and delete update the snapshots under the bounded reactive reference lease
       And visible commit uncertainty rereads authority before reconciling both liveness and size
       And capacity reservation reads the process snapshot without calling referenceStore.find
       And focused tests prove startup rebuild, replacement, delete, concurrency, and uncertainty size outcomes
@@ -691,7 +691,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       Then each module sorts property keys and writes escaped key-value lines without a timestamp comment
       And spaces, separators, comment markers, backslashes, controls, and arbitrary UTF-8 values round-trip through Properties load
       And manifest and latest-reference readers retain schema-version and legacy-file compatibility
-      And manifest checksum and atomic replacement remain, while latest-reference force and commit-uncertain ordering are unchanged
+      And manifest checksum and atomic replacement remain, while latest-reference deterministic bytes, atomic replacement, and commit-uncertain reconciliation remain
       And focused tests prove deterministic output and complete special-character round trips
 
   Rule: Plain payload persistence composes Spring asynchronous write completion
@@ -750,6 +750,31 @@ Ability: Phase 3 staged reactive read and write pipeline
       And exact byte completion precedes the manifest fault boundary, atomic rename, and cache installation
       And manifest request-time publication performs no file force or parent-directory force
       And focused tests retain checksum, interrupted-write isolation, cancellation, error, and normal-restart behavior
+
+  Rule: Latest-reference publication is serialized without blocking the WebFlux chain
+    The latest S3 object reference remains the local visibility and restart authority, but a normal
+    PutObject MUST NOT reread that file, execute its byte write on boundedElastic, or force file and
+    directory descriptors. Startup MUST reconstruct one process snapshot, same-key mutations MUST
+    acquire a bounded cancellation-aware reactive lease, and each deterministic replacement MUST
+    complete through one caller-owned AsynchronousFileChannel before atomic visibility. Java NIO
+    namespace calls that have no asynchronous API MUST run only on a finite lifecycle-owned executor;
+    saturation must fail the request rather than spill onto an event loop or an unbounded scheduler.
+
+    @implemented-and-validated @REQ-PERF-035 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @concurrency @static-architecture-required
+    Scenario: Latest-reference replacement composes asynchronous bytes and bounded namespace work
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-035"
+      And the production S3 latest-reference store and focused lifecycle tests
+      When the static architecture runner inspects startup, same-key serialization, byte writing, publication, cancellation, and shutdown
+      Then startup reconstructs the current-reference and committed-size snapshots from one durable scan
+      And same-key read-compose-write uses a bounded cancellation-aware reactive lease without blocking a ReentrantLock
+      And one caller-owned AsynchronousFileChannel reuses one ByteBuffer across partial reference writes
+      And the returned publisher is composed without application subscribe or boundedElastic
+      And open, atomic replace, delete, and cleanup use one finite lifecycle-owned namespace executor with visible saturation
+      And exact byte completion precedes atomic replacement and process-snapshot publication
+      And completion, error, or cancellation closes the channel, releases the lease, and cleans unpublished temporary files
+      And latest-reference request-time publication performs no file force or parent-directory force
+      And focused tests retain same-key consistency, unrelated-key concurrency, restart reconstruction, cancellation, asynchronous error, and executor saturation behavior
+      But completion and atomic visibility make no power-loss or stable-media durability claim
 
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into

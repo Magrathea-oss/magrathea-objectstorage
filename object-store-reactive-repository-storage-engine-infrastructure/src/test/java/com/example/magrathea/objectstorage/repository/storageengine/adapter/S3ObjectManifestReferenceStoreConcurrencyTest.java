@@ -2,6 +2,7 @@ package com.example.magrathea.objectstorage.repository.storageengine.adapter;
 
 import com.example.magrathea.storageengine.domain.valueobject.ManifestId;
 import com.example.magrathea.storageengine.domain.valueobject.VersionId;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -60,6 +61,13 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
 
     @TempDir
     Path tempDir;
+
+    private final List<S3ObjectManifestReferenceStore> openedStores = new ArrayList<>();
+
+    @AfterEach
+    void closeStores() {
+        openedStores.forEach(S3ObjectManifestReferenceStore::close);
+    }
 
     @Test
     void concurrentSameKeyCommitsAlwaysLeaveOneSelfConsistentReference() throws Exception {
@@ -331,42 +339,38 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
     }
 
     @Test
-    void visibleReferenceIsReconciledWhenDirectoryForceFailsAfterAtomicMove() {
+    void visibleReferenceIsReconciledWhenAtomicReplacementReportsUncertainty() {
         AtomicBoolean failAfterMove = new AtomicBoolean();
-        S3ObjectManifestReferenceStore.ReferenceDurability strict =
-            S3ObjectManifestReferenceStore.ReferenceDurability.strict();
-        S3ObjectManifestReferenceStore.ReferenceDurability fault =
-            new S3ObjectManifestReferenceStore.ReferenceDurability() {
+        S3ObjectManifestReferenceStore.ReferencePublication atomic =
+            S3ObjectManifestReferenceStore.ReferencePublication.atomicVisibility();
+        S3ObjectManifestReferenceStore.ReferencePublication fault =
+            new S3ObjectManifestReferenceStore.ReferencePublication() {
                 @Override
                 public void createDirectories(Path directory) throws IOException {
-                    strict.createDirectories(directory);
+                    atomic.createDirectories(directory);
                 }
 
                 @Override
-                public void forceFile(Path file) throws IOException {
-                    strict.forceFile(file);
-                }
-
-                @Override
-                public void atomicReplaceAndForceParent(Path temporary, Path target)
+                public void atomicReplace(Path temporary, Path target)
                         throws IOException {
                     if (!failAfterMove.compareAndSet(true, false)) {
-                        strict.atomicReplaceAndForceParent(temporary, target);
+                        atomic.atomicReplace(temporary, target);
                         return;
                     }
                     Files.move(temporary, target,
                         StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     throw new DurableCommitUncertainException(
-                        target, new IOException("injected directory force failure"));
+                        target, new IOException("injected post-move uncertainty"));
                 }
 
                 @Override
-                public boolean deleteAndForceParent(Path path) throws IOException {
-                    return strict.deleteAndForceParent(path);
+                public boolean delete(Path path) throws IOException {
+                    return atomic.delete(path);
                 }
             };
-        S3ObjectManifestReferenceStore store = new S3ObjectManifestReferenceStore(
-            tempDir.resolve("metadata/s3-object-references"), fault);
+        S3ObjectManifestReferenceStore store = track(
+            new S3ObjectManifestReferenceStore(
+                tempDir.resolve("metadata/s3-object-references"), fault));
         S3ObjectManifestReferenceStore.Reference first =
             selfConsistentReference(BUCKET, HOT_KEY, 1, 1);
         S3ObjectManifestReferenceStore.Reference second =
@@ -390,8 +394,14 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
     // ── helpers ──
 
     private S3ObjectManifestReferenceStore newStore() {
-        return new S3ObjectManifestReferenceStore(
-            tempDir.resolve("metadata").resolve("s3-object-references"));
+        return track(new S3ObjectManifestReferenceStore(
+            tempDir.resolve("metadata").resolve("s3-object-references")));
+    }
+
+    private S3ObjectManifestReferenceStore track(
+            S3ObjectManifestReferenceStore store) {
+        openedStores.add(store);
+        return store;
     }
 
     /**

@@ -70,6 +70,9 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String micrometerListenerSource;
     private String observabilityAdaptersTestSource;
     private String referenceConcurrencyTestSource;
+    private String referenceIoExecutorSource;
+    private String referenceLeaseSource;
+    private String referenceReactiveIoTestSource;
 
     @Before
     public void resetStaticArchitectureState() {
@@ -122,6 +125,9 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         micrometerListenerSource = null;
         observabilityAdaptersTestSource = null;
         referenceConcurrencyTestSource = null;
+        referenceIoExecutorSource = null;
+        referenceLeaseSource = null;
+        referenceReactiveIoTestSource = null;
     }
 
     @Given("the S3 API is configured with profile {string} and backend {string}")
@@ -513,35 +519,43 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java"));
         referenceConcurrencyTestSource = Files.readString(sourcePath(
             "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStoreConcurrencyTest.java"));
+        referenceLeaseSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BoundedReactiveStripedLease.java"));
     }
 
     @When("the static architecture runner inspects startup, commit, delete, uncertainty, and reservation sizing")
     public void inspectReferenceSizeSnapshotLifecycle() {
         assertTrue(referenceStoreSource != null && localRepositorySource != null
-            && referenceConcurrencyTestSource != null);
+            && referenceConcurrencyTestSource != null && referenceLeaseSource != null);
     }
 
-    @Then("startup builds liveness and committed-size snapshots from the same durable reference scan")
-    public void startupBuildsBothReferenceSnapshots() {
+    @Then("startup builds current-reference, liveness, and committed-size snapshots from the same durable scan")
+    public void startupBuildsAllReferenceSnapshots() {
         String rebuild = methodBody(referenceStoreSource,
             "private void rebuildLiveManifestIndex() throws IOException");
         assertTrue(rebuild.contains("ReferenceIndexSnapshot snapshot = scanReferenceIndex()"));
+        assertTrue(rebuild.contains("currentReferences.putAll(snapshot.references())"));
         assertTrue(rebuild.contains("liveManifestReferenceCounts.putAll("));
         assertTrue(rebuild.contains("committedSizesByKey.putAll("));
         String scan = methodBody(referenceStoreSource,
             "private ReferenceIndexSnapshot scanReferenceIndex()");
+        assertTrue(scan.contains("references.putIfAbsent("));
         assertTrue(scan.contains("live.merge("));
         assertTrue(scan.contains("sizes.put("));
     }
 
-    @Then("successful replacement and delete update the size snapshot under the serialized reference lock")
-    public void serializedCommitUpdatesSizeSnapshot() {
+    @Then("successful replacement and delete update the snapshots under the bounded reactive reference lease")
+    public void reactiveSerializedCommitUpdatesReferenceSnapshots() {
         String commit = methodBody(referenceStoreSource,
             "Mono<Void> commitLatest(String bucket, String key,");
-        assertTrue(commit.indexOf("lock.lock()")
+        assertTrue(commit.indexOf("mutationLeases.<Void>withLease(coordinate")
             < commit.indexOf("updateLiveManifestIndex(current, next)"));
+        assertFalse(commit.contains("ReentrantLock"));
+        assertTrue(referenceLeaseSource.contains("DEFAULT_MAX_REGISTRATIONS_PER_STRIPE"));
         String update = methodBody(referenceStoreSource,
             "private void updateLiveManifestIndex(Optional<Reference> current,");
+        assertTrue(update.contains("currentReferences.put("));
+        assertTrue(update.contains("currentReferences.remove("));
         assertTrue(update.contains("committedSizesByKey.put("));
         assertTrue(update.contains("committedSizesByKey.remove("));
     }
@@ -550,7 +564,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     public void uncertaintyReconcilesSizeAndLiveness() {
         String commit = methodBody(referenceStoreSource,
             "Mono<Void> commitLatest(String bucket, String key,");
-        assertTrue(commit.indexOf("Optional<Reference> observed = readReference(bucket, key)")
+        assertTrue(commit.indexOf("readReferenceFromDisk(bucket, key)")
             < commit.indexOf("updateLiveManifestIndex(current, observed)"));
     }
 
@@ -569,7 +583,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(referenceConcurrencyTestSource.contains(
             "readComposeWriteIsSerializedPerKeyWithoutLostUpdates"));
         assertTrue(referenceConcurrencyTestSource.contains(
-            "visibleReferenceIsReconciledWhenDirectoryForceFailsAfterAtomicMove"));
+            "visibleReferenceIsReconciledWhenAtomicReplacementReportsUncertainty"));
         assertTrue(referenceConcurrencyTestSource.contains("store.committedSize(BUCKET, HOT_KEY)"));
     }
 
@@ -641,7 +655,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(atomicChunkWriteSource.contains("atomicReplace(pending.tempData()"));
         assertTrue(atomicChunkWriteSource.contains("forceDirectoryAfterChange(parent)"));
         assertTrue(manifestRepositorySource.contains("atomicReplaceAndForceParent(tempPath, finalPath)"));
-        assertTrue(referenceStoreSource.contains("Optional<Reference> observed = readReference(bucket, key)"));
+        assertTrue(referenceStoreSource.contains("readReferenceFromDisk(bucket, key)"));
     }
 
     @Then("focused durability tests prove complete writes, forced publication, restart visibility, and injected force failure behavior")
@@ -653,7 +667,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(storageDurabilityTestSource.contains(
             "chunkCommitPublishesForcedChecksumAndDataAsOneDirectoryCommit"));
         assertTrue(referenceConcurrencyTestSource.contains(
-            "visibleReferenceIsReconciledWhenDirectoryForceFailsAfterAtomicMove"));
+            "visibleReferenceIsReconciledWhenAtomicReplacementReportsUncertainty"));
     }
 
     @Given("the production filesystem manifest repository and atomic-write tests")
@@ -941,18 +955,18 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(referenceStoreSource.contains("LEGACY_SCHEMA_VERSION"));
     }
 
-    @Then("manifest checksum and atomic replacement remain, while latest-reference force and commit-uncertain ordering are unchanged")
+    @Then("manifest checksum and atomic replacement remain, while latest-reference deterministic bytes, atomic replacement, and commit-uncertain reconciliation remain")
     public void deterministicWritersRetainPublicationCompatibility() {
         assertTrue(manifestRepositorySource.contains(
             "buildContentWithChecksum(serialize(manifest))"));
         assertTrue(manifestRepositorySource.contains(
             "FileSystemDurability.atomicReplace(tempPath, finalPath)"));
         assertTrue(referenceStoreSource.contains(
-            "durability.writeAndForce(temp, serialize(reference))"));
+            "serialize(reference).getBytes(StandardCharsets.UTF_8)"));
         assertTrue(referenceStoreSource.contains(
-            "durability.atomicReplaceAndForceParent(temp, path)"));
+            "publication.atomicReplace("));
         assertTrue(referenceStoreSource.contains(
-            "catch (DurableCommitUncertainException uncertain)"));
+            ".onErrorResume(DurableCommitUncertainException.class"));
     }
 
     @Then("focused tests prove deterministic output and complete special-character round trips")
@@ -1101,6 +1115,164 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(verification.contains("persisted.checksum()"));
         assertTrue(write.indexOf("verified.sourceChecksum().equals(")
             < write.indexOf("writeChecksumAndPublish("));
+    }
+
+    @Given("the production S3 latest-reference store and focused lifecycle tests")
+    public void productionLatestReferenceReactiveSources() throws IOException {
+        referenceStoreSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java"));
+        referenceIoExecutorSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BoundedReferenceIoExecutor.java"));
+        referenceLeaseSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BoundedReactiveStripedLease.java"));
+        referenceReactiveIoTestSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStoreReactiveIoTest.java"));
+        referenceConcurrencyTestSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStoreConcurrencyTest.java"));
+    }
+
+    @When("the static architecture runner inspects startup, same-key serialization, byte writing, publication, cancellation, and shutdown")
+    public void inspectLatestReferenceReactiveLifecycle() {
+        assertTrue(referenceStoreSource != null && referenceIoExecutorSource != null
+            && referenceLeaseSource != null && referenceReactiveIoTestSource != null
+            && referenceConcurrencyTestSource != null);
+    }
+
+    @Then("startup reconstructs the current-reference and committed-size snapshots from one durable scan")
+    public void latestReferenceStartupBuildsOneSnapshot() {
+        String rebuild = methodBody(referenceStoreSource,
+            "private void rebuildLiveManifestIndex() throws IOException");
+        String scan = methodBody(referenceStoreSource,
+            "private ReferenceIndexSnapshot scanReferenceIndex()");
+        assertTrue(rebuild.contains("ReferenceIndexSnapshot snapshot = scanReferenceIndex()"));
+        assertTrue(rebuild.contains("currentReferences.putAll(snapshot.references())"));
+        assertTrue(rebuild.contains("liveManifestReferenceCounts.putAll(snapshot.liveManifestCounts())"));
+        assertTrue(rebuild.contains("committedSizesByKey.putAll(snapshot.committedSizes())"));
+        assertTrue(scan.contains("new ReferenceIndexSnapshot("));
+    }
+
+    @Then("same-key read-compose-write uses a bounded cancellation-aware reactive lease without blocking a ReentrantLock")
+    public void latestReferenceUsesReactiveSerialization() {
+        String commit = methodBody(referenceStoreSource,
+            "Mono<Void> commitLatest(String bucket, String key,");
+        assertTrue(commit.contains("mutationLeases.<Void>withLease(coordinate"));
+        assertTrue(referenceLeaseSource.contains("DEFAULT_MAX_REGISTRATIONS_PER_STRIPE = 1024"));
+        assertTrue(referenceLeaseSource.contains("Sinks.Empty<Void> released"));
+        assertTrue(referenceLeaseSource.contains(".doFinally(ignored -> registration.release())"));
+        assertFalse(referenceStoreSource.contains("ReentrantLock"));
+        assertFalse(referenceLeaseSource.contains("Semaphore"));
+    }
+
+    @Then("one caller-owned AsynchronousFileChannel reuses one ByteBuffer across partial reference writes")
+    public void latestReferenceOwnsOneAsynchronousChannelAndBuffer() {
+        String temporaryWrite = methodBody(referenceStoreSource,
+            "Mono<Long> writeTemporaryReference(Path path, byte[] content)");
+        String completed = methodBody(referenceStoreSource,
+            "public void completed(Integer written, Void ignored)");
+        assertTrue(temporaryWrite.contains("channelFactory.open("));
+        assertTrue(temporaryWrite.contains("ByteBuffer.wrap(content)"));
+        assertTrue(completed.contains("position += written"));
+        assertTrue(completed.contains("content.hasRemaining()"));
+        assertTrue(completed.contains("writeNext()"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "asynchronousReferenceWriterReusesOneBufferAcrossPartialCompletions"));
+    }
+
+    @Then("the returned publisher is composed without application subscribe or boundedElastic")
+    public void latestReferencePublisherHasNoDetachedSubscriptionOrGlobalScheduler() {
+        for (String source : java.util.List.of(
+                referenceStoreSource, referenceIoExecutorSource, referenceLeaseSource)) {
+            assertFalse(source.contains(".subscribe("));
+            assertFalse(source.contains("boundedElastic"));
+            assertFalse(source.contains("subscribeOn("));
+        }
+    }
+
+    @Then("open, atomic replace, delete, and cleanup use one finite lifecycle-owned namespace executor with visible saturation")
+    public void latestReferenceNamespaceWorkIsFiniteAndOwned() {
+        String prepare = methodBody(referenceStoreSource,
+            "private Mono<PendingReferenceWrite> prepareReferenceWrite(Path target)");
+        String delete = methodBody(referenceStoreSource,
+            "private Mono<Void> deleteReferenceFile(String bucket, String key)");
+        String cleanup = methodBody(referenceStoreSource,
+            "private Mono<Void> cleanupPendingReference(PendingReferenceWrite pending)");
+        assertTrue(prepare.contains("ioExecutor.submit("));
+        assertTrue(delete.contains("ioExecutor.run("));
+        assertTrue(cleanup.contains("ioExecutor.run("));
+        assertTrue(referenceStoreSource.contains("publication.atomicReplace("));
+        assertTrue(referenceIoExecutorSource.contains("new ThreadPoolExecutor("));
+        assertTrue(referenceIoExecutorSource.contains("new ArrayBlockingQueue<>(queueCapacity)"));
+        assertTrue(referenceIoExecutorSource.contains("new ThreadPoolExecutor.AbortPolicy()"));
+        assertTrue(referenceIoExecutorSource.contains("latest-reference I/O queue is saturated"));
+        assertTrue(referenceIoExecutorSource.contains("public void close()"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "finiteNamespaceExecutorRejectsInsteadOfSpillingWork"));
+    }
+
+    @Then("exact byte completion precedes atomic replacement and process-snapshot publication")
+    public void latestReferenceCompletionPrecedesVisibilityAndSnapshot() {
+        String write = methodBody(referenceStoreSource,
+            "private Mono<Void> writeReference(Reference reference)");
+        String commit = methodBody(referenceStoreSource,
+            "Mono<Void> commitLatest(String bucket, String key,");
+        assertTrue(write.indexOf("written != content.length")
+            < write.indexOf("publication.atomicReplace("));
+        assertTrue(commit.indexOf("writeReference(next.orElseThrow())")
+            < commit.indexOf("updateLiveManifestIndex(current, next)"));
+        assertTrue(referenceStoreSource.contains("currentReferences.put(coordinate, committed)"));
+    }
+
+    @Then("completion, error, or cancellation closes the channel, releases the lease, and cleans unpublished temporary files")
+    public void latestReferenceTerminalPathsCloseOwnedResources() {
+        String temporaryWrite = methodBody(referenceStoreSource,
+            "Mono<Long> writeTemporaryReference(Path path, byte[] content)");
+        assertTrue(temporaryWrite.contains("Mono.usingWhen("));
+        assertTrue(temporaryWrite.contains("sink.onCancel(writer::cancel)"));
+        assertTrue(temporaryWrite.contains("closeAsynchronousReferenceChannel"));
+        assertTrue(referenceStoreSource.contains("this::cleanupPendingReference"));
+        assertTrue(referenceLeaseSource.contains("registration.release()"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "cancellationClosesReferenceChannelAndCleansUnpublishedTemporaryFile"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "asynchronousErrorClosesReferenceChannelAndCleansUnpublishedTemporaryFile"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "reactiveLeaseIsBoundedAndCancellationReleasesEveryRegistration"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "cancelledWaitingLeaseCannotBypassItsActivePredecessor"));
+    }
+
+    @Then("latest-reference request-time publication performs no file force or parent-directory force")
+    public void latestReferencePublicationUsesNoForce() {
+        assertFalse(referenceStoreSource.contains("import java.nio.channels.FileChannel;"));
+        assertFalse(referenceStoreSource.contains(".force("));
+        assertFalse(referenceStoreSource.contains("DurableFileCommit"));
+        assertFalse(referenceStoreSource.contains("forceDirectory"));
+    }
+
+    @Then("focused tests retain same-key consistency, unrelated-key concurrency, restart reconstruction, cancellation, asynchronous error, and executor saturation behavior")
+    public void latestReferenceFocusedBehaviorRemainsCovered() {
+        assertTrue(referenceConcurrencyTestSource.contains(
+            "concurrentSameKeyCommitsAlwaysLeaveOneSelfConsistentReference"));
+        assertTrue(referenceConcurrencyTestSource.contains(
+            "readComposeWriteIsSerializedPerKeyWithoutLostUpdates"));
+        assertTrue(referenceConcurrencyTestSource.contains(
+            "unrelatedKeysAreNotCorruptedWhileAHotKeyIsContended"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "restartReconstructsCurrentReferenceAndCommittedSizeFromPublishedFile"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "cancellationClosesReferenceChannelAndCleansUnpublishedTemporaryFile"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "asynchronousErrorClosesReferenceChannelAndCleansUnpublishedTemporaryFile"));
+        assertTrue(referenceReactiveIoTestSource.contains(
+            "finiteNamespaceExecutorRejectsInsteadOfSpillingWork"));
+    }
+
+    @Then("completion and atomic visibility make no power-loss or stable-media durability claim")
+    public void latestReferenceDoesNotClaimPowerLossDurability() {
+        assertTrue(referenceStoreSource.contains(
+            "makes no power-loss durability claim"));
+        assertTrue(referenceStoreSource.contains(
+            "stable-media or power-loss durability claim"));
     }
 
     @Given("the production filesystem capacity-ledger source")

@@ -531,9 +531,16 @@ SigV4, payload, concurrency, warm-up, and phase-order harness.
 
 ### Pinned same-host MinIO comparison (KA-6 opt-in)
 
-Run only from clean source with Docker available:
+This is an invasive load test. Run it only on a designated test host (`192.168.5.157` or
+`192.168.5.161`), never on the development machine. Use clean source, Docker/cgroup v2, Java 21,
+and Maven 3.9.16. On a fresh Docker host, pre-pull and inspect the two exact image digests before
+starting. A valid result discovers 14 Cucumber examples, executes 2, skips 12 by tag, and publishes
+checksummed evidence; a zero-test `BUILD SUCCESS` is invalid.
 
 ```bash
+docker pull quay.io/minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e
+docker pull public.ecr.aws/docker/library/eclipse-temurin@sha256:d2b9f8f12212cadcfdf889461531784e8fd097feade954d65b31ee7a71c473ec
+
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
   mvn -B --no-transfer-progress \
   -Pka6-matched-minio-comparison \
@@ -776,8 +783,37 @@ files fall from 26 to zero among the reported top 60 force paths, confirming the
 boundary. Total `jdk.FileForce` events nevertheless rise 547→764, manifest-directory events rise
 147→184, sampled allocation weight rises 46,526,275,328→50,082,981,240 bytes, and GC events rise
 1,341→1,443 under other-force/run variation. No aggregate force/allocation or causal throughput
-reduction is claimed. Raw JFR is deleted. Latest-reference and retirement force are unchanged;
-`REQ-PERF-034` is implemented and validated only for its declared manifest-publication slice.
+reduction is claimed. Raw JFR is deleted. At that revision latest-reference and retirement force
+were unchanged; `REQ-PERF-034` is implemented and validated only for its declared manifest slice.
+
+ADR 0089 / `REQ-PERF-035` subsequently replaces request-time latest-reference reread, blocking
+`ReentrantLock`, global `boundedElastic` scheduling, temporary-file force, and parent-directory
+force. One startup scan reconstructs exact current references; a bounded cancellation-aware reactive
+lease serializes same-key mutation; one caller-owned asynchronous channel completes deterministic
+bytes; and four lifecycle-owned workers plus a 256-task queue own unavoidable open/rename/delete/
+cleanup calls. Focused lifecycle/concurrency 14/14, repository 39/39, static Phase 3 22 applicable,
+shared WebTestClient 9+7, and shared AWS CLI 9+4 pass.
+
+The exact source tree `b0a33d8c5c04daab77dd357040308bbd26567bcd` (local snapshot `8a98b5e`,
+clean remote commit `d2619d5`) then passed the MinIO-first matched profile on the dedicated
+`192.168.5.161` Ryzen AI 9 HX 370 host with ext4/NVMe, Docker 29.1.3, no background containers,
+and the declared 4-CPU/768-MiB/512-PID envelope. The runner discovered 14 examples, executed 2,
+skipped 12 by tag, and reported zero request/integrity/OOM/restart failures. Magrathea completed
+122,155 operations and converged to exactly 249 references/manifests/payloads with no temporary or
+pending files in 17 ms; MinIO completed 173,135 operations. PUT throughput was 66.03–228.80 MiB/s
+for Magrathea and 119.90–769.70 MiB/s for MinIO, with MinIO/Magrathea ratios 1.182–4.046 and p99
+ranges 290–900 ms versus 12–47 ms. GET ratios were 0.714–1.909. PUT-correlated CPU was 10,827
+versus 3,842 microseconds per successful operation, while block-write operations were 9.97 versus
+21.25; these are phase-correlated cgroup counters, not method attribution.
+
+- Result SHA-256: `952f24e7937305785c4641d1487d778c8cbe1e7cac6d00978c614160011a3398`
+- Evidence-manifest SHA-256: `77d19c64bb5d9efd4c8c8b4312a414989048fd996b2b1213f753592266776032`
+
+The preceding ADR 0088 packet ran on a different host, and both products moved materially across
+hosts. Therefore this packet characterizes the current Magrathea/MinIO gap but supplies no
+cross-revision, causal, or general performance improvement. No JFR, cold-media, saturation, or
+statistical packet was run. Multipart, capacity rejection/configuration, retirement, and other
+metadata remain separate scopes.
 
 ## Evidence format
 

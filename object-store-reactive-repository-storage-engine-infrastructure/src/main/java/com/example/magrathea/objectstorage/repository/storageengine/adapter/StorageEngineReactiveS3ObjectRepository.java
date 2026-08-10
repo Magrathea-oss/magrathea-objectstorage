@@ -742,6 +742,7 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public void close() {
         retirementService.close();
+        referenceStore.close();
     }
 
     @Override
@@ -914,5 +915,6 @@ public class StorageEngineReactiveS3ObjectRepository
     public void reloadFromDisk() {
         storeByKey.clear();
         manifestByKey.clear();
+        referenceStore.reloadFromDisk();
     }
 }

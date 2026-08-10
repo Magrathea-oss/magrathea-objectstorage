@@ -360,4 +360,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0088-asynchronous-immutable-manifest-publication.md[0088]
 |Asynchronous immutable-manifest publication
 |✅ Accepted / implemented and validated — `REQ-PERF-034` writes deterministic checksum-bearing manifest bytes through one caller-owned asynchronous channel and one reused ByteBuffer, verifies exact completion, then atomically renames without request-time file or parent-directory force. Semantic, restart, clean matched, and profiling-only gates pass; total force/allocation movement remains variable and no power-loss or causal performance claim follows
+
+|link:../../adr/0089-asynchronous-latest-reference-publication.md[0089]
+|Asynchronous latest-reference publication
+|✅ Accepted / implemented and validated — `REQ-PERF-035` reconstructs exact current-reference state at startup, serializes same-key mutations with a bounded cancellation-aware reactive lease, writes deterministic bytes through one caller-owned asynchronous channel, and routes unavoidable namespace calls through four lifecycle-owned workers with a 256-task queue. Focused, static, WebTestClient, AWS CLI, concurrency, restart, and dedicated-host matched gates pass; the current MinIO-first packet records PUT ratios 1.182–4.046 and GET ratios 0.714–1.909. No file/directory force, power-loss claim, or cross-host causal performance magnitude follows
 |===

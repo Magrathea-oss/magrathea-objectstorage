@@ -427,7 +427,7 @@ public class Phase2FilesystemReliabilitySteps {
     public void uploadCommittedAndManifestCarriesChecksum(String storageRoot, String bucket, String key) {
         assertScenarioRoot(storageRoot);
         assertEquals(200, state.lastResponse.status(), state.lastResponse.bodyAsString());
-        assertManifestChecksumValid(artifactsFor(bucket, key).manifestFile());
+        assertManifestChecksumValid(committedManifestPath(bucket, key));
     }
 
     @Then("the S3 client can immediately read bucket {string} and key {string} and receive the exact original bytes from fixture file {string}")
@@ -566,7 +566,7 @@ public class Phase2FilesystemReliabilitySteps {
             .findFirst()
             .orElseThrow()
             .bucket();
-        assertManifestChecksumValid(artifactsFor(bucket, key).manifestFile());
+        assertManifestChecksumValid(committedManifestPath(bucket, key));
     }
 
     @Then("at least one PutObject request completes with HTTP 200")
@@ -594,7 +594,7 @@ public class Phase2FilesystemReliabilitySteps {
     @Then("the committed manifest for bucket {string} key {string} in filesystem root {string} is parseable and has a valid checksum")
     public void committedManifestForBucketKeyIsParseableAndValid(String bucket, String key, String storageRoot) {
         assertScenarioRoot(storageRoot);
-        assertManifestChecksumValid(artifactsFor(bucket, key).manifestFile());
+        assertManifestChecksumValid(committedManifestPath(bucket, key));
     }
 
     @Then("the object reference for bucket {string} key {string} in filesystem root {string} points to exactly one committed manifest identifier")
@@ -851,6 +851,18 @@ public class Phase2FilesystemReliabilitySteps {
                 Files.deleteIfExists(current);
             }
         }
+    }
+
+    private Path committedManifestPath(String bucket, String key) {
+        List<Path> references = referenceFilesFor(bucket, key);
+        assertEquals(1, references.size(), "expected one S3 object reference for " + bucket + "/" + key);
+        Properties reference = loadProperties(references.getFirst());
+        String manifestId = reference.getProperty("manifestId");
+        assertNotNull(manifestId, "reference should have manifestId");
+        Path manifestPath = state.storageRoot.resolve(
+            "metadata/manifests/" + manifestId + ".properties");
+        assertTrue(Files.exists(manifestPath), "manifest should exist: " + manifestPath);
+        return manifestPath;
     }
 
     private ArtifactSet artifactsFor(String bucket, String key) {
