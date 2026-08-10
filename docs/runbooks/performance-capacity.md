@@ -682,8 +682,15 @@ prevents a throughput magnitude claim.
 After parse reuse, the profile still attributes 1.771 GiB to `String.encodeUTF8` and 2.791 GiB
 to manifest checksum/find frames because cache hits decoded the complete file and encoded it again
 for SHA-256. ADR 0084 / `REQ-PERF-030` hashes the exact byte prefix and constructs the whole
-manifest String only on a verified cache miss. Focused integrity/static gates pass; clean
-matched/profiling movement is pending.
+manifest String only on a verified cache miss. Integrity, broad S3, and clean matched gates pass.
+The `ffada5c` packet records 222,139 Magrathea / 291,929 MinIO operations, PUT ratios
+1.513–2.593, GET ratios 0.903–1.504, and zero failures. Profiling reduces
+`String.encodeUTF8` 52.7% and manifest checksum/find allocation signatures 53.6%; whole-run
+allocation/GC nevertheless rises from 39.967 GiB / 1,150 to 44.358 GiB / 1,276 under run
+variation, so no total-allocation or throughput magnitude is claimed.
+
+- Result SHA-256: `75dfbd491a912fe6b82975b1d000a4ec7adf13db0de8d5ca62bde701e557b106`
+- Evidence-manifest SHA-256: `e67d31886cb2df92e296b0409307e287a9358ceedb7bdf06162cb4050c020d01`
 
 ## Evidence format
 

@@ -127,7 +127,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Integrity / Bounded memory
 |Byte-native manifest checksum verification
 |Locate the persisted trailer and hash the exact byte prefix; return a verified cache hit before whole-document UTF-8 decode; retain Properties parsing on misses
-|`REQ-PERF-030` is `partial`: manifest atomic/integrity 9/9 and static Phase 3 20 applicable pass; broad S3/restart and clean matched/profiling evidence remain pending
+|`REQ-PERF-030` is `implemented-and-validated`: manifest 9/9, storage 95/95, static Phase 3 20 applicable, WebTestClient 234, AWS CLI 9+4, clean matched, and sanitized profiling gates pass; targeted UTF-8/checksum allocation signatures fall 52.7%/53.6%, while variable whole-run totals prohibit a broad magnitude claim
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

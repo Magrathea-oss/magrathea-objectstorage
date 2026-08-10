@@ -665,7 +665,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     merely to compute SHA-256. Integrity MUST be calculated over the exact persisted byte prefix;
     UTF-8 decoding is required only on a verified cache miss.
 
-    @partial @REQ-PERF-030 @functional-requirement @non-functional-requirement @performance @integrity @bounded-memory @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-PERF-030 @functional-requirement @non-functional-requirement @performance @integrity @bounded-memory @filesystem @static-architecture-required
     Scenario: Verified manifest cache hits avoid whole-document text round trips
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-030"
       And the production filesystem manifest byte-verification source and atomic-write tests

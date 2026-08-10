@@ -343,5 +343,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0084-byte-native-manifest-integrity-verification.md[0084]
 |Byte-native manifest integrity verification
-|✅ Accepted / pending broad S3 rerun — `REQ-PERF-030` hashes the exact persisted manifest byte prefix and decodes UTF-8 only on a verified parse-cache miss
+|✅ Accepted / validated — `REQ-PERF-030` hashes the exact persisted manifest byte prefix and decodes UTF-8 only on a verified parse-cache miss; broad S3, matched, and sanitized allocation-signature gates pass
 |===

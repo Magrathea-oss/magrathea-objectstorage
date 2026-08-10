@@ -41,8 +41,23 @@ hashing is unnecessary and can be less exact for malformed input.
   post-cache tamper, deletion, round-trip, and repeated-read coverage.
 - Static Phase 3 Cucumber passes 20 applicable scenarios (84 discovered / 64 skipped), including
   exact-byte prefix hashing and proof that cache return precedes UTF-8 construction.
-- Broad S3/restart and clean matched/profiling evidence remain pending. `REQ-PERF-030` is `partial`;
-  the prior allocation signature does not predict a causal throughput magnitude.
+- Full storage-engine infrastructure passes 95/95. Clean revision `ffada5c` passes 234 applicable
+  broad WebTestClient and Phase 1/2 AWS CLI 9+4 with zero failures.
+- Its clean MinIO-first matched packet passes all 32 phase-resource records, zero request/integrity
+  failures, no OOM/restart, exact convergence, cleanup/redaction, and checksums. It records 222,139
+  Magrathea / 291,929 MinIO operations; PUT ratios are 1.513–2.593 and GET 0.903–1.504. Phase
+  movement remains inconsistent and receives no throughput magnitude.
+- In the post-change profiling-only run, `String.encodeUTF8` falls from 1.771 to 0.838 GiB
+  (-52.7%), and manifest checksum/find application frames fall from 2.791 to 1.296 GiB (-53.6%).
+  Whole-run sampled allocation and GC move in the opposite direction, 39.967 to 44.358 GiB and
+  1,150 to 1,276, confirming workload/run variability and prohibiting a total-allocation or
+  throughput claim.
+- Result SHA-256:
+  `75dfbd491a912fe6b82975b1d000a4ec7adf13db0de8d5ca62bde701e557b106`;
+  evidence-manifest SHA-256:
+  `e67d31886cb2df92e296b0409307e287a9358ceedb7bdf06162cb4050c020d01`.
+
+`REQ-PERF-030` is `implemented-and-validated`; raw JFR recordings are deleted after sanitization.
 
 ## Consequences
 
