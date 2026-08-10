@@ -1,9 +1,15 @@
 # ADR 0063: Bounded reactive security and single-owner plain PUT measurement
 
-- Status: Accepted
+- Status: Accepted; audit Scheduler decision superseded by ADR 0092
 - Date: 2026-08-09
 - Requirements: `REQ-SEC-022`, `REQ-PERF-014/015`
 - Extends: ADR 0023 and ADR 0062
+- Superseded by: ADR 0092 for decisions 3–4's `s3-audit-writer` implementation
+
+ADR 0092 retains immutable snapshots, reactive audit composition, finite admission, exact chain
+ordering, visible failure, and awaited completion while replacing the application Scheduler with a
+provider-owned asynchronous channel and finite reactive queue. The audit worker validation below is
+revision-bound historical evidence.
 
 ## Context
 

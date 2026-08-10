@@ -26,10 +26,6 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -70,6 +66,7 @@ public class Ep1SecurityServicesSpecSteps {
     private String s3ApiConfigSource;
     private String routeMemoizerTestSource;
     private String fileAuditSinkSource;
+    private String fileAuditAsyncTestSource;
     private String auditAppendSource;
     private S3CredentialStore snapshotCredentialStore;
     private DurableS3SecurityPolicyStore snapshotPolicyStore;
@@ -220,13 +217,18 @@ public class Ep1SecurityServicesSpecSteps {
     public void productionFileBackedAuditSinkImplementation() throws Exception {
         fileAuditSinkSource = Files.readString(Path.of(
             "src/main/java/com/example/magrathea/s3api/security/FileS3SecurityAuditSink.java"));
+        fileAuditAsyncTestSource = Files.readString(Path.of(
+            "src/test/java/com/example/magrathea/s3api/security/FileS3SecurityAuditSinkAsyncTest.java"));
     }
 
     @When("the maintainer inspects the audit append hot path")
     public void inspectAuditAppendHotPath() {
-        int appendStart = fileAuditSinkSource.indexOf("public synchronized void record(AuditEvent event)");
-        int appendEnd = fileAuditSinkSource.indexOf("public synchronized List<AuditEvent> events()", appendStart);
-        assertTrue(appendStart >= 0 && appendEnd > appendStart, "audit append method not found");
+        int appendStart = fileAuditSinkSource.indexOf(
+            "private void startAppend(AuditAppend append)");
+        int appendEnd = fileAuditSinkSource.indexOf(
+            "private void writeNext(AuditAppend append)", appendStart);
+        assertTrue(appendStart >= 0 && appendEnd > appendStart,
+            "asynchronous audit append preparation not found");
         auditAppendSource = fileAuditSinkSource.substring(appendStart, appendEnd);
     }
 
@@ -251,6 +253,7 @@ public class Ep1SecurityServicesSpecSteps {
 
     @Given("file-backed credential and policy snapshots plus the production file audit sink")
     public void fileBackedSecuritySnapshotsAndAuditSink() throws Exception {
+        productionFileBackedAuditSinkImplementation();
         Path root = Path.of("target/security-services-spec/reactive-hot-path");
         Files.createDirectories(root);
         snapshotCredentialFile = root.resolve("credentials.tsv");
@@ -308,46 +311,34 @@ public class Ep1SecurityServicesSpecSteps {
                 "snapshot-principal", "s3:GetObject", "snapshot-bucket", "objects/report.bin")));
     }
 
-    @Then("the audit append completes on one named {string} thread with a finite task queue")
-    public void auditAppendUsesBoundedNamedWriter(String threadPrefix) {
-        assertEquals(1, FileS3SecurityAuditSink.WRITER_THREADS);
+    @Then("the audit append completes through a provider-owned AsynchronousFileChannel and finite reactive queue without an application executor")
+    public void auditAppendUsesProviderChannelAndReactiveQueue() {
         assertTrue(FileS3SecurityAuditSink.WRITER_QUEUE_CAPACITY > 0);
-        assertTrue(reactiveAuditSink.lastWriterThreadName().startsWith(threadPrefix),
-            reactiveAuditSink.lastWriterThreadName());
-        assertFalse(reactiveAuditCallerThread.equals(reactiveAuditSink.lastWriterThreadName()));
+        assertFalse(reactiveAuditCallerThread.equals(
+            reactiveAuditSink.lastWriterThreadName()));
         assertEquals(1, reactiveAuditSink.events().size());
+        assertTrue(fileAuditSinkSource.contains("AsynchronousFileChannel.open("));
+        assertTrue(fileAuditSinkSource.contains("ArrayDeque<AuditAppend>"));
+        assertFalse(fileAuditSinkSource.contains("ExecutorService"));
+        assertFalse(fileAuditSinkSource.contains("ThreadPoolExecutor"));
+        assertFalse(fileAuditSinkSource.contains("Schedulers."));
+        assertFalse(fileAuditSinkSource.contains("subscribeOn("));
+        assertFalse(fileAuditSinkSource.contains("publishOn("));
     }
 
-    @Then("filling the finite audit task queue rejects excess append visibly without blocking the caller")
-    public void auditQueueSaturationIsVisibleAndNonBlocking() throws Exception {
-        int submissions = FileS3SecurityAuditSink.WRITER_QUEUE_CAPACITY + 2;
-        CountDownLatch terminated = new CountDownLatch(submissions);
-        ConcurrentLinkedQueue<Throwable> failures = new ConcurrentLinkedQueue<>();
-        long submittedAt = System.nanoTime();
-        synchronized (reactiveAuditSink) {
-            for (int index = 0; index < submissions; index++) {
-                reactiveAuditSink.recordAsync(new S3SecurityAuditSink.AuditEvent(
-                        Instant.now(), "saturation-" + index, "snapshot-principal",
-                        "s3:GetObject", "snapshot-bucket", "objects/" + index,
-                        "allow", "allowing-policy", 200, null))
-                    .subscribe(ignored -> { }, error -> {
-                        failures.add(error);
-                        terminated.countDown();
-                    }, terminated::countDown);
-            }
-            assertTrue(Duration.ofNanos(System.nanoTime() - submittedAt)
-                .compareTo(Duration.ofSeconds(2)) < 0, "audit submission blocked the caller");
-            long failureDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
-            while (failures.isEmpty() && System.nanoTime() < failureDeadline) {
-                Thread.sleep(10);
-            }
-            assertFalse(failures.isEmpty(), "bounded audit queue did not reject excess work");
-        }
-        assertTrue(terminated.await(10, TimeUnit.SECONDS), "accepted audit writes did not drain");
-        assertTrue(failures.stream()
-            .map(reactor.core.Exceptions::unwrap)
-            .anyMatch(RejectedExecutionException.class::isInstance),
-            "audit saturation did not surface RejectedExecutionException: " + failures);
+    @Then("focused finite-queue evidence rejects excess append visibly without blocking the caller or breaking hash-chain order")
+    public void auditQueueSaturationIsVisibleAndNonBlocking() {
+        assertTrue(fileAuditAsyncTestSource.contains(
+            "finiteReactiveQueueRejectsWithoutApplicationExecutor"));
+        assertTrue(fileAuditAsyncTestSource.contains(
+            "providerOwnedAsynchronousAppendsPreserveExactHashChainOrder"));
+        assertTrue(fileAuditAsyncTestSource.contains(
+            "partialProviderWritesReuseOneBufferUntilExactCompletion"));
+        assertTrue(fileAuditAsyncTestSource.contains(
+            "cancelledSubscriberDoesNotBreakAnAdmittedHashChain"));
+        assertTrue(fileAuditAsyncTestSource.contains(
+            "RejectedExecutionException.class"));
+        assertTrue(fileAuditAsyncTestSource.contains("verifyIntegrity()"));
     }
 
     @Then("production reactive security composes the asynchronous audit boundary without calling synchronous record")

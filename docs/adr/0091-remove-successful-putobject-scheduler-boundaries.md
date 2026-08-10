@@ -51,8 +51,9 @@ signed `PLAIN` PutObject coordination path, not removal of Netty/JDK implementat
 5. `BoundedReactiveStripedLease` remains the finite cancellation-aware same-key serialization
    boundary. It parks no worker and preserves predecessor ordering when a waiter is cancelled.
 6. Reference deletion remains outside this successful replacement slice and retains Reactor's
-   blocking boundary. Security audit append, payload/manifest JDK AIO, background artifact
-   retirement, GET readers, multipart, EC, and cluster workers are unchanged.
+   blocking boundary. At this decision point security audit append, payload/manifest JDK AIO,
+   background artifact retirement, GET readers, multipart, EC, and cluster workers were unchanged;
+   ADR 0092 subsequently removes the application audit Scheduler.
 7. Repository close no longer owns a latest-reference executor. Each reactive resource scope still
    closes its channel on completion, error, or cancellation.
 8. Atomic visibility and normal restart remain the declared durability level. No file/directory

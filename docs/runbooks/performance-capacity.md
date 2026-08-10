@@ -82,8 +82,9 @@ compression, encryption, and erasure coding disabled.
 
 SigV4 decisions use immutable credential snapshots and the buffered file-backed
 tamper-evident audit rather than request-time credential file reads or the unbounded
-in-memory test fallback. ADR 0062 forbids per-event synchronization; ADR 0063 routes
-append through one named finite audit writer. ADR 0066 authenticates the declared exact
+in-memory test fallback. ADR 0062 forbids per-event synchronization; ADR 0063 introduced
+a finite named audit writer, and ADR 0092 supersedes it with a finite reactive FIFO plus one
+provider-owned asynchronous channel. ADR 0066 authenticates the declared exact
 hash and streams known-length normal object PUT DataBuffers through incremental actual-body
 SHA-256 instead of caching a complete authentication replay body. The runtime audit is
 integrity-checked, counted, and removed rather than copied into evidence.
@@ -850,6 +851,14 @@ applicable runner scenarios. It is rejected as quantitative evidence because an 
 `llama-server` was simultaneously consuming about 180% CPU and 19.6% memory. Do not publish or
 compare that packet's operation totals, ratios, p99, CPU, I/O, or memory values. A clean-host rerun
 is required; no causal performance improvement is currently claimed for ADR 0091.
+
+ADR 0092 / revised `REQ-SEC-022` / `REQ-PERF-038` removes the remaining application Scheduler
+awaited by signed request security. One provider-owned `AsynchronousFileChannel` and a finite
+1,024-entry reactive FIFO retain exact SHA-256 chain order, one-buffer partial writes, visible
+saturation, startup tail recovery, and awaited failure without `ExecutorService`, `subscribeOn`, or
+`publishOn`. Focused 4/4, EP-1 Ability 19 applicable, WebTestClient 15/15, and AWS CLI 15/15 pass.
+The authorized host remained contaminated, so no further benchmark was started and no quantitative
+performance movement is claimed.
 
 ## Evidence format
 

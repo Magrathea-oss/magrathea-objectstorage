@@ -1,135 +1,255 @@
 package com.example.magrathea.s3api.security;
 
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Scheduler;
-import reactor.core.scheduler.Schedulers;
+import reactor.core.publisher.MonoSink;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
+import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.CompletionHandler;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
 
-    static final int WRITER_THREADS = 1;
     static final int WRITER_QUEUE_CAPACITY = 1024;
-    static final String WRITER_THREAD_PREFIX = "s3-audit-writer";
-    private static final String GENESIS_HASH = "0000000000000000000000000000000000000000000000000000000000000000";
+    private static final String GENESIS_HASH =
+        "0000000000000000000000000000000000000000000000000000000000000000";
 
     private final Path file;
-    private final FileChannel channel;
-    private final Scheduler auditWriter;
+    private final AsynchronousFileChannel channel;
+    private final int queueCapacity;
+    private final Object writerMonitor = new Object();
+    private final ArrayDeque<AuditAppend> queuedAppends = new ArrayDeque<>();
     private volatile String lastWriterThreadName = "";
+    private AuditAppend activeAppend;
     private String lastHash;
+    private long appendPosition;
+    private boolean closed;
 
     public FileS3SecurityAuditSink(Path file) {
-        this.file = file;
+        this(file, WRITER_QUEUE_CAPACITY,
+            FileS3SecurityAuditSink::openAsynchronousAuditChannel);
+    }
+
+    FileS3SecurityAuditSink(
+            Path file,
+            int queueCapacity,
+            AuditChannelFactory channelFactory) {
+        this.file = java.util.Objects.requireNonNull(file, "file must not be null");
+        if (queueCapacity < 1) {
+            throw new IllegalArgumentException("audit queue capacity must be positive");
+        }
+        this.queueCapacity = queueCapacity;
+        java.util.Objects.requireNonNull(
+            channelFactory, "channelFactory must not be null");
         try {
             Path parent = file.getParent();
             if (parent != null) {
                 Files.createDirectories(parent);
             }
             lastHash = readLastHash();
-            channel = FileChannel.open(file,
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
+            channel = channelFactory.open(file);
+            appendPosition = channel.size();
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to initialize audit file " + file, e);
         }
-        auditWriter = Schedulers.newBoundedElastic(
-            WRITER_THREADS, WRITER_QUEUE_CAPACITY, WRITER_THREAD_PREFIX);
     }
 
     @Override
-    public synchronized void record(AuditEvent event) {
-        String serializedFields = serializeFields(event);
-        String nextHash = chainHash(lastHash, serializedFields);
-        String line = serializedFields + "\t" + nextHash + System.lineSeparator();
-        try {
-            ByteBuffer bytes = ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8));
-            while (bytes.hasRemaining()) {
-                channel.write(bytes);
-            }
-            lastHash = nextHash;
-            lastWriterThreadName = Thread.currentThread().getName();
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to append S3 security audit event", e);
-        }
+    public void record(AuditEvent event) {
+        recordAsync(event).block();
     }
 
     @Override
     public Mono<Void> recordAsync(AuditEvent event) {
-        return Mono.fromRunnable(() -> record(event))
-            .subscribeOn(auditWriter)
-            .publishOn(Schedulers.parallel())
-            .then();
+        java.util.Objects.requireNonNull(event, "event must not be null");
+        return Mono.<Void>create(sink -> enqueue(new AuditAppend(event, sink)));
+    }
+
+    private void enqueue(AuditAppend append) {
+        boolean start;
+        synchronized (writerMonitor) {
+            if (closed) {
+                append.sink().error(new RejectedExecutionException(
+                    "audit append queue is closed"));
+                return;
+            }
+            if (activeAppend == null) {
+                activeAppend = append;
+                start = true;
+            } else if (queuedAppends.size() >= queueCapacity) {
+                append.sink().error(new RejectedExecutionException(
+                    "audit append queue is saturated"));
+                return;
+            } else {
+                queuedAppends.addLast(append);
+                start = false;
+            }
+        }
+        if (start) {
+            startAppend(append);
+        }
+    }
+
+    private void startAppend(AuditAppend append) {
+        try {
+            synchronized (writerMonitor) {
+                if (activeAppend != append || append.terminal().get()) {
+                    return;
+                }
+                String serializedFields = serializeFields(append.event());
+                String nextHash = chainHash(lastHash, serializedFields);
+                String line = serializedFields + "\t" + nextHash
+                    + System.lineSeparator();
+                append.prepare(
+                    ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)),
+                    appendPosition,
+                    nextHash);
+            }
+            writeNext(append);
+        } catch (RuntimeException failure) {
+            failAppend(append, failure);
+        }
+    }
+
+    private void writeNext(AuditAppend append) {
+        try {
+            channel.write(
+                append.bytes(), append.position(), append, APPEND_COMPLETION);
+        } catch (RuntimeException failure) {
+            failAppend(append, failure);
+        }
+    }
+
+    private void completeAppend(AuditAppend append) {
+        if (!append.terminal().compareAndSet(false, true)) {
+            return;
+        }
+        AuditAppend next;
+        synchronized (writerMonitor) {
+            if (activeAppend != append) {
+                return;
+            }
+            appendPosition = append.position();
+            lastHash = append.nextHash();
+            lastWriterThreadName = Thread.currentThread().getName();
+            activeAppend = queuedAppends.pollFirst();
+            next = activeAppend;
+        }
+        append.sink().success();
+        if (next != null) {
+            startAppend(next);
+        }
+    }
+
+    private void failAppend(AuditAppend append, Throwable failure) {
+        if (!append.terminal().compareAndSet(false, true)) {
+            return;
+        }
+        Throwable reported = failure;
+        AuditAppend next;
+        synchronized (writerMonitor) {
+            if (activeAppend != append) {
+                return;
+            }
+            try {
+                channel.truncate(appendPosition);
+            } catch (IOException | RuntimeException truncateFailure) {
+                failure.addSuppressed(truncateFailure);
+                reported = failure;
+            }
+            activeAppend = queuedAppends.pollFirst();
+            next = activeAppend;
+        }
+        append.sink().error(reported);
+        if (next != null) {
+            startAppend(next);
+        }
     }
 
     @Override
-    public synchronized List<AuditEvent> events() {
-        if (!Files.exists(file)) {
-            return List.of();
-        }
-        try {
-            List<AuditEvent> events = new ArrayList<>();
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                if (!line.isBlank()) {
-                    events.add(deserialize(line));
-                }
+    public List<AuditEvent> events() {
+        synchronized (writerMonitor) {
+            requireIdle("read audit events");
+            if (!Files.exists(file)) {
+                return List.of();
             }
-            return List.copyOf(events);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to read S3 security audit events", e);
+            try {
+                List<AuditEvent> events = new ArrayList<>();
+                for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                    if (!line.isBlank()) {
+                        events.add(deserialize(line));
+                    }
+                }
+                return List.copyOf(events);
+            } catch (IOException e) {
+                throw new UncheckedIOException(
+                    "Failed to read S3 security audit events", e);
+            }
         }
     }
 
-    public synchronized boolean verifyIntegrity() {
-        if (!Files.exists(file)) {
-            return true;
-        }
-        try {
-            String previousHash = GENESIS_HASH;
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                if (line.isBlank()) {
-                    continue;
-                }
-                String[] parts = line.split("\t", -1);
-                if (parts.length == 10) {
-                    previousHash = chainHash(previousHash, line);
-                    continue;
-                }
-                if (parts.length != 11) {
-                    return false;
-                }
-                String fields = String.join("\t", java.util.Arrays.copyOf(parts, 10));
-                String expected = chainHash(previousHash, fields);
-                if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), parts[10].getBytes(StandardCharsets.UTF_8))) {
-                    return false;
-                }
-                previousHash = parts[10];
+    public boolean verifyIntegrity() {
+        synchronized (writerMonitor) {
+            requireIdle("verify audit integrity");
+            if (!Files.exists(file)) {
+                return true;
             }
-            return true;
-        } catch (IOException | RuntimeException e) {
-            return false;
+            try {
+                String previousHash = GENESIS_HASH;
+                for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                    if (line.isBlank()) {
+                        continue;
+                    }
+                    String[] parts = line.split("\t", -1);
+                    if (parts.length == 10) {
+                        previousHash = chainHash(previousHash, line);
+                        continue;
+                    }
+                    if (parts.length != 11) {
+                        return false;
+                    }
+                    String fields = String.join(
+                        "\t", java.util.Arrays.copyOf(parts, 10));
+                    String expected = chainHash(previousHash, fields);
+                    if (!MessageDigest.isEqual(
+                            expected.getBytes(StandardCharsets.UTF_8),
+                            parts[10].getBytes(StandardCharsets.UTF_8))) {
+                        return false;
+                    }
+                    previousHash = parts[10];
+                }
+                return true;
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
         }
     }
 
     @Override
-    public synchronized void clear() {
-        try {
-            channel.truncate(0);
-            channel.position(0);
-            lastHash = GENESIS_HASH;
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to clear S3 security audit events", e);
+    public void clear() {
+        synchronized (writerMonitor) {
+            requireIdle("clear audit events");
+            try {
+                channel.truncate(0);
+                appendPosition = 0;
+                lastHash = GENESIS_HASH;
+            } catch (IOException e) {
+                throw new UncheckedIOException(
+                    "Failed to clear S3 security audit events", e);
+            }
         }
     }
 
@@ -141,13 +261,40 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
         return lastWriterThreadName;
     }
 
+    int queuedAppendCount() {
+        synchronized (writerMonitor) {
+            return queuedAppends.size();
+        }
+    }
+
     @Override
-    public synchronized void close() {
-        auditWriter.dispose();
+    public void close() {
+        List<AuditAppend> rejected;
+        synchronized (writerMonitor) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            rejected = List.copyOf(queuedAppends);
+            queuedAppends.clear();
+        }
+        RejectedExecutionException closing = new RejectedExecutionException(
+            "audit append queue closed before completion");
+        rejected.forEach(append -> append.sink().error(closing));
         try {
             channel.close();
         } catch (IOException e) {
-            throw new UncheckedIOException("Failed to close S3 security audit file " + file, e);
+            throw new UncheckedIOException(
+                "Failed to close S3 security audit file " + file, e);
+        }
+    }
+
+    private void requireIdle(String operation) {
+        synchronized (writerMonitor) {
+            if (activeAppend != null || !queuedAppends.isEmpty()) {
+                throw new IllegalStateException(
+                    "Cannot " + operation + " while audit appends are active");
+            }
         }
     }
 
@@ -168,6 +315,12 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
             }
         }
         return previousHash;
+    }
+
+    private static AsynchronousFileChannel openAsynchronousAuditChannel(Path path)
+            throws IOException {
+        return AsynchronousFileChannel.open(
+            path, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
     }
 
     private static String serializeFields(AuditEvent event) {
@@ -220,13 +373,95 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
         if (value == null) {
             return "";
         }
-        return java.util.Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+        return java.util.Base64.getEncoder().encodeToString(
+            value.getBytes(StandardCharsets.UTF_8));
     }
 
     private static String decode(String value) {
         if (value == null || value.isEmpty()) {
             return null;
         }
-        return new String(java.util.Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
+        return new String(
+            java.util.Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
+    }
+
+    @FunctionalInterface
+    interface AuditChannelFactory {
+        AsynchronousFileChannel open(Path path) throws IOException;
+    }
+
+    private static final CompletionHandler<Integer, AuditAppend> APPEND_COMPLETION =
+        new CompletionHandler<>() {
+            @Override
+            public void completed(Integer written, AuditAppend append) {
+                if (written == null || written < 0) {
+                    append.owner().failAppend(append, new IOException(
+                        "Asynchronous audit append ended before byte completion"));
+                    return;
+                }
+                append.advance(written);
+                if (append.bytes().hasRemaining()) {
+                    append.owner().writeNext(append);
+                } else {
+                    append.owner().completeAppend(append);
+                }
+            }
+
+            @Override
+            public void failed(Throwable failure, AuditAppend append) {
+                append.owner().failAppend(append, failure);
+            }
+        };
+
+    private final class AuditAppend {
+        private final AuditEvent event;
+        private final MonoSink<Void> sink;
+        private final AtomicBoolean terminal = new AtomicBoolean();
+        private ByteBuffer bytes;
+        private long position;
+        private String nextHash;
+
+        private AuditAppend(AuditEvent event, MonoSink<Void> sink) {
+            this.event = event;
+            this.sink = sink;
+        }
+
+        private FileS3SecurityAuditSink owner() {
+            return FileS3SecurityAuditSink.this;
+        }
+
+        private AuditEvent event() {
+            return event;
+        }
+
+        private MonoSink<Void> sink() {
+            return sink;
+        }
+
+        private AtomicBoolean terminal() {
+            return terminal;
+        }
+
+        private void prepare(ByteBuffer bytes, long position, String nextHash) {
+            this.bytes = bytes;
+            this.position = position;
+            this.nextHash = nextHash;
+        }
+
+        private ByteBuffer bytes() {
+            return bytes;
+        }
+
+        private long position() {
+            return position;
+        }
+
+        private String nextHash() {
+            return nextHash;
+        }
+
+        private void advance(int written) {
+            position += written;
+        }
     }
 }

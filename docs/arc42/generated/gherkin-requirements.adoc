@@ -13125,20 +13125,20 @@ spike components.
 
 ===== REQ-SEC-022
 
-====== Scenario: Immutable security snapshots and a bounded audit writer remove request-time file access
+====== Scenario: Immutable security snapshots and a finite asynchronous audit queue remove application executor dispatch
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
 |Source line |`s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature:55`
 |Rule |File-backed security state stays off the reactive request thread
-|Requirement ID(s) |`REQ-SEC-022`
+|Requirement ID(s) |`REQ-SEC-022`, `REQ-PERF-038`
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@authorization`, `@reactive`, `@performance`, `@backpressure`
 |Validation mode tags |`@component-spec-required`
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@implemented-and-validated`, `@REQ-SEC-022`, `@non-functional-requirement`, `@authorization`, `@reactive`, `@performance`, `@backpressure`, `@component-spec-required`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@implemented-and-validated`, `@REQ-SEC-022`, `@REQ-PERF-038`, `@non-functional-requirement`, `@authorization`, `@reactive`, `@performance`, `@backpressure`, `@component-spec-required`
 |===
 
 .Gherkin steps
@@ -13147,8 +13147,8 @@ spike components.
   Given file-backed credential and policy snapshots plus the production file audit sink
   When their backing lookup files become unavailable after startup and one audit event is recorded reactively
   Then credential and policy decisions still use the immutable startup snapshots
-  And the audit append completes on one named "s3-audit-writer" thread with a finite task queue
-  And filling the finite audit task queue rejects excess append visibly without blocking the caller
+  And the audit append completes through a provider-owned AsynchronousFileChannel and finite reactive queue without an application executor
+  And focused finite-queue evidence rejects excess append visibly without blocking the caller or breaking hash-chain order
   And production reactive security composes the asynchronous audit boundary without calling synchronous record
 ----
 
