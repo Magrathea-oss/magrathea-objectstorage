@@ -153,7 +153,7 @@ Ability: EP-1 production security backing services
     same exchange MUST NOT evaluate the complete RouterFunction tree again during handler mapping.
     Memoization is request-scoped and MUST NOT become a second method/path classifier.
 
-    @partial @REQ-PERF-028 @non-functional-requirement @performance @security @authorization @router @bounded-memory @component-spec-required
+    @implemented-and-validated @REQ-PERF-028 @non-functional-requirement @performance @security @authorization @router @bounded-memory @component-spec-required
     Scenario: Authorization and dispatch share one authoritative handler selection
       Given the authoritative S3 RouterFunction is wrapped by request-scoped selection memoization
       When authorization resolves route-owned IAM metadata before handler dispatch

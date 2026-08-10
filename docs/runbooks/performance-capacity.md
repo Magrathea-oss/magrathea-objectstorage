@@ -654,9 +654,16 @@ A profiling-only post-ADR-0081 run sampled 60.711 GiB allocation weight and 1,74
 seconds. `S3ReactiveAuthorizationManager.selectedResource` was the first application frame for
 19.54% of allocation weight and 11.03% of execution samples. ADR 0082 / `REQ-PERF-028` preserves
 route-owned IAM and sole `S3PathRouter` authority but shares one exchange-scoped route outcome
-between authorization and dispatch and builds default message readers once. Focused security gates
-pass; the raw JFR is non-evidence and must be deleted, and no performance movement is claimable
-until clean signed S3 and matched gates pass.
+between authorization and dispatch and builds default message readers once. Focused and broad signed security gates pass. The clean MinIO-first packet at `a147dc7` records
+216,661 Magrathea / 233,132 MinIO operations, PUT ratios 1.513–2.215, GET ratios 0.295–1.871,
+and zero failures. A post-change profiling-only run records 54.160 GiB sampled allocation and
+1,557 GCs versus 60.711 GiB / 1,744 immediately before (-10.8% / -10.7%); the previous
+`selectedResource` and default-codec allocation signatures leave the reported top frames. Raw JFR
+is deleted. Treat both profiling and throughput movement as directional, not isolated causal
+magnitude.
+
+- Result SHA-256: `e198942f3ca1b765dc887c0fd96d154ecb604a1e2136d44555092b9e7b35bdc0`
+- Evidence-manifest SHA-256: `db5326ef48caba01bed90d3b6e832a0a45ed136b04e2bb7bfccaee30d4b27721`
 
 ## Evidence format
 

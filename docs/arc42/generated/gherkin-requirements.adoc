@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |422
+|`@implemented-and-validated` |423
 |`@implemented-not-e2e-validated` |23
 |`@not-implemented` |10
-|`@partial` |6
+|`@partial` |5
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -13406,9 +13406,9 @@ spike components.
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@performance`, `@authorization`, `@router`, `@bounded-memory`
 |Validation mode tags |`@component-spec-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@partial`, `@REQ-PERF-028`, `@non-functional-requirement`, `@performance`, `@authorization`, `@router`, `@bounded-memory`, `@component-spec-required`
+|All tags |`@spec`, `@phase-ep1`, `@security`, `@identity`, `@audit`, `@encryption`, `@implemented-and-validated`, `@REQ-PERF-028`, `@non-functional-requirement`, `@performance`, `@authorization`, `@router`, `@bounded-memory`, `@component-spec-required`
 |===
 
 .Rule description

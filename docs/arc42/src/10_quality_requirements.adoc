@@ -117,7 +117,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Security / Authorization / Bounded memory
 |Request-scoped authoritative route selection
 |Resolve route-owned IAM metadata and dispatch from one exchange-scoped selected-handler publisher; reuse one message-reader list; retain sole-router and fail-closed semantics
-|`REQ-PERF-028` is `partial`: memoizer 3/3 and EP-1 security-services 19 applicable pass; broad signed S3/AWS CLI and clean matched evidence remain pending
+|`REQ-PERF-028` is `implemented-and-validated`: memoizer 3/3, EP-1 services 19 applicable, security Web/AWS CLI 15+15, broad WebTestClient 234, Phase 1/2 AWS CLI 9+4, clean matched, and sanitized profiling gates pass; sampled allocation/GC move -10.8%/-10.7% directionally without a throughput magnitude claim
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
