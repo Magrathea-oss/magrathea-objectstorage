@@ -125,6 +125,7 @@ class ReactiveStorageOrchestratorTest {
         ObjectManifest secondManifest = fixture.manifestRepository.savedById.get(second.manifestId());
         assertThat(secondManifest.chunks().getFirst().chunkId()).isNotEqualTo(firstManifest.chunks().getFirst().chunkId());
         assertThat(fixture.chunkStore.writeCount()).isEqualTo(2);
+        assertThat(fixture.storedObjectRepository.objects).isEmpty();
 
         StepVerifier.create(fixture.orchestrator.read(second.manifestId()).reduce(this::concat))
                 .assertNext(actual -> assertThat(actual).isEqualTo(data))
@@ -161,7 +162,7 @@ class ReactiveStorageOrchestratorTest {
                         "object-index-persistence");
         ObjectManifest manifest = fixture.manifestRepository.savedById.get(stored.manifestId());
         assertThat(manifest.chunks()).isNotEmpty();
-        assertThat(fixture.storedObjectRepository.objects).hasSize(1);
+        assertThat(fixture.storedObjectRepository.objects).isEmpty();
     }
 
     @Test

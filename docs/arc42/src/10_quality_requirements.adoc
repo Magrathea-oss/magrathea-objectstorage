@@ -89,6 +89,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Register only after namespace mutation, complete only the caller's force generation, route arrivals during a force to the next generation, and fan out failure as commit uncertainty
 |`REQ-FS-008` is `partial`: module-local batcher tests pass 2/2 each, storage infrastructure 89/89, repository infrastructure 36/36, and static Phase 3 14 applicable; clean S3/restart and matched reruns remain pending
 
+|Performance / Durability / Restart safety
+|Manifest-authoritative plain object index
+|Retain object/version identity in the immutable manifest and key visibility in the S3 latest reference; do not append an unused per-version StoredObject JSON projection
+|`REQ-PERF-023` is `partial`: orchestrator 14/14, filesystem interruption/authority 3/3, Phase 3 WebTestClient 8 applicable, pipeline unit 14 applicable, and static architecture 15 applicable pass; clean restart/AWS CLI and matched reruns remain pending
+
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup

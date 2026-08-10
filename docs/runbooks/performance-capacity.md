@@ -571,6 +571,14 @@ cgroup throttling, 2,093 garbage collections, and 67.867 GiB sampled allocation 
 addresses only concurrent directory-force storms. The raw JFR is transient and must be deleted
 after sanitized aggregates are recorded.
 
+Clean ADR 0076 revision `6669cb6` passed with 237,999 Magrathea and 268,705 MinIO operations,
+zero failures, exact 105-ms convergence, PUT ratios 1.547–3.480, and GET ratios 0.781–1.189.
+Both Magrathea concurrency-8 PUT phases improved to 321.32/323.82 MiB/s and 320/364 ms p99,
+but other phase/aggregate movement remained mixed. Result SHA-256 was
+`3d8f1b12f87528f7346240c32594f4cd189eab17acab5921d5237069b9ffcb6c`; evidence-manifest SHA-256
+was `c272b66e59db2532c7d465e799001057b1153544282032e87febe0f6081aadd4`. Treat the movement as
+directional only.
+
 ## Evidence format
 
 Each load run writes under:

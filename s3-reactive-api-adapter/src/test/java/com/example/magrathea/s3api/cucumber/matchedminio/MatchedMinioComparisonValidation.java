@@ -370,6 +370,7 @@ final class MatchedMinioComparisonValidation {
                 if (representation.references() == 249
                         && representation.manifests() == 249
                         && representation.payloads() == 249
+                        && representation.storedObjectIndexFiles() == 0
                         && representation.pendingMarkers() == 0
                         && representation.temporaryFiles() == 0) {
                     return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
@@ -393,6 +394,8 @@ final class MatchedMinioComparisonValidation {
             return normalized.contains("/whole-objects/")
                 && !path.getFileName().toString().endsWith(".sha256");
         });
+        long storedObjectIndexFiles = count(root.resolve("metadata/objects"),
+            Files::isRegularFile);
         long pending = count(root.resolve("metadata/gc/pending"),
             path -> path.getFileName().toString().endsWith(".pending"));
         long temporary = count(root, path -> {
@@ -400,7 +403,8 @@ final class MatchedMinioComparisonValidation {
             return name.contains(".tmp.") || name.endsWith(".tmp") || name.endsWith(".part");
         });
         return new MagratheaRepresentation(
-            references, manifests, payloads, pending, temporary, convergenceMillis);
+            references, manifests, payloads, storedObjectIndexFiles,
+            pending, temporary, convergenceMillis);
     }
 
     private static MinioRepresentation inspectMinio(Path root, String adminInfo)
@@ -884,6 +888,7 @@ final class MatchedMinioComparisonValidation {
         long references,
         long manifests,
         long payloads,
+        long storedObjectIndexFiles,
         long pendingMarkers,
         long temporaryFiles,
         long convergenceMillis) {
@@ -892,6 +897,7 @@ final class MatchedMinioComparisonValidation {
                 "latestReferences", references,
                 "manifests", manifests,
                 "wholeObjectPayloads", payloads,
+                "storedObjectIndexFiles", storedObjectIndexFiles,
                 "pendingMarkers", pendingMarkers,
                 "temporaryFiles", temporaryFiles,
                 "convergenceMillisAfterMeasuredPhases", convergenceMillis,

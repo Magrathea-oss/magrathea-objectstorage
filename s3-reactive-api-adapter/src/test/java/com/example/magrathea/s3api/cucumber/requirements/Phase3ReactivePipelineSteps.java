@@ -214,7 +214,7 @@ public class Phase3ReactivePipelineSteps {
         assertEquals(0, manifestSucceeded.objectFiles());
         assertEquals(1, objectStarted.manifestFiles());
         assertEquals(0, objectStarted.objectFiles());
-        assertEquals(1, eventRecorder.snapshot(StorageEventType.STAGE_SUCCEEDED,
+        assertEquals(0, eventRecorder.snapshot(StorageEventType.STAGE_SUCCEEDED,
             "object-index-persistence").objectFiles());
     }
 
@@ -261,7 +261,14 @@ public class Phase3ReactivePipelineSteps {
         assertTrue(recoveryScanner.scan(state.storageRoot).findings().isEmpty());
     }
 
-    @Then("after object-index-persistence succeeds, the selected validation runner reads the committed object through its declared production read entry point and receives the exact bytes from fixture file {string}")
+    @Then("object-index-persistence writes no reconstructible per-version StoredObject record when deduplication is disabled")
+    public void noReconstructibleStoredObjectRecordForPlainPolicy() {
+        assertEquals(0, countRegularFiles(state.storageRoot.resolve("metadata/objects")));
+        assertEquals(0, eventRecorder.snapshot(StorageEventType.STAGE_SUCCEEDED,
+            "object-index-persistence").objectFiles());
+    }
+
+    @Then("after object-index-persistence and latest-object-reference publication succeed, the selected validation runner reads the committed object through its declared production read entry point and receives the exact bytes from fixture file {string}")
     public void webTestClientReadsCommittedBytes(String fixturePath) {
         Response response = getObject(state.bucket, state.objectKey);
         assertEquals(200, response.status(), response.bodyAsString());
@@ -269,8 +276,8 @@ public class Phase3ReactivePipelineSteps {
         assertTrue(countRegularFiles(state.storageRoot.resolve("nodes")) > 0, "committed chunks must exist");
         assertEquals(1, countRegularFiles(state.storageRoot.resolve("metadata/manifests")),
             "one committed manifest artifact must exist");
-        assertEquals(1, countRegularFiles(state.storageRoot.resolve("metadata/objects")),
-            "one committed storage-engine object artifact must exist");
+        assertEquals(0, countRegularFiles(state.storageRoot.resolve("metadata/objects")),
+            "the manifest/reference authority must not create a duplicate version artifact");
         assertEquals(1, countRegularFiles(state.storageRoot.resolve("metadata/s3-object-references")),
             "one committed S3-to-manifest reference must exist");
     }

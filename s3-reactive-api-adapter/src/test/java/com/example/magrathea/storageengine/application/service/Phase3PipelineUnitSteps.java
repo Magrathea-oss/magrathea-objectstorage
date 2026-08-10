@@ -895,7 +895,7 @@ public class Phase3PipelineUnitSteps {
         assertThat(manifestSucceeded.objectFiles()).isZero();
         assertThat(objectStarted.manifestFiles()).isOne();
         assertThat(objectStarted.objectFiles()).isZero();
-        assertThat(publisher.snapshot(StorageEventType.STAGE_SUCCEEDED, "object-index-persistence").objectFiles()).isOne();
+        assertThat(publisher.snapshot(StorageEventType.STAGE_SUCCEEDED, "object-index-persistence").objectFiles()).isZero();
     }
 
     @Then("no content-address entry is published when the selected policy produces no dedup chunks")
@@ -1032,7 +1032,14 @@ public class Phase3PipelineUnitSteps {
         assertThat(streamedReadDigest.digest()).isEqualTo(digestFile(repositoryRoot().resolve(expectedFixture)));
     }
 
-    @Then("after object-index-persistence succeeds, the selected validation runner reads the committed object through its declared production read entry point and receives the exact bytes from fixture file {string}")
+    @Then("object-index-persistence writes no reconstructible per-version StoredObject record when deduplication is disabled")
+    public void noReconstructibleStoredObjectRecordForPlainPolicy() {
+        assertThat(countFiles(storageRoot.resolve("metadata/objects"), Files::isRegularFile)).isZero();
+        assertThat(publisher.snapshot(StorageEventType.STAGE_SUCCEEDED,
+            "object-index-persistence").objectFiles()).isZero();
+    }
+
+    @Then("after object-index-persistence and latest-object-reference publication succeed, the selected validation runner reads the committed object through its declared production read entry point and receives the exact bytes from fixture file {string}")
     public void committedObjectCanBeRead(String expectedFixture) {
         assertThat(expectedFixture).isEqualTo(fixtureFile);
         byte[] read = orchestrator.read(completedContext.manifestId().orElseThrow())

@@ -58,6 +58,29 @@ class FileSystemInterruptedWriteFaultInjectionTest {
     Path storageRoot;
 
     @Test
+    void successfulPlainWritesLeaveNoPerVersionStoredObjectProjection() throws IOException {
+        byte[] content = "Manifest and latest reference are authoritative"
+            .getBytes(StandardCharsets.UTF_8);
+        FileSystemStorageCluster cluster = new FileSystemStorageCluster(storageRoot, 1);
+        ReactiveStorageOrchestrator orchestrator = orchestrator(cluster);
+        com.example.magrathea.storageengine.domain.aggregate.StoredObject latest = null;
+
+        for (int version = 0; version < 8; version++) {
+            latest = orchestrator.store(
+                command("manifest-authority-bucket", "plain/repeated.bin", content.length),
+                body(content)).block();
+        }
+
+        assertThat(latest).isNotNull();
+        assertThat(regularFiles(storageRoot.resolve("metadata/objects"))).isEmpty();
+        assertThat(committedManifestFiles()).hasSize(8);
+        ManifestId latestManifest = latest.manifestId();
+        StepVerifier.create(orchestrator.read(latestManifest).reduce(this::concat))
+            .assertNext(actual -> assertThat(actual).isEqualTo(content))
+            .verifyComplete();
+    }
+
+    @Test
     void interruptedWholeObjectWriteLeavesNoCommittedArtifactAndRecoveryCanQuarantineTempArtifact()
             throws IOException {
         byte[] content = "Hello interrupted chunk write".getBytes(StandardCharsets.UTF_8);
@@ -177,6 +200,12 @@ class FileSystemInterruptedWriteFaultInjectionTest {
 
     private Flux<DataBuffer> body(byte[] content) {
         return Flux.just(BUFFER_FACTORY.wrap(content));
+    }
+
+    private byte[] concat(byte[] left, byte[] right) {
+        byte[] combined = java.util.Arrays.copyOf(left, left.length + right.length);
+        System.arraycopy(right, 0, combined, left.length, right.length);
+        return combined;
     }
 
     private List<Path> committedChunkFiles() throws IOException {

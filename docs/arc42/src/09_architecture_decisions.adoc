@@ -312,4 +312,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0076-generation-batched-directory-force.md[0076]
 |Generation-batched directory force
 |✅ Accepted / pending clean S3 rerun — `REQ-FS-008` lets callers share a parent-directory force only when their namespace changes precede that generation; later arrivals wait for the next force and failures remain commit-uncertain
+
+|link:../../adr/0077-manifest-authoritative-object-index-elision.md[0077]
+|Manifest-authoritative object-index elision
+|✅ Accepted / pending clean restart and performance reruns — `REQ-PERF-023` stops plain PutObject from appending an unused per-version JSON projection; immutable manifests and durable S3 latest references retain identity, visibility, and restart authority
 |===

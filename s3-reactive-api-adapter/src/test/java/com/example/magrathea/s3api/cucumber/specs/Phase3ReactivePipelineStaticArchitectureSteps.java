@@ -52,6 +52,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String garbageCollectorSource;
     private String storageDirectoryForceBatcherTestSource;
     private String repositoryDirectoryForceBatcherTestSource;
+    private String storedObjectRepositorySource;
+    private String plainObjectIndexTestSource;
 
     @Before
     public void resetStaticArchitectureState() {
@@ -86,6 +88,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         garbageCollectorSource = null;
         storageDirectoryForceBatcherTestSource = null;
         repositoryDirectoryForceBatcherTestSource = null;
+        storedObjectRepositorySource = null;
+        plainObjectIndexTestSource = null;
     }
 
     @Given("the S3 API is configured with profile {string} and backend {string}")
@@ -314,6 +318,84 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             assertTrue(source.contains("arrivalsDuringAForceShareExactlyOneLaterGeneration"));
             assertTrue(source.contains("oneGenerationFailureFansOutToEveryRegisteredCaller"));
         }
+    }
+
+    @Given("the production write-pipeline object-index and S3 latest-reference sources")
+    public void productionObjectIndexAuthoritySources() throws IOException {
+        orchestratorSource = Files.readString(sourcePath(
+            "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/service/ReactiveStorageOrchestrator.java"));
+        manifestRepositorySource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepository.java"));
+        storedObjectRepositorySource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStoredObjectRepository.java"));
+        localRepositorySource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java"));
+        referenceStoreSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java"));
+        plainObjectIndexTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemInterruptedWriteFaultInjectionTest.java"));
+    }
+
+    @When("the static architecture runner inspects a plain PutObject with deduplication disabled")
+    public void inspectPlainObjectIndexAuthority() {
+        assertTrue(orchestratorSource != null && manifestRepositorySource != null
+            && storedObjectRepositorySource != null && localRepositorySource != null
+            && referenceStoreSource != null && plainObjectIndexTestSource != null);
+    }
+
+    @Then("object-index-persistence publishes no FileSystemStoredObjectRepository record")
+    public void noDuplicateStoredObjectProjection() {
+        String persistIndex = methodBody(orchestratorSource,
+            "private Mono<StorageContext> persistObjectIndex(StorageContext context)");
+        assertFalse(persistIndex.contains("storedObjectRepository.save("));
+        assertFalse(persistIndex.contains("FileSystemStoredObjectRepository"));
+        assertTrue(persistIndex.contains("publishContentAddressEntries(context)"));
+    }
+
+    @Then("the immutable manifest retains object and version identity before latest-reference publication")
+    public void manifestRetainsObjectAndVersionIdentity() {
+        String persistManifest = methodBody(orchestratorSource,
+            "private Mono<StorageContext> persistManifest(StorageContext context)");
+        assertTrue(persistManifest.contains("ObjectId objectId"));
+        assertTrue(persistManifest.contains("VersionId versionId"));
+        assertTrue(persistManifest.contains("new ObjectManifest("));
+        assertTrue(manifestRepositorySource.contains(
+            "properties.setProperty(\"objectId\", manifest.objectId().value())"));
+        assertTrue(manifestRepositorySource.contains(
+            "properties.setProperty(\"versionId\", manifest.versionId().value())"));
+        int orchestratedStore = localRepositorySource.indexOf("orchestrator.store(command");
+        assertTrue(orchestratedStore >= 0);
+        assertTrue(orchestratedStore
+            < localRepositorySource.indexOf("referenceStore.commitLatest(", orchestratedStore));
+    }
+
+    @Then("the latest S3 reference remains the only visibility and restart authority for the object key")
+    public void latestReferenceRemainsVisibilityAuthority() {
+        assertTrue(referenceStoreSource.contains("commitLatest("));
+        assertTrue(referenceStoreSource.contains("rebuildLiveManifestIndex()"));
+        assertTrue(localRepositorySource.contains("referenceStore.find("));
+        assertTrue(localRepositorySource.contains("cacheAndRestore(reference)"));
+    }
+
+    @Then("dedup-enabled policies still publish their content-address entries after manifest commit")
+    public void dedupIndexStillPublishesAfterManifest() {
+        String stages = methodBody(orchestratorSource,
+            "List<StorageStage> writePipelineStages()");
+        assertTrue(stages.indexOf("manifest-persistence")
+            < stages.indexOf("object-index-persistence"));
+        String publish = methodBody(orchestratorSource,
+            "private Mono<Void> publishContentAddressEntries(StorageContext context)");
+        assertTrue(publish.contains("StepId.DEDUP"));
+        assertTrue(publish.contains("contentAddressIndex.record("));
+    }
+
+    @Then("focused tests prove plain writes leave zero per-version object-index files while restart reads exact bytes")
+    public void plainObjectIndexFocusedEvidenceExists() {
+        assertTrue(plainObjectIndexTestSource.contains(
+            "successfulPlainWritesLeaveNoPerVersionStoredObjectProjection"));
+        assertTrue(plainObjectIndexTestSource.contains(
+            "regularFiles(storageRoot.resolve(\"metadata/objects\"))"));
+        assertTrue(localRepositorySource.contains("public void reloadFromDisk()"));
     }
 
     @Given("the production filesystem capacity-ledger source")

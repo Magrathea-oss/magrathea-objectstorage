@@ -62,17 +62,25 @@ force begins after every included mutation.
 - Static Phase 3 Cucumber passes 14 applicable scenarios (78 discovered / 64 skipped), including
   `REQ-FS-008`; EP-4 space-management Cucumber passes 11 applicable scenarios (13 discovered / 2
   skipped).
-- A clean WebTestClient/AWS CLI restart regression and matched performance rerun are pending.
-  `REQ-FS-008` remains `partial`; no performance movement is attributed before those gates pass.
+- Clean revision `6669cb6` passed the matched gate in 435 seconds with zero failures,
+  corruptions, OOMs, or restarts and exact 249-reference/manifest/payload convergence in 105 ms.
+  Magrathea completed 237,999 operations and MinIO 268,705. PUT ratios were 1.547–3.480 and GET
+  0.781–1.189. Both concurrency-8 Magrathea PUT phases improved (321.32/323.82 MiB/s with
+  320/364 ms p99 versus 228.29/299.57 with 665/618 ms under ADR 0075), but concurrency-4/16 and
+  aggregate movement remained mixed. Result SHA-256:
+  `3d8f1b12f87528f7346240c32594f4cd189eab17acab5921d5237069b9ffcb6c`; evidence-manifest
+  SHA-256: `c272b66e59db2532c7d465e799001057b1153544282032e87febe0f6081aadd4`.
+- A clean WebTestClient/AWS CLI restart regression remains pending. `REQ-FS-008` remains `partial`;
+  the concurrency-8 movement is directional, not a causal or general throughput magnitude.
 
 ## Consequences
 
 - Concurrent same-directory mutations can turn `N` force syscalls into one force for the current
   registered generation plus one for arrivals during it. A single caller still performs one
   ordinary force and receives no durability weakening.
-- The mechanism can reduce force storms and cgroup burst throttling, but file forces and the three
-  ordered payload/manifest/reference publication boundaries remain. It cannot promise MinIO
-  parity.
+- The mechanism reduced both concurrency-8 p99 observations in one clean pair, but other phases
+  remained variable. File forces and the three ordered payload/manifest/reference publication
+  boundaries remain; it cannot promise MinIO parity.
 - Generation state is process-local synchronization only. Durable files, atomic renames, directory
   forces, latest references, manifests, and restart scans remain the authorities.
 - Controlled power-loss evidence for `REQ-FS-007` is still required; concurrency mechanism tests

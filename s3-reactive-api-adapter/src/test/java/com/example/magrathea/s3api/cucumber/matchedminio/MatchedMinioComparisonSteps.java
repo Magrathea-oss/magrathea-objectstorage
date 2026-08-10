@@ -99,6 +99,7 @@ public class MatchedMinioComparisonSteps {
         assertEquals(249L, representation.get("latestReferences"));
         assertEquals(249L, representation.get("manifests"));
         assertEquals(249L, representation.get("wholeObjectPayloads"));
+        assertEquals(0L, representation.get("storedObjectIndexFiles"));
         assertEquals(0L, representation.get("pendingMarkers"));
         assertEquals(0L, representation.get("temporaryFiles"));
         assertTrue((long) representation.get("convergenceMillisAfterMeasuredPhases") >= 0);

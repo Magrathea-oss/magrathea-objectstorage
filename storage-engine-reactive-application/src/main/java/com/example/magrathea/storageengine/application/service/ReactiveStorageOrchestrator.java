@@ -107,7 +107,6 @@ public class ReactiveStorageOrchestrator {
     private final PersistencePlanner persistencePlanner;
     private final ContentAddressIndex contentAddressIndex;
     private final ChunkStorePort chunkStorePort;
-    private final StoredObjectRepository storedObjectRepository;
     private final ObjectManifestRepository objectManifestRepository;
     private final StorageEventPublisher storageEventPublisher;
     private final StoragePipelineExecutor pipelineExecutor;
@@ -157,7 +156,10 @@ public class ReactiveStorageOrchestrator {
         this.persistencePlanner = persistencePlanner;
         this.contentAddressIndex = contentAddressIndex;
         this.chunkStorePort = chunkStorePort;
-        this.storedObjectRepository = storedObjectRepository;
+        // Retain the constructor port for source compatibility while manifests and the outer
+        // latest-reference repository replace its unused per-version filesystem projection.
+        java.util.Objects.requireNonNull(
+            storedObjectRepository, "storedObjectRepository must not be null");
         this.objectManifestRepository = objectManifestRepository;
         this.storageEventPublisher = eventPublisher;
         this.defaultChunkSizeBytes = defaultChunkSizeBytes;
@@ -676,10 +678,14 @@ public class ReactiveStorageOrchestrator {
     }
 
     private Mono<StorageContext> persistObjectIndex(StorageContext context) {
-        return storedObjectRepository.save(context.storedObject().orElseThrow())
-                .then(publishContentAddressEntries(context))
+        // The immutable manifest already contains object/version identity and the outer S3
+        // repository publishes the authoritative latest reference after store() returns.
+        // Persist only an enabled dedup optimization index here; a second per-version
+        // StoredObject file is reconstructible, unused by production reads, and unbounded.
+        return publishContentAddressEntries(context)
                 .thenReturn(context.withStageDecision(
-                        "object-index-persistence", "object-reference-and-content-address-index-committed"));
+                        "object-index-persistence",
+                        "manifest-authoritative-content-address-index-committed-if-enabled"));
     }
 
     private Mono<Void> publishContentAddressEntries(StorageContext context) {

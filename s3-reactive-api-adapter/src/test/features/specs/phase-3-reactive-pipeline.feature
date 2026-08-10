@@ -43,7 +43,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     | 4     | dedup-lookup             | identify dedup chunks only when deduplication is enabled                     |
     | 5     | chunk-persistence        | persist whole units or allowed segmented artifacts with bounded demand       |
     | 6     | manifest-persistence     | publish a manifest only after every referenced storage artifact is durable   |
-    | 7     | object-index-persistence | publish the object reference only after the manifest is committed           |
+    | 7     | object-index-persistence | publish only policy-required optimization indexes after the manifest         |
 
   Required read pipeline stage order:
     | order | stage name         | purpose                                                                    |
@@ -536,9 +536,11 @@ Ability: Phase 3 staged reactive read and write pipeline
 
   Rule: Write objects pass through explicit stages in a deterministic order
     A PutObject write MUST be composed from StorageStage instances connected by a
-    StorageContext. The write pipeline MUST publish its whole-object unit or allowed
-    multipart/dedup/EC artifacts, then the manifest, then the object reference in that
-    order. Later stages MUST NOT run before earlier required stages have succeeded.
+    StorageContext. The storage pipeline MUST publish its whole-object unit or allowed
+    multipart/dedup/EC artifacts, then the manifest, then any policy-required optimization
+    index in that order. The outer S3 repository MUST publish the authoritative latest-object
+    reference only after the orchestrator returns the committed manifest identity. Later stages
+    and the S3 reference MUST NOT run before their earlier required boundary has succeeded.
 
     @implemented-and-validated @REQ-PIPELINE-001 @functional-requirement @integrity @stage-ordering @pipeline-unit-required @webclient-required
     Scenario Outline: Write pipeline records the required stage order before publishing an object reference
@@ -563,7 +565,8 @@ Ability: Phase 3 staged reactive read and write pipeline
       And no content-address entry is published when the selected policy produces no dedup chunks
       And every committed manifest artifact reference uses a canonical UUID filename with a matching SHA-256 sidecar in its type-specific filesystem namespace
       And a recovery scan of filesystem root "<storage_root>" reports no incomplete chunk artifacts after publication
-      And after object-index-persistence succeeds, the selected validation runner reads the committed object through its declared production read entry point and receives the exact bytes from fixture file "<fixture_file>"
+      And object-index-persistence writes no reconstructible per-version StoredObject record when deduplication is disabled
+      And after object-index-persistence and latest-object-reference publication succeed, the selected validation runner reads the committed object through its declared production read entry point and receives the exact bytes from fixture file "<fixture_file>"
 
       @pipeline-unit
       Examples: Pipeline unit validation
@@ -574,6 +577,24 @@ Ability: Phase 3 staged reactive read and write pipeline
       Examples: WebTestClient end-to-end validation
         | requirement_id   | validation_mode | bucket                      | object_key                                | fixture_file                     | storage_root                                        |
         | REQ-PIPELINE-001 | webclient       | pipeline-stage-order-bucket | pipeline/2026/write/stage-order-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-PIPELINE-001-webclient |
+
+  Rule: Plain PutObject does not accumulate a duplicate per-version object index
+    The immutable manifest already carries object identity, version identity, policy, and artifact
+    references; the S3 latest-reference file is visibility authority and restart entry point.
+    A plain non-deduplicated write MUST NOT also append a `metadata/objects/.../<version>.json`
+    record that no production read or recovery path consumes. Dedup content-address entries remain
+    policy-required and separate.
+
+    @partial @REQ-PERF-023 @functional-requirement @non-functional-requirement @performance @durability @restart-safety @filesystem @static-architecture-required
+    Scenario: Manifest and latest reference replace the unused per-version StoredObject file
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-023"
+      And the production write-pipeline object-index and S3 latest-reference sources
+      When the static architecture runner inspects a plain PutObject with deduplication disabled
+      Then object-index-persistence publishes no FileSystemStoredObjectRepository record
+      And the immutable manifest retains object and version identity before latest-reference publication
+      And the latest S3 reference remains the only visibility and restart authority for the object key
+      And dedup-enabled policies still publish their content-address entries after manifest commit
+      And focused tests prove plain writes leave zero per-version object-index files while restart reads exact bytes
 
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into
