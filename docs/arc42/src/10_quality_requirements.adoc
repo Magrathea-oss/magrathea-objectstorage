@@ -162,7 +162,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance characterization / Test isolation / Garbage collection
 |Explicit foreground-only diagnostic without runtime retirement
 |Run one fresh-root signed `PLAIN` curve with runtime retirement explicitly disabled; construct no retirement/retry workers, retain complete physical generations until inspection, and remove the root without claiming versioning, Object Lock, convergence, sizing, or fair comparison
-|`REQ-PERF-039` is `implemented-and-validated`: component 6 applicable, retirement service 3/3, repository 48/48, and remote real-process 1 applicable / 15 filtered pass. The packet records zero workers, 249 latest references, 85,673 complete manifest/payload generations, 85,424 retained obsolete generations, zero transient artifacts, byte-exact integrity, and complete cleanup. Host contamination rejects all quantitative performance and causal retirement-cost claims
+|`REQ-PERF-039` is `implemented-and-validated`: component 6 applicable, retirement service 3/3, repository 48/48, and retained Magrathea-only 1 applicable / 15 filtered pass. A clean historical create-only one-off additionally records unique keys, zero retirement workers/obsolete generations, 57,951 / 54,956 signed post-phase deletes, zero llama across 90 samples, unrestricted resource observations, integrity, and root cleanup. Its temporary comparative harness was removed; wide phase variation prohibits general superiority, sizing, or retirement-cost attribution
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

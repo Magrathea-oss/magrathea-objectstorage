@@ -41,6 +41,10 @@ be unfair because MinIO would still reclaim non-versioned overwrites.
    integrity, temporary/pending artifacts, and final root cleanup.
 6. The mode MUST NOT be described as S3 versioning, Object Lock enforcement, production sizing,
    physical convergence, or a fair comparative benchmark.
+7. A user-directed one-off create-only observation may avoid retirement submissions entirely by
+   assigning a never-reused key to every measured PutObject, deleting every key through signed S3
+   only after all measured phases, and then removing the roots. Its temporary comparative runner is
+   not retained in the project; the ordinary matched runner remains unchanged.
 
 ## Validation
 
@@ -61,6 +65,40 @@ The host was not clean: unrelated `llama-server` remained present in all 48 exte
 causal retirement cost are therefore rejected as quantitative evidence. Result SHA-256 is
 `8496f223084b1e3bf57719a3c36d0c96886beaf59c3a79758883f7f6ed8cfefd`; external packet-manifest
 SHA-256 is `f2e20e1243e2621e2e3085c0ec013420d5ac8b6b6cac62445ea8e7846c27a5b3`.
+
+A later user-directed clean create-only observation used exact temporary revision
+`d74bebfa32603f6f5ebcacf30857038a75054704` (tree
+`54a1391f00160a1da1fbe53292ea3244df8ccb65`). Pinned MinIO ran first and Magrathea second,
+sequentially and alone, with no Docker CPU/memory/swap/PID limits and no JVM active-processor or
+heap override. `llama-router.service` was stopped and all 90 external samples recorded zero
+`llama-server` processes. Every successful PUT used a never-reused key. Before cleanup, Magrathea
+had 57,951 latest references, manifests, and whole-object payloads, zero obsolete generations, zero
+retirement workers, and zero pending/temporary artifacts; MinIO had 54,956 current metadata/payload
+pairs. Signed post-phase DELETE removed all 57,951 / 54,956 objects with zero retry or failure,
+three not-found samples per product passed, and both roots were removed.
+
+The runner discovered 17 scenarios, executed one, filtered 16, and passed in 439.8 seconds with
+zero request, integrity, OOM, or restart failure. Magrathea completed 223,050 measured operations
+and MinIO 216,873. Across PUT phases Magrathea observed 181.11–1,172.60 MiB/s and 6–859 ms p99;
+MinIO observed 75.09–1,279.22 MiB/s and 8–43 ms p99. MinIO/Magrathea PUT ratios were
+0.267–7.063 and cache-hot GET ratios 0.743–1.115. Magrathea was faster in six of eight PUT phases,
+but both concurrency-16 repetitions favored MinIO and the first Magrathea concurrency-16 phase
+collapsed materially, so no general superiority or statistical claim follows.
+
+The unrestricted observation confirms different resource use rather than hiding it behind a
+4-CPU cgroup: peak CPU/RSS/PIDs were 932.98% / 3,666,828,328 B / 138 for Magrathea and
+613.44% / 2,618,856,308 B / 41 for MinIO. PUT-correlated CPU was 7,400 versus 3,896 microseconds
+per successful operation, with zero cgroup throttling and 10.97 versus 10.48 block-write operations.
+These are phase-correlated whole-container observations, not method attribution or production
+sizing.
+
+Result SHA-256 is `c23c88f5240c4b3042ae24f512558fbbad3db0148c45e71e15012c03d1086cb7`;
+runner evidence-manifest SHA-256 is
+`34917a72387a26262f994f8fc1e3d77845aa7e9902df9a491a680508d18232e6`; external packet-manifest
+SHA-256 is `668a91233ae3bd548df612b8154f9bbf89404e990b5c622759d7f1aab3dbd982`.
+`llama-router.service`, its listener, and authenticated model-list response were verified after
+restart. Per user direction, the temporary comparative scenario, Maven profile, runner, and helper
+code were removed after evidence capture.
 
 ## Consequences
 

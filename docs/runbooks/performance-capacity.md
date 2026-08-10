@@ -918,6 +918,35 @@ I/O, memory, cross-revision movement, and causal retirement-cost interpretation.
 - Result SHA-256: `8496f223084b1e3bf57719a3c36d0c96886beaf59c3a79758883f7f6ed8cfefd`
 - External packet-manifest SHA-256: `f2e20e1243e2621e2e3085c0ec013420d5ac8b6b6cac62445ea8e7846c27a5b3`
 
+### Historical create-only unrestricted observation
+
+At user direction, temporary revision `d74bebfa32603f6f5ebcacf30857038a75054704` (tree
+`54a1391f00160a1da1fbe53292ea3244df8ccb65`) replaced every
+measured overwrite with a never-reused key. It ran pinned MinIO first and no-retirement Magrathea
+second, sequentially without Docker CPU/memory/swap/PID limits or JVM processor/heap overrides.
+All created objects were deleted through signed S3 only after measured phases, deletion was
+sampled as not-found, and both roots were then removed. The temporary Maven profile, Cucumber
+scenario/runner, and helper code were removed from the final project; do not present this as a
+currently runnable profile.
+
+The clean `.161` run passed 1 executed / 16 filtered scenarios in 439.8 seconds. All 90 external
+samples recorded zero `llama-server` processes. Magrathea/MinIO completed 223,050 / 216,873
+measured operations, created and deleted 57,951 / 54,956 unique objects, and reported zero request,
+integrity, OOM, restart, deletion, cleanup, or redaction failure. Magrathea recorded zero retirement
+workers, obsolete generations, pending markers, and temporary files before cleanup.
+
+PUT observations were 181.11–1,172.60 MiB/s / 6–859 ms p99 for Magrathea and
+75.09–1,279.22 MiB/s / 8–43 ms p99 for MinIO. MinIO/Magrathea ratios were 0.267–7.063 for PUT and
+0.743–1.115 for cache-hot GET. Magrathea was faster in six of eight PUT phases; MinIO led both
+concurrency-16 phases. Peak CPU/RSS/PIDs were 932.98% / 3,666,828,328 B / 138 versus
+613.44% / 2,618,856,308 B / 41. PUT-correlated CPU was 7,400 / 3,896 µs per operation, cgroup
+throttling was zero, and block-write operations were 10.97 / 10.48. The wide repetition and
+concurrency-16 movement prohibits statistical parity, general superiority, causal, or sizing claims.
+
+- Result SHA-256: `c23c88f5240c4b3042ae24f512558fbbad3db0148c45e71e15012c03d1086cb7`
+- Runner evidence-manifest SHA-256: `34917a72387a26262f994f8fc1e3d77845aa7e9902df9a491a680508d18232e6`
+- External packet-manifest SHA-256: `668a91233ae3bd548df612b8154f9bbf89404e990b5c622759d7f1aab3dbd982`
+
 ## Evidence format
 
 Each load run writes under:
