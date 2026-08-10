@@ -417,15 +417,17 @@ public class Ep1SecurityServicesSpecSteps {
             "new S3ExactPayloadVerifier.Specification(declaredPayloadHash)"));
     }
 
-    @Then("the decorated request hashes each bounded DataBuffer without changing its readable bytes")
-    public void decoratedRequestHashesSameReadableBuffers() {
+    @Then("the decorated request hashes scoped readable ByteBuffer views without copying payload bytes or changing the DataBuffer readable bytes")
+    public void decoratedRequestHashesSameReadableBuffersWithoutCopyingPayloadBytes() {
         assertEquals(exactPayloadOriginalBuffers, exactPayloadForwardedBuffers);
         assertArrayEquals("signed payload".getBytes(StandardCharsets.UTF_8),
             exactPayloadForwardedBytes);
         assertTrue(exactPayloadDecoratorSource.contains(
             "S3ExactPayloadVerifier.verify(super.getBody(), exactPayload)"));
-        assertTrue(exactPayloadVerifierSource.contains(
-            "buffer.toByteBuffer().asReadOnlyBuffer()"));
+        assertTrue(exactPayloadVerifierSource.contains("buffer.readableByteBuffers()"));
+        assertTrue(exactPayloadVerifierSource.contains("digest.update(iterator.next())"));
+        assertFalse(exactPayloadVerifierSource.contains("buffer.toByteBuffer()"));
+        assertFalse(exactPayloadVerifierSource.contains("ByteBuffer.allocate"));
         assertFalse(exactPayloadVerifierSource.contains("collectList("));
         assertFalse(exactPayloadVerifierSource.contains("ByteArrayOutputStream"));
     }

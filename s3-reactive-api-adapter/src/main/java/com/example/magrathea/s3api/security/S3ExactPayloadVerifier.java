@@ -21,8 +21,7 @@ final class S3ExactPayloadVerifier {
         return Flux.defer(() -> {
             MessageDigest digest = sha256();
             return body
-                .doOnNext(buffer -> digest.update(
-                    buffer.toByteBuffer().asReadOnlyBuffer()))
+                .doOnNext(buffer -> updateDigest(digest, buffer))
                 .concatWith(Mono.defer(() -> {
                     String actual = HexFormat.of().formatHex(digest.digest());
                     if (!MessageDigest.isEqual(
@@ -35,6 +34,14 @@ final class S3ExactPayloadVerifier {
                     return Mono.empty();
                 }));
         });
+    }
+
+    private static void updateDigest(MessageDigest digest, DataBuffer buffer) {
+        try (DataBuffer.ByteBufferIterator iterator = buffer.readableByteBuffers()) {
+            while (iterator.hasNext()) {
+                digest.update(iterator.next());
+            }
+        }
     }
 
     private static MessageDigest sha256() {

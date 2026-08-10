@@ -815,6 +815,28 @@ cross-revision, causal, or general performance improvement. No JFR, cold-media, 
 statistical packet was run. Multipart, capacity rejection/configuration, retirement, and other
 metadata remain separate scopes.
 
+ADR 0090 / `REQ-PERF-036` subsequently replaces exact signed PutObject verifier
+`DataBuffer.toByteBuffer()` copies with scoped `readableByteBuffers()` component views. The same
+storage-demanded buffers still contribute once to terminal SHA-256 verification without read-position
+mutation or ownership transfer. Verifier 4/4, Phase 3 static 23 applicable, EP-1 services 19
+applicable, WebTestClient 15/15, real AWS CLI 15/15, and clean matched gates pass.
+
+The clean MinIO-first packet at source revision `8ec152d5478204506732dfc8c37daba315e2ad05`
+passes 2 applicable scenarios with 12 tag-filtered and zero failures. It records 170,586 / 142,938
+Magrathea/MinIO operations, exact convergence in 7 ms, PUT ratios 1.061–4.003, and GET ratios
+0.498–0.830. Six of eight Magrathea PUT phases move +0.1% to +17.8% and two move
+-2.2%/-4.9% versus the preceding same-host packet; changed MinIO totals and one ordered pair
+prohibit a causal throughput magnitude.
+
+- Result SHA-256: `c2d55dfaf0e4cac888d88db95fb6fce6c7a4e6901d29d298fd4f63ff9134aee2`
+- Evidence-manifest SHA-256: `8ab70737aa2a3fc89d88e7906731e3909eb08c94a2bc2f33e163836573726501`
+
+A separate 185-second profiling-only run reports no verifier-site owned `DirectByteBuffer` or
+deallocator sample after the change. Read-only views, component arrays, digest scratch, and normal
+reactive allocations remain. Whole-run sampled allocation and GC differ materially, so the evidence
+supports only removal of the targeted payload-copy signature, not zero allocation or a causal
+throughput magnitude. The raw JFR was deleted after sanitised extraction.
+
 ## Evidence format
 
 Each load run writes under:

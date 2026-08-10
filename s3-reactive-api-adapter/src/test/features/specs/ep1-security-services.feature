@@ -67,7 +67,7 @@ Ability: EP-1 production security backing services
       Given the production SigV4 converter, authenticated request decorator, and exact payload verifier
       When the maintainer inspects an exact signed object PutObject with a known non-zero content length
       Then header signature authentication publishes only a deferred exact-hash verification specification
-      And the decorated request hashes each bounded DataBuffer without changing its readable bytes
+      And the decorated request hashes scoped readable ByteBuffer views without copying payload bytes or changing the DataBuffer readable bytes
       And the same DataBuffers flow once into storage before publication can succeed
       And a terminal hash mismatch returns S3 error "XAmzContentSHA256Mismatch" with status 403 and no committed object
       But exact-hash requests not guaranteed to consume an object body retain pre-authentication body verification

@@ -155,14 +155,19 @@ ifndef::imagesdir[:imagesdir: ../images]
 |`REQ-PERF-035` is `implemented-and-validated`: focused asynchronous lifecycle plus concurrency pass 14/14, repository infrastructure 39/39, static Phase 3 22 applicable, shared WebTestClient Phase 1/2 9+7 applicable, and shared AWS CLI Phase 1/2 9+4 applicable. A dedicated-host MinIO-first packet passes 2 applicable scenarios with zero failures, exact convergence, PUT ratios 1.182–4.046, and GET ratios 0.714–1.909. The predecessor packet ran on a different host, so no cross-revision or causal throughput magnitude follows; multipart, capacity rejection/configuration, retirement, and other metadata remain separate scopes
 
 |Performance / Integrity / Streaming / Bounded memory
+|Zero-copy exact payload hashing
+|Hash each eligible signed PutObject `DataBuffer` through scoped readable component views in storage demand order, without a second payload-byte copy, an extra subscription, read-position mutation, or ownership transfer
+|`REQ-PERF-036` is `implemented-and-validated`: verifier 4/4, Phase 3 static 23 applicable, EP-1 services 19 applicable, WebTestClient 15/15, real AWS CLI 15/15, and clean matched 2 applicable / 12 filtered pass with zero failures and exact convergence. Profiling-only evidence removes the targeted verifier-site `DirectByteBuffer` owner/deallocator signature; view/digest allocations remain and no causal throughput or allocation-free claim follows
+
+|Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
 |Load and checksum-verify one committed manifest before response commitment, prepare one metadata-validated deferred handle per artifact, and reuse that immutable plan for demand-driven payload streaming without a second manifest or metadata lookup
 |`REQ-PERF-016` is `implemented-and-validated` by its static Ability, the current 14-execution orchestrator module and 83-execution filesystem module. Phase 3 WebTestClient streaming, WebTestClient/AWS CLI `REQ-FS-003/004`, and the 260-execution single-node WebTestClient suite remain green. Payload bytes are still opened once on demand; ADR 0068 removes the response conversion copy and ADR 0069 fills response-native buffers directly. Kernel/filesystem zero-copy, range-aware I/O, cluster adoption, and controlled performance attribution remain pending
 
 |Security / Integrity / Streaming / Bounded memory
 |Single-pass exact SigV4 PutObject payload verification
-|Authenticate the declared exact digest and principal first, then calculate actual SHA-256 over the same bounded DataBuffers consumed by normal object storage; fail before publication/success without retaining a complete authentication replay body
-|`REQ-SEC-023` and its two verifier tests are `implemented-and-validated`; shared WebTestClient and AWS CLI `REQ-SEC-002A/003A` each pass 15/15, including exact success, HTTP 403 mismatch, and no committed rejected object. Eligibility is intentionally limited to known-length normal object PUT; ineligible exact-hash routes retain pre-authentication aggregation and remain a boundedness risk
+|Authenticate the declared exact digest and principal first, then calculate actual SHA-256 over the same bounded DataBuffers consumed by normal object storage through scoped readable views; fail before publication/success without retaining or copying a complete authentication replay body
+|`REQ-SEC-023` and its four verifier tests are `implemented-and-validated`, including pooled direct composite ownership/backpressure; shared WebTestClient and AWS CLI security requirements each pass 15/15, including exact success, HTTP 403 mismatch, and no committed rejected object. Eligibility is intentionally limited to known-length normal object PUT; ineligible exact-hash routes retain pre-authentication aggregation and remain a boundedness risk
 
 |Reliability / Consistency / Integrity / Testability
 |Bounded split control/data lifecycle resilience

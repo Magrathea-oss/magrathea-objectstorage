@@ -4,6 +4,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
+import org.springframework.core.io.buffer.NettyDataBufferFactory;
+import org.springframework.core.io.buffer.PooledDataBuffer;
+import io.netty.buffer.CompositeByteBuf;
+import io.netty.buffer.PooledByteBufAllocator;
 import reactor.core.publisher.Flux;
 import reactor.test.StepVerifier;
 
@@ -12,7 +16,12 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 class S3ExactPayloadVerifierTest {
 
@@ -61,6 +70,58 @@ class S3ExactPayloadVerifierTest {
             .expectErrorMatches(error -> error instanceof S3StreamingPayloadException failure
                 && "XAmzContentSHA256Mismatch".equals(failure.errorCode()))
             .verify();
+    }
+
+    @Test
+    void hashesDirectPooledBuffersWithoutCopyingOrTakingOwnership() throws Exception {
+        NettyDataBufferFactory factory = new NettyDataBufferFactory(
+            PooledByteBufAllocator.DEFAULT);
+        byte[] payload = "direct pooled payload".getBytes(StandardCharsets.UTF_8);
+        DataBuffer observed = spy(factory.allocateBuffer(payload.length).write(payload));
+        PooledDataBuffer pooled = (PooledDataBuffer) observed;
+        int readPosition = observed.readPosition();
+
+        StepVerifier.create(S3ExactPayloadVerifier.verify(
+                Flux.just(observed),
+                new S3ExactPayloadVerifier.Specification(sha256("direct pooled payload"))))
+            .assertNext(buffer -> {
+                assertSame(pooled, buffer);
+                assertEquals(readPosition, buffer.readPosition());
+                assertTrue(pooled.isAllocated());
+                DataBufferUtils.release(buffer);
+            })
+            .verifyComplete();
+
+        verify(observed, never()).toByteBuffer();
+        verify(observed).readableByteBuffers();
+        assertFalse(pooled.isAllocated());
+    }
+
+    @Test
+    void hashesEveryReadableComponentWithoutCopyingTheCompositePayload() throws Exception {
+        NettyDataBufferFactory factory = new NettyDataBufferFactory(
+            PooledByteBufAllocator.DEFAULT);
+        CompositeByteBuf composite = PooledByteBufAllocator.DEFAULT.compositeDirectBuffer(2);
+        composite.addComponents(true,
+            PooledByteBufAllocator.DEFAULT.directBuffer().writeBytes(
+                "composite ".getBytes(StandardCharsets.UTF_8)),
+            PooledByteBufAllocator.DEFAULT.directBuffer().writeBytes(
+                "payload".getBytes(StandardCharsets.UTF_8)));
+        PooledDataBuffer pooled = factory.wrap(composite);
+        int readPosition = ((DataBuffer) pooled).readPosition();
+
+        StepVerifier.create(S3ExactPayloadVerifier.verify(
+                Flux.just((DataBuffer) pooled),
+                new S3ExactPayloadVerifier.Specification(sha256("composite payload"))))
+            .assertNext(buffer -> {
+                assertSame(pooled, buffer);
+                assertEquals(readPosition, buffer.readPosition());
+                assertTrue(pooled.isAllocated());
+                DataBufferUtils.release(buffer);
+            })
+            .verifyComplete();
+
+        assertFalse(pooled.isAllocated());
     }
 
     private static String sha256(String value) throws Exception {

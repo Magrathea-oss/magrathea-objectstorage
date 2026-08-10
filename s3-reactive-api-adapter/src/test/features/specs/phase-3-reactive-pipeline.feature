@@ -776,6 +776,23 @@ Ability: Phase 3 staged reactive read and write pipeline
       And focused tests retain same-key consistency, unrelated-key concurrency, restart reconstruction, cancellation, asynchronous error, and executor saturation behavior
       But completion and atomic visibility make no power-loss or stable-media durability claim
 
+  Rule: Exact signed payload verification hashes bounded zero-copy views
+    Exact SigV4 PutObject verification MUST hash the same bounded DataBuffers consumed by storage
+    without allocating a second payload-sized direct or heap buffer. Each readable ByteBuffer view
+    MUST remain scoped to one callback, preserve the DataBuffer read position and ownership, and
+    contribute exactly once to the terminal SHA-256 decision before publication can succeed.
+
+    @implemented-and-validated @REQ-PERF-036 @functional-requirement @non-functional-requirement @performance @allocation @streaming @integrity @reactive @security @static-architecture-required
+    Scenario: Exact payload SHA-256 consumes scoped readable views without copying the body
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-036"
+      And the production exact signed payload verifier and focused pooled-buffer tests
+      When the static architecture runner inspects incremental exact payload hashing
+      Then each incoming DataBuffer exposes scoped readable ByteBuffer views to SHA-256
+      And exact payload hashing does not call DataBuffer toByteBuffer or allocate a payload-sized replacement buffer
+      And the original DataBuffer read position, identity, and reference ownership pass unchanged into storage
+      And every readable component contributes exactly once before terminal hash comparison
+      And focused tests retain backpressure, matching-hash completion, mismatch failure, and pooled-buffer release behavior
+
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into
     bounded dedup windows and persist them according to downstream demand. It MUST NOT use

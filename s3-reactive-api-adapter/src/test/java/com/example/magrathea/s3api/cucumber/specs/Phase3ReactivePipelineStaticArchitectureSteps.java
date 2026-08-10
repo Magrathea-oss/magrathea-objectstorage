@@ -73,6 +73,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String referenceIoExecutorSource;
     private String referenceLeaseSource;
     private String referenceReactiveIoTestSource;
+    private String exactPayloadVerifierSource;
+    private String exactPayloadVerifierTestSource;
 
     @Before
     public void resetStaticArchitectureState() {
@@ -128,6 +130,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         referenceIoExecutorSource = null;
         referenceLeaseSource = null;
         referenceReactiveIoTestSource = null;
+        exactPayloadVerifierSource = null;
+        exactPayloadVerifierTestSource = null;
     }
 
     @Given("the S3 API is configured with profile {string} and backend {string}")
@@ -1273,6 +1277,70 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "makes no power-loss durability claim"));
         assertTrue(referenceStoreSource.contains(
             "stable-media or power-loss durability claim"));
+    }
+
+    @Given("the production exact signed payload verifier and focused pooled-buffer tests")
+    public void productionExactPayloadZeroCopySources() throws IOException {
+        exactPayloadVerifierSource = Files.readString(sourcePath(
+            "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/S3ExactPayloadVerifier.java"));
+        exactPayloadVerifierTestSource = Files.readString(sourcePath(
+            "s3-reactive-api-adapter/src/test/java/com/example/magrathea/s3api/security/S3ExactPayloadVerifierTest.java"));
+    }
+
+    @When("the static architecture runner inspects incremental exact payload hashing")
+    public void inspectIncrementalExactPayloadHashing() {
+        assertTrue(exactPayloadVerifierSource != null
+            && exactPayloadVerifierTestSource != null);
+    }
+
+    @Then("each incoming DataBuffer exposes scoped readable ByteBuffer views to SHA-256")
+    public void exactPayloadUsesScopedReadableViews() {
+        String verify = methodBody(exactPayloadVerifierSource,
+            "static Flux<DataBuffer> verify(");
+        String update = methodBody(exactPayloadVerifierSource,
+            "private static void updateDigest(MessageDigest digest, DataBuffer buffer)");
+        assertTrue(verify.contains(".doOnNext(buffer -> updateDigest(digest, buffer))"));
+        assertTrue(update.contains("buffer.readableByteBuffers()"));
+        assertTrue(update.contains("digest.update(iterator.next())"));
+    }
+
+    @Then("exact payload hashing does not call DataBuffer toByteBuffer or allocate a payload-sized replacement buffer")
+    public void exactPayloadAvoidsPayloadSizedCopies() {
+        assertFalse(exactPayloadVerifierSource.contains(".toByteBuffer("));
+        assertFalse(exactPayloadVerifierSource.contains("ByteBuffer.allocate("));
+        assertFalse(exactPayloadVerifierSource.contains("ByteBuffer.allocateDirect("));
+        assertFalse(exactPayloadVerifierSource.contains("new byte[buffer.readableByteCount()]"));
+        assertFalse(exactPayloadVerifierSource.contains("DataBufferUtils.join("));
+    }
+
+    @Then("the original DataBuffer read position, identity, and reference ownership pass unchanged into storage")
+    public void exactPayloadPreservesBufferIdentityAndOwnership() {
+        assertTrue(exactPayloadVerifierTestSource.contains("assertSame(pooled, buffer)"));
+        assertTrue(exactPayloadVerifierTestSource.contains("assertEquals(readPosition, buffer.readPosition())"));
+        assertTrue(exactPayloadVerifierTestSource.contains("assertTrue(pooled.isAllocated())"));
+        assertTrue(exactPayloadVerifierTestSource.contains("assertFalse(pooled.isAllocated())"));
+        assertTrue(exactPayloadVerifierTestSource.contains("DataBufferUtils.release(buffer)"));
+    }
+
+    @Then("every readable component contributes exactly once before terminal hash comparison")
+    public void exactPayloadHashesEveryReadableComponentOnce() {
+        assertTrue(exactPayloadVerifierTestSource.contains(
+            "hashesEveryReadableComponentWithoutCopyingTheCompositePayload"));
+        assertTrue(exactPayloadVerifierTestSource.contains("compositeDirectBuffer(2)"));
+        assertTrue(exactPayloadVerifierSource.indexOf("updateDigest(digest, buffer)")
+            < exactPayloadVerifierSource.indexOf("digest.digest()"));
+    }
+
+    @Then("focused tests retain backpressure, matching-hash completion, mismatch failure, and pooled-buffer release behavior")
+    public void exactPayloadFocusedBehaviorRemainsCovered() {
+        assertTrue(exactPayloadVerifierTestSource.contains(
+            "verifiesIncrementallyUnderDemandAndPassesTheSameReadableBuffers"));
+        assertTrue(exactPayloadVerifierTestSource.contains(
+            "emitsAllStorageConsumedBuffersThenFailsInsteadOfCompletingOnMismatch"));
+        assertTrue(exactPayloadVerifierTestSource.contains(
+            "hashesDirectPooledBuffersWithoutCopyingOrTakingOwnership"));
+        assertTrue(exactPayloadVerifierTestSource.contains("verifyComplete()"));
+        assertTrue(exactPayloadVerifierTestSource.contains("expectErrorMatches"));
     }
 
     @Given("the production filesystem capacity-ledger source")
