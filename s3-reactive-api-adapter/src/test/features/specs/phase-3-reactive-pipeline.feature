@@ -681,7 +681,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     values, and escaping semantics without allocating a timestamped `Properties.store` writer graph
     for every PutObject.
 
-    @partial @REQ-PERF-031 @functional-requirement @non-functional-requirement @performance @durability @compatibility @metadata @static-architecture-required
+    @implemented-and-validated @REQ-PERF-031 @functional-requirement @non-functional-requirement @performance @durability @compatibility @metadata @static-architecture-required
     Scenario: Manifest and latest-reference writers use deterministic compatible text
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-031"
       And the production manifest and latest-reference serializers plus their compatibility tests

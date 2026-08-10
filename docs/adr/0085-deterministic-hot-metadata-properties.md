@@ -42,8 +42,25 @@ comment. Values may contain arbitrary S3 metadata/tag UTF-8 and special characte
   reference concurrency/uncertainty passes 7/7.
 - Static Phase 3 Cucumber passes 21 applicable scenarios (85 discovered / 64 skipped), including
   sorted/comment-free output, complete escaping, unchanged readers, and durability ordering.
-- Broad S3/restart and clean matched/profiling evidence remain pending. `REQ-PERF-031` is `partial`;
-  the prior serializer hotspot does not predict throughput magnitude.
+- Full storage/repository infrastructure passes 97/97 and 40/40. Clean revision `5030305` passes
+  234 applicable broad WebTestClient and Phase 1/2 AWS CLI 9+4 with zero failures.
+- Its clean MinIO-first matched packet passes all 32 phase-resource records, zero request/integrity
+  failures, no OOM/restart, exact convergence, cleanup/redaction, and checksums. It records 245,046
+  Magrathea / 321,288 MinIO operations; PUT ratios are 1.680–2.750 and GET 0.857–1.691. Both
+  products move by roughly 10% in total operations versus the prior pair, so no throughput
+  magnitude is attributed.
+- In the post-change profiling-only run, the former 1.569-GiB manifest serializer frame falls to
+  0.186 GiB. New deterministic serialize/escape frames total 0.572 GiB, a directional 51.7%
+  reduction for that family; its execution samples fall from 106 to 40 (-62.3%). `saveConvert`,
+  `store0`, and `BufferedWriter` leave the reported top frames. Whole-run sampled allocation/GC
+  moves 44.358 to 42.243 GiB and 1,276 to 1,217 (-4.8% / -4.6%), without establishing isolated
+  causal magnitude.
+- Result SHA-256:
+  `f62078d211b11a4d4ecc9e92702b1b95c871ec2b5a553e37455f1642d92cd3a6`;
+  evidence-manifest SHA-256:
+  `cd6941a3fad000533d78b7ce7c691782b2196fe9fe53a497a3911a2399517e43`.
+
+`REQ-PERF-031` is `implemented-and-validated`; raw JFR recordings are deleted after sanitization.
 
 ## Consequences
 

@@ -696,8 +696,15 @@ The post-ADR-0084 profile identifies manifest serialization at 1.569 GiB allocat
 execution samples and reference serialization at 0.478 GiB, with `Properties.saveConvert`,
 `store0`, and `BufferedWriter` visible. ADR 0085 / `REQ-PERF-031` emits sorted, fully escaped,
 comment-free compatible Properties text through module-local writers; existing readers and all
-publication barriers remain. Focused compatibility/static gates pass; clean matched/profiling
-movement is pending.
+publication barriers remain. Compatibility, broad S3, and clean matched gates pass. The `5030305`
+packet records 245,046 Magrathea / 321,288 MinIO operations, PUT ratios 1.680–2.750, GET ratios
+0.857–1.691, and zero failures. Profiling reduces the serializer family 51.7% in sampled
+allocation and 62.3% in execution samples; `saveConvert`, `store0`, and `BufferedWriter` leave top
+frames. Whole-run allocation/GC moves -4.8%/-4.6%, but both products' operation totals move about
+10% versus the prior pair, so no throughput magnitude is assigned.
+
+- Result SHA-256: `f62078d211b11a4d4ecc9e92702b1b95c871ec2b5a553e37455f1642d92cd3a6`
+- Evidence-manifest SHA-256: `cd6941a3fad000533d78b7ce7c691782b2196fe9fe53a497a3911a2399517e43`
 
 ## Evidence format
 

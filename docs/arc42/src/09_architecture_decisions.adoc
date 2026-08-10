@@ -347,5 +347,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0085-deterministic-hot-metadata-properties.md[0085]
 |Deterministic hot-metadata Properties serialization
-|✅ Accepted / pending broad S3 rerun — `REQ-PERF-031` replaces timestamped generic Properties writers for manifests/references with sorted fully escaped compatible text while retaining existing readers and durability
+|✅ Accepted / validated — `REQ-PERF-031` replaces timestamped generic Properties writers for manifests/references with sorted fully escaped compatible text while retaining existing readers and durability; broad S3, matched, and sanitized profiling gates pass
 |===
