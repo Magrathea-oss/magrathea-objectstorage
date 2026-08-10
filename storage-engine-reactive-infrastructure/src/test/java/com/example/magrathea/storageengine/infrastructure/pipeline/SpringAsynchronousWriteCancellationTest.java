@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Focused pooled-buffer lifecycle evidence for REQ-PERF-032. */
+/** Focused asynchronous channel and pooled-buffer lifecycle evidence for REQ-PERF-032/033. */
 class SpringAsynchronousWriteCancellationTest {
 
     private static final NettyDataBufferFactory BUFFER_FACTORY =
@@ -59,6 +59,31 @@ class SpringAsynchronousWriteCancellationTest {
         assertThat(((PooledDataBuffer) buffer).isAllocated()).isFalse();
     }
 
+    @Test
+    void persistedVerificationCancellationClosesItsInFlightReadChannel() {
+        ControlledAsynchronousFileChannel channel = new ControlledAsynchronousFileChannel();
+
+        StepVerifier.create(FileSystemStorePort.readTemporaryChecksum(() -> channel))
+                .then(channel::awaitReadStarted)
+                .thenCancel()
+                .verify();
+
+        assertThat(channel.isOpen()).isFalse();
+    }
+
+    @Test
+    void persistedVerificationFailureClosesItsReadChannel() {
+        ControlledAsynchronousFileChannel channel = new ControlledAsynchronousFileChannel();
+
+        StepVerifier.create(FileSystemStorePort.readTemporaryChecksum(() -> channel))
+                .then(channel::awaitReadStarted)
+                .then(channel::failRead)
+                .expectError(AsynchronousCloseException.class)
+                .verify();
+
+        assertThat(channel.isOpen()).isFalse();
+    }
+
     private Mono<Void> composedWrite(
             ControlledAsynchronousFileChannel channel, DataBuffer buffer) {
         return Flux.using(
@@ -82,7 +107,9 @@ class SpringAsynchronousWriteCancellationTest {
 
         private final AtomicBoolean open = new AtomicBoolean(true);
         private final CountDownLatch writeStarted = new CountDownLatch(1);
-        private final AtomicReference<Runnable> pendingFailure = new AtomicReference<>();
+        private final CountDownLatch readStarted = new CountDownLatch(1);
+        private final AtomicReference<Runnable> pendingWriteFailure = new AtomicReference<>();
+        private final AtomicReference<Runnable> pendingReadFailure = new AtomicReference<>();
 
         @Override
         public <A> void write(
@@ -94,21 +121,38 @@ class SpringAsynchronousWriteCancellationTest {
                 handler.failed(new AsynchronousCloseException(), attachment);
                 return;
             }
-            pendingFailure.set(() -> handler.failed(
+            pendingWriteFailure.set(() -> handler.failed(
                     new AsynchronousCloseException(), attachment));
             writeStarted.countDown();
         }
 
         void awaitWriteStarted() {
+            await(writeStarted, "write");
+        }
+
+        private static void await(CountDownLatch started, String operation) {
             try {
-                assertThat(writeStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
-                throw new AssertionError("Interrupted while awaiting controlled write", interrupted);
+                throw new AssertionError(
+                        "Interrupted while awaiting controlled " + operation, interrupted);
             }
         }
 
         void failWrite() {
+            fail(pendingWriteFailure);
+        }
+
+        void awaitReadStarted() {
+            await(readStarted, "read");
+        }
+
+        void failRead() {
+            fail(pendingReadFailure);
+        }
+
+        private void fail(AtomicReference<Runnable> pendingFailure) {
             Runnable failure = pendingFailure.getAndSet(null);
             assertThat(failure).isNotNull();
             failure.run();
@@ -117,10 +161,15 @@ class SpringAsynchronousWriteCancellationTest {
         @Override
         public void close() {
             if (open.compareAndSet(true, false)) {
-                Runnable failure = pendingFailure.getAndSet(null);
-                if (failure != null) {
-                    failure.run();
-                }
+                runIfPending(pendingWriteFailure);
+                runIfPending(pendingReadFailure);
+            }
+        }
+
+        private static void runIfPending(AtomicReference<Runnable> pendingFailure) {
+            Runnable failure = pendingFailure.getAndSet(null);
+            if (failure != null) {
+                failure.run();
             }
         }
 
@@ -170,7 +219,13 @@ class SpringAsynchronousWriteCancellationTest {
                 long position,
                 A attachment,
                 CompletionHandler<Integer, ? super A> handler) {
-            throw new UnsupportedOperationException();
+            if (!open.get()) {
+                handler.failed(new AsynchronousCloseException(), attachment);
+                return;
+            }
+            pendingReadFailure.set(() -> handler.failed(
+                    new AsynchronousCloseException(), attachment));
+            readStarted.countDown();
         }
 
         @Override

@@ -13,8 +13,9 @@ For a local payload, Magrathea:
 3. releases each buffer after Spring reports its write completion and closes the channel on
    completion, failure, or cancellation, including controlled pooled-buffer paths;
 4. calculates incoming length and SHA-256 during that same source subscription;
-5. rereads the completed temporary file through a Spring asynchronous channel in bounded 64 KiB
-   buffers and compares its SHA-256 with the incoming digest;
+5. rereads the completed temporary file through a caller-owned asynchronous channel, reusing one
+   64 KiB ByteBuffer for the complete incremental SHA-256 pass, and compares it with the incoming
+   digest;
 6. writes the checksum sidecar through the same composed asynchronous-channel lifecycle;
 7. atomically renames checksum first and payload last as the runtime visibility point; and
 8. continues to manifest/reference publication before completing the S3 request.
@@ -68,7 +69,7 @@ logic. Treat those responses as retryable and do not manually delete referenced 
 
 ## Validation status
 
-`REQ-PERF-032` is `partial`:
+`REQ-PERF-032` is `implemented-and-validated` for the declared write-completion contract:
 
 - focused Spring-write/fault/pooled-lifecycle tests: 10/10 pass;
 - storage infrastructure: 100/100 pass;
@@ -80,8 +81,15 @@ logic. Treat those responses as retryable and do not manually delete referenced 
 - packaged normal Spring restart: 1/1 passes;
 - repository infrastructure: 40/40 passes.
 
-Controlled in-flight pooled-buffer cancellation and asynchronous-error release pass. A
-same-revision matched performance packet remains pending; separate forced/blocking metadata
-adapters remain a broader follow-up outside this local payload slice. Controlled power-loss
-evidence is absent by design; a future strict mode must define and validate real failure outcomes
-before it can make a durability claim.
+Controlled in-flight pooled-buffer cancellation and asynchronous-error release pass. Clean
+MinIO-first evidence at `0d5ff5a` also passes with zero failures, 274,336 / 326,248 operations, PUT
+ratios 2.151–5.340, and GET ratios 0.865–1.196. This validates the contract but does not establish a
+performance improvement.
+
+`REQ-PERF-033` is `partial`: storage infrastructure 103/103, focused write/fault/pooled lifecycle
+13/13, static Phase 3 20 applicable, broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4,
+repository 40/40, and normal restart 1/1 pass. Clean matched and profiling confirmation remain
+pending. Separate
+forced/blocking metadata adapters remain broader follow-up scope. Controlled power-loss evidence
+is absent by design; a future strict mode must define and validate real failure outcomes before it
+can make a durability claim.

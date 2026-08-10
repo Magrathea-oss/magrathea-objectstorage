@@ -701,7 +701,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     verification, but this baseline makes no power-loss or stable-media durability claim and performs
     no payload/checksum file force or parent-directory force.
 
-    @partial @REQ-PERF-032 @functional-requirement @non-functional-requirement @performance @streaming @integrity @reactive @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-PERF-032 @functional-requirement @non-functional-requirement @performance @streaming @integrity @reactive @filesystem @static-architecture-required
     Scenario: Spring owns the single local payload-write subscription before S3 completion
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-032"
       And the production Spring local payload persistence source
@@ -713,6 +713,23 @@ Ability: Phase 3 staged reactive read and write pipeline
       And payload and checksum publication use no FileChannel force or parent-directory force
       And persisted temporary bytes are still checksum-verified before atomic visibility publication
       And the requirement reports Spring write completion rather than unvalidated power-loss durability
+
+  Rule: Persisted-byte verification reuses one bounded asynchronous buffer
+    The integrity reread after Spring write completion MUST NOT allocate one new 64 KiB DataBuffer
+    for every block of a large temporary artifact. One caller-owned asynchronous read channel MUST
+    reuse one bounded byte buffer for the complete incremental SHA-256 pass, close on every terminal
+    path, and preserve the same length/digest gate before atomic visibility.
+
+    @partial @REQ-PERF-033 @functional-requirement @non-functional-requirement @performance @allocation @streaming @integrity @reactive @filesystem @static-architecture-required
+    Scenario: Temporary-file SHA-256 reread reuses one asynchronous 64 KiB buffer
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-033"
+      And the production Spring local payload persistence source
+      When the static architecture runner inspects the asynchronous persisted-byte verifier
+      Then one 65536-byte ByteBuffer is allocated for each temporary-artifact verification
+      And each successful asynchronous read updates SHA-256 and clears that same buffer before the next read
+      And verification does not allocate one Spring DataBuffer for every persisted block
+      And completion, error, or cancellation closes the caller-owned verification channel
+      And exact persisted length and SHA-256 still gate checksum and payload publication
 
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into

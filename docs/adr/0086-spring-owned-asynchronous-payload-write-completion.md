@@ -1,6 +1,6 @@
 # ADR 0086: Spring-owned asynchronous payload write completion
 
-- Status: Accepted for the local payload slice; broader PutObject migration and comparative evidence pending
+- Status: Accepted and validated for the declared local payload slice; verifier allocation refined by ADR 0087
 - Date: 2026-08-10
 - Requirement: `REQ-PERF-032`
 - Supersedes: ADR 0070/0076/0081 only for local payload/checksum force and their parent-directory force
@@ -34,9 +34,10 @@ than starting a detached subscription or moving the write through `subscribeOn`.
    Controlled pooled-Netty-buffer tests cover both an in-flight cancellation and asynchronous error.
 4. S3 completion remains downstream of the completed Spring write. Incoming size and SHA-256 are
    measured incrementally during the same source subscription.
-5. The complete temporary payload is still reread through Spring's asynchronous-channel reader and
-   SHA-256 verified in bounded 64 KiB buffers before visibility publication. This is observed
-   byte-integrity checking, not a power-loss claim.
+5. The complete temporary payload is still asynchronously reread and SHA-256 verified before
+   visibility publication. The first implementation used Spring 64 KiB DataBuffers; ADR 0087
+   subsequently reuses one bounded JDK ByteBuffer. This is observed byte-integrity checking, not a
+   power-loss claim.
 6. The checksum sidecar is also written through the composed Spring channel publisher.
    `AtomicChunkWriteProtocol` then atomically renames checksum followed by payload, but performs no
    payload/checksum `FileChannel.force` and no parent-directory force. Atomic rename remains the
@@ -61,9 +62,14 @@ than starting a detached subscription or moving the write through `subscribeOn`.
 - Broad single-node WebTestClient passes 234 applicable scenarios; signed AWS CLI upload/filesystem
   suites pass 9+4 applicable scenarios; the packaged Spring-context normal-restart test passes 1/1;
   repository infrastructure passes 40/40.
-- A same-revision matched MinIO run remains pending, so `REQ-PERF-032` stays `partial` and makes no
-  performance-improvement claim. Forced/blocking publication in separate metadata adapters remains
-  a broader follow-up rather than being misreported as part of this local payload slice.
+- Clean MinIO-first matched evidence at `0d5ff5a` passes with zero request/integrity/OOM/restart
+  failures: 274,336 / 326,248 operations, PUT ratios 2.151–5.340, and GET ratios 0.865–1.196.
+  Result SHA-256 is `f173e1674c9fc874ccbcf68886a0fbe50360979295fa943215d7633754027c37`;
+  evidence-manifest SHA-256 is `6d31082c6ae2e12630f3b4387bcb7c921360e358b87999802de5267044ebe6b0`.
+  The PUT result is worse than ADR 0085 in several phases, so no improvement is claimed; ADR 0087
+  addresses the observed per-block verifier allocation separately.
+- `REQ-PERF-032` is implemented and validated for this declared write-completion contract.
+  Forced/blocking publication in separate metadata adapters remains broader follow-up scope.
 
 ## Consequences
 

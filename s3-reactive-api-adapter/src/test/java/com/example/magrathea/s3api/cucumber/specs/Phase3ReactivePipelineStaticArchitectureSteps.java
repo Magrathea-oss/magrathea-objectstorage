@@ -934,14 +934,73 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "private Mono<VerifiedTemporaryWrite> verifyTemporaryWrite(");
         assertTrue(write.indexOf("verifyTemporaryWrite(")
             < write.indexOf("writeChecksumAndPublish("));
-        assertTrue(verification.contains("DataBufferUtils.readAsynchronousFileChannel("));
-        assertTrue(verification.contains("VERIFICATION_BUFFER_SIZE"));
+        assertTrue(verification.contains("readTemporaryChecksum(path)"));
+        assertTrue(pipelineFileStoreSource.contains("VERIFICATION_BUFFER_SIZE = 64 * 1024"));
     }
 
     @Then("the requirement reports Spring write completion rather than unvalidated power-loss durability")
     public void springWriteDoesNotClaimPowerLossDurability() {
         assertTrue(pipelineFileStoreSource.contains(
             "Spring write completion is not a power-loss durability claim"));
+    }
+
+    @When("the static architecture runner inspects the asynchronous persisted-byte verifier")
+    public void inspectAsynchronousPersistedByteVerifier() {
+        assertTrue(pipelineFileStoreSource != null);
+        assertTrue(pipelineFileStoreSource.contains("class AsynchronousChecksumReader"));
+    }
+
+    @Then("one {int}-byte ByteBuffer is allocated for each temporary-artifact verification")
+    public void oneByteBufferIsAllocatedPerVerification(int bytes) {
+        assertTrue(bytes == 65536);
+        assertTrue(pipelineFileStoreSource.contains(
+            "ByteBuffer buffer = ByteBuffer.allocate(VERIFICATION_BUFFER_SIZE)"));
+        assertTrue(pipelineFileStoreSource.contains(
+            "VERIFICATION_BUFFER_SIZE = 64 * 1024"));
+    }
+
+    @Then("each successful asynchronous read updates SHA-256 and clears that same buffer before the next read")
+    public void asynchronousVerificationReusesOneBuffer() {
+        String completed = methodBody(pipelineFileStoreSource,
+            "public void completed(Integer read, Void ignored)");
+        assertTrue(completed.contains("digest.update(buffer)"));
+        assertTrue(completed.contains("position += read"));
+        assertTrue(completed.contains("buffer.clear()"));
+        assertTrue(completed.indexOf("buffer.clear()") < completed.indexOf("readNext()"));
+    }
+
+    @Then("verification does not allocate one Spring DataBuffer for every persisted block")
+    public void verificationAvoidsPerBlockSpringDataBuffers() {
+        String verification = methodBody(pipelineFileStoreSource,
+            "private Mono<ReadVerification> readTemporaryChecksum(Path path)");
+        assertFalse(verification.contains("DataBufferUtils.read"));
+        assertFalse(verification.contains("DataBufferFactory"));
+    }
+
+    @Then("completion, error, or cancellation closes the caller-owned verification channel")
+    public void verificationChannelClosesOnEveryTerminalPath() {
+        assertTrue(pipelineFileStoreSource.contains("return Mono.using("));
+        assertTrue(pipelineFileStoreSource.contains(
+            "FileSystemStorePort::closeAsynchronousFileChannel"));
+        assertTrue(pipelineFileStoreSource.contains("sink.onCancel(reader::cancel)"));
+        assertTrue(pipelineFileStoreSource.contains("sink.error(failure)"));
+        assertTrue(pipelineFileStoreSource.contains("sink.success(new ReadVerification("));
+        assertTrue(springWriteCancellationTestSource.contains(
+            "persistedVerificationCancellationClosesItsInFlightReadChannel"));
+        assertTrue(springWriteCancellationTestSource.contains(
+            "persistedVerificationFailureClosesItsReadChannel"));
+    }
+
+    @Then("exact persisted length and SHA-256 still gate checksum and payload publication")
+    public void exactVerificationStillGatesPublication() {
+        String verification = methodBody(pipelineFileStoreSource,
+            "private Mono<VerifiedTemporaryWrite> verifyTemporaryWrite(");
+        String write = methodBody(pipelineFileStoreSource,
+            "private Mono<StorageTrace> streamToStore(StorageUnit unit, Path root, String kind)");
+        assertTrue(verification.contains("persisted.bytes() != stored"));
+        assertTrue(verification.contains("persisted.checksum()"));
+        assertTrue(write.indexOf("verified.sourceChecksum().equals(")
+            < write.indexOf("writeChecksumAndPublish("));
     }
 
     @Given("the production filesystem capacity-ledger source")
@@ -1372,14 +1431,17 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(persistedChecksum >= 0 && comparison > persistedChecksum
                 && atomicCommit > comparison);
         assertTrue(inspectedSource.contains("verified.persistedChecksum()"));
-        assertTrue(inspectedSource.contains("DataBufferUtils.readAsynchronousFileChannel("));
+        assertTrue(inspectedSource.contains("readTemporaryChecksum(path)"));
     }
 
     @Then("temporary-file verification uses a bounded 65536-byte block instead of whole-artifact materialization")
     public void temporaryFileVerificationIsBounded() {
         assertSourceLoaded();
         assertTrue(inspectedSource.contains("VERIFICATION_BUFFER_SIZE = 64 * 1024"));
-        assertTrue(inspectedSource.contains("updateDigest(persistedDigest, buffer)"));
+        assertTrue(inspectedSource.contains(
+            "ByteBuffer buffer = ByteBuffer.allocate(VERIFICATION_BUFFER_SIZE)"));
+        assertTrue(inspectedSource.contains("digest.update(buffer)"));
+        assertTrue(inspectedSource.contains("buffer.clear()"));
         assertFalse(inspectedSource.contains("Files.readAllBytes(pending.tempData())"));
     }
 

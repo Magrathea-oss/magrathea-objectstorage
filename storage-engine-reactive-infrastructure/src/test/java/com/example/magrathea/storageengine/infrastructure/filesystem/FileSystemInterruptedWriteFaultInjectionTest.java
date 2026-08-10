@@ -109,6 +109,27 @@ class FileSystemInterruptedWriteFaultInjectionTest {
     }
 
     @Test
+    void asynchronousPersistedByteVerificationReusesItsBoundedBlockAcrossAPartialTail() {
+        byte[] content = new byte[(64 * 1024 * 3) + 17];
+        for (int index = 0; index < content.length; index++) {
+            content[index] = (byte) (index * 31);
+        }
+        AtomicReference<ManifestId> manifestId = new AtomicReference<>();
+        FileSystemStorageCluster cluster = new FileSystemStorageCluster(storageRoot, 1);
+        ReactiveStorageOrchestrator orchestrator = orchestrator(cluster);
+
+        StepVerifier.create(orchestrator.store(
+                command("async-verify-bucket", "verify/multi-block-tail.bin", content.length),
+                body(content)))
+            .assertNext(stored -> manifestId.set(stored.manifestId()))
+            .verifyComplete();
+
+        StepVerifier.create(orchestrator.read(manifestId.get()).reduce(this::concat))
+            .assertNext(actual -> assertThat(actual).isEqualTo(content))
+            .verifyComplete();
+    }
+
+    @Test
     void interruptedWholeObjectWriteLeavesNoCommittedArtifactAndRecoveryCanQuarantineTempArtifact()
             throws IOException {
         byte[] content = "Hello interrupted chunk write".getBytes(StandardCharsets.UTF_8);

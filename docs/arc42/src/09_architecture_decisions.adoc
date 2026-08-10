@@ -351,5 +351,9 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0086-spring-owned-asynchronous-payload-write-completion.md[0086]
 |Spring-owned asynchronous payload write completion
-|⚠️ Accepted / partial — `REQ-PERF-032` composes caller-owned payload and checksum `AsynchronousFileChannel` publishers through Spring without application subscription or scheduler, asynchronously rereads bounded temporary bytes for SHA-256, removes local payload/checksum and parent-directory force, covers pooled cancellation/error ownership, and explicitly makes no power-loss durability claim; broad S3 gates pass and same-revision matched evidence remains pending
+|✅ Accepted / validated — `REQ-PERF-032` composes caller-owned payload and checksum `AsynchronousFileChannel` publishers through Spring without application subscription or scheduler, asynchronously rereads temporary bytes for SHA-256, removes local payload/checksum and parent-directory force, covers pooled cancellation/error ownership, and explicitly makes no power-loss durability claim. Broad S3/restart/matched gates pass; the first clean packet's PUT ratios worsen to 2.151–5.340, so no performance improvement follows
+
+|link:../../adr/0087-reusable-asynchronous-persisted-byte-verifier.md[0087]
+|Reusable asynchronous persisted-byte verifier
+|⚠️ Accepted / partial — `REQ-PERF-033` replaces Spring's per-block verification DataBuffer allocation with one reused 64 KiB ByteBuffer and one caller-owned asynchronous read channel while retaining exact length/SHA-256 gating. Focused/static gates pass; clean comparative and allocation confirmation remain pending
 |===

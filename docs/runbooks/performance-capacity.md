@@ -713,9 +713,24 @@ remain SHA-256 verified, and checksum-first/data-last rename retains runtime vis
 payload/checksum file force and their parent-directory force are removed. This is Spring write
 completion, not a power-loss durability claim. Focused write/fault/pooled-lifecycle tests pass
 10/10, storage infrastructure 100/100, static Phase 3 19 applicable, broad WebTestClient 234,
-signed AWS CLI 9+4, repository 40/40, and packaged normal restart 1/1. No throughput, MinIO ratio,
-cgroup, or allocation result exists yet for ADR 0086; all earlier packets remain bound to their
-prior forced implementations.
+signed AWS CLI 9+4, repository 40/40, and packaged normal restart 1/1.
+
+The clean MinIO-first packet at `0d5ff5a` passes with 274,336 / 326,248 operations, PUT ratios
+2.151–5.340, GET ratios 0.865–1.196, and zero request/integrity/OOM/restart failures. Average
+PUT-correlated CPU is 7,640 / 3,592 microseconds per operation and block-write operations are
+35.68 / 21.65. Compared with ADR 0085, GET phases improve enough to raise Magrathea's aggregate,
+but no PUT phase improves and several high-concurrency phases regress materially. Do not attribute
+a causal magnitude to one pair.
+
+- Result SHA-256: `f173e1674c9fc874ccbcf68886a0fbe50360979295fa943215d7633754027c37`
+- Evidence-manifest SHA-256: `6d31082c6ae2e12630f3b4387bcb7c921360e358b87999802de5267044ebe6b0`
+
+A profiling-only ADR 0086 run then samples 66.330 GiB allocation weight, including 21.528 GiB /
+32.46% at `HeapByteBuffer.<init>` from the per-block Spring verification reader. ADR 0087 /
+`REQ-PERF-033` replaces that reader with one reused 64 KiB ByteBuffer on one caller-owned
+asynchronous channel while retaining exact length/SHA-256 gating. Focused/static gates pass;
+clean matched and profiling confirmation remain pending. The raw ADR 0086 JFR is deleted and no
+exact allocation or causal throughput magnitude is claimed.
 
 ## Evidence format
 

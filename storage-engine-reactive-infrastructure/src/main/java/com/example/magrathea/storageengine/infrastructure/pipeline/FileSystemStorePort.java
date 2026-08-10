@@ -20,11 +20,14 @@ import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.MonoSink;
 import reactor.core.publisher.SignalType;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.CompletionHandler;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -35,6 +38,7 @@ import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
 import static java.nio.file.StandardOpenOption.READ;
@@ -71,7 +75,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
 
     private static final NodeId DEFAULT_NODE_ID = NodeId.of("node-001");
     private static final int VERIFICATION_BUFFER_SIZE = 64 * 1024;
-    private static final DefaultDataBufferFactory VERIFICATION_BUFFER_FACTORY =
+    private static final DefaultDataBufferFactory CHECKSUM_BUFFER_FACTORY =
             new DefaultDataBufferFactory();
 
     private final Path directObjectsRoot;
@@ -320,28 +324,34 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
 
     private Mono<VerifiedTemporaryWrite> verifyTemporaryWrite(
             Path path, long stored, MessageDigest sourceDigest) {
-        MessageDigest persistedDigest = sha256();
-        AtomicLong persistedBytes = new AtomicLong();
-        return DataBufferUtils.readAsynchronousFileChannel(
-                    () -> AsynchronousFileChannel.open(path, READ),
-                    VERIFICATION_BUFFER_FACTORY,
-                    VERIFICATION_BUFFER_SIZE)
-                .doOnNext(buffer -> {
-                    persistedBytes.addAndGet(buffer.readableByteCount());
-                    updateDigest(persistedDigest, buffer);
-                })
-                .doOnNext(DataBufferUtils::release)
-                .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
-                .then(Mono.fromSupplier(() -> {
-                    if (persistedBytes.get() != stored) {
+        return readTemporaryChecksum(path)
+                .map(persisted -> {
+                    if (persisted.bytes() != stored) {
                         throw new IllegalStateException(
                                 "Persisted temporary artifact length mismatch before commit");
                     }
                     return new VerifiedTemporaryWrite(
                             stored,
                             HexFormat.of().formatHex(sourceDigest.digest()),
-                            HexFormat.of().formatHex(persistedDigest.digest()));
-                }));
+                            persisted.checksum());
+                });
+    }
+
+    private Mono<ReadVerification> readTemporaryChecksum(Path path) {
+        return readTemporaryChecksum(() -> openAsynchronousReadChannel(path));
+    }
+
+    static Mono<ReadVerification> readTemporaryChecksum(
+            Supplier<AsynchronousFileChannel> channelSupplier) {
+        return Mono.using(
+                channelSupplier::get,
+                channel -> Mono.create(sink -> {
+                    AsynchronousChecksumReader reader =
+                            new AsynchronousChecksumReader(channel, sink);
+                    sink.onCancel(reader::cancel);
+                    reader.start();
+                }),
+                FileSystemStorePort::closeAsynchronousFileChannel);
     }
 
     private Mono<StorageTrace> writeChecksumAndPublish(
@@ -353,7 +363,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
             AtomicBoolean cancelled) {
         byte[] checksumBytes = verified.sourceChecksum()
                 .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-        Flux<DataBuffer> checksum = Flux.just(VERIFICATION_BUFFER_FACTORY.wrap(checksumBytes));
+        Flux<DataBuffer> checksum = Flux.just(CHECKSUM_BUFFER_FACTORY.wrap(checksumBytes));
         return writePayloadWithSpring(checksum, pending.tempChecksum())
                 .flatMap(writtenChecksumBytes -> Mono.defer(() -> {
                     if (writtenChecksumBytes != checksumBytes.length) {
@@ -396,7 +406,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                                 DataBufferUtils.release(buffer);
                             })
                             .doOnDiscard(DataBuffer.class, DataBufferUtils::release),
-                    FileSystemStorePort::closeAsynchronousWriteChannel)
+                    FileSystemStorePort::closeAsynchronousFileChannel)
                 .then(Mono.fromSupplier(writtenBytes::get));
     }
 
@@ -408,16 +418,90 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
         }
     }
 
-    private static void closeAsynchronousWriteChannel(AsynchronousFileChannel channel) {
+    private static AsynchronousFileChannel openAsynchronousReadChannel(Path path) {
+        try {
+            return AsynchronousFileChannel.open(path, READ);
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot open asynchronous verification source", failure);
+        }
+    }
+
+    private static void closeAsynchronousFileChannel(AsynchronousFileChannel channel) {
         try {
             channel.close();
         } catch (IOException failure) {
-            throw new UncheckedIOException("Cannot close asynchronous payload target", failure);
+            throw new UncheckedIOException("Cannot close asynchronous file channel", failure);
         }
     }
 
     private record VerifiedTemporaryWrite(
             long stored, String sourceChecksum, String persistedChecksum) { }
+
+    record ReadVerification(long bytes, String checksum) { }
+
+    private static final class AsynchronousChecksumReader
+            implements CompletionHandler<Integer, Void> {
+
+        private final AsynchronousFileChannel channel;
+        private final MonoSink<ReadVerification> sink;
+        private final ByteBuffer buffer = ByteBuffer.allocate(VERIFICATION_BUFFER_SIZE);
+        private final MessageDigest digest = sha256();
+        private final AtomicBoolean terminal = new AtomicBoolean();
+        private long position;
+
+        private AsynchronousChecksumReader(
+                AsynchronousFileChannel channel, MonoSink<ReadVerification> sink) {
+            this.channel = channel;
+            this.sink = sink;
+        }
+
+        private void start() {
+            readNext();
+        }
+
+        private void cancel() {
+            terminal.set(true);
+        }
+
+        private void readNext() {
+            if (terminal.get()) {
+                return;
+            }
+            try {
+                channel.read(buffer, position, null, this);
+            } catch (RuntimeException failure) {
+                failed(failure, null);
+            }
+        }
+
+        @Override
+        public void completed(Integer read, Void ignored) {
+            if (terminal.get()) {
+                return;
+            }
+            if (read < 0) {
+                if (terminal.compareAndSet(false, true)) {
+                    sink.success(new ReadVerification(
+                            position, HexFormat.of().formatHex(digest.digest())));
+                }
+                return;
+            }
+            if (read > 0) {
+                buffer.flip();
+                digest.update(buffer);
+                position += read;
+                buffer.clear();
+            }
+            readNext();
+        }
+
+        @Override
+        public void failed(Throwable failure, Void ignored) {
+            if (terminal.compareAndSet(false, true)) {
+                sink.error(failure);
+            }
+        }
+    }
 
     private void createWriteRoots() {
         try {
