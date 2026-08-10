@@ -634,7 +634,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     reference MUST be written and forced through one owned descriptor rather than closing a convenience
     writer and reopening the same temporary file solely to force it.
 
-    @partial @REQ-PERF-027 @non-functional-requirement @performance @durability @filesystem @metadata @static-architecture-required
+    @implemented-and-validated @REQ-PERF-027 @non-functional-requirement @performance @durability @filesystem @metadata @static-architecture-required
     Scenario: Temporary checksums and metadata are forced through their write descriptor
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-027"
       And the strict local artifact, manifest, and latest-reference publication sources

@@ -112,7 +112,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Durability / Filesystem
 |One-descriptor temporary-file force
 |Write all checksum/manifest/reference temp bytes and call `FileChannel.force(true)` before closing that same descriptor while retaining persisted-payload reread, atomic replacement, directory force, and uncertainty reconciliation
-|`REQ-PERF-027` is `partial`: focused durability 18+10 and static Phase 3 18 applicable pass; broad S3/restart and clean matched evidence remain pending
+|`REQ-PERF-027` is `implemented-and-validated`: focused durability 18+10, storage/repository 93+38, static Phase 3 18 applicable, WebTestClient 234, AWS CLI 9+4, capacity 3+3, and clean matched phase-resource gates pass; no performance magnitude is attributed
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

@@ -331,5 +331,5 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0081-one-descriptor-temporary-file-force.md[0081]
 |One-descriptor temporary-file force
-|✅ Accepted / pending clean S3 rerun — `REQ-PERF-027` writes and forces checksum, manifest, and latest-reference temp bytes through their owned channel while retaining every ADR 0070 barrier
+|✅ Accepted / validated — `REQ-PERF-027` writes and forces checksum, manifest, and latest-reference temp bytes through their owned channel while retaining every ADR 0070 barrier; broad S3 and matched gates pass without an attributed performance magnitude
 |===

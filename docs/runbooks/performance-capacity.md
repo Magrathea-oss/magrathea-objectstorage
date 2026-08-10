@@ -641,8 +641,14 @@ necessary before product-order or causal interpretation.
 ADR 0081 / `REQ-PERF-027` then removes three concrete close/reopen cycles: checksum sidecar,
 manifest, and latest-reference temp bytes are fully written and `force(true)` is issued through that
 same channel. No force barrier is removed or coalesced, and the payload's persisted SHA-256 reread
-is unchanged. Focused mechanism gates pass; do not report CPU, I/O, or throughput movement until a
-clean matched packet with phase resources exists.
+is unchanged. Focused, broad S3, and clean MinIO-first matched gates pass at `5b2cb12`. The packet records
+233,917 Magrathea / 313,218 MinIO operations, PUT ratios 1.724–3.938, and GET ratios
+0.901–1.841. Aggregate Magrathea PUT CPU changes from 7,645 to 7,482 µs/op versus the previous
+reversed packet, while writes change from 47.99 to 51.66/op and repetitions move in opposite
+directions; no CPU, I/O, or throughput magnitude is attributable.
+
+- Result SHA-256: `7531b1ab56a8ec518a7b9b0b4717a338700303f2dc3ed79d2fb140b0d12ee646`
+- Evidence-manifest SHA-256: `975f1da7e213720ab94d58ae8a88cd08b9fe200b327fb9b2fde4b915086173bc`
 
 ## Evidence format
 

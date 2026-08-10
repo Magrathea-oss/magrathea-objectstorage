@@ -49,8 +49,21 @@ claim to explain the observed block-I/O ratio.
   including visible commit-uncertainty reconciliation through the retained injection seam.
 - Static Phase 3 Cucumber passes 18 applicable scenarios (82 discovered / 64 skipped), including
   exact `FileChannel.force(true)` ordering and retained publication barriers.
-- Broad S3/restart and clean matched evidence remain pending. `REQ-PERF-027` is `partial`; no
-  throughput, CPU, or block-I/O magnitude is attributed.
+- Clean revision `5b2cb12` passes 234 applicable WebTestClient, 9 Phase 1 AWS CLI, 4 Phase 2
+  AWS CLI, and 3+3 capacity scenarios with zero failures.
+- Its clean MinIO-first matched packet passes 14 Cucumber steps/scenarios (12 skipped), all 32
+  phase-resource records, zero request/integrity failures, no OOM/restart, exact convergence, and
+  cleanup/checksum gates. It records 233,917 Magrathea / 313,218 MinIO operations, PUT ratios
+  1.724–3.938, and GET ratios 0.901–1.841.
+- Versus the preceding MinIO-first packet, aggregate Magrathea PUT CPU changes from 7,645 to 7,482
+  µs/success (-2.1%), but writes change from 47.99 to 51.66/success and the two repetitions move in
+  opposite directions. No throughput, CPU, or block-I/O magnitude is attributed.
+- Result SHA-256:
+  `7531b1ab56a8ec518a7b9b0b4717a338700303f2dc3ed79d2fb140b0d12ee646`;
+  evidence-manifest SHA-256:
+  `975f1da7e213720ab94d58ae8a88cd08b9fe200b327fb9b2fde4b915086173bc`.
+
+`REQ-PERF-027` is `implemented-and-validated`; descriptor removal is not a parity claim.
 
 ## Consequences
 
