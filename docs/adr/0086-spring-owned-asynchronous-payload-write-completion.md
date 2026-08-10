@@ -44,9 +44,10 @@ than starting a detached subscription or moving the write through `subscribeOn`.
    runtime visibility boundary only.
 7. The baseline is explicitly named **Spring write completion**. It does not claim stable-media,
    storage-controller, cache-flush, or power-loss durability.
-8. Manifest, latest-reference, capacity, JSON, multipart, and retirement publication still contain
-   older forced/blocking mechanisms. They remain transitional and prevent a claim that the whole
-   PutObject path is end-to-end Spring asynchronous. Each later migration is requirement-first.
+8. ADR 0088 later migrates immutable manifest byte writes to caller-owned asynchronous completion
+   plus atomic visibility. Latest-reference, capacity, JSON, multipart, retirement, and manifest-read
+   paths still contain older forced/blocking mechanisms. They remain transitional and prevent a
+   claim that the whole PutObject path is end-to-end asynchronous. Each migration is requirement-first.
 
 ## Validation
 

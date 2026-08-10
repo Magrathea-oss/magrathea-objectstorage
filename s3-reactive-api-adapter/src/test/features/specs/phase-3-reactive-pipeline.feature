@@ -659,7 +659,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       Then every read requires a current manifest file and verifies its checksum before consulting parsed state
       And cached state is keyed by manifest identifier plus the verified checksum
       And a fixed direct-mapped cache retains at most 1024 immutable manifests without a namespace map
-      And only successful forced publication installs a newly written manifest in the cache
+      And only successful completed atomic publication installs a newly written manifest in the cache
       And focused tests prove repeated parse reuse while deletion and post-cache tampering still fail closed
 
   Rule: Manifest integrity verifies current bytes before optional UTF-8 parsing
@@ -691,7 +691,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       Then each module sorts property keys and writes escaped key-value lines without a timestamp comment
       And spaces, separators, comment markers, backslashes, controls, and arbitrary UTF-8 values round-trip through Properties load
       And manifest and latest-reference readers retain schema-version and legacy-file compatibility
-      And file force, atomic replacement, parent-directory force, checksum, and commit-uncertain ordering are unchanged
+      And manifest checksum and atomic replacement remain, while latest-reference force and commit-uncertain ordering are unchanged
       And focused tests prove deterministic output and complete special-character round trips
 
   Rule: Plain payload persistence composes Spring asynchronous write completion
@@ -730,6 +730,26 @@ Ability: Phase 3 staged reactive read and write pipeline
       And verification does not allocate one Spring DataBuffer for every persisted block
       And completion, error, or cancellation closes the caller-owned verification channel
       And exact persisted length and SHA-256 still gate checksum and payload publication
+
+  Rule: Immutable manifest bytes complete asynchronously before atomic visibility
+    Request-time manifest publication MUST write the complete deterministic checksum-bearing bytes
+    through one caller-owned AsynchronousFileChannel. The owning publisher MUST retain one ByteBuffer
+    across partial completions, close the channel on completion, error, or cancellation, and validate
+    the exact byte count before the fault boundary, atomic rename, and parsed-cache installation.
+    Manifest publication MUST NOT force the temporary file or parent directory in this baseline.
+    Atomic rename provides runtime visibility and normal-restart evidence only, not power-loss durability.
+
+    @partial @REQ-PERF-034 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @static-architecture-required
+    Scenario: Immutable manifest publication owns one asynchronous write lifecycle
+      Given validation mode "static-architecture" is selected for requirement "REQ-PERF-034"
+      And the production filesystem manifest repository and atomic-write lifecycle tests
+      When the static architecture runner inspects immutable manifest publication
+      Then one caller-owned asynchronous file channel writes the complete manifest bytes
+      And partial write completions advance and reuse the same ByteBuffer
+      And completion, error, or cancellation closes the manifest channel
+      And exact byte completion precedes the manifest fault boundary, atomic rename, and cache installation
+      And manifest request-time publication performs no file force or parent-directory force
+      And focused tests retain checksum, interrupted-write isolation, cancellation, error, and normal-restart behavior
 
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into

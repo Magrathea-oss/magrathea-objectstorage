@@ -356,4 +356,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0087-reusable-asynchronous-persisted-byte-verifier.md[0087]
 |Reusable asynchronous persisted-byte verifier
 |✅ Accepted / implemented and validated — `REQ-PERF-033` replaces Spring's per-block verification DataBuffer allocation with one reused 64 KiB ByteBuffer and one caller-owned asynchronous read channel while retaining exact length/SHA-256 gating. Semantic, restart, clean matched, and profiling-only allocation gates pass; no power-loss or causal throughput claim follows
+
+|link:../../adr/0088-asynchronous-immutable-manifest-publication.md[0088]
+|Asynchronous immutable-manifest publication
+|⚠️ Accepted / partial — `REQ-PERF-034` writes deterministic checksum-bearing manifest bytes through one caller-owned asynchronous channel and one reused ByteBuffer, verifies exact completion, then atomically renames without request-time file or parent-directory force. Semantic and normal-restart gates pass; clean comparative confirmation remains pending and no power-loss claim follows
 |===

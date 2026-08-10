@@ -1,6 +1,6 @@
 # ADR 0077: Manifest-authoritative object-index elision
 
-- Status: Accepted
+- Status: Accepted; manifest publication lifecycle refined by ADR 0088
 - Date: 2026-08-10
 - Requirements: `REQ-PIPELINE-001`, `REQ-PERF-023`
 
@@ -8,7 +8,7 @@
 
 The storage pipeline persisted three metadata representations for every local plain PutObject:
 
-1. an immutable, forced and atomically published manifest containing object ID, version ID,
+1. at that revision, an immutable, forced and atomically published manifest containing object ID, version ID,
    policy decisions, checksums, and artifact references;
 2. the forced and atomically published S3 latest-reference record used by every production
    read, overwrite, delete, restart, capacity reconstruction, and liveness decision; and
@@ -44,9 +44,10 @@ ineligible for the production hot path.
 5. `REQ-PIPELINE-001` is corrected: storage stages publish payload, manifest, then optional
    optimization index. The outer S3 repository publishes the authoritative latest reference only
    after the orchestrator returns the committed manifest identity.
-6. Payload/checksum SHA-256 reread, file force, atomic publication, parent-directory force,
-   generation-batched force, reference commit uncertainty, retirement/restart recovery, SigV4,
-   audit, and security are unchanged. No durability barrier is traded for performance.
+6. At this decision revision, payload/checksum SHA-256 reread, file force, atomic publication,
+   parent-directory force, generation-batched force, reference commit uncertainty,
+   retirement/restart recovery, SigV4, audit, and security were unchanged. ADRs 0086 and 0088 later
+   refine payload and manifest publication without changing this manifest-authority decision.
 
 ## Validation
 

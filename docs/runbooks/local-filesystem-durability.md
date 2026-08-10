@@ -1,7 +1,8 @@
 # Local filesystem persistence and durability evidence
 
-ADR 0086 governs the current single-node `storage-engine` payload baseline. It does not describe
-Ratis/cluster replica semantics and it does not claim stable-media power-loss durability.
+ADR 0086 governs the current single-node `storage-engine` payload baseline; ADR 0088 refines
+immutable-manifest publication. Neither describes Ratis/cluster replica semantics or claims
+stable-media power-loss durability.
 
 ## Current Spring write-completion contract
 
@@ -18,7 +19,8 @@ For a local payload, Magrathea:
    digest;
 6. writes the checksum sidecar through the same composed asynchronous-channel lifecycle;
 7. atomically renames checksum first and payload last as the runtime visibility point; and
-8. continues to manifest/reference publication before completing the S3 request.
+8. asynchronously writes and atomically publishes the immutable manifest, then continues to
+   latest-reference publication before completing the S3 request.
 
 The payload, checksum, and their parent directory are not forced. Completion means that Spring's
 asynchronous write operations completed; it does not mean that controller caches or media survived
@@ -35,13 +37,22 @@ Validate normal process restart, exact readback, checksum rejection, cancellatio
 interrupted-write recovery on the deployment filesystem. Report those outcomes by name; never
 rename ordinary restart evidence as a storage-cache or sudden-power-loss rehearsal.
 
+## Current immutable-manifest visibility contract
+
+ADR 0088 wraps the complete deterministic checksum-bearing manifest bytes in one ByteBuffer, writes
+them through one publisher-owned `AsynchronousFileChannel`, validates exact completion, invokes the
+existing fault boundary, and then performs a same-directory atomic rename before cache installation.
+Completion, error, and cancellation close the channel. Request-time manifest publication performs
+no temporary-file or parent-directory force. Manifest integrity and normal restart remain tested;
+power-loss survival is not claimed.
+
 ## Transitional metadata mechanisms
 
-Manifest, latest-reference, JSON metadata, quota/rejection records, multipart parts, and physical
-retirement still contain pre-ADR-0086 file/directory force helpers and some blocking scheduler
-wrappers. They support existing tested process/restart behavior but are transitional and do not
-establish measured stable-media durability. Migrate them requirement-first to composed Spring or
-another evidence-backed persistence boundary.
+Manifest reads, latest-reference, JSON metadata, quota/rejection records, multipart parts, and
+physical retirement still contain blocking scheduler wrappers or pre-ADR-0086 file/directory force
+helpers. They support existing tested process/restart behavior but are transitional and do not
+establish measured stable-media durability. Migrate them requirement-first to composed asynchronous
+or another evidence-backed persistence boundary.
 
 Historical ADR 0070/0076/0081 tests and benchmark packets remain revision-bound traceability. Their
 mechanism results do not describe the current payload path. `REQ-FS-007`, `REQ-FS-008`, and
@@ -64,8 +75,9 @@ Checksum-first/data-last publication lets recovery distinguish an interrupted si
 visible payload. Cancellation closes the asynchronous channel and performs best-effort cleanup;
 startup scanning handles survivors.
 
-Metadata paths may still return commit-uncertain errors under their transitional post-move force
-logic. Treat those responses as retryable and do not manually delete referenced generations.
+Latest-reference and other transitional metadata paths may still return commit-uncertain errors
+under post-move force logic. Treat those responses as retryable and do not manually delete
+referenced generations.
 
 ## Validation status
 
@@ -91,7 +103,11 @@ write/fault/pooled lifecycle 13/13, static Phase 3 20 applicable, broad WebTestC
 applicable, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1 pass. Clean MinIO-first
 revision `539330d` also passes with zero failures and exact convergence; profiling-only sampled
 `HeapByteBuffer.<init>` weight falls 93.69%. This validates the reusable-buffer lifecycle/allocation
-contract, not power-loss durability or a causal PUT improvement. Separate
-forced/blocking metadata adapters remain broader follow-up scope. Controlled power-loss evidence
-is absent by design; a future strict mode must define and validate real failure outcomes before it
-can make a durability claim.
+contract, not power-loss durability or a causal PUT improvement.
+
+`REQ-PERF-034` is `partial`: manifest atomic/integrity/lifecycle tests 12/12, storage infrastructure
+106/106, static Phase 3 21 applicable, broad WebTestClient 234+9+7 applicable, signed AWS CLI 9+4,
+repository 40/40, and normal restart 1/1 pass. Clean comparative confirmation remains pending.
+Latest-reference, retirement, and other forced/blocking metadata adapters remain broader follow-up
+scope. Controlled power-loss evidence is absent by design; a future strict mode must define and
+validate real failure outcomes before it can make a durability claim.

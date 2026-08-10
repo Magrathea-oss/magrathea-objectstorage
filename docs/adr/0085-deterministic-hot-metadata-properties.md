@@ -1,6 +1,6 @@
 # ADR 0085: Deterministic hot-metadata Properties serialization
 
-- Status: Accepted
+- Status: Accepted; manifest publication lifecycle refined by ADR 0088
 - Date: 2026-08-10
 - Requirement: `REQ-PERF-031`
 - Preserves: manifest/latest-reference schema and Properties readers
@@ -32,9 +32,10 @@ comment. Values may contain arbitrary S3 metadata/tag UTF-8 and special characte
    and Euro characters.
 5. Manifest and reference readers remain unchanged and continue accepting existing timestamped,
    commented, schema-versioned, and legacy files.
-6. Manifest checksum construction, one-descriptor file force, atomic replacement, parent-directory
-   force, latest-reference lock/authoritative reread, and commit-uncertain reconciliation remain
-   unchanged.
+6. At this decision revision, manifest/reference publication barriers remained unchanged. ADR 0088
+   later replaces only request-time manifest byte write/file force/parent force with asynchronous
+   completion plus atomic visibility. Manifest checksum construction and latest-reference
+   force/locking/authoritative reread/commit-uncertain reconciliation remain unchanged.
 
 ## Validation
 

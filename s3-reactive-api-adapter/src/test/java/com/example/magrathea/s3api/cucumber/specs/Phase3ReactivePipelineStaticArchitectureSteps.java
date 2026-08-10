@@ -44,6 +44,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String springWriteCancellationTestSource;
     private String manifestRepositorySource;
     private String manifestAtomicWriteTestSource;
+    private String manifestInterruptedWriteTestSource;
+    private String storageRestartTestSource;
     private String storageDeterministicPropertiesSource;
     private String storageDeterministicPropertiesTestSource;
     private String referenceStoreSource;
@@ -94,6 +96,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         springWriteCancellationTestSource = null;
         manifestRepositorySource = null;
         manifestAtomicWriteTestSource = null;
+        manifestInterruptedWriteTestSource = null;
+        storageRestartTestSource = null;
         storageDeterministicPropertiesSource = null;
         storageDeterministicPropertiesTestSource = null;
         referenceStoreSource = null;
@@ -696,12 +700,14 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "Map<ManifestId, ObjectManifest>"));
     }
 
-    @Then("only successful forced publication installs a newly written manifest in the cache")
-    public void successfulForcedSavePrecedesCacheInstall() {
+    @Then("only successful completed atomic publication installs a newly written manifest in the cache")
+    public void successfulAtomicSavePrecedesCacheInstall() {
         String save = methodBody(manifestRepositorySource,
             "public Mono<Void> save(ObjectManifest manifest)");
-        assertTrue(save.indexOf("FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath)")
-            < save.indexOf("cacheVerifiedManifest(manifest"));
+        int atomicMove = save.indexOf(
+            "FileSystemDurability.atomicReplace(tempPath, finalPath)");
+        int cache = save.indexOf("cacheVerifiedManifest(manifest");
+        assertTrue(atomicMove >= 0 && cache > atomicMove);
     }
 
     @Then("focused tests prove repeated parse reuse while deletion and post-cache tampering still fail closed")
@@ -712,6 +718,96 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "cachedParseCannotHideADeletedManifestFile"));
         assertTrue(manifestAtomicWriteTestSource.contains(
             "corruptingManifestBytesThrowsManifestIntegrityException"));
+    }
+
+    @Given("the production filesystem manifest repository and atomic-write lifecycle tests")
+    public void asynchronousManifestPublicationSources() throws IOException {
+        verifiedManifestParseCacheSources();
+        manifestInterruptedWriteTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemInterruptedWriteFaultInjectionTest.java"));
+        storageRestartTestSource = Files.readString(sourcePath(
+            "bootstrap-application/src/test/java/com/example/magrathea/bootstrap/StorageEngineRestartSafetyTest.java"));
+    }
+
+    @When("the static architecture runner inspects immutable manifest publication")
+    public void inspectAsynchronousManifestPublication() {
+        assertTrue(manifestRepositorySource != null
+            && manifestAtomicWriteTestSource != null
+            && manifestInterruptedWriteTestSource != null
+            && storageRestartTestSource != null);
+    }
+
+    @Then("one caller-owned asynchronous file channel writes the complete manifest bytes")
+    public void manifestUsesOneCallerOwnedAsynchronousChannel() {
+        String save = methodBody(manifestRepositorySource,
+            "public Mono<Void> save(ObjectManifest manifest)");
+        String write = methodBody(manifestRepositorySource,
+            "Mono<Long> writeTemporaryManifest(Path path, byte[] content)");
+        assertTrue(save.contains("writeTemporaryManifest(tempPath, finalBytes)"));
+        assertTrue(write.contains("return Mono.using("));
+        assertTrue(write.contains("manifestChannelFactory.open(path)"));
+        assertTrue(manifestRepositorySource.contains(
+            "AsynchronousFileChannel.open(path, CREATE_NEW, WRITE)"));
+    }
+
+    @Then("partial write completions advance and reuse the same ByteBuffer")
+    public void manifestPartialWritesReuseOneBuffer() {
+        String completed = methodBody(manifestRepositorySource,
+            "public void completed(Integer written, Void ignored)");
+        assertTrue(manifestRepositorySource.contains("ByteBuffer.wrap(content)"));
+        assertTrue(completed.contains("position += written"));
+        assertTrue(completed.contains("content.hasRemaining()"));
+        assertTrue(completed.contains("writeNext()"));
+    }
+
+    @Then("completion, error, or cancellation closes the manifest channel")
+    public void manifestTerminalPathsCloseChannel() {
+        assertTrue(manifestRepositorySource.contains(
+            "FileSystemManifestRepository::closeAsynchronousManifestChannel"));
+        assertTrue(manifestRepositorySource.contains("sink.onCancel(writer::cancel)"));
+        assertTrue(manifestRepositorySource.contains("sink.error(failure)"));
+        assertTrue(manifestRepositorySource.contains("sink.success(position)"));
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "asynchronousManifestCancellationClosesTheInFlightChannel"));
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "asynchronousManifestFailureClosesTheChannel"));
+    }
+
+    @Then("exact byte completion precedes the manifest fault boundary, atomic rename, and cache installation")
+    public void manifestExactCompletionPrecedesVisibility() {
+        String save = methodBody(manifestRepositorySource,
+            "public Mono<Void> save(ObjectManifest manifest)");
+        int exactLength = save.indexOf("written != finalBytes.length");
+        int faultBoundary = save.indexOf("faultInjector.afterManifestTempFileWritten(");
+        int atomicMove = save.indexOf("FileSystemDurability.atomicReplace(tempPath, finalPath)");
+        int cache = save.indexOf("cacheVerifiedManifest(manifest");
+        assertTrue(exactLength >= 0 && faultBoundary > exactLength
+            && atomicMove > faultBoundary && cache > atomicMove);
+    }
+
+    @Then("manifest request-time publication performs no file force or parent-directory force")
+    public void manifestPublicationPerformsNoRequestTimeForce() {
+        String save = methodBody(manifestRepositorySource,
+            "public Mono<Void> save(ObjectManifest manifest)");
+        assertFalse(save.contains("BlockingFileSystemOperation"));
+        assertFalse(save.contains("subscribeOn("));
+        assertFalse(save.contains("writeAndForce"));
+        assertFalse(save.contains("atomicReplaceAndForceParent"));
+        assertFalse(save.contains("forceDirectory"));
+    }
+
+    @Then("focused tests retain checksum, interrupted-write isolation, cancellation, error, and normal-restart behavior")
+    public void asynchronousManifestBehaviorTestsExist() {
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "saveThenLoadRoundTripsManifestCorrectly"));
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "asynchronousManifestWriterReusesOneBufferAcrossPartialCompletions"));
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "corruptingManifestBytesThrowsManifestIntegrityException"));
+        assertTrue(manifestInterruptedWriteTestSource.contains(
+            "interruptedManifestWriteLeavesNoCommittedManifestOrObject"));
+        assertTrue(storageRestartTestSource.contains(
+            "REQ_UPLOAD_001_objectBodySurvivesSpringContextRestart"));
     }
 
     @Given("the production filesystem manifest byte-verification source and atomic-write tests")
@@ -845,14 +941,18 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(referenceStoreSource.contains("LEGACY_SCHEMA_VERSION"));
     }
 
-    @Then("file force, atomic replacement, parent-directory force, checksum, and commit-uncertain ordering are unchanged")
-    public void deterministicWritersRetainPublicationOrdering() {
-        assertTrue(manifestRepositorySource.contains("buildContentWithChecksum(serialize(manifest))"));
+    @Then("manifest checksum and atomic replacement remain, while latest-reference force and commit-uncertain ordering are unchanged")
+    public void deterministicWritersRetainPublicationCompatibility() {
         assertTrue(manifestRepositorySource.contains(
-            "FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath)"));
-        assertTrue(referenceStoreSource.contains("durability.writeAndForce(temp, serialize(reference))"));
-        assertTrue(referenceStoreSource.contains("durability.atomicReplaceAndForceParent(temp, path)"));
-        assertTrue(referenceStoreSource.contains("catch (DurableCommitUncertainException uncertain)"));
+            "buildContentWithChecksum(serialize(manifest))"));
+        assertTrue(manifestRepositorySource.contains(
+            "FileSystemDurability.atomicReplace(tempPath, finalPath)"));
+        assertTrue(referenceStoreSource.contains(
+            "durability.writeAndForce(temp, serialize(reference))"));
+        assertTrue(referenceStoreSource.contains(
+            "durability.atomicReplaceAndForceParent(temp, path)"));
+        assertTrue(referenceStoreSource.contains(
+            "catch (DurableCommitUncertainException uncertain)"));
     }
 
     @Then("focused tests prove deterministic output and complete special-character round trips")

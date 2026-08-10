@@ -753,6 +753,15 @@ allocation weight moves from 66,330,287,368 to 46,526,275,328 bytes, while
 allocation or isolated causal evidence. Both raw JFR recordings are deleted. `REQ-PERF-033` is
 implemented and validated for this bounded allocation/lifecycle contract.
 
+ADR 0088 / partial `REQ-PERF-034` next replaces request-time manifest `FileChannel` write/file force
+and manifest-directory force with one caller-owned `AsynchronousFileChannel`, one reused ByteBuffer,
+exact byte completion, and same-directory atomic visibility. The ADR 0087 profiling-only recording
+observed 547 `jdk.FileForce` events; the manifest directory was its largest aggregated path at 147
+events / 3.951 seconds. That is directional whole-recording correlation, not request attribution.
+Manifest atomic/integrity/lifecycle 12/12, storage 106/106, static Phase 3 21 applicable, broad
+WebTestClient 234+9+7, signed AWS CLI 9+4, repository 40/40, and normal restart 1/1 pass. Clean
+matched confirmation remains pending. Latest-reference and retirement force are unchanged.
+
 ## Evidence format
 
 Each load run writes under:

@@ -1,6 +1,6 @@
 # ADR 0083: Checksum-keyed bounded manifest parse cache
 
-- Status: Accepted
+- Status: Accepted; manifest publication lifecycle refined by ADR 0088
 - Date: 2026-08-10
 - Requirement: `REQ-PERF-029`
 - Preserves: manifest read-time integrity and immutable manifest authority
@@ -31,9 +31,10 @@ contract. Reusing an object only after validating the current bytes does not.
 3. Parsed manifests use a fixed 1,024-slot `AtomicReferenceArray`. UUID hash bits select one slot;
    collisions replace one entry. There is no namespace map, access-order queue, executor, or
    request-controlled cardinality.
-4. A successful save installs its immutable domain object only after temporary-file force, atomic
-   replacement, and parent-directory force complete. A failed or commit-uncertain publication does
-   not populate the cache.
+4. A successful save installs its immutable domain object only after completed atomic publication.
+   At this decision revision that included temporary-file and parent-directory force; ADR 0088 later
+   replaces those two barriers with exact asynchronous byte completion while preserving atomic
+   visibility and cache ordering. A failed publication does not populate the cache.
 5. Missing files are rejected before lookup. A post-cache byte mutation is re-read and fails
    checksum verification. A valid new checksum misses the old entry and must deserialize current
    content.

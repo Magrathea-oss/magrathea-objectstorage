@@ -32,10 +32,15 @@ import com.example.magrathea.storageengine.domain.valueobject.UploadMode;
 import com.example.magrathea.storageengine.domain.valueobject.VersionId;
 import com.example.magrathea.storageengine.domain.valueobject.VirtualDevice;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.MonoSink;
+import reactor.core.publisher.SignalType;
 
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.CompletionHandler;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,16 +52,21 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+
+import static java.nio.file.StandardOpenOption.CREATE_NEW;
+import static java.nio.file.StandardOpenOption.WRITE;
 
 /**
  * Filesystem-backed manifest repository.
  * Persists complete manifest fields needed for read-after-write reconstruction.
  *
  * <h2>Atomic write protocol (REQ-FS-002)</h2>
- * Manifest content is written to a uniquely-named temp file and atomically renamed
- * to the final committed manifest path, then forces the parent directory before returning.
- * An interrupted write never leaves a partial file at the committed path.
+ * Manifest content is written asynchronously to a uniquely-named temp file and atomically
+ * renamed to the final committed manifest path after exact byte completion. An interrupted write
+ * never leaves a partial file at the committed path. Atomic visibility and normal-restart
+ * evidence are not a stable-media or power-loss durability claim.
  *
  * <h2>Manifest checksum (REQ-FS-004)</h2>
  * A SHA-256 checksum of the serialized manifest is appended as a
@@ -87,6 +97,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
 
     private final Path manifestsRoot;
     private final FileSystemWriteFaultInjector faultInjector;
+    private final ManifestChannelFactory manifestChannelFactory;
     private final AtomicReferenceArray<CachedManifest> verifiedManifests =
         new AtomicReferenceArray<>(VERIFIED_MANIFEST_CACHE_SIZE);
 
@@ -94,13 +105,27 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
         this(manifestsRoot, FileSystemWriteFaultInjector.disabled());
     }
 
-    public FileSystemManifestRepository(Path manifestsRoot, FileSystemWriteFaultInjector faultInjector) {
-        this.manifestsRoot = java.util.Objects.requireNonNull(manifestsRoot, "manifestsRoot must not be null");
-        this.faultInjector = java.util.Objects.requireNonNull(faultInjector, "faultInjector must not be null");
+    public FileSystemManifestRepository(
+            Path manifestsRoot, FileSystemWriteFaultInjector faultInjector) {
+        this(manifestsRoot, faultInjector,
+            FileSystemManifestRepository::openAsynchronousManifestChannel);
+    }
+
+    FileSystemManifestRepository(
+            Path manifestsRoot,
+            FileSystemWriteFaultInjector faultInjector,
+            ManifestChannelFactory manifestChannelFactory) {
+        this.manifestsRoot = java.util.Objects.requireNonNull(
+            manifestsRoot, "manifestsRoot must not be null");
+        this.faultInjector = java.util.Objects.requireNonNull(
+            faultInjector, "faultInjector must not be null");
+        this.manifestChannelFactory = java.util.Objects.requireNonNull(
+            manifestChannelFactory, "manifestChannelFactory must not be null");
         try {
             FileSystemDurability.createDirectoriesDurably(manifestsRoot);
         } catch (IOException e) {
-            throw new UncheckedIOException("Failed to create manifests directory: " + manifestsRoot, e);
+            throw new UncheckedIOException(
+                "Failed to create manifests directory: " + manifestsRoot, e);
         }
     }
 
@@ -110,37 +135,100 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
 
     @Override
     public Mono<Void> save(ObjectManifest manifest) {
-        return BlockingFileSystemOperation.fromRunnable(() -> {
+        return Mono.defer(() -> {
+            Path finalPath = manifestsRoot.resolve(
+                manifest.manifestId().value() + ".properties");
+            Path tempPath = manifestsRoot.resolve(
+                manifest.manifestId().value() + ".properties"
+                    + TMP_SUFFIX_FORMAT + UUID.randomUUID());
+            String finalContent = buildContentWithChecksum(serialize(manifest));
+            byte[] finalBytes = finalContent.getBytes(StandardCharsets.UTF_8);
+
+            return writeTemporaryManifest(tempPath, finalBytes)
+                .flatMap(written -> {
+                    if (written != finalBytes.length) {
+                        return Mono.<Void>error(new IllegalStateException(
+                            "Temporary manifest length mismatch before atomic publication"));
+                    }
                     try {
-                        Path finalPath = manifestsRoot.resolve(manifest.manifestId().value() + ".properties");
-                        Path tempPath = manifestsRoot.resolve(
-                                manifest.manifestId().value() + ".properties" + TMP_SUFFIX_FORMAT + UUID.randomUUID());
-
-                        String finalContent = buildContentWithChecksum(serialize(manifest));
-                        byte[] finalBytes = finalContent.getBytes(StandardCharsets.UTF_8);
-
-                        try {
-                            FileSystemDurability.writeAndForceNew(tempPath, finalBytes);
-                            faultInjector.afterManifestTempFileWritten(
-                                    new FileSystemWriteFaultInjector.ManifestWriteContext(
-                                            manifest.manifestId(), tempPath, finalPath,
-                                            finalBytes.length));
-                            FileSystemDurability.atomicReplaceAndForceParent(tempPath, finalPath);
-                            cacheVerifiedManifest(manifest, storedChecksum(finalContent));
-                        } catch (Exception e) {
-                            if (!preserveTemporaryArtifacts(e)) {
-                                try { Files.deleteIfExists(tempPath); } catch (Exception ignored) { /* best effort */ }
-                            }
-                            if (e instanceof IOException ioe) {
-                                throw FileSystemCapacityErrors.translate(ioe, manifestsRoot.getParent().getParent(),
-                                        finalBytes.length, "Atomic manifest write failed");
-                            }
-                            throw e;
-                        }
-                    } catch (IOException e) {
-                        throw new UncheckedIOException("Failed to save manifest", e);
+                        faultInjector.afterManifestTempFileWritten(
+                            new FileSystemWriteFaultInjector.ManifestWriteContext(
+                                manifest.manifestId(), tempPath, finalPath,
+                                finalBytes.length));
+                        FileSystemDurability.atomicReplace(tempPath, finalPath);
+                        cacheVerifiedManifest(manifest, storedChecksum(finalContent));
+                        return Mono.<Void>empty();
+                    } catch (Exception failure) {
+                        return Mono.<Void>error(failure);
+                    }
+                })
+                .onErrorResume(error -> {
+                    if (!preserveTemporaryArtifacts(error)) {
+                        deleteTemporaryManifest(tempPath);
+                    }
+                    return Mono.error(translateManifestWriteFailure(
+                        error, finalBytes.length));
+                })
+                .doFinally(signal -> {
+                    if (signal == SignalType.CANCEL) {
+                        deleteTemporaryManifest(tempPath);
                     }
                 });
+        });
+    }
+
+    Mono<Long> writeTemporaryManifest(Path path, byte[] content) {
+        return Mono.using(
+            () -> manifestChannelFactory.open(path),
+            channel -> Mono.create(sink -> {
+                AsynchronousManifestWriter writer = new AsynchronousManifestWriter(
+                    channel, ByteBuffer.wrap(content), sink);
+                sink.onCancel(writer::cancel);
+                writer.start();
+            }),
+            FileSystemManifestRepository::closeAsynchronousManifestChannel);
+    }
+
+    private RuntimeException translateManifestWriteFailure(
+            Throwable error, long requestedBytes) {
+        Throwable failure = reactor.core.Exceptions.unwrap(error);
+        IOException io = failure instanceof UncheckedIOException unchecked
+            ? unchecked.getCause()
+            : failure instanceof IOException direct ? direct : null;
+        if (io == null) {
+            return error instanceof RuntimeException runtime
+                ? runtime : new RuntimeException(error);
+        }
+        return FileSystemCapacityErrors.translate(
+            io, manifestsRoot.getParent().getParent(), requestedBytes,
+            "Atomic manifest write failed");
+    }
+
+    private static void deleteTemporaryManifest(Path tempPath) {
+        try {
+            Files.deleteIfExists(tempPath);
+        } catch (IOException ignored) {
+            // Recovery scanning retries cleanup of unpublished temporary manifests.
+        }
+    }
+
+    private static AsynchronousFileChannel openAsynchronousManifestChannel(Path path) {
+        try {
+            return AsynchronousFileChannel.open(path, CREATE_NEW, WRITE);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(
+                "Cannot open asynchronous manifest target", failure);
+        }
+    }
+
+    private static void closeAsynchronousManifestChannel(
+            AsynchronousFileChannel channel) {
+        try {
+            channel.close();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(
+                "Cannot close asynchronous manifest channel", failure);
+        }
     }
 
     @Override
@@ -175,9 +263,77 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
      * Appends a {@code manifest.checksum=<sha256hex>} trailer to the serialized manifest.
      * The checksum is computed over the serialized Properties string (without the trailer).
      */
-    private static boolean preserveTemporaryArtifacts(Exception e) {
-        return e instanceof FileSystemWriteInterruptedException interrupted
+    private static boolean preserveTemporaryArtifacts(Throwable error) {
+        return error instanceof FileSystemWriteInterruptedException interrupted
                 && interrupted.preserveTemporaryArtifacts();
+    }
+
+    @FunctionalInterface
+    interface ManifestChannelFactory {
+        AsynchronousFileChannel open(Path path);
+    }
+
+    private static final class AsynchronousManifestWriter
+            implements CompletionHandler<Integer, Void> {
+
+        private final AsynchronousFileChannel channel;
+        private final ByteBuffer content;
+        private final MonoSink<Long> sink;
+        private final AtomicBoolean terminal = new AtomicBoolean();
+        private long position;
+
+        private AsynchronousManifestWriter(
+                AsynchronousFileChannel channel,
+                ByteBuffer content,
+                MonoSink<Long> sink) {
+            this.channel = channel;
+            this.content = content;
+            this.sink = sink;
+        }
+
+        private void start() {
+            writeNext();
+        }
+
+        private void cancel() {
+            terminal.set(true);
+        }
+
+        private void writeNext() {
+            if (terminal.get()) {
+                return;
+            }
+            try {
+                channel.write(content, position, null, this);
+            } catch (RuntimeException failure) {
+                failed(failure, null);
+            }
+        }
+
+        @Override
+        public void completed(Integer written, Void ignored) {
+            if (terminal.get()) {
+                return;
+            }
+            if (written < 0) {
+                failed(new IOException(
+                    "Asynchronous manifest write ended before byte completion"), null);
+                return;
+            }
+            position += written;
+            if (content.hasRemaining()) {
+                writeNext();
+            } else if (terminal.compareAndSet(false, true)) {
+                sink.success(position);
+            }
+        }
+
+        @Override
+        public void failed(Throwable failure, Void ignored) {
+            if (terminal.compareAndSet(false, true)) {
+                sink.error(failure);
+            }
+        }
     }
 
     static String buildContentWithChecksum(String serialized) {

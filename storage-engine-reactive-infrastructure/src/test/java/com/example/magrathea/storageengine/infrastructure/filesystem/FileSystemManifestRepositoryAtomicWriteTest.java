@@ -32,10 +32,23 @@ import org.junit.jupiter.api.io.TempDir;
 import reactor.test.StepVerifier;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.AsynchronousCloseException;
+import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.CompletionHandler;
+import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntConsumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -57,6 +70,14 @@ class FileSystemManifestRepositoryAtomicWriteTest {
 
     private FileSystemManifestRepository repository() {
         return new FileSystemManifestRepository(tempDir.resolve("manifests"));
+    }
+
+    private FileSystemManifestRepository repository(
+            ControlledAsynchronousFileChannel channel) {
+        return new FileSystemManifestRepository(
+            tempDir.resolve("manifests"),
+            FileSystemWriteFaultInjector.disabled(),
+            ignored -> channel);
     }
 
     // ─────────────────────────────────────────────────────
@@ -148,6 +169,56 @@ class FileSystemManifestRepositoryAtomicWriteTest {
         }
 
         assertThat(tempFiles).isEmpty();
+    }
+
+    @Test
+    void asynchronousManifestWriterReusesOneBufferAcrossPartialCompletions() {
+        ControlledAsynchronousFileChannel channel = new ControlledAsynchronousFileChannel();
+        FileSystemManifestRepository repo = repository(channel);
+        byte[] content = "checksum-bearing-manifest".getBytes(StandardCharsets.UTF_8);
+
+        StepVerifier.create(repo.writeTemporaryManifest(
+                tempDir.resolve("manifests/partial.tmp"), content))
+            .then(channel::awaitWriteStarted)
+            .then(() -> channel.completeWrite(5))
+            .then(() -> channel.completeWrite(7))
+            .then(() -> channel.completeWrite(content.length - 12))
+            .expectNext((long) content.length)
+            .verifyComplete();
+
+        assertThat(channel.writePositions()).containsExactly(0L, 5L, 12L);
+        assertThat(channel.writeBuffers()).allMatch(
+            buffer -> buffer == channel.writeBuffers().getFirst());
+        assertThat(channel.isOpen()).isFalse();
+    }
+
+    @Test
+    void asynchronousManifestCancellationClosesTheInFlightChannel() {
+        ControlledAsynchronousFileChannel channel = new ControlledAsynchronousFileChannel();
+        FileSystemManifestRepository repo = repository(channel);
+
+        StepVerifier.create(repo.writeTemporaryManifest(
+                tempDir.resolve("manifests/cancel.tmp"), new byte[32]))
+            .then(channel::awaitWriteStarted)
+            .thenCancel()
+            .verify();
+
+        assertThat(channel.isOpen()).isFalse();
+    }
+
+    @Test
+    void asynchronousManifestFailureClosesTheChannel() {
+        ControlledAsynchronousFileChannel channel = new ControlledAsynchronousFileChannel();
+        FileSystemManifestRepository repo = repository(channel);
+
+        StepVerifier.create(repo.writeTemporaryManifest(
+                tempDir.resolve("manifests/failure.tmp"), new byte[32]))
+            .then(channel::awaitWriteStarted)
+            .then(channel::failWrite)
+            .expectError(AsynchronousCloseException.class)
+            .verify();
+
+        assertThat(channel.isOpen()).isFalse();
     }
 
     // ─────────────────────────────────────────────────────
@@ -311,5 +382,140 @@ class FileSystemManifestRepositoryAtomicWriteTest {
                         PolicyDecisionReason.of("ENABLED", "ENABLED")),
                 PolicyDecision.of(StepId.STORE, PolicyDecisionStatus.ENABLED,
                         PolicyDecisionReason.of("ENABLED", "ENABLED")));
+    }
+
+    private static final class ControlledAsynchronousFileChannel
+            extends AsynchronousFileChannel {
+
+        private final AtomicBoolean open = new AtomicBoolean(true);
+        private final CountDownLatch writeStarted = new CountDownLatch(1);
+        private final AtomicReference<IntConsumer> pendingCompletion = new AtomicReference<>();
+        private final AtomicReference<Runnable> pendingFailure = new AtomicReference<>();
+        private final List<ByteBuffer> writeBuffers = new ArrayList<>();
+        private final List<Long> writePositions = new ArrayList<>();
+
+        @Override
+        public <A> void write(
+                ByteBuffer source,
+                long position,
+                A attachment,
+                CompletionHandler<Integer, ? super A> handler) {
+            if (!open.get()) {
+                handler.failed(new AsynchronousCloseException(), attachment);
+                return;
+            }
+            writeBuffers.add(source);
+            writePositions.add(position);
+            pendingCompletion.set(written -> {
+                assertThat(written).isBetween(0, source.remaining());
+                source.position(source.position() + written);
+                handler.completed(written, attachment);
+            });
+            pendingFailure.set(() -> handler.failed(
+                new AsynchronousCloseException(), attachment));
+            writeStarted.countDown();
+        }
+
+        void awaitWriteStarted() {
+            try {
+                assertThat(writeStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(
+                    "Interrupted while awaiting controlled manifest write", interrupted);
+            }
+        }
+
+        void completeWrite(int written) {
+            IntConsumer completion = pendingCompletion.getAndSet(null);
+            pendingFailure.set(null);
+            assertThat(completion).isNotNull();
+            completion.accept(written);
+        }
+
+        void failWrite() {
+            pendingCompletion.set(null);
+            Runnable failure = pendingFailure.getAndSet(null);
+            assertThat(failure).isNotNull();
+            failure.run();
+        }
+
+        List<ByteBuffer> writeBuffers() {
+            return List.copyOf(writeBuffers);
+        }
+
+        List<Long> writePositions() {
+            return List.copyOf(writePositions);
+        }
+
+        @Override
+        public void close() {
+            if (open.compareAndSet(true, false)) {
+                pendingCompletion.set(null);
+                Runnable failure = pendingFailure.getAndSet(null);
+                if (failure != null) {
+                    failure.run();
+                }
+            }
+        }
+
+        @Override
+        public boolean isOpen() {
+            return open.get();
+        }
+
+        @Override
+        public long size() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public AsynchronousFileChannel truncate(long size) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void force(boolean metadata) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public <A> void lock(
+                long position,
+                long size,
+                boolean shared,
+                A attachment,
+                CompletionHandler<FileLock, ? super A> handler) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Future<FileLock> lock(long position, long size, boolean shared) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public FileLock tryLock(long position, long size, boolean shared) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public <A> void read(
+                ByteBuffer destination,
+                long position,
+                A attachment,
+                CompletionHandler<Integer, ? super A> handler) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Future<Integer> read(ByteBuffer destination, long position) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Future<Integer> write(ByteBuffer source, long position) {
+            throw new UnsupportedOperationException();
+        }
     }
 }
