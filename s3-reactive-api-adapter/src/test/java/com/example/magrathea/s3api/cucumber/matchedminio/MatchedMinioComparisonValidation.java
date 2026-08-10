@@ -233,11 +233,11 @@ final class MatchedMinioComparisonValidation {
                     accessKey, secretKey, "PLAIN", true), sampler::alive);
             long convergenceMillis = awaitMagratheaConvergence(data, Duration.ofMinutes(5));
             MagratheaRepresentation representation = inspectMagrathea(data, convergenceMillis);
-            String version = containerCommand(name, List.of("java", "-version"), true);
             sampler.stop();
             ContainerResources resources = sampler.result(name);
             copyContainerLog(name, log);
             String childLog = Files.readString(log);
+            String version = between(childLog, " using Java ", " with PID ");
             require(!childLog.contains(accessKey) && !childLog.contains(secretKey),
                 "Magrathea credentials leaked to log");
             require(Files.isRegularFile(audit) && Files.size(audit) > 0,
@@ -301,11 +301,11 @@ final class MatchedMinioComparisonValidation {
                 "admin", "info", "--json", "local"), true);
             Files.writeString(resultDirectory.resolve("minio-admin-info.json"), adminInfo);
             MinioRepresentation representation = inspectMinio(root.resolve("data"), adminInfo);
-            String version = containerCommand(name, List.of("minio", "--version"), true);
             sampler.stop();
             ContainerResources resources = sampler.result(name);
             copyContainerLog(name, log);
             String childLog = Files.readString(log);
+            String version = lineValue(childLog, "Version: ");
             require(!childLog.contains(accessKey) && !childLog.contains(secretKey)
                     && !childLog.contains(rootAccess) && !childLog.contains(rootSecret),
                 "MinIO credentials leaked to log");
@@ -673,12 +673,22 @@ final class MatchedMinioComparisonValidation {
         throw new AssertionError("HTTP readiness deadline exceeded: " + url);
     }
 
-    private static String containerCommand(
-            String container, List<String> arguments, boolean capture) throws Exception {
-        List<String> command = new ArrayList<>(List.of("docker", "exec", container));
-        command.addAll(arguments);
-        return command(command, Duration.ofSeconds(30), capture,
-            "container command failed");
+    private static String between(String content, String prefix, String suffix) {
+        int start = content.indexOf(prefix);
+        require(start >= 0, "version prefix missing from sanitized product log");
+        start += prefix.length();
+        int end = content.indexOf(suffix, start);
+        require(end > start, "version suffix missing from sanitized product log");
+        return content.substring(start, end).trim();
+    }
+
+    private static String lineValue(String content, String prefix) {
+        return content.lines()
+            .filter(line -> line.startsWith(prefix))
+            .map(line -> line.substring(prefix.length()).trim())
+            .findFirst()
+            .orElseThrow(() -> new AssertionError(
+                "version line missing from sanitized product log"));
     }
 
     private static boolean containerRunning(String name) {
