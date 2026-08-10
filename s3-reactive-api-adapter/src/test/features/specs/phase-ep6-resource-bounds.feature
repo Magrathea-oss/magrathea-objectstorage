@@ -84,6 +84,39 @@ Ability: Reproducible EP-6 resource-bound validation
       And no runtime retirement worker, pending marker, chunk payload, EC layout, or temporary file is present
       And evidence records disabled runtime retirement, retained obsolete generation count, complete root cleanup, and the foreground-only disclaimer
 
+  Rule: Signed PLAIN PutObject does not activate unrelated execution resources
+    The single-node PLAIN write path MUST NOT eagerly construct maintenance or EC-reconstruction
+    schedulers that perform no work for that storage policy. Request deadlines MAY use one shared
+    timer, but MUST NOT initialize Reactor's processor-sized parallel scheduler. Filesystem
+    asynchronous channels used by payload, manifest, latest-reference, and security-audit writes
+    MUST share one lifecycle-owned bounded executor; opening one channel or accepting one request
+    MUST NOT create an executor. Runtime retirement remains independently selectable and is disabled
+    for this diagnostic. GET reader sizing and cluster healing semantics are outside this requirement.
+
+    @partial @REQ-PERF-040 @non-functional-requirement @performance @resource-bounds @threading @single-node @no-ec @plain-put @component-spec-required
+    Scenario: PLAIN write wiring contains no eager or per-request executor creation
+      Given the production non-cluster storage-engine configuration and signed PutObject sources
+      When the component runner inspects PLAIN write execution resources
+      Then no EC reconstruction, integrity scrub, cluster healing, or retirement scheduler is constructed for the diagnostic runtime
+      And request deadlines use one shared timer rather than the default Reactor parallel scheduler
+      And payload, manifest, latest-reference, and audit asynchronous channels use one shared bounded filesystem executor
+      And no request handler, repository save method, or asynchronous-channel factory creates an executor or thread
+      And executor shutdown remains owned by the Spring application lifecycle
+
+    @partial @REQ-PERF-040 @non-functional-requirement @performance-characterization @resource-telemetry @threading @single-node @no-ec @plain-put @sigv4 @real-process @opt-in @plain-put-thread-diagnostic-required
+    Scenario: Repeated signed PLAIN PUT phases retain a fixed execution-resource topology
+      Given one fresh-root storage-engine S3 child uses real loopback TCP with runtime retirement disabled
+      And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
+      And the child has no CPU, memory, swap, PID, heap, or active-processor limit
+      When MinIO first and Magrathea second each complete a 10 second warm-up and three 12 second unique-key PutObject repetitions at concurrency 1, 4, 8, and 16
+      Then every phase remains byte-exact without an unexpected response, timeout, admission rejection, corruption, or restart
+      And snapshots captured outside measured intervals distinguish operating-system tasks from JVM threads and compare the post-warm-up baseline with every measured phase
+      And Magrathea starts no retirement, EC reconstruction, integrity scrub, cluster healing, or default Reactor parallel worker
+      And Magrathea uses at most the configured shared filesystem asynchronous-I/O workers plus one shared request-deadline timer
+      And accepting additional PutObject requests creates no executor and does not increase either configured worker bound
+      And raw JVM thread dumps, credentials, roots, containers, and authorization data are removed before checksummed evidence publication
+      And the result reports phase throughput and latency without claiming production sizing, general superiority, GET behavior, EC behavior, or causal improvement
+
   Rule: Same-host MinIO observations use one matched signed workload
     A product ratio is publishable only when both servers run sequentially from clean roots on
     the same host and filesystem with the same cgroup limits, signed payloads, client, phase
