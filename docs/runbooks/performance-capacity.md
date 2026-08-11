@@ -988,6 +988,36 @@ healing, GET design, or JVM GC tuning.
 - Runner evidence-manifest SHA-256: `c96d366d1cf99d6e7fe338a6c16ac42acd669b0d279b5a162479596951294846`
 - External packet-manifest SHA-256: `77c6544c3865d2f872a654fee2d6c2d259b74438b17ad24742eacfead803c7f8`
 
+### Separate container-GC ergonomics inspection
+
+Do not infer the collector used by the unrestricted PUT census from the production compose policy.
+A no-workload Java 21 inspection at revision `302bc843cef5f3e68b8528920a9652aff354bb5b`
+used the exact compose envelope (`--cpus 2`, 768 MiB memory and swap, 512 PIDs,
+`-Xms128m -Xmx512m`). Cgroup v2 reported exactly two effective processors and 768 MiB limits, but
+HotSpot selected **Serial GC** ergonomically. Explicit alternatives were accepted with these startup
+worker settings:
+
+| Collector flag | Startup worker topology under the exact envelope |
+|---|---|
+| no collector flag | Serial GC; no parallel/concurrent GC worker pool |
+| `-XX:+UseG1GC` | 2 parallel + 1 concurrent worker; 200 ms default pause target |
+| `-XX:+UseParallelGC` | 2 parallel workers |
+| `-XX:+UseZGC` | 1 dynamic GC worker + 2 runtime workers |
+
+This was `java -version`, `-XshowSettings:system`, `-XX:+PrintFlagsFinal`, and
+`-Xlog:gc+init=info` only. It contains no allocation, pause, CPU, RSS, OOM, signed request, or
+throughput observation and justifies no collector change. In particular, the unrestricted
+`REQ-PERF-040` process used a different no-limit envelope, while the fixed-HA3 soak already reached
+98.71% of its 768-MiB limit.
+
+Before changing `MAGRATHEA_JAVA_TOOL_OPTIONS`, run a separate ABBA collector experiment only on
+`.161`: stop/verify/restore llama as for other invasive work; use the same image, fresh roots,
+2-CPU/768-MiB/512-PID/128–512-MiB JVM bounds, signed create-only PUT phases, identical phase order,
+and complete cleanup for every variant; record GC pause/count/cause, allocation, CPU, throttling,
+RSS/native memory, OS tasks, OOM/restart/integrity outcomes, and phase p99/throughput. Retain only
+sanitized aggregates and delete raw JFR/GC logs. Serial, explicit G1, and at most one throughput- or
+latency-oriented alternative should pass semantic and memory gates before any ADR or default change.
+
 ## Evidence format
 
 Each load run writes under:
