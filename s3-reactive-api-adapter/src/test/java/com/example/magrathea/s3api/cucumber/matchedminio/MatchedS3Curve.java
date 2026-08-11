@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -27,6 +28,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BooleanSupplier;
 
@@ -37,6 +39,7 @@ final class MatchedS3Curve {
     static final int WARMUP_SECONDS = 10;
     static final int PHASE_SECONDS = 12;
     static final int REPETITIONS = 2;
+    static final int PUT_ONLY_REPETITIONS = 3;
     static final List<Integer> CONCURRENCY = List.of(1, 4, 8, 16);
     private static final int PUT_SLOTS_PER_WORKER = 4;
     private static final byte[] EMPTY = new byte[0];
@@ -51,60 +54,78 @@ final class MatchedS3Curve {
     private MatchedS3Curve() {
     }
 
-    static CurveResult run(
+    static CurveExecution run(
             Target target,
             BooleanSupplier serverAlive,
             PhaseObserver phaseObserver) throws Exception {
         SignedClient client = new SignedClient(target.endpoint(), target.accessKey(), target.secretKey());
+        Set<String> createdObjects = ConcurrentHashMap.newKeySet();
         if (target.createBucket()) {
             expect(client.request("PUT", "/" + BUCKET, EMPTY, Map.of()), 200, "CreateBucket");
         }
         Map<String, String> storageClass = Map.of(
             "x-amz-storage-class", target.storageClass());
-        expect(client.request("PUT", "/" + BUCKET + "/perf/read-1m.bin", GET_FIXTURE,
-            storageClass), 200, "fixture PutObject");
-        SignedResponse fixture = client.request(
-            "GET", "/" + BUCKET + "/perf/read-1m.bin", EMPTY, Map.of());
-        expect(fixture, 200, "fixture GetObject");
-        require(fixture.body().length == GET_FIXTURE.length
-                && GET_FIXTURE_SHA256.equals(sha256Hex(fixture.body())),
-            "initial fixture checksum mismatch");
-
-        long checksummedGets = 1;
+        long checksummedGets = 0;
         long sampledPuts = 0;
-        PhaseExecution warmGet = executePhase(
-            client, Operation.GET, 0, 4, WARMUP_SECONDS / 2, storageClass, serverAlive,
-            PhaseObserver.noop());
-        requireHealthy(warmGet.result(), false);
+        if (!target.putOnly()) {
+            String fixturePath = "/" + BUCKET + "/perf/read-1m.bin";
+            expect(client.request("PUT", fixturePath, GET_FIXTURE,
+                storageClass), 200, "fixture PutObject");
+            createdObjects.add(fixturePath);
+            SignedResponse fixture = client.request(
+                "GET", fixturePath, EMPTY, Map.of());
+            expect(fixture, 200, "fixture GetObject");
+            require(fixture.body().length == GET_FIXTURE.length
+                    && GET_FIXTURE_SHA256.equals(sha256Hex(fixture.body())),
+                "initial fixture checksum mismatch");
+            checksummedGets++;
+            PhaseExecution warmGet = executePhase(
+                client, Operation.GET, 0, 4, WARMUP_SECONDS / 2, storageClass, serverAlive,
+                PhaseObserver.noop(), target.uniquePutKeys(), createdObjects);
+            requireHealthy(warmGet.result(), false);
+            checksummedGets += warmGet.checksummedGets();
+        }
         PhaseExecution warmPut = executePhase(
-            client, Operation.PUT, 0, 4, WARMUP_SECONDS / 2, storageClass, serverAlive,
-            PhaseObserver.noop());
+            client, Operation.PUT, 0, 4,
+            target.putOnly() ? WARMUP_SECONDS : WARMUP_SECONDS / 2,
+            storageClass, serverAlive, PhaseObserver.noop(),
+            target.uniquePutKeys(), createdObjects);
         requireHealthy(warmPut.result(), false);
-        checksummedGets += warmGet.checksummedGets();
         sampledPuts += verifyPutSamples(client, warmPut.writtenObjects());
+        phaseObserver.afterWarmup();
 
         List<PhaseResult> phases = new ArrayList<>();
-        for (int repetition = 1; repetition <= REPETITIONS; repetition++) {
-            List<Operation> operations = repetition == 1
-                ? List.of(Operation.GET, Operation.PUT)
-                : List.of(Operation.PUT, Operation.GET);
-            List<Integer> concurrencies = repetition == 1
+        Map<String, WrittenObject> deferredPutSamples = new java.util.LinkedHashMap<>();
+        int repetitions = target.putOnly() ? PUT_ONLY_REPETITIONS : REPETITIONS;
+        for (int repetition = 1; repetition <= repetitions; repetition++) {
+            List<Operation> operations = target.putOnly()
+                ? List.of(Operation.PUT)
+                : repetition == 1
+                    ? List.of(Operation.GET, Operation.PUT)
+                    : List.of(Operation.PUT, Operation.GET);
+            List<Integer> concurrencies = repetition % 2 == 1
                 ? CONCURRENCY : CONCURRENCY.reversed();
             for (Operation operation : operations) {
                 for (int concurrency : concurrencies) {
                     PhaseExecution execution = executePhase(client, operation, repetition,
-                        concurrency, PHASE_SECONDS, storageClass, serverAlive, phaseObserver);
+                        concurrency, PHASE_SECONDS, storageClass, serverAlive, phaseObserver,
+                        target.uniquePutKeys(), createdObjects);
                     requireHealthy(execution.result(), true);
                     phases.add(execution.result());
                     checksummedGets += execution.checksummedGets();
                     if (operation == Operation.PUT) {
-                        sampledPuts += verifyPutSamples(client, execution.writtenObjects());
+                        execution.writtenObjects().forEach((sampleId, written) ->
+                            deferredPutSamples.put(
+                                execution.result().phaseId() + ":" + sampleId, written));
                     }
                 }
             }
         }
+        sampledPuts += verifyPutSamples(client, deferredPutSamples);
         require(serverAlive.getAsBoolean(), "server exited after the matched curve");
-        return new CurveResult(List.copyOf(phases), checksummedGets, sampledPuts);
+        return new CurveExecution(
+            new CurveResult(List.copyOf(phases), checksummedGets, sampledPuts),
+            client, createdObjects);
     }
 
     private static PhaseExecution executePhase(
@@ -115,13 +136,15 @@ final class MatchedS3Curve {
             int seconds,
             Map<String, String> storageClass,
             BooleanSupplier serverAlive,
-            PhaseObserver phaseObserver) throws Exception {
+            PhaseObserver phaseObserver,
+            boolean uniquePutKeys,
+            Set<String> createdObjects) throws Exception {
         String phaseId = phaseId(operation, repetition, concurrency);
         phaseObserver.before(phaseId);
         PhaseStats stats = new PhaseStats();
         CountDownLatch start = new CountDownLatch(1);
         AtomicBoolean stop = new AtomicBoolean();
-        Map<String, byte[]> writtenObjects = new ConcurrentHashMap<>();
+        Map<String, WrittenObject> writtenObjects = new ConcurrentHashMap<>();
         long started = System.nanoTime();
         long deadline = started + TimeUnit.SECONDS.toNanos(seconds);
         var workers = Executors.newFixedThreadPool(concurrency);
@@ -134,7 +157,8 @@ final class MatchedS3Curve {
                     int sequence = 0;
                     while (!stop.get() && System.nanoTime() < deadline) {
                         executeOne(client, operation, repetition, concurrency, assignedWorker,
-                            sequence++, storageClass, stats, writtenObjects, stop);
+                            sequence++, storageClass, stats, writtenObjects, stop,
+                            uniquePutKeys, createdObjects);
                     }
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
@@ -180,20 +204,24 @@ final class MatchedS3Curve {
             int sequence,
             Map<String, String> storageClass,
             PhaseStats stats,
-            Map<String, byte[]> writtenObjects,
-            AtomicBoolean stop) throws Exception {
+            Map<String, WrittenObject> writtenObjects,
+            AtomicBoolean stop,
+            boolean uniquePutKeys,
+            Set<String> createdObjects) throws Exception {
         byte[] body;
         String path;
         Map<String, String> headers;
+        int slot = Math.floorMod(sequence, PUT_SLOTS_PER_WORKER);
         if (operation == Operation.GET) {
             body = EMPTY;
             path = "/" + BUCKET + "/perf/read-1m.bin";
             headers = Map.of();
         } else {
-            int slot = Math.floorMod(sequence, PUT_SLOTS_PER_WORKER);
             body = PUT_PAYLOADS[worker][slot];
             path = "/" + BUCKET + "/perf/put/r" + repetition + "/c" + concurrency
-                + "/w" + worker + "/slot-" + slot + ".bin";
+                + "/w" + worker + (uniquePutKeys
+                    ? "/object-" + sequence + ".bin"
+                    : "/slot-" + slot + ".bin");
             headers = storageClass;
         }
 
@@ -224,7 +252,9 @@ final class MatchedS3Curve {
                 }
                 stats.checksummedGets.increment();
             } else {
-                writtenObjects.put(path, body);
+                writtenObjects.put("w" + worker + "-slot-" + slot,
+                    new WrittenObject(path, body));
+                createdObjects.add(path);
             }
             stats.successes.increment();
             stats.payloadBytes.add(OBJECT_BYTES);
@@ -237,13 +267,13 @@ final class MatchedS3Curve {
     }
 
     private static long verifyPutSamples(
-            SignedClient client, Map<String, byte[]> writtenObjects) throws Exception {
+            SignedClient client, Map<String, WrittenObject> writtenObjects) throws Exception {
         long checked = 0;
-        for (Map.Entry<String, byte[]> entry : new TreeMap<>(writtenObjects).entrySet()) {
-            SignedResponse response = client.request("GET", entry.getKey(), EMPTY, Map.of());
+        for (WrittenObject written : new TreeMap<>(writtenObjects).values()) {
+            SignedResponse response = client.request("GET", written.path(), EMPTY, Map.of());
             expect(response, 200, "sampled acknowledged PutObject");
-            require(response.body().length == entry.getValue().length
-                    && MessageDigest.isEqual(sha256(entry.getValue()), sha256(response.body())),
+            require(response.body().length == written.body().length
+                    && MessageDigest.isEqual(sha256(written.body()), sha256(response.body())),
                 "sampled acknowledged PutObject checksum mismatch");
             checked++;
         }
@@ -345,6 +375,9 @@ final class MatchedS3Curve {
 
         void after(String phaseId) throws Exception;
 
+        default void afterWarmup() throws Exception {
+        }
+
         static PhaseObserver noop() {
             return new PhaseObserver() {
                 @Override
@@ -363,7 +396,122 @@ final class MatchedS3Curve {
         String accessKey,
         String secretKey,
         String storageClass,
-        boolean createBucket) {
+        boolean createBucket,
+        boolean uniquePutKeys,
+        boolean putOnly) {
+    }
+
+    static final class CurveExecution {
+        private static final int DELETE_CONCURRENCY = 4;
+        private static final int DELETE_MAX_ATTEMPTS = 40;
+        private final CurveResult result;
+        private final SignedClient client;
+        private final List<String> createdObjects;
+
+        private CurveExecution(
+                CurveResult result,
+                SignedClient client,
+                Set<String> createdObjects) {
+            this.result = result;
+            this.client = client;
+            this.createdObjects = createdObjects.stream().sorted().toList();
+        }
+
+        CurveResult result() {
+            return result;
+        }
+
+        long createdObjectCount() {
+            return createdObjects.size();
+        }
+
+        LogicalCleanup deleteCreatedObjects() throws Exception {
+            require(!createdObjects.isEmpty(), "no created objects available for logical cleanup");
+            AtomicInteger next = new AtomicInteger();
+            LongAdder deleted = new LongAdder();
+            LongAdder retries = new LongAdder();
+            ConcurrentLinkedQueue<String> failures = new ConcurrentLinkedQueue<>();
+            var workers = Executors.newFixedThreadPool(
+                Math.min(DELETE_CONCURRENCY, createdObjects.size()));
+            List<Future<?>> futures = new ArrayList<>();
+            for (int worker = 0;
+                    worker < Math.min(DELETE_CONCURRENCY, createdObjects.size());
+                    worker++) {
+                futures.add(workers.submit(() -> {
+                    int index;
+                    while ((index = next.getAndIncrement()) < createdObjects.size()) {
+                        String path = createdObjects.get(index);
+                        boolean complete = false;
+                        String lastFailure = "unknown cleanup failure";
+                        for (int attempt = 1;
+                                attempt <= DELETE_MAX_ATTEMPTS && !complete;
+                                attempt++) {
+                            try {
+                                SignedResponse response = client.request(
+                                    "DELETE", path, EMPTY, Map.of());
+                                if (response.status() == 204) {
+                                    deleted.increment();
+                                    complete = true;
+                                } else {
+                                    lastFailure = "returned " + response.status();
+                                    if (response.status() != 429 && response.status() != 503) {
+                                        break;
+                                    }
+                                }
+                            } catch (Exception failure) {
+                                lastFailure = "failed: " + failure.getClass().getSimpleName();
+                            }
+                            if (!complete && attempt < DELETE_MAX_ATTEMPTS) {
+                                retries.increment();
+                                try {
+                                    Thread.sleep(Math.min(250L, attempt * 10L));
+                                } catch (InterruptedException interrupted) {
+                                    Thread.currentThread().interrupt();
+                                    lastFailure = "interrupted during retry";
+                                    break;
+                                }
+                            }
+                        }
+                        if (!complete && failures.size() < 20) {
+                            failures.add(path + " " + lastFailure);
+                        }
+                    }
+                }));
+            }
+            for (Future<?> future : futures) {
+                future.get(5, TimeUnit.MINUTES);
+            }
+            workers.shutdownNow();
+            require(workers.awaitTermination(10, TimeUnit.SECONDS),
+                "logical cleanup workers did not terminate");
+            require(failures.isEmpty(), "logical cleanup failures: " + failures);
+            require(deleted.sum() == createdObjects.size(),
+                "logical cleanup count differs from created objects");
+
+            long notFoundChecks = 0;
+            for (int index : cleanupSampleIndexes(createdObjects.size())) {
+                SignedResponse response = client.request(
+                    "GET", createdObjects.get(index), EMPTY, Map.of());
+                require(response.status() == 404,
+                    "deleted object remained readable: " + response.status());
+                notFoundChecks++;
+            }
+            return new LogicalCleanup(
+                createdObjects.size(), deleted.sum(), notFoundChecks, retries.sum(), 0);
+        }
+
+        private static List<Integer> cleanupSampleIndexes(int size) {
+            return java.util.stream.IntStream.of(0, size / 2, size - 1)
+                .distinct().boxed().toList();
+        }
+    }
+
+    record LogicalCleanup(
+        long createdObjects,
+        long successfulDeletes,
+        long sampledNotFoundChecks,
+        long retries,
+        long failures) {
     }
 
     record CurveResult(
@@ -427,8 +575,11 @@ final class MatchedS3Curve {
 
     private record PhaseExecution(
         PhaseResult result,
-        Map<String, byte[]> writtenObjects,
+        Map<String, WrittenObject> writtenObjects,
         long checksummedGets) {
+    }
+
+    private record WrittenObject(String path, byte[] body) {
     }
 
     private static final class PhaseStats {

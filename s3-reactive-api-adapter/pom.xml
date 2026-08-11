@@ -261,6 +261,28 @@
             </build>
         </profile>
         <profile>
+            <id>ka6-host-unrestricted-put-abba</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <includes>
+                                <include>**/HostUnrestrictedPutAbbaCucumberIT.java</include>
+                            </includes>
+                            <systemPropertyVariables>
+                                <matched.unique-put-keys>true</matched.unique-put-keys>
+                                <matched.unbounded-resources>true</matched.unbounded-resources>
+                                <matched.put-only>true</matched.put-only>
+                                <matched.magrathea.thread-census>true</matched.magrathea.thread-census>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
             <id>ep6-connection-cap-tests</id>
             <build>
                 <plugins>

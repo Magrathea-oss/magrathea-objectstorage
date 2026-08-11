@@ -118,6 +118,21 @@ Ability: Reproducible EP-6 resource-bound validation
       And raw JVM thread dumps, credentials, roots, containers, and authorization data are removed before checksummed evidence publication
       And the result reports phase throughput and latency without claiming production sizing, general superiority, GET behavior, EC behavior, or causal improvement
 
+    @implemented-not-e2e-validated @REQ-PERF-042 @non-functional-requirement @performance @comparative @minio @same-host @sigv4 @real-process @opt-in @put-only @host-unrestricted-put-abba-required
+    Scenario: Counterbalanced host-unrestricted signed PUT curves establish workload-specific throughput superiority
+      Given the exact Magrathea candidate and pinned MinIO run sequentially alone from clean roots on the same authorized host and filesystem
+      And neither product has a CPU, memory, swap, PID, heap, garbage-collector, or JVM active-processor limit while host interference is sampled
+      And Magrathea calendar maintenance is disabled during timing without changing foreground PutObject durability
+      When the same signed client executes products in Magrathea, MinIO, MinIO, Magrathea order
+      And each product execution uses a 10 second warm-up followed by three 12 second unique-key one-MiB PUT repetitions at concurrency 1, 4, 8, and 16
+      Then every phase remains byte-exact with zero unexpected response, timeout, admission rejection, corruption, OOM, or restart
+      And Magrathea leads all six matched repetition ratios at each concurrency, giving a one-sided exact sign probability no greater than 0.015625 per concurrency
+      And phase and concurrency reports include throughput, p50, p95, p99, maximum latency, CPU, RSS, operating-system tasks, block I/O, and CPU per successful PUT
+      And resource observations remain separate from the throughput criterion and make no resource-efficiency, lower-footprint, saturation, Rust-parity, or production-sizing claim
+      And signed cleanup runs only after timing, Magrathea bounded production maintenance reaches exact physical convergence, and both disposable roots are removed
+      And checksummed evidence records the exact revisions, pinned image digest, product order, host-interference samples, all phase observations, the predeclared verdict, and cleanup
+      But superiority is limited to this signed one-MiB PUT-only workload and is not a universal product-performance claim
+
   Rule: Same-host MinIO observations use one matched signed workload
     A product ratio is publishable only when both servers run sequentially from clean roots on
     the same host and filesystem with the same cgroup limits, signed payloads, client, phase
