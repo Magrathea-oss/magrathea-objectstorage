@@ -4,6 +4,7 @@
 - Date: 2026-08-10
 - Requirements: revised `REQ-SEC-022`, `REQ-PERF-038`
 - Supersedes: ADR 0063's application-owned `s3-audit-writer` Scheduler decision
+- Superseded in part by: ADR 0094 shared bounded filesystem AIO ownership
 - Follows: ADR 0091 successful PutObject scheduler-boundary removal
 
 ## Context
@@ -88,8 +89,9 @@ performance improvement. Raw recording data was deleted after sanitized aggregat
   verification, and visible saturation remain explicit.
 - `s3-audit-writer-*`, its Scheduler lifecycle, and its task queue are removed. The finite queue is
   now reactive state owned by the sink; byte execution belongs to the JDK AIO provider.
-- The JDK provider still uses implementation workers, and synchronous startup/inspection/clear APIs
-  remain blocking. This ADR must not be cited as proof of a thread-free or fully non-blocking
-  filesystem.
+- At this decision revision the JDK provider still used unnamed implementation workers, and
+  synchronous startup/inspection/clear APIs remained blocking. ADR 0094 subsequently supplies the
+  audit channel with the shared bounded filesystem executor. Neither decision proves a thread-free
+  or fully non-blocking filesystem.
 - Audit records are write-complete rather than file/directory forced. Stable-media or abrupt
   power-loss survival remains outside the current contract.

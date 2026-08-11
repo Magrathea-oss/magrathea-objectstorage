@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 35
-* Scenarios discovered: 726
+* Scenarios discovered: 728
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |432
+|`@implemented-and-validated` |434
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |13
 |`@partial` |5
@@ -48,7 +48,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |30
+|`@component-spec-required` |31
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -65,6 +65,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@metrics-inspection-required` |3
 |`@packaged-process-required` |4
 |`@pipeline-unit-required` |32
+|`@plain-put-thread-diagnostic-required` |1
 |`@pooled-buffer-leak-tracking-required` |2
 |`@real-process-required` |1
 |`@runtime-backpressure-required` |1
@@ -85,7 +86,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@functional-requirement` |458
-|`@non-functional-requirement` |379
+|`@non-functional-requirement` |381
 |`unknown/not-tagged` |205
 |===
 
@@ -13126,7 +13127,7 @@ spike components.
 
 ===== REQ-SEC-022
 
-====== Scenario: Immutable security snapshots and a finite asynchronous audit queue remove application executor dispatch
+====== Scenario: Immutable security snapshots and a finite asynchronous audit queue share the bounded filesystem worker budget
 
 [cols="1h,3",options="header"]
 |===
@@ -13148,7 +13149,7 @@ spike components.
   Given file-backed credential and policy snapshots plus the production file audit sink
   When their backing lookup files become unavailable after startup and one audit event is recorded reactively
   Then credential and policy decisions still use the immutable startup snapshots
-  And the audit append completes through a provider-owned AsynchronousFileChannel and finite reactive queue without an application executor
+  And the audit append completes through an AsynchronousFileChannel, finite reactive queue, and lifecycle-owned shared filesystem executor
   And focused finite-queue evidence rejects excess append visibly without blocking the caller or breaking hash-chain order
   And production reactive security composes the asynchronous audit boundary without calling synchronous record
 ----
@@ -24224,6 +24225,94 @@ fresh root.
   And evidence records disabled runtime retirement, retained obsolete generation count, complete root cleanup, and the foreground-only disclaimer
 ----
 
+===== REQ-PERF-040
+
+====== Scenario: PLAIN write wiring contains no eager or per-request executor creation
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:98`
+|Rule |Signed PLAIN PutObject does not activate unrelated execution resources
+|Requirement ID(s) |`REQ-PERF-040`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@threading`, `@no-ec`, `@plain-put`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-040`, `@non-functional-requirement`, `@threading`, `@no-ec`, `@plain-put`, `@component-spec-required`
+|===
+
+.Rule description
+----
+The single-node PLAIN write path MUST NOT eagerly construct maintenance or EC-reconstruction
+schedulers that perform no work for that storage policy. Request deadlines MAY use one shared
+timer, but MUST NOT initialize Reactor's processor-sized parallel scheduler. The signed SigV4
+chain is stateless and MUST NOT create or persist a WebSession-backed security context.
+Filesystem asynchronous channels used by payload, manifest, latest-reference, and security-audit writes
+MUST share one lifecycle-owned bounded executor; opening one channel or accepting one request
+MUST NOT create an executor. Runtime retirement remains independently selectable and is disabled
+for this diagnostic. GET reader sizing and cluster healing semantics are outside this requirement.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the production non-cluster storage-engine configuration and signed PutObject sources
+  When the component runner inspects PLAIN write execution resources
+  Then no EC reconstruction, integrity scrub, cluster healing, or retirement scheduler is constructed for the diagnostic runtime
+  And request deadlines use one shared timer rather than the default Reactor parallel scheduler
+  And signed SigV4 authentication uses no WebSession-backed security context
+  And payload, manifest, latest-reference, and audit asynchronous channels use one shared bounded filesystem executor
+  And no request handler, repository save method, or asynchronous-channel factory creates an executor or thread
+  And executor shutdown remains owned by the Spring application lifecycle
+----
+
+====== Scenario: Repeated signed PLAIN PUT phases retain a fixed execution-resource topology
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:109`
+|Rule |Signed PLAIN PutObject does not activate unrelated execution resources
+|Requirement ID(s) |`REQ-PERF-040`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@resource-telemetry`, `@threading`, `@no-ec`, `@plain-put`, `@sigv4`, `@real-process`, `@opt-in`
+|Validation mode tags |`@plain-put-thread-diagnostic-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-040`, `@non-functional-requirement`, `@performance-characterization`, `@resource-telemetry`, `@threading`, `@no-ec`, `@plain-put`, `@sigv4`, `@real-process`, `@opt-in`, `@plain-put-thread-diagnostic-required`
+|===
+
+.Rule description
+----
+The single-node PLAIN write path MUST NOT eagerly construct maintenance or EC-reconstruction
+schedulers that perform no work for that storage policy. Request deadlines MAY use one shared
+timer, but MUST NOT initialize Reactor's processor-sized parallel scheduler. The signed SigV4
+chain is stateless and MUST NOT create or persist a WebSession-backed security context.
+Filesystem asynchronous channels used by payload, manifest, latest-reference, and security-audit writes
+MUST share one lifecycle-owned bounded executor; opening one channel or accepting one request
+MUST NOT create an executor. Runtime retirement remains independently selectable and is disabled
+for this diagnostic. GET reader sizing and cluster healing semantics are outside this requirement.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one fresh-root storage-engine S3 child uses real loopback TCP with runtime retirement disabled
+  And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
+  And the child has no CPU, memory, swap, PID, heap, or active-processor limit
+  When MinIO first and Magrathea second each complete a 10 second warm-up and three 12 second unique-key PutObject repetitions at concurrency 1, 4, 8, and 16
+  Then every phase remains byte-exact without an unexpected response, timeout, admission rejection, corruption, or restart
+  And snapshots captured outside measured intervals distinguish operating-system tasks from JVM threads and compare the post-warm-up baseline with every measured phase
+  And Magrathea starts no retirement, EC reconstruction, integrity scrub, cluster healing, or default Reactor parallel worker
+  And Magrathea uses at most the configured shared filesystem asynchronous-I/O workers plus one shared request-deadline timer
+  And measured PutObject phases add no default JDK asynchronous-file or bounded-elastic worker beyond the post-warm-up integrity baseline
+  And accepting additional PutObject requests creates no executor and does not increase either configured worker bound
+  And raw JVM thread dumps, credentials, roots, containers, and authorization data are removed before checksummed evidence publication
+  And the result reports phase throughput and latency without claiming production sizing, general superiority, GET behavior, EC behavior, or causal improvement
+----
+
 ===== REQ-PERF-022
 
 ====== Scenario: Magrathea and pinned standalone MinIO expose a phase-by-phase matched one-MiB curve
@@ -24231,7 +24320,7 @@ fresh root.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:93`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:129`
 |Rule |Same-host MinIO observations use one matched signed workload
 |Requirement ID(s) |`REQ-PERF-022`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -24272,7 +24361,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:107`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:143`
 |Rule |Same-host MinIO observations use one matched signed workload
 |Requirement ID(s) |`REQ-PERF-026`
 |Classification |`@non-functional-requirement`
@@ -24309,7 +24398,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:119`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:155`
 |Rule |Performance evidence excludes scenario-only event capture
 |Requirement ID(s) |`REQ-PERF-017`
 |Classification |`@non-functional-requirement`
@@ -24337,7 +24426,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:129`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:165`
 |Rule |Plain PutObject does not duplicate payload measurement or reference publication
 |Requirement ID(s) |`REQ-PERF-015`
 |Classification |`@non-functional-requirement`
@@ -24365,7 +24454,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:139`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:175`
 |Rule |Capacity controls expose useful metrics without leaking client data
 |Requirement ID(s) |`REQ-PERF-011`
 |Classification |`@non-functional-requirement`
@@ -24393,7 +24482,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:149`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:185`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-001`
 |Classification |unknown/not-tagged
@@ -24420,7 +24509,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:156`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:192`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-002`
 |Classification |unknown/not-tagged
@@ -24448,7 +24537,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:164`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:200`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -24480,7 +24569,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:178`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:214`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -24523,7 +24612,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:197`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:233`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`

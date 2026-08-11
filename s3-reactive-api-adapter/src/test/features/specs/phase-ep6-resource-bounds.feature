@@ -105,7 +105,7 @@ Ability: Reproducible EP-6 resource-bound validation
       And no request handler, repository save method, or asynchronous-channel factory creates an executor or thread
       And executor shutdown remains owned by the Spring application lifecycle
 
-    @partial @REQ-PERF-040 @non-functional-requirement @performance-characterization @resource-telemetry @threading @single-node @no-ec @plain-put @sigv4 @real-process @opt-in @plain-put-thread-diagnostic-required
+    @implemented-and-validated @REQ-PERF-040 @non-functional-requirement @performance-characterization @resource-telemetry @threading @single-node @no-ec @plain-put @sigv4 @real-process @opt-in @plain-put-thread-diagnostic-required
     Scenario: Repeated signed PLAIN PUT phases retain a fixed execution-resource topology
       Given one fresh-root storage-engine S3 child uses real loopback TCP with runtime retirement disabled
       And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled

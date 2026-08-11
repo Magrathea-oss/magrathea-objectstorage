@@ -99,8 +99,9 @@ after aggregate extraction; no quantitative performance conclusion follows.
   cleanup semantics remain covered.
 - Four `s3-reference-io-*` workers, their 256-task queue, saturation mode, and shutdown path are
   removed.
-- The JDK asynchronous-file provider now owns reference byte workers. This removes an application
-  queue but also removes its explicit worker/queue bound; congestion can move to the provider.
+- At this decision revision the JDK asynchronous-file provider owned reference byte workers. This
+  removed an application queue but also removed its explicit worker/queue bound; ADR 0094
+  subsequently supplies the channel with one shared bounded filesystem executor.
 - Synchronous namespace calls are still synchronous. Current profiling sampled them on JDK AIO
   continuation workers rather than Netty, but this ADR must not be cited as proof of a fully
   non-blocking filesystem or a guarantee for differently composed callers.

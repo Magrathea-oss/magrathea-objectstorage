@@ -947,6 +947,47 @@ concurrency-16 movement prohibits statistical parity, general superiority, causa
 - Runner evidence-manifest SHA-256: `34917a72387a26262f994f8fc1e3d77845aa7e9902df9a491a680508d18232e6`
 - External packet-manifest SHA-256: `668a91233ae3bd548df612b8154f9bbf89404e990b5c622759d7f1aab3dbd982`
 
+### Historical PUT-only execution-resource census (`REQ-PERF-040`)
+
+This user-directed diagnostic isolated signed create-only PUT after ADR 0094. Its temporary scenario,
+profile, runner, JVM-dump parser, and phase observer are not retained; do not present it as a
+currently runnable Maven profile. Recreate it only in an isolated worktree and preserve these
+mandatory controls:
+
+1. run only on authorized `pop@192.168.5.161`, never `.157`;
+2. stop `llama-router.service`, require zero `llama-server` process and zero other container before
+   starting, then restore and verify the unit, `192.168.5.161:8080`, and authenticated `/v1/models`;
+3. use Maven 3.9.16, pinned MinIO first, Magrathea second, sequential products, fresh roots, and the
+   same unrestricted Docker/JVM resource policy;
+4. use unique signed one-MiB PUT keys, ten seconds of warm-up, three twelve-second repetitions at
+   concurrency 1/4/8/16, and no GET inside timed PUT phases;
+5. capture idle, post-warm-up, and post-phase JVM census only outside phase timing; distinguish JVM
+   threads from cgroup OS tasks and delete raw dumps after sanitized classification; and
+6. run deferred integrity GETs and signed deletion only after all measured PUT phases, verify
+   not-found, remove roots/credentials/containers, checksum/redact the packet, and remove remote
+   source/runtime material.
+
+The accepted temporary revision was `8d97e06730b457ea7d08d8b3c0cc8426810e4860`, tree
+`95123042e4733ed7e41ae7002f4de1db023c012b`. It passed 1 executed / 18 filtered in 355.3 seconds,
+with zero request, timeout, admission, integrity, OOM, restart, cleanup, or interference failure.
+Compared with the preceding same-protocol `fd73f627` census, maximum JVM dump threads moved
+127→80 and maximum container OS tasks 130→92. The accepted census found zero default Reactor
+parallel workers, zero default unnamed JDK AIO workers, exactly 16/16 shared AIO workers, one
+request-deadline timer, and no post-warm-up bounded-elastic/default-AIO growth. Netty reached 17 and
+G1 GC remained 26; neither is classified as an unused job.
+
+Magrathea/MinIO completed 81,404 / 38,157 timed PUTs and created/signed-deleted 87,345 / 43,466
+objects. Magrathea phase throughput was 220.22–1,331.75 MiB/s with 7–280 ms p99. Seven of twelve
+Magrathea phase rates rose and five fell versus the preceding packet; median/geometric phase ratios
+were 1.026/1.016 and total PUTs moved +4.06%, while MinIO total PUTs moved -3.97% between the same
+two independent runs. Treat these values as variability-aware characterization only, not causal
+throughput, statistical superiority, parity, saturation, production sizing, or evidence about EC
+healing, GET design, or JVM GC tuning.
+
+- Result SHA-256: `31f429885361fa12a6b13a1a9b9f1033d21b3bb5a164bcf3494c2a32ba1ac5df`
+- Runner evidence-manifest SHA-256: `c96d366d1cf99d6e7fe338a6c16ac42acd669b0d279b5a162479596951294846`
+- External packet-manifest SHA-256: `77c6544c3865d2f872a654fee2d6c2d259b74438b17ad24742eacfead803c7f8`
+
 ## Evidence format
 
 Each load run writes under:
