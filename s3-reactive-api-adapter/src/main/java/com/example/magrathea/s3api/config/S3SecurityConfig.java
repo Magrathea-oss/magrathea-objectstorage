@@ -19,9 +19,9 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
@@ -140,18 +140,27 @@ public class S3SecurityConfig {
         return new S3SecurityAuthorizer(properties);
     }
 
-    @Bean(destroyMethod = "close")
+    @Bean(name = "s3SecurityAuditSink", destroyMethod = "close")
+    @Profile("storage-engine")
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
-    public S3SecurityAuditSink s3SecurityAuditSink(
+    public S3SecurityAuditSink storageEngineS3SecurityAuditSink(
             S3SecurityProperties properties,
             @Qualifier("storageEngineAsyncFileExecutor")
-            ObjectProvider<ExecutorService> asyncFileExecutors) {
+            ExecutorService asyncFileExecutor) {
         if (properties.getAuditFile() != null && !properties.getAuditFile().isBlank()) {
-            ExecutorService asyncFileExecutor = asyncFileExecutors.getIfAvailable();
-            return asyncFileExecutor == null
-                ? new FileS3SecurityAuditSink(Path.of(properties.getAuditFile()))
-                : new FileS3SecurityAuditSink(
-                    Path.of(properties.getAuditFile()), asyncFileExecutor);
+            return new FileS3SecurityAuditSink(
+                Path.of(properties.getAuditFile()), asyncFileExecutor);
+        }
+        return new InMemoryS3SecurityAuditSink();
+    }
+
+    @Bean(name = "s3SecurityAuditSink", destroyMethod = "close")
+    @Profile("!storage-engine")
+    @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
+    public S3SecurityAuditSink nonStorageEngineS3SecurityAuditSink(
+            S3SecurityProperties properties) {
+        if (properties.getAuditFile() != null && !properties.getAuditFile().isBlank()) {
+            return new FileS3SecurityAuditSink(Path.of(properties.getAuditFile()));
         }
         return new InMemoryS3SecurityAuditSink();
     }

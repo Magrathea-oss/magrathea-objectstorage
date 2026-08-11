@@ -26,6 +26,10 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -71,6 +75,7 @@ public class Ep1SecurityServicesSpecSteps {
     private S3CredentialStore snapshotCredentialStore;
     private DurableS3SecurityPolicyStore snapshotPolicyStore;
     private FileS3SecurityAuditSink reactiveAuditSink;
+    private ExecutorService reactiveAuditExecutor;
     private Path snapshotCredentialFile;
     private Path snapshotPolicyFile;
     private String reactiveAuditCallerThread;
@@ -98,6 +103,10 @@ public class Ep1SecurityServicesSpecSteps {
         if (reactiveAuditSink != null) {
             reactiveAuditSink.close();
             reactiveAuditSink = null;
+        }
+        if (reactiveAuditExecutor != null) {
+            reactiveAuditExecutor.shutdownNow();
+            reactiveAuditExecutor = null;
         }
     }
 
@@ -272,7 +281,13 @@ public class Ep1SecurityServicesSpecSteps {
             "allow", "snapshot-principal", "s3:GetObject", "snapshot-bucket", "objects/"));
         snapshotPolicyStore = new DurableS3SecurityPolicyStore(snapshotPolicyFile);
 
-        reactiveAuditSink = new FileS3SecurityAuditSink(root.resolve("audit.tsv"));
+        reactiveAuditExecutor = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(16),
+            Thread.ofPlatform().name("security-spec-async-file-", 0).factory(),
+            new ThreadPoolExecutor.AbortPolicy());
+        reactiveAuditSink = new FileS3SecurityAuditSink(
+            root.resolve("audit.tsv"), reactiveAuditExecutor);
         reactiveSecuritySources = List.of(
             "S3ReactiveAuthorizationManager.java",
             "S3SigV4ServerAuthenticationConverter.java",
@@ -311,15 +326,17 @@ public class Ep1SecurityServicesSpecSteps {
                 "snapshot-principal", "s3:GetObject", "snapshot-bucket", "objects/report.bin")));
     }
 
-    @Then("the audit append completes through a provider-owned AsynchronousFileChannel and finite reactive queue without an application executor")
-    public void auditAppendUsesProviderChannelAndReactiveQueue() {
+    @Then("the audit append completes through an AsynchronousFileChannel, finite reactive queue, and lifecycle-owned shared filesystem executor")
+    public void auditAppendUsesSharedFileExecutorAndReactiveQueue() {
         assertTrue(FileS3SecurityAuditSink.WRITER_QUEUE_CAPACITY > 0);
         assertFalse(reactiveAuditCallerThread.equals(
             reactiveAuditSink.lastWriterThreadName()));
         assertEquals(1, reactiveAuditSink.events().size());
+        assertTrue(reactiveAuditSink.lastWriterThreadName()
+            .startsWith("security-spec-async-file-"));
         assertTrue(fileAuditSinkSource.contains("AsynchronousFileChannel.open("));
         assertTrue(fileAuditSinkSource.contains("ArrayDeque<AuditAppend>"));
-        assertFalse(fileAuditSinkSource.contains("ExecutorService"));
+        assertTrue(fileAuditSinkSource.contains("ExecutorService"));
         assertFalse(fileAuditSinkSource.contains("ThreadPoolExecutor"));
         assertFalse(fileAuditSinkSource.contains("Schedulers."));
         assertFalse(fileAuditSinkSource.contains("subscribeOn("));

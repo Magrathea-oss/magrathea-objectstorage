@@ -447,6 +447,10 @@ public class PhaseEp6CapacityComponentSteps {
         assertThat(auditSinkSource).contains(
             "Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE)",
             "asyncFileExecutor");
+        assertThat(s3SecurityConfigurationSource).contains(
+            "@Profile(\"storage-engine\")",
+            "@Qualifier(\"storageEngineAsyncFileExecutor\")",
+            "Path.of(properties.getAuditFile()), asyncFileExecutor");
     }
 
     @Then("no request handler, repository save method, or asynchronous-channel factory creates an executor or thread")

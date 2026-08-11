@@ -52,11 +52,11 @@ Ability: EP-1 production security backing services
   Rule: File-backed security state stays off the reactive request thread
 
     @implemented-and-validated @REQ-SEC-022 @REQ-PERF-038 @non-functional-requirement @security @identity @authorization @audit @reactive @performance @backpressure @component-spec-required
-    Scenario: Immutable security snapshots and a finite asynchronous audit queue remove application executor dispatch
+    Scenario: Immutable security snapshots and a finite asynchronous audit queue share the bounded filesystem worker budget
       Given file-backed credential and policy snapshots plus the production file audit sink
       When their backing lookup files become unavailable after startup and one audit event is recorded reactively
       Then credential and policy decisions still use the immutable startup snapshots
-      And the audit append completes through a provider-owned AsynchronousFileChannel and finite reactive queue without an application executor
+      And the audit append completes through an AsynchronousFileChannel, finite reactive queue, and lifecycle-owned shared filesystem executor
       And focused finite-queue evidence rejects excess append visibly without blocking the caller or breaking hash-chain order
       And production reactive security composes the asynchronous audit boundary without calling synchronous record
 
