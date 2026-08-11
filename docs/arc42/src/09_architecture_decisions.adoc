@@ -384,4 +384,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0094-stateless-s3-security-and-shared-bounded-filesystem-aio.md[0094]
 |Stateless S3 security and shared bounded filesystem AIO
 |✅ Accepted / implemented and validated — `REQ-PERF-040` makes both S3 security chains stateless, supplies payload/verification/manifest/reference/audit channels from one 16-worker/256-queue lifecycle owner, uses one deadline timer, and omits unused single-node EC reconstruction wiring. Clean PUT-only census reduces maximum JVM threads 127→80 and OS tasks 130→92, with zero Reactor parallel/default JDK AIO workers and no post-warm-up bounded-elastic/AIO growth. All phases and signed cleanup pass; mixed phase movement prohibits causal throughput, superiority, or sizing claims
+
+|link:../../adr/0095-manifest-authoritative-reversible-storage-transform-composition.md[0095]
+|Manifest-authoritative reversible storage-transform composition
+|📝 Proposed / requirement-first — `REQ-TRANSFORM-001..008` define every COMPRESS/CRYPT/EC subset, exact reverse-order reads, schema-4 manifest authority, bounded physical transforms, fail-closed integrity, and the future versioned `PARANOID_MODE` extension with DEDUP first. `REQ-PERF-041` refuses to time pass-through steps. Current COMPRESS and storage-policy CRYPT remain not implemented; existing physical EC-only behavior is unchanged
 |===

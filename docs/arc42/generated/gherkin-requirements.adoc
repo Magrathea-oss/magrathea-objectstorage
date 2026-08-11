@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 35
-* Scenarios discovered: 728
+* Feature files scanned: 38
+* Scenarios discovered: 741
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -31,7 +31,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@config-only` |69
 |`@implemented-and-validated` |434
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |13
+|`@not-implemented` |26
 |`@partial` |5
 |`@placeholder` |9
 |`unknown/not-tagged` |178
@@ -44,18 +44,18 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@admin-api-contract-required` |15
 |`@admin-server-contract-required` |8
-|`@awscli-required` |81
+|`@awscli-required` |84
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |31
+|`@component-spec-required` |32
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
 |`@docker-required` |1
 |`@executor-inspection-required` |3
 |`@fault-codec-required` |4
-|`@filesystem-inspection-required` |8
+|`@filesystem-inspection-required` |11
 |`@frontend-contract-required` |5
 |`@frontend-e2e-required` |19
 |`@full-process-restart-required` |1
@@ -64,7 +64,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@matched-minio-comparison-required` |2
 |`@metrics-inspection-required` |3
 |`@packaged-process-required` |4
-|`@pipeline-unit-required` |32
+|`@pipeline-unit-required` |40
 |`@plain-put-thread-diagnostic-required` |1
 |`@pooled-buffer-leak-tracking-required` |2
 |`@real-process-required` |1
@@ -75,8 +75,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@soak-required` |3
 |`@static-architecture-required` |27
 |`@tracing-inspection-required` |2
+|`@transform-performance-required` |1
 |`@visual-regression-required` |1
-|`@webclient-required` |318
+|`@webclient-required` |321
 |`unknown/not-tagged` |223
 |===
 
@@ -85,8 +86,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |458
-|`@non-functional-requirement` |381
+|`@functional-requirement` |468
+|`@non-functional-requirement` |394
 |`unknown/not-tagged` |205
 |===
 
@@ -12991,6 +12992,224 @@ AGENTS.md §B.2/§B.3 place them in requirements/ rather than specs/.
   Then the response status is 403
   And the response body contains "Public bucket policies are blocked"
 ----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature
+
+* Feature title: Business Need: Reversible storage-policy transformations preserve S3 object bytes
+* Feature tags: `@requirement`, `@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`
+* Feature description:
++
+----
+As an S3 client and storage operator,
+I want every supported combination of compression, authenticated encryption, and erasure coding
+to return the exact bytes that were accepted by PutObject,
+So that storage-policy changes alter only the internal representation and never the S3 object value.
+These scenarios cover ordinary signed PutObject and full GetObject through the single-node
+storage-engine backend. They are the shared requirement source for WebTestClient and AWS CLI
+validation. Runner-specific policy catalogs, process control, filesystem inspection, and key
+material belong in glue and fixtures rather than duplicated feature text.
+Compression and storage-policy CRYPT are not implemented by the current active pipeline: their
+configured steps are pass-through implementations and cannot satisfy these scenarios. Existing
+physical EC-only behavior remains covered separately by REQ-PIPELINE-015. The `TRANSFORM_*`
+storage-class values below are validation-catalog selectors rather than promised public names;
+`PARANOID_MODE` is the reserved product profile name. No combination in this feature may be
+promoted from @not-implemented until every enabled transformation changes the
+physical representation as declared, the inverse chain is executable, and both S3 runners pass.
+The initial scope excludes ranged GET, CopyObject, multipart transformation, distributed EC
+placement/healing, power-loss durability, and silent composition with the separate S3 SSE filter.
+Those capabilities require their own executable requirements.
+Background:
+Given the S3 API uses the single-node filesystem storage-engine backend
+And SigV4 authentication is stateless with transient scoped credentials
+And fixture "target/test-fixtures/transforms/round-trip-4m.bin" contains 4194304 bytes defined by byte formula "(absoluteOffset * 31 + 17) & 0xff", SHA-256 "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45", and MD5/ETag "6571ec0aad63dcd09f50e76da3cb20cd"
+----
+
+===== REQ-TRANSFORM-001
+
+====== Scenario Outline: Signed PutObject and GetObject preserve bytes for one transform combination
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:37`
+|Rule |Every transform subset has one exact forward and inverse S3 result
+|Requirement ID(s) |`REQ-TRANSFORM-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@integrity`, `@restart-safety`, `@compression`, `@encryption`, `@erasure-coding`
+|Validation mode tags |`@webclient-required`, `@awscli-required`, `@filesystem-inspection-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@REQ-TRANSFORM-001`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@restart-safety`, `@compression`, `@encryption`, `@erasure-coding`, `@webclient-required`, `@awscli-required`, `@filesystem-inspection-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+The enabled transform list is an ordered composition, not a collection of independent flags.
+Write order is COMPRESS, then CRYPT, then ERASURE_CODING. Full-object read applies the exact
+committed inverse order: EC reassembly or reconstruction, then authenticated decryption, then
+decompression. A missing step is skipped without changing the order of the remaining steps.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "<validation_mode>" is selected for requirement "REQ-TRANSFORM-001"
+  And versioned validation policy "<policy_profile>" enables forward chain "<forward_chain>" and inverse chain "<inverse_chain>"
+  And that policy is selected by request storage class "<storage_class>"
+  And its compression algorithm and level, encryption algorithm and non-secret key reference, and EC geometry are explicit whenever their step is enabled
+  And bucket "transform-round-trip" exists on fresh filesystem root "target/storage-engine-it/REQ-TRANSFORM-001-<validation_mode>-<policy_profile>"
+  When the selected S3 client sends signed PutObject for key "transforms/2026/<policy_profile>/round-trip-4m.bin" with the fixture and storage class "<storage_class>"
+  Then PutObject succeeds with plaintext ETag "6571ec0aad63dcd09f50e76da3cb20cd"
+  And the committed manifest records policy identity and version, logical length 4194304, the exact ordered forward chain "<forward_chain>", and sufficient non-secret inverse metadata
+  And filesystem inspection finds representation "<representation>" and proves that every enabled step is physical rather than a pass-through outcome
+  When the selected S3 client sends signed full GetObject for that key
+  Then GetObject returns exactly 4194304 bytes with SHA-256 "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45"
+  And the response metadata describes the client plaintext rather than compressed bytes, ciphertext-envelope bytes, EC padding, or parity bytes
+  And no plaintext, key material, nonce secret, or unbounded decoded body is written to diagnostic evidence
+----
+
+.Examples: WebTestClient transform matrix `@webclient`
+[cols="1,1,1,1,1,1",options="header"]
+|===
+| validation_mode | policy_profile | storage_class | forward_chain | inverse_chain | representation
+| webclient | transform-none-v1 | PLAIN | NONE | NONE | one typed whole-object artifact
+| webclient | transform-compress-v1 | TRANSFORM_COMPRESS | COMPRESS | DECOMPRESS | compressed framed artifact
+| webclient | transform-crypt-v1 | TRANSFORM_CRYPT | CRYPT | DECRYPT | authenticated ciphertext-envelope artifact
+| webclient | transform-ec-4-2-v1 | EC_4_2 | ERASURE_CODING | EC_REASSEMBLY | explicit 4+2 data/parity shard set
+| webclient | transform-compress-crypt-v1 | TRANSFORM_COMPRESS_CRYPT | COMPRESS,CRYPT | DECRYPT,DECOMPRESS | encrypted compressed representation
+| webclient | transform-compress-ec-v1 | TRANSFORM_COMPRESS_EC | COMPRESS,ERASURE_CODING | EC_REASSEMBLY,DECOMPRESS | EC shards of the compressed representation
+| webclient | transform-crypt-ec-v1 | TRANSFORM_CRYPT_EC | CRYPT,ERASURE_CODING | EC_REASSEMBLY,DECRYPT | EC shards of authenticated ciphertext
+| webclient | paranoid-mode-v1 | PARANOID_MODE | COMPRESS,CRYPT,ERASURE_CODING | EC_REASSEMBLY,DECRYPT,DECOMPRESS | EC shards of authenticated compressed representation
+|===
+
+.Examples: AWS CLI transform matrix `@awscli`
+[cols="1,1,1,1,1,1",options="header"]
+|===
+| validation_mode | policy_profile | storage_class | forward_chain | inverse_chain | representation
+| awscli | transform-none-v1 | PLAIN | NONE | NONE | one typed whole-object artifact
+| awscli | transform-compress-v1 | TRANSFORM_COMPRESS | COMPRESS | DECOMPRESS | compressed framed artifact
+| awscli | transform-crypt-v1 | TRANSFORM_CRYPT | CRYPT | DECRYPT | authenticated ciphertext-envelope artifact
+| awscli | transform-ec-4-2-v1 | EC_4_2 | ERASURE_CODING | EC_REASSEMBLY | explicit 4+2 data/parity shard set
+| awscli | transform-compress-crypt-v1 | TRANSFORM_COMPRESS_CRYPT | COMPRESS,CRYPT | DECRYPT,DECOMPRESS | encrypted compressed representation
+| awscli | transform-compress-ec-v1 | TRANSFORM_COMPRESS_EC | COMPRESS,ERASURE_CODING | EC_REASSEMBLY,DECOMPRESS | EC shards of the compressed representation
+| awscli | transform-crypt-ec-v1 | TRANSFORM_CRYPT_EC | CRYPT,ERASURE_CODING | EC_REASSEMBLY,DECRYPT | EC shards of authenticated ciphertext
+| awscli | paranoid-mode-v1 | PARANOID_MODE | COMPRESS,CRYPT,ERASURE_CODING | EC_REASSEMBLY,DECRYPT,DECOMPRESS | EC shards of authenticated compressed representation
+|===
+
+===== REQ-TRANSFORM-002
+
+====== Scenario Outline: Restart reads an old PARANOID_MODE object from its committed transform plan
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:83`
+|Rule |A committed manifest, not the current catalog, owns inverse transformation
+|Requirement ID(s) |`REQ-TRANSFORM-002`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@restart-safety`, `@compatibility`, `@manifest`, `@policy-versioning`
+|Validation mode tags |`@webclient-required`, `@awscli-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@REQ-TRANSFORM-002`, `@functional-requirement`, `@non-functional-requirement`, `@restart-safety`, `@compatibility`, `@manifest`, `@policy-versioning`, `@webclient-required`, `@awscli-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+Existing objects must remain readable after policy evolution. A profile update creates a new
+immutable policy version for new writes; it never rewrites the transform chain of an existing
+manifest. PARANOID_MODE is the reserved all-enabled profile name. Adding deduplication later
+creates a new profile version and does not reinterpret objects written before dedup was present.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "<validation_mode>" is selected for requirement "REQ-TRANSFORM-002"
+  And PARANOID_MODE policy version 1 enables "COMPRESS,CRYPT,ERASURE_CODING"
+  And signed PutObject committed fixture "target/test-fixtures/transforms/round-trip-4m.bin" as bucket "transform-policy-history" key "paranoid/history/v1.bin" under that version
+  And the committed manifest pins policy version 1, codec formats, non-secret key identity, representation lengths, checksums, and EC geometry
+  When PARANOID_MODE policy version 2 is published with future DEDUP before "COMPRESS,CRYPT,ERASURE_CODING"
+  And the application restarts against the same filesystem root and decrypt-capable key provider
+  And the selected S3 client sends signed GetObject for "paranoid/history/v1.bin"
+  Then the exact version-1 inverse chain returns SHA-256 "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45"
+  And no read step infers transformations from PARANOID_MODE version 2, current YAML, filename, artifact order, or storage-class name alone
+  And a later PutObject under version 2 records a distinct immutable plan without rewriting the version-1 manifest
+----
+
+.Examples: WebTestClient policy evolution `@webclient`
+[cols="1",options="header"]
+|===
+| validation_mode
+| webclient
+|===
+
+.Examples: AWS CLI policy evolution `@awscli`
+[cols="1",options="header"]
+|===
+| validation_mode
+| awscli
+|===
+
+===== REQ-TRANSFORM-003
+
+====== Scenario Outline: GetObject rejects damaged or unavailable transform evidence
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:111`
+|Rule |Inverse transformation fails closed at the exact damaged boundary
+|Requirement ID(s) |`REQ-TRANSFORM-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@integrity`, `@failure-handling`, `@compression`, `@encryption`, `@erasure-coding`
+|Validation mode tags |`@webclient-required`, `@awscli-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@REQ-TRANSFORM-003`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@failure-handling`, `@compression`, `@encryption`, `@erasure-coding`, `@webclient-required`, `@awscli-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+Final persisted checksums are validated before inverse processing. EC accepts only committed
+checksum-valid shards, authenticated encryption verifies a frame before releasing its plaintext,
+and decompression enforces the committed output length and configured expansion bound.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "<validation_mode>" is selected for requirement "REQ-TRANSFORM-003"
+  And bucket "transform-failure" key "transforms/failure/<failure_id>.bin" has committed forward chain "<forward_chain>"
+  And failure "<failure>" is present after the object reference was committed
+  When the selected S3 client sends signed full GetObject for that key
+  Then inverse processing stops at boundary "<boundary>"
+  And no unauthenticated plaintext frame, decompression output beyond the committed logical length, inferred EC byte, or fabricated transform metadata is returned
+  And the client receives a deterministic S3 failure if the response is uncommitted, otherwise the response stream terminates as failed
+  And the manifest, current reference, and healthy sibling artifacts remain unchanged
+----
+
+.Examples: WebTestClient inverse failure matrix `@webclient`
+[cols="1,1,1,1,1",options="header"]
+|===
+| validation_mode | failure_id | forward_chain | failure | boundary
+| webclient | compressed-frame | COMPRESS | compressed frame checksum is wrong | DECOMPRESS
+| webclient | missing-key-generation | CRYPT | committed decrypt key generation is absent | DECRYPT
+| webclient | modified-auth-tag | CRYPT | authenticated ciphertext tag is modified | DECRYPT
+| webclient | insufficient-survivors | ERASURE_CODING | fewer than k checksum-valid shards survive | EC_REASSEMBLY
+| webclient | combined-inner-damage | COMPRESS,CRYPT,ERASURE_CODING | reconstructed ciphertext fails authentication | DECRYPT
+|===
+
+.Examples: AWS CLI inverse failure matrix `@awscli`
+[cols="1,1,1,1,1",options="header"]
+|===
+| validation_mode | failure_id | forward_chain | failure | boundary
+| awscli | compressed-frame | COMPRESS | compressed frame checksum is wrong | DECOMPRESS
+| awscli | missing-key-generation | CRYPT | committed decrypt key generation is absent | DECRYPT
+| awscli | modified-auth-tag | CRYPT | authenticated ciphertext tag is modified | DECRYPT
+| awscli | insufficient-survivors | ERASURE_CODING | fewer than k checksum-valid shards survive | EC_REASSEMBLY
+| awscli | combined-inner-damage | COMPRESS,CRYPT,ERASURE_CODING | reconstructed ciphertext fails authentication | DECRYPT
+|===
 
 === Specs — Ability
 
@@ -26000,4 +26219,430 @@ EP-1 S3 security Business Need relies on.
   When the WebFilter receives an unsigned PUT request for "/bucket/key"
   Then the downstream chain is not invoked
   And the WebFilter response status is 403
+----
+
+==== s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature
+
+* Feature title: Ability: Compose and reverse storage transformations from committed evidence
+* Feature tags: `@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`
+* Feature description:
++
+----
+As a storage-engine maintainer and reviewer,
+I want one manifest-authoritative transform model for every optional-step combination,
+So that write and read paths cannot diverge into ad-hoc branches or report pass-through code as physical transformation.
+The forward representation order is optional DEDUP segmentation, optional COMPRESS, optional
+authenticated CRYPT, optional ERASURE_CODING, then STORE. The ordinary inverse order is artifact
+verification, EC reassembly or reconstruction, authenticated DECRYPT, DECOMPRESS, and ordered
+logical-unit assembly. DEDUP remains future work for PARANOID_MODE and must not be inferred from
+content-addressed names or enabled silently in an existing profile version.
+The active production composition currently uses NoOpCompressionStep and NoOpEncryptionStep.
+The legacy adapter called ZstdCompressionAdapter is Deflater-based rather than ZSTD, the legacy
+encryption adapter does not retain a decryptable key, and neither adapter is in the active read
+pipeline. These classes are not acceptance evidence for any scenario in this feature.
+----
+
+===== REQ-TRANSFORM-004
+
+====== Scenario Outline: The inverse plan is the exact reverse of the committed physical plan
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature:21`
+|Rule |One generic composition supports all subsets in reverse order
+|Requirement ID(s) |`REQ-TRANSFORM-004`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@composition`, `@compression`, `@encryption`, `@erasure-coding`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@REQ-TRANSFORM-004`, `@functional-requirement`, `@non-functional-requirement`, `@composition`, `@compression`, `@encryption`, `@erasure-coding`, `@pipeline-unit-required`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "pipeline-unit" is selected for requirement "REQ-TRANSFORM-004"
+  And an effective policy enables compression "<compress>", authenticated encryption "<crypt>", and erasure coding "<ec>"
+  When the transform planner builds the physical forward representation
+  Then its ordered forward steps are "<forward_chain>"
+  And the committed inverse steps are "<inverse_chain>"
+  And disabled steps allocate no codec, key operation, EC workspace, scheduler, file, or manifest outcome
+  And the planner uses one ordered descriptor model rather than a dedicated branch for this subset
+----
+
+.Examples: Complete three-transform power set
+[cols="1,1,1,1,1",options="header"]
+|===
+| compress | crypt | ec | forward_chain | inverse_chain
+| disabled | disabled | disabled | NONE | NONE
+| enabled | disabled | disabled | COMPRESS | DECOMPRESS
+| disabled | enabled | disabled | CRYPT | DECRYPT
+| disabled | disabled | enabled | ERASURE_CODING | EC_REASSEMBLY
+| enabled | enabled | disabled | COMPRESS,CRYPT | DECRYPT,DECOMPRESS
+| enabled | disabled | enabled | COMPRESS,ERASURE_CODING | EC_REASSEMBLY,DECOMPRESS
+| disabled | enabled | enabled | CRYPT,ERASURE_CODING | EC_REASSEMBLY,DECRYPT
+| enabled | enabled | enabled | COMPRESS,CRYPT,ERASURE_CODING | EC_REASSEMBLY,DECRYPT,DECOMPRESS
+|===
+
+===== REQ-TRANSFORM-005
+
+====== Scenario: A transformed manifest is self-sufficient without containing secrets
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature:48`
+|Rule |The manifest contains sufficient immutable inverse metadata
+|Requirement ID(s) |`REQ-TRANSFORM-005`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@manifest`, `@schema-evolution`, `@integrity`, `@restart-safety`
+|Validation mode tags |`@pipeline-unit-required`, `@filesystem-inspection-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@REQ-TRANSFORM-005`, `@functional-requirement`, `@non-functional-requirement`, `@manifest`, `@schema-evolution`, `@integrity`, `@restart-safety`, `@pipeline-unit-required`, `@filesystem-inspection-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+Reads must not consult the current policy catalog to rediscover how committed bytes were made.
+The manifest owns the ordered representation plan while every final artifact and checksum
+sidecar protects the exact stored bytes. The sidecar alone is not a codec plan and cannot carry
+a key, compression setting, logical length, or EC relationship.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one object was written with forward chain "COMPRESS,CRYPT,ERASURE_CODING"
+  When the immutable manifest is serialized and reloaded in a new application process
+  Then it retains the effective policy identifier and immutable version
+  And it retains ordered transform descriptors with step identifier, format version, algorithm, safe parameters, input length, output length, input SHA-256, and output SHA-256
+  And CRYPT metadata retains only the provider identifier, non-secret key identifier and generation, envelope format, framing facts, nonce or nonce-derivation evidence, and authentication-tag size required for decryption
+  And EC metadata retains geometry, stripe index, shard index, parity role, transformed logical stripe length, stored shard length, checksum, and transport-neutral location
+  And the object logical length and plaintext ETag remain distinct from transformed representation length, EC padding, parity, and stored bytes
+  And no encryption key, credential, plaintext, compressed excerpt, or filesystem path is serialized
+  And changing or removing the current policy catalog does not alter the reloaded inverse plan
+----
+
+====== Scenario Outline: Contradictory transform metadata fails before an inverse step guesses
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature:60`
+|Rule |The manifest contains sufficient immutable inverse metadata
+|Requirement ID(s) |`REQ-TRANSFORM-005`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@manifest`, `@integrity`, `@failure-handling`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@REQ-TRANSFORM-005`, `@functional-requirement`, `@non-functional-requirement`, `@manifest`, `@integrity`, `@failure-handling`, `@pipeline-unit-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+Reads must not consult the current policy catalog to rediscover how committed bytes were made.
+The manifest owns the ordered representation plan while every final artifact and checksum
+sidecar protects the exact stored bytes. The sidecar alone is not a codec plan and cannot carry
+a key, compression setting, logical length, or EC relationship.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a committed transformed manifest has contradiction "<contradiction>"
+  When the read planner validates its representation plan
+  Then planning fails with stable reason "<reason>"
+  And no decoder, decryptor, decompressor, filesystem payload stream, or response body is opened
+----
+
+.Examples
+[cols="1,1",options="header"]
+|===
+| contradiction | reason
+| inverse order is not the reverse of forward order | TRANSFORM_ORDER_INVALID
+| compression algorithm or format version is absent | COMPRESSION_DESCRIPTOR_INCOMPLETE
+| encrypted representation has no key generation | ENCRYPTION_DESCRIPTOR_INCOMPLETE
+| authenticated frame length exceeds representation length | ENCRYPTION_FRAME_LAYOUT_INVALID
+| EC shard geometry differs within one stripe | EC_LAYOUT_CONTRADICTORY
+| adjacent step output and input checksums differ | TRANSFORM_CHECKSUM_CHAIN_BROKEN
+| decoded logical length exceeds committed object length | TRANSFORM_LENGTH_INVALID
+|===
+
+===== REQ-TRANSFORM-006
+
+====== Scenario Outline: An enabled pass-through transform is rejected before manifest publication
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature:82`
+|Rule |Every enabled step must produce physical evidence
+|Requirement ID(s) |`REQ-TRANSFORM-006`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@integrity`, `@fail-closed`
+|Validation mode tags |`@pipeline-unit-required`, `@filesystem-inspection-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@REQ-TRANSFORM-006`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@fail-closed`, `@pipeline-unit-required`, `@filesystem-inspection-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+Configuration, an EXECUTED enum, an unchanged checksum pair, or an adapter class name is not
+proof that transformation occurred. Publication succeeds only after the actual output is
+complete and its evidence agrees with the next step and final persisted artifacts.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given effective policy step "<step>" is enabled
+  And the supplied production adapter returns input bytes unchanged without a format-defined transformed representation
+  When the write pipeline evaluates physical transformation evidence
+  Then the operation fails with reason "ENABLED_TRANSFORM_NOT_APPLIED"
+  And no manifest marks step "<step>" as EXECUTED
+  And no latest object reference or S3 success response is published
+  And all unpublished output artifacts and sidecars are removed
+----
+
+.Examples
+[cols="1",options="header"]
+|===
+| step
+| COMPRESS
+| CRYPT
+|===
+
+====== Scenario: Physical evidence links every enabled forward boundary
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature:97`
+|Rule |Every enabled step must produce physical evidence
+|Requirement ID(s) |`REQ-TRANSFORM-006`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@compression`, `@encryption`, `@erasure-coding`, `@integrity`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@REQ-TRANSFORM-006`, `@functional-requirement`, `@non-functional-requirement`, `@compression`, `@encryption`, `@erasure-coding`, `@integrity`, `@pipeline-unit-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+Configuration, an EXECUTED enum, an unchanged checksum pair, or an adapter class name is not
+proof that transformation occurred. Publication succeeds only after the actual output is
+complete and its evidence agrees with the next step and final persisted artifacts.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a complete forward chain "COMPRESS,CRYPT,ERASURE_CODING" processes a deterministic logical stream
+  When each transform completes under downstream demand
+  Then COMPRESS records a real framed codec output with exact input and output lengths and checksums
+  And CRYPT records authenticated ciphertext whose envelope differs across two writes of identical input while both decrypt through their committed key generation
+  And ERASURE_CODING records exactly k data plus m parity shards for each transformed stripe with explicit padding-free logical length
+  And each step output checksum and length equal the next step input checksum and length
+  And STORE final checksums equal the checksum sidecars and committed artifact bytes
+----
+
+===== REQ-TRANSFORM-007
+
+====== Scenario: Combined transformation retains only one bounded codec and EC window
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature:109`
+|Rule |Forward and inverse processing remain bounded and demand-driven
+|Requirement ID(s) |`REQ-TRANSFORM-007`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@streaming`, `@backpressure`, `@bounded-memory`, `@compression`, `@encryption`, `@erasure-coding`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@REQ-TRANSFORM-007`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@bounded-memory`, `@compression`, `@encryption`, `@erasure-coding`, `@pipeline-unit-required`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a 256 MiB request body uses forward chain "COMPRESS,CRYPT,ERASURE_CODING"
+  And transform frame size, maximum compression expansion, EC stripe size, per-request prefetch, and executor queues are finite configuration values
+  When a demand-controlled subscriber requests the transformed persistence stream one artifact at a time
+  Then the request body is never collected into one object-sized byte array or DataBuffer list
+  And compression and encryption retain at most their configured frame workspace
+  And EC retains at most one configured stripe and k+m shard workspaces plus bounded codec overhead
+  And downstream cancellation stops upstream demand, cancels in-flight asynchronous operations, releases pooled buffers, and removes unpublished artifacts
+  And CPU codecs do not run blocking work on Reactor Netty event-loop threads
+----
+
+====== Scenario: Inverse processing verifies each bounded unit before releasing dependent output
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature:120`
+|Rule |Forward and inverse processing remain bounded and demand-driven
+|Requirement ID(s) |`REQ-TRANSFORM-007`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@streaming`, `@backpressure`, `@bounded-memory`, `@compression`, `@encryption`, `@erasure-coding`, `@failure-handling`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@REQ-TRANSFORM-007`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@bounded-memory`, `@compression`, `@encryption`, `@erasure-coding`, `@failure-handling`, `@pipeline-unit-required`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a committed object uses inverse chain "EC_REASSEMBLY,DECRYPT,DECOMPRESS"
+  When a demand-controlled GetObject subscriber requests response buffers
+  Then final persisted shard checksums are verified before their bytes enter EC processing
+  And reconstructed or reassembled ciphertext frames are authenticated before their plaintext is exposed
+  And decompression cannot emit beyond the committed frame and object logical lengths or configured expansion bound
+  And downstream cancellation releases shard, ciphertext, plaintext, and decompressor state without reading the remaining object
+----
+
+===== REQ-TRANSFORM-008
+
+====== Scenario: Future deduplication extends PARANOID_MODE through a new immutable version
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature:135`
+|Rule |PARANOID_MODE is a versioned all-enabled profile, not a hard-coded branch
+|Requirement ID(s) |`REQ-TRANSFORM-008`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@storage-policy`, `@policy-versioning`, `@paranoid-mode`, `@deduplication`, `@compression`, `@encryption`, `@erasure-coding`
+|Validation mode tags |`@pipeline-unit-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@storage-engine`, `@transformation`, `@reactive-pipeline`, `@single-node`, `@REQ-TRANSFORM-008`, `@functional-requirement`, `@non-functional-requirement`, `@storage-policy`, `@policy-versioning`, `@paranoid-mode`, `@deduplication`, `@compression`, `@encryption`, `@erasure-coding`, `@pipeline-unit-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+PARANOID_MODE is the reserved storage profile name for every physical transformation enabled by
+its published version. Its first publishable version enables COMPRESS, CRYPT, and EC only after
+all three pass semantic gates. A later version may add DEDUP as the first forward mechanism;
+old manifests retain the earlier chain and remain readable.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given PARANOID_MODE version 1 has committed forward chain "COMPRESS,CRYPT,ERASURE_CODING"
+  And version-1 manifests are readable from their own committed inverse metadata
+  When a future PARANOID_MODE version 2 enables DEDUP
+  Then version 2 forward order is "DEDUP,COMPRESS,CRYPT,ERASURE_CODING"
+  And deduplication alone owns its window segmentation and ordered logical-unit identities
+  And version 2 inverse order is "EC_REASSEMBLY,DECRYPT,DECOMPRESS,DEDUP_REASSEMBLY"
+  And a dedup hit may reuse a transformed artifact set only when policy version, dedup scope, compression format, encryption key generation, EC geometry, device configuration, and complete workflow compatibility key match
+  And publishing version 2 neither rewrites version-1 manifests nor makes version-1 reads consult the new policy
+  And no PARANOID_MODE version is advertised as supported while one enabled step is pass-through, lacks inverse execution, or lacks both WebTestClient and AWS CLI validation
+----
+
+==== s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-performance.feature
+
+* Feature title: Ability: Characterize physical storage transformations without measuring pass-through placeholders
+* Feature tags: `@spec`, `@phase-ep6`, `@performance`, `@storage-policy`, `@transformation`, `@single-node`
+* Feature description:
++
+----
+As a performance maintainer,
+I want the same signed PUT-only workload applied to every real transform subset,
+So that throughput, latency, CPU, memory, worker, and physical-write costs are reported only after semantic correctness is proven.
+This is an intra-Magrathea characterization, not a MinIO comparison. A mode enters measurement
+only after PutObject, committed representation inspection, restart, and exact GetObject prove that
+every configured transformation is physical and reversible. The production retirement default
+remains enabled; the fresh-root diagnostic may disable runtime retirement because it uses only
+never-reused keys and measures foreground transformation work.
+----
+
+===== REQ-PERF-041
+
+====== Scenario Outline: Performance preflight rejects a configured but inactive transform
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-performance.feature:16`
+|Rule |Semantic and representation gates precede every timed mode
+|Requirement ID(s) |`REQ-PERF-041`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@storage-policy`, `@transformation`, `@single-node`, `@performance-characterization`, `@integrity`, `@test-isolation`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@storage-policy`, `@transformation`, `@single-node`, `@REQ-PERF-041`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@integrity`, `@test-isolation`, `@component-spec-required`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "component-spec" is selected for requirement "REQ-PERF-041"
+  And candidate mode "<mode>" declares forward chain "<forward_chain>"
+  When the preflight writes and reads deterministic transform fixtures through production composition
+  Then exact logical bytes, plaintext length, ETag, manifest plan, final checksums, and restart readback agree
+  And physical evidence "<required_evidence>" exists before the mode receives a timed phase
+  And an enabled COMPRESS or CRYPT step with unchanged pass-through evidence aborts the run rather than publishing performance numbers
+  And an enabled EC step without policy-derived data and parity shard files aborts the run rather than publishing performance numbers
+----
+
+.Examples: Measurement admission matrix
+[cols="1,1,1",options="header"]
+|===
+| mode | forward_chain | required_evidence
+| PLAIN | NONE | one typed whole-object artifact
+| COMPRESS | COMPRESS | real framed codec output and measured compression ratio
+| CRYPT | CRYPT | authenticated ciphertext envelope without plaintext
+| EC_4_2 | ERASURE_CODING | explicit data and parity shards with geometry and checksums
+| COMPRESS_CRYPT | COMPRESS,CRYPT | ciphertext over real compressed frames
+| COMPRESS_EC | COMPRESS,ERASURE_CODING | EC shards over the compressed representation
+| CRYPT_EC | CRYPT,ERASURE_CODING | EC shards over authenticated ciphertext
+| PARANOID_MODE | COMPRESS,CRYPT,ERASURE_CODING | EC shards over authenticated compressed representation
+|===
+
+====== Scenario: Signed transform matrix records three repetitions without a cross-product superiority claim
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-performance.feature:39`
+|Rule |One isolated signed curve reports logical and physical work for every admitted subset
+|Requirement ID(s) |`REQ-PERF-041`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@storage-policy`, `@transformation`, `@single-node`, `@performance-characterization`, `@resource-telemetry`, `@compression`, `@encryption`, `@erasure-coding`, `@sigv4`, `@real-process`, `@opt-in`
+|Validation mode tags |`@transform-performance-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@storage-policy`, `@transformation`, `@single-node`, `@REQ-PERF-041`, `@non-functional-requirement`, `@performance-characterization`, `@resource-telemetry`, `@compression`, `@encryption`, `@erasure-coding`, `@sigv4`, `@real-process`, `@opt-in`, `@transform-performance-required`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the authorized host is exclusively "pop@192.168.5.161" and not "192.168.5.157"
+  And llama-router is stopped, zero llama-server process and zero unrelated container are present, and host interference is sampled throughout the run
+  And modes PLAIN, COMPRESS, CRYPT, EC_4_2, COMPRESS_CRYPT, COMPRESS_EC, CRYPT_EC, and PARANOID_MODE run sequentially and alone from fresh roots with identical unrestricted CPU, memory, swap, PID, heap, and active-processor settings
+  And every mode uses real loopback TCP, stateless SigV4, one scoped transient principal, one compiled client, one shared bounded filesystem AIO executor, and runtime retirement disabled only for the fresh-root diagnostic
+  And deterministic four-MiB fixture families include a highly compressible corpus and a seeded high-entropy corpus with recorded SHA-256 and plaintext ETag
+  And each mode records its exact immutable policy, codec implementation and version, compression level, non-secret key-provider and key-generation identifiers, encryption envelope format, EC geometry, transformed length, stripe count, and policy checksum
+  When each admitted mode completes a 10 second warm-up and three 12 second unique-key PutObject repetitions at concurrency 1, 4, 8, and 16
+  Then every measured phase completes without unexpected response, timeout, admission rejection, integrity failure, out-of-memory error, or process restart
+  And no timed interval contains GetObject, DeleteObject, JVM dump, filesystem inspection, cleanup, key rotation, EC repair, healing, reconstruction fault, or retirement work
+  And post-phase signed GetObject samples return byte-exact plaintext and post-restart samples execute the committed inverse chain
+  And filesystem inspection reports logical input bytes, transformed representation bytes, payload and metadata bytes, compression ratio, encryption expansion, EC stripe and shard counts, padding, parity, sidecars, manifests, and latest references
+  And every phase records operations, logical MiB per second, persisted MiB per second, p50, p95, p99, maximum latency, CPU time, RSS, JVM threads, OS tasks, block reads, block writes, throttling, and terminal failures
+  And the report compares each transformed mode with the PLAIN control phase-by-phase while separating compressible from high-entropy input
+  And signed deletion occurs only after all timed modes, all roots, credentials, key material, containers, raw dumps, signatures, and temporary harness sources are removed, and llama-router plus its listener and model inventory are restored
+  And the result makes no claim of saturation, production sizing, general superiority, cross-product parity, stable-media durability, ranged-read performance, multipart performance, distributed EC performance, healing performance, or causal improvement
 ----
