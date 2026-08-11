@@ -115,6 +115,7 @@ Ability: Reproducible EP-6 resource-bound validation
       And snapshots captured outside measured intervals distinguish operating-system tasks from JVM threads and compare the post-warm-up baseline with every measured phase
       And Magrathea starts no retirement, EC reconstruction, integrity scrub, cluster healing, or default Reactor parallel worker
       And Magrathea uses at most the configured shared filesystem asynchronous-I/O workers plus one shared request-deadline timer
+      And measured PutObject phases add no default JDK asynchronous-file or bounded-elastic worker beyond the post-warm-up integrity baseline
       And accepting additional PutObject requests creates no executor and does not increase either configured worker bound
       And raw JVM thread dumps, credentials, roots, containers, and authorization data are removed before checksummed evidence publication
       And the result reports phase throughput and latency without claiming production sizing, general superiority, GET behavior, EC behavior, or causal improvement
