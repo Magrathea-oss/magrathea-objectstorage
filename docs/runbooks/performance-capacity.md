@@ -988,6 +988,32 @@ healing, GET design, or JVM GC tuning.
 - Runner evidence-manifest SHA-256: `c96d366d1cf99d6e7fe338a6c16ac42acd669b0d279b5a162479596951294846`
 - External packet-manifest SHA-256: `77c6544c3865d2f872a654fee2d6c2d259b74438b17ad24742eacfead803c7f8`
 
+#### Current-main MinIO-first repeat
+
+A user-requested repeat used production sources identical to current main
+`51a5560c2e64a92e30c1e916bb0938cf85415ce4`; temporary revision
+`54b5b72f6bdb16c82ca3deaf6a56daa0e9eabbfb`, tree
+`e8d22a7d18b01321c38b5e85123d76aacf0e2438`, added only the six isolated harness files. The exact
+protocol above passed in 360.3 seconds with 1 executed / 18 filtered scenarios, zero request,
+timeout, admission, corruption, OOM, restart, topology, terminal-cleanup, redaction, or interference
+failure, and zero llama in all 180 external samples.
+
+Magrathea/MinIO completed 111,040 / 39,118 measured PUTs. Magrathea led all twelve throughput
+phases by 1.360–5.480× (median 3.311×; geometric mean 2.930×) and had lower p99 in eight phases.
+This did not represent equal resource consumption: peak CPU/RSS/OS tasks were
+1,180.54% / 5,709,085,278 B / 93 versus 396.86% / 2,335,388,467 B / 44, while phase CPU was
+6,604.5 / 4,550.7 µs per PUT. Block-write operations were 11.23 / 10.12 per PUT and throttling was
+zero. Report this only as an unrestricted same-host directional throughput observation; it is not
+resource efficiency, statistical superiority, saturation, or production sizing.
+
+Signed cleanup removed all 117,079 / 44,447 created objects. Magrathea cleanup retried 230 deletes
+outside measured phases and ended with zero failure, zero authoritative object, and complete root
+removal.
+
+- Result SHA-256: `277ce877549a7353c71d4f2f2f99cd1f5a5544cab8cf1219c2033164c65f4416`
+- Runner evidence-manifest SHA-256: `02ca1c9364f6da6c33daaa1a02584e0e3104fe1d2c869bcc53dc5606d2c307aa`
+- External packet-manifest SHA-256: `cff9daef39cc0e7bd27f361631bde91fca98e4bc124b2aea128557ea524ecb6a`
+
 ### Separate container-GC ergonomics inspection
 
 Do not infer the collector used by the unrestricted PUT census from the production compose policy.

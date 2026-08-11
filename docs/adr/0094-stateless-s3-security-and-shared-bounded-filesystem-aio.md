@@ -118,6 +118,29 @@ packet-manifest SHA-256 is `77c6544c3865d2f872a654fee2d6c2d259b74438b17ad24742ea
 The temporary diagnostic source, branch, remote bundle, runtime roots, containers, and credentials
 were removed after checksum and redaction verification.
 
+A user-requested MinIO-first repeat subsequently exercised production sources identical to current
+main `51a5560c2e64a92e30c1e916bb0938cf85415ce4`; temporary candidate
+`54b5b72f6bdb16c82ca3deaf6a56daa0e9eabbfb` (tree
+`e8d22a7d18b01321c38b5e85123d76aacf0e2438`) differed only by the isolated six-file test harness.
+Maven 3.9.16 passed 1 executed / 18 filtered in 360.3 seconds. All 180 two-second external samples
+recorded zero `llama-server`, and all topology, integrity, cleanup, OOM, restart, and redaction gates
+passed.
+
+Magrathea/MinIO completed 111,040 / 39,118 measured PUTs. Magrathea throughput exceeded MinIO in
+all twelve phases by 1.360–5.480× (median 3.311×; geometric mean 2.930×), while its p99 was lower in
+eight phases and higher in four. This was not equal resource consumption: peak CPU/RSS/OS tasks
+were 1,180.54% / 5,709,085,278 B / 93 for Magrathea and 396.86% / 2,335,388,467 B / 44 for MinIO;
+phase-correlated CPU was 6,604.5 / 4,550.7 microseconds per PUT. No CPU throttling occurred.
+Therefore the repeat supports a directional unrestricted-throughput observation, not resource
+efficiency, statistical superiority, saturation, or production sizing.
+
+Signed cleanup removed all 117,079 / 44,447 created objects; Magrathea needed 230 cleanup retries
+outside measured phases but had zero terminal deletion failure. Result SHA-256 is
+`277ce877549a7353c71d4f2f2f99cd1f5a5544cab8cf1219c2033164c65f4416`; runner manifest SHA-256
+is `02ca1c9364f6da6c33daaa1a02584e0e3104fe1d2c869bcc53dc5606d2c307aa`; external packet-manifest
+SHA-256 is `cff9daef39cc0e7bd27f361631bde91fca98e4bc124b2aea128557ea524ecb6a`.
+The remote packet and temporary harness were again removed after local verification.
+
 ## Consequences
 
 - Signed S3 authentication no longer creates or saves a web session, removing unrelated Reactor
