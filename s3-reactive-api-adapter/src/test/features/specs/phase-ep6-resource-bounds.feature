@@ -87,8 +87,9 @@ Ability: Reproducible EP-6 resource-bound validation
   Rule: Signed PLAIN PutObject does not activate unrelated execution resources
     The single-node PLAIN write path MUST NOT eagerly construct maintenance or EC-reconstruction
     schedulers that perform no work for that storage policy. Request deadlines MAY use one shared
-    timer, but MUST NOT initialize Reactor's processor-sized parallel scheduler. Filesystem
-    asynchronous channels used by payload, manifest, latest-reference, and security-audit writes
+    timer, but MUST NOT initialize Reactor's processor-sized parallel scheduler. The signed SigV4
+    chain is stateless and MUST NOT create or persist a WebSession-backed security context.
+    Filesystem asynchronous channels used by payload, manifest, latest-reference, and security-audit writes
     MUST share one lifecycle-owned bounded executor; opening one channel or accepting one request
     MUST NOT create an executor. Runtime retirement remains independently selectable and is disabled
     for this diagnostic. GET reader sizing and cluster healing semantics are outside this requirement.
@@ -99,6 +100,7 @@ Ability: Reproducible EP-6 resource-bound validation
       When the component runner inspects PLAIN write execution resources
       Then no EC reconstruction, integrity scrub, cluster healing, or retirement scheduler is constructed for the diagnostic runtime
       And request deadlines use one shared timer rather than the default Reactor parallel scheduler
+      And signed SigV4 authentication uses no WebSession-backed security context
       And payload, manifest, latest-reference, and audit asynchronous channels use one shared bounded filesystem executor
       And no request handler, repository save method, or asynchronous-channel factory creates an executor or thread
       And executor shutdown remains owned by the Spring application lifecycle
