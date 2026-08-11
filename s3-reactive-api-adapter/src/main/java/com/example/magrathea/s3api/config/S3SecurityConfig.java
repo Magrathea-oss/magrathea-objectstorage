@@ -30,6 +30,7 @@ import org.springframework.security.core.userdetails.ReactiveUserDetailsService;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.authentication.AuthenticationWebFilter;
 import org.springframework.security.web.server.authentication.ServerAuthenticationEntryPointFailureHandler;
+import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
@@ -65,6 +66,8 @@ public class S3SecurityConfig {
     @ConditionalOnMissingBean(name = "s3SecurityWebFilterChain")
     public SecurityWebFilterChain s3PermitAllSecurityWebFilterChain(ServerHttpSecurity http) {
         return http
+            .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
+            .requestCache(ServerHttpSecurity.RequestCacheSpec::disable)
             .csrf(ServerHttpSecurity.CsrfSpec::disable)
             .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
             .formLogin(ServerHttpSecurity.FormLoginSpec::disable)
@@ -83,11 +86,18 @@ public class S3SecurityConfig {
                                                                   S3ReactiveAuthorizationManager authorizationManager,
                                                                   S3AuthenticationEntryPoint authenticationEntryPoint,
                                                                   S3AccessDeniedHandler accessDeniedHandler) {
-        AuthenticationWebFilter authenticationWebFilter = new AuthenticationWebFilter(authenticationManager);
+        var statelessSecurityContext =
+            NoOpServerSecurityContextRepository.getInstance();
+        AuthenticationWebFilter authenticationWebFilter =
+            new AuthenticationWebFilter(authenticationManager);
         authenticationWebFilter.setServerAuthenticationConverter(authenticationConverter);
-        authenticationWebFilter.setAuthenticationFailureHandler(new ServerAuthenticationEntryPointFailureHandler(authenticationEntryPoint));
+        authenticationWebFilter.setSecurityContextRepository(statelessSecurityContext);
+        authenticationWebFilter.setAuthenticationFailureHandler(
+            new ServerAuthenticationEntryPointFailureHandler(authenticationEntryPoint));
 
         return http
+            .securityContextRepository(statelessSecurityContext)
+            .requestCache(ServerHttpSecurity.RequestCacheSpec::disable)
             .csrf(ServerHttpSecurity.CsrfSpec::disable)
             .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
             .formLogin(ServerHttpSecurity.FormLoginSpec::disable)

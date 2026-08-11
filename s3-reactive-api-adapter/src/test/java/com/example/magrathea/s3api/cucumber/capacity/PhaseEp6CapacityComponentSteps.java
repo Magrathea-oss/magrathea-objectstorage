@@ -53,6 +53,7 @@ public class PhaseEp6CapacityComponentSteps {
     private String auditSinkSource;
     private String capacityFilterSource;
     private String s3ApiConfigurationSource;
+    private String s3SecurityConfigurationSource;
     private String scrubConditionSource;
     private String clusterProfileConfigurationSource;
 
@@ -374,6 +375,8 @@ public class PhaseEp6CapacityComponentSteps {
             "src/main/java/com/example/magrathea/s3api/capacity/S3CapacityWebFilter.java");
         s3ApiConfigurationSource = readProjectSource(
             "src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java");
+        s3SecurityConfigurationSource = readProjectSource(
+            "src/main/java/com/example/magrathea/s3api/config/S3SecurityConfig.java");
         scrubConditionSource = readProjectSource(
             "../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/"
                 + "storageengine/infrastructure/filesystem/config/"
@@ -412,6 +415,18 @@ public class PhaseEp6CapacityComponentSteps {
             ".timeout(properties.getRequestTimeout(), requestDeadlineScheduler)");
         assertThat(capacityFilterSource).doesNotContain(
             "Schedulers.parallel()", ".timeout(properties.getRequestTimeout())");
+    }
+
+    @Then("signed SigV4 authentication uses no WebSession-backed security context")
+    public void sigV4AuthenticationIsStateless() {
+        assertThat(s3SecurityConfigurationSource).contains(
+            "NoOpServerSecurityContextRepository.getInstance()",
+            "authenticationWebFilter.setSecurityContextRepository(statelessSecurityContext)",
+            ".securityContextRepository(statelessSecurityContext)",
+            ".requestCache(ServerHttpSecurity.RequestCacheSpec::disable)");
+        assertThat(s3SecurityConfigurationSource).doesNotContain(
+            "WebSessionServerSecurityContextRepository",
+            "WebSessionServerRequestCache");
     }
 
     @Then("payload, manifest, latest-reference, and audit asynchronous channels use one shared bounded filesystem executor")
