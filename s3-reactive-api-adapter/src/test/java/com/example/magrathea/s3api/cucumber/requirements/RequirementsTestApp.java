@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @SpringBootApplication
@@ -156,12 +157,15 @@ public class RequirementsTestApp {
     public FileSystemStorageCluster requirementsFileSystemStorageCluster(
             @Value("${storage.engine.filesystem.root:}") String root,
             @Value("${storage.engine.filesystem.node-count:1}") int nodeCount,
-            MutableFileSystemWriteFaultInjector faultInjector) {
+            MutableFileSystemWriteFaultInjector faultInjector,
+            @Qualifier("storageEngineAsyncFileExecutor")
+            ExecutorService asyncFileExecutor) {
         Path clusterRoot = (root == null || root.isBlank())
             ? Path.of(System.getProperty("java.io.tmpdir"), "magrathea-objectstorage", "storage-engine")
             : Path.of(root);
         removeDanglingSymlink(clusterRoot);
-        return new FileSystemStorageCluster(clusterRoot, nodeCount, faultInjector);
+        return new FileSystemStorageCluster(
+            clusterRoot, nodeCount, faultInjector, asyncFileExecutor);
     }
 
     /**
