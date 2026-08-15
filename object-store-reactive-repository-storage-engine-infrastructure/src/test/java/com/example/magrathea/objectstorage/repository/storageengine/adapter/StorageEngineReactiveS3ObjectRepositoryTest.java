@@ -7,6 +7,7 @@ import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstorage.repository.storageengine.acl.ObjectStoreToStorageEngineTranslator;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventPublisher;
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.application.service.ReactiveStorageOrchestrator;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingPipelineFactory;
@@ -427,6 +428,13 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
         @Override
         public Mono<StoragePolicy> findBy(StorageClassId id) {
             return storageClass.equals(id.value()) ? Mono.just(policy()) : Mono.empty();
+        }
+
+        @Override
+        public Mono<PolicyIdentity> findIdentityBy(StorageClassId id) {
+            // Deterministic test fallback: the fixture policy has no declared YAML identity.
+            return storageClass.equals(id.value())
+                    ? Mono.just(PolicyIdentity.of(storageClass, "1")) : Mono.empty();
         }
 
         @Override

@@ -1,5 +1,6 @@
 package com.example.magrathea.storageengine.infrastructure.yaml;
 
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.domain.valueobject.ChunkAlignment;
 import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm;
@@ -56,6 +57,9 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
     /** Key: StorageClassId value. Value: parsed domain policy. */
     private final AtomicReference<Map<String, StoragePolicy>> policyByStorageClassId;
 
+    /** Key: StorageClassId value. Value: declared catalog identity (policyId + version). */
+    private final AtomicReference<Map<String, PolicyIdentity>> identityByStorageClassId;
+
     private static final YAMLMapper YAML_MAPPER = YAMLMapper.builder().build();
 
     // -------------------------------------------------------------------------
@@ -74,9 +78,10 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
             throw new IllegalArgumentException(
                     "Policy directory does not exist or is not a directory: " + policyDirectory);
         }
-        Map<String, StoragePolicy>[] maps = loadFromDirectory(policyDirectory);
+        Map[] maps = loadFromDirectory(policyDirectory);
         this.policyById = new AtomicReference<>(maps[0]);
         this.policyByStorageClassId = new AtomicReference<>(maps[1]);
+        this.identityByStorageClassId = new AtomicReference<>(maps[2]);
         log.info("YamlStoragePolicyCatalog: loaded {} policies from {}", maps[0].size(), policyDirectory);
     }
 
@@ -107,9 +112,10 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
 
     // Private classpath constructor
     private YamlStoragePolicyCatalog(String classpathPrefix, boolean ignored) {
-        Map<String, StoragePolicy>[] maps = loadFromClasspath(classpathPrefix);
+        Map[] maps = loadFromClasspath(classpathPrefix);
         this.policyById = new AtomicReference<>(maps[0]);
         this.policyByStorageClassId = new AtomicReference<>(maps[1]);
+        this.identityByStorageClassId = new AtomicReference<>(maps[2]);
         log.info("YamlStoragePolicyCatalog: loaded {} policies from classpath:{}/",
                 maps[0].size(), classpathPrefix);
     }
@@ -131,6 +137,12 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
     }
 
     @Override
+    public Mono<PolicyIdentity> findIdentityBy(StorageClassId id) {
+        PolicyIdentity identity = identityByStorageClassId.get().get(id.value());
+        return identity != null ? Mono.just(identity) : Mono.empty();
+    }
+
+    @Override
     public Flux<StoragePolicy> findAll() {
         return Flux.fromIterable(policyById.get().values());
     }
@@ -140,9 +152,10 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
     // -------------------------------------------------------------------------
 
     @SuppressWarnings("unchecked")
-    private static Map<String, StoragePolicy>[] loadFromDirectory(Path dir) {
+    private static Map[] loadFromDirectory(Path dir) {
         Map<String, StoragePolicy> byId = new LinkedHashMap<>();
         Map<String, StoragePolicy> byClassId = new LinkedHashMap<>();
+        Map<String, PolicyIdentity> identityByClassId = new LinkedHashMap<>();
 
         List<Path> yamlFiles;
         try {
@@ -157,30 +170,31 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
 
         for (Path file : yamlFiles) {
             try (InputStream in = Files.newInputStream(file)) {
-                parseAndRegister(in, file.toString(), byId, byClassId);
+                parseAndRegister(in, file.toString(), byId, byClassId, identityByClassId);
             } catch (IOException e) {
                 log.error("Failed to read policy YAML file {}: {} — skipping", file, e.getMessage(), e);
             }
         }
-        return new Map[]{byId, byClassId};
+        return new Map[]{byId, byClassId, identityByClassId};
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, StoragePolicy>[] loadFromClasspath(String prefix) {
+    private static Map[] loadFromClasspath(String prefix) {
         Map<String, StoragePolicy> byId = new LinkedHashMap<>();
         Map<String, StoragePolicy> byClassId = new LinkedHashMap<>();
+        Map<String, PolicyIdentity> identityByClassId = new LinkedHashMap<>();
 
         // Collect all YAML resources under the classpath prefix
         List<URL> resources = findClasspathResources(prefix);
         for (URL url : resources) {
             try (InputStream in = url.openStream()) {
-                parseAndRegister(in, url.toString(), byId, byClassId);
+                parseAndRegister(in, url.toString(), byId, byClassId, identityByClassId);
             } catch (IOException e) {
                 log.error("Failed to read classpath policy resource {}: {} — skipping",
                         url, e.getMessage(), e);
             }
         }
-        return new Map[]{byId, byClassId};
+        return new Map[]{byId, byClassId, identityByClassId};
     }
 
     private static List<URL> findClasspathResources(String prefix) {
@@ -221,7 +235,8 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
             InputStream in,
             String source,
             Map<String, StoragePolicy> byId,
-            Map<String, StoragePolicy> byClassId) {
+            Map<String, StoragePolicy> byClassId,
+            Map<String, PolicyIdentity> identityByClassId) {
 
         StoragePolicyYaml dto;
         try {
@@ -249,6 +264,7 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
         StoragePolicy policy = toDomain(dto, source);
         byId.put(dto.policyId, policy);
         byClassId.put(dto.storageClassId, policy);
+        identityByClassId.put(dto.storageClassId, PolicyIdentity.of(dto.policyId, dto.version));
     }
 
     // -------------------------------------------------------------------------

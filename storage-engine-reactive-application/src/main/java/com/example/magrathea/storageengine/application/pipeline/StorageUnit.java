@@ -52,6 +52,40 @@ public sealed interface StorageUnit {
         }
     }
 
+    /**
+     * Whole-object unit produced by a physical compression step. Carries the framed
+     * compressed data plus a mutable holder for the decoded-side COMPRESS evidence
+     * (filled by the step as it streams the framed output). The store completes the
+     * evidence with the encoded side it writes and emits a {@link StorageTrace} that
+     * records the descriptor in the manifest.
+     */
+    record CompressedFileUnit(
+        Flux<DataBuffer> data,
+        StorageUnitInfo info,
+        java.util.concurrent.atomic.AtomicReference<FramedCompressionEncode> encodeRef
+    ) implements StorageUnit {
+        public CompressedFileUnit {
+            java.util.Objects.requireNonNull(data, "data must not be null");
+            java.util.Objects.requireNonNull(info, "info must not be null");
+            java.util.Objects.requireNonNull(encodeRef, "encodeRef must not be null");
+        }
+
+        @Override
+        public StorageUnit withData(Flux<DataBuffer> newData) {
+            return new CompressedFileUnit(newData, info, encodeRef);
+        }
+
+        /** Decoded-side COMPRESS evidence once the framed stream has been fully emitted. */
+        public FramedCompressionEncode encode() {
+            FramedCompressionEncode encode = encodeRef.get();
+            if (encode == null) {
+                throw new IllegalStateException(
+                        "CompressedFileUnit is missing COMPRESS boundary evidence");
+            }
+            return encode;
+        }
+    }
+
     record ChunkUnit(
         Flux<DataBuffer> data,
         StorageUnitInfo info,

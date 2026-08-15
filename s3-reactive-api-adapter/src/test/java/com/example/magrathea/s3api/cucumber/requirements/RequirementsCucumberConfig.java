@@ -33,7 +33,7 @@ public class RequirementsCucumberConfig {
             registry.add("storage.engine.policies.dir",
                 () -> extractCatalogDir(catalogRoot, "storage-policies",
                     List.of("minio-standard.yaml", "pipeline-streaming.yaml", "plain-streaming.yaml",
-                        "ec-4-2.yaml")).toString());
+                        "ec-4-2.yaml", "transform-compress-v1.yaml")).toString());
             registry.add("storage.engine.devices.dir",
                 () -> extractCatalogDir(catalogRoot, "storage-devices",
                     List.of("local-disk-0.yaml")).toString());

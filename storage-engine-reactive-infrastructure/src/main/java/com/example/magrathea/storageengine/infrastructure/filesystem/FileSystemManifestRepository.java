@@ -1,6 +1,8 @@
 package com.example.magrathea.storageengine.infrastructure.filesystem;
 
 import com.example.magrathea.storageengine.application.exception.ManifestIntegrityException;
+import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.ObjectManifestRepository;
 import com.example.magrathea.storageengine.domain.valueobject.BucketId;
 import com.example.magrathea.storageengine.domain.valueobject.BucketRef;
@@ -8,6 +10,7 @@ import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ChunkId;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKind;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactReferenceDescriptor;
+import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ContentHash;
 import com.example.magrathea.storageengine.domain.valueobject.DeclaredChecksum;
 import com.example.magrathea.storageengine.domain.valueobject.DeviceConfigurationHash;
@@ -145,13 +148,29 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
 
     @Override
     public Mono<Void> save(ObjectManifest manifest) {
+        return save(manifest, Optional.empty(), Optional.empty());
+    }
+
+    @Override
+    public Mono<Void> save(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor) {
+        return save(manifest, compressionDescriptor, Optional.empty());
+    }
+
+    @Override
+    public Mono<Void> save(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<PolicyIdentity> policyIdentity) {
         return Mono.defer(() -> {
             Path finalPath = manifestsRoot.resolve(
                 manifest.manifestId().value() + ".properties");
             Path tempPath = manifestsRoot.resolve(
                 manifest.manifestId().value() + ".properties"
                     + TMP_SUFFIX_FORMAT + UUID.randomUUID());
-            String finalContent = buildContentWithChecksum(serialize(manifest));
+            String finalContent = buildContentWithChecksum(
+                serialize(manifest, compressionDescriptor, policyIdentity));
             byte[] finalBytes = finalContent.getBytes(StandardCharsets.UTF_8);
 
             return writeTemporaryManifest(tempPath, finalBytes)
@@ -274,6 +293,27 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                     cacheVerifiedManifest(parsed, verifiedChecksum);
                     return parsed;
                 });
+    }
+
+    @Override
+    public Mono<Optional<FramedCompressionDescriptor>> findCompressionDescriptor(
+            ManifestId manifestId) {
+        return BlockingFileSystemOperation.fromCallable(() -> {
+            Path manifestFile = manifestsRoot.resolve(
+                manifestId.value() + ".properties");
+            if (!Files.exists(manifestFile)) {
+                // Backward compatibility with the previous extension during rolling upgrades.
+                manifestFile = manifestsRoot.resolve(manifestId.value() + ".json");
+            }
+            if (!Files.exists(manifestFile)) {
+                throw new java.util.NoSuchElementException(
+                    "Manifest not found: " + manifestId.value());
+            }
+            byte[] rawContent = Files.readAllBytes(manifestFile);
+            verifiedManifestChecksum(rawContent, manifestId);
+            return readCompressionDescriptor(
+                new String(rawContent, StandardCharsets.UTF_8));
+        });
     }
 
     // ─────────────────────────────────────────────────────
@@ -470,7 +510,10 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     //  Serialization
     // ─────────────────────────────────────────────────────
 
-    private String serialize(ObjectManifest manifest) {
+    private String serialize(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<PolicyIdentity> policyIdentity) {
         Properties properties = new Properties();
         int schemaVersion = schemaVersionFor(manifest);
         properties.setProperty(SCHEMA_VERSION_KEY, Integer.toString(schemaVersion));
@@ -479,6 +522,12 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
         properties.setProperty("versionId", manifest.versionId().value());
         properties.setProperty("storageClassId", manifest.storageClassId().value());
         properties.setProperty("deviceHash", manifest.deviceHash().value());
+        // Declared policy identity/version (REQ-TRANSFORM-001): distinct from the storage-class id
+        // and from the derived configuration fingerprint (deviceHash).
+        policyIdentity.ifPresent(identity -> {
+            properties.setProperty("policyId", identity.policyId());
+            properties.setProperty("policyVersion", identity.version());
+        });
         properties.setProperty("artifactCount", Integer.toString(manifest.artifactCount()));
         properties.setProperty("totalOriginalSize", Long.toString(manifest.totalOriginalSize()));
         properties.setProperty("totalStoredSize", Long.toString(manifest.totalStoredSize()));
@@ -523,6 +572,30 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             properties.setProperty(prefix + "reason.code", decision.reason().code());
             properties.setProperty(prefix + "reason.description", decision.reason().description());
         }
+
+        compressionDescriptor.ifPresent(descriptor -> {
+            properties.setProperty("compression.present", "true");
+            properties.setProperty("compression.algorithm", descriptor.algorithm().name());
+            properties.setProperty("compression.level", Integer.toString(descriptor.level()));
+            properties.setProperty("compression.frameDecodedLimit",
+                    Long.toString(descriptor.frameDecodedLimit()));
+            properties.setProperty("compression.maxExpansionBytes",
+                    Long.toString(descriptor.maxExpansionBytes()));
+            properties.setProperty("compression.decodedLength",
+                    Long.toString(descriptor.decodedLength()));
+            properties.setProperty("compression.encodedLength",
+                    Long.toString(descriptor.encodedLength()));
+            properties.setProperty("compression.decodedChecksum.algorithm",
+                    descriptor.decodedChecksum().algorithm().name());
+            properties.setProperty("compression.decodedChecksum.value",
+                    descriptor.decodedChecksum().value());
+            properties.setProperty("compression.encodedChecksum.algorithm",
+                    descriptor.encodedChecksum().algorithm().name());
+            properties.setProperty("compression.encodedChecksum.value",
+                    descriptor.encodedChecksum().value());
+            properties.setProperty("compression.frameCount",
+                    Integer.toString(descriptor.frameCount()));
+        });
 
         for (int i = 0; i < manifest.artifacts().size(); i++) {
             StorageArtifactReferenceDescriptor artifact = manifest.artifacts().get(i);
@@ -666,6 +739,34 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                 totalOriginalSize,
                 totalStoredSize,
                 artifacts);
+    }
+
+    private Optional<FramedCompressionDescriptor> readCompressionDescriptor(String manifestData) {
+        Properties properties = new Properties();
+        try {
+            properties.load(new StringReader(manifestData));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to parse manifest", e);
+        }
+        if (!Boolean.parseBoolean(properties.getProperty("compression.present", "false"))) {
+            return Optional.empty();
+        }
+        return Optional.of(new FramedCompressionDescriptor(
+                CompressionAlgorithm.valueOf(required(properties, "compression.algorithm")),
+                Integer.parseInt(required(properties, "compression.level")),
+                Long.parseLong(required(properties, "compression.frameDecodedLimit")),
+                Long.parseLong(required(properties, "compression.maxExpansionBytes")),
+                Long.parseLong(required(properties, "compression.decodedLength")),
+                Long.parseLong(required(properties, "compression.encodedLength")),
+                ContentHash.of(
+                        ChecksumAlgorithm.valueOf(
+                                required(properties, "compression.decodedChecksum.algorithm")),
+                        required(properties, "compression.decodedChecksum.value")),
+                ContentHash.of(
+                        ChecksumAlgorithm.valueOf(
+                                required(properties, "compression.encodedChecksum.algorithm")),
+                        required(properties, "compression.encodedChecksum.value")),
+                Integer.parseInt(required(properties, "compression.frameCount"))));
     }
 
     private Optional<DeclaredChecksum> readOptionalDeclaredChecksum(Properties properties, String prefix) {

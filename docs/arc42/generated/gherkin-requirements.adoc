@@ -31,8 +31,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@config-only` |69
 |`@implemented-and-validated` |434
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |26
-|`@partial` |5
+|`@not-implemented` |25
+|`@partial` |6
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -13008,9 +13008,12 @@ These scenarios cover ordinary signed PutObject and full GetObject through the s
 storage-engine backend. They are the shared requirement source for WebTestClient and AWS CLI
 validation. Runner-specific policy catalogs, process control, filesystem inspection, and key
 material belong in glue and fixtures rather than duplicated feature text.
-Compression and storage-policy CRYPT are not implemented by the current active pipeline: their
-configured steps are pass-through implementations and cannot satisfy these scenarios. Existing
-physical EC-only behavior remains covered separately by REQ-PIPELINE-015. The `TRANSFORM_*`
+The COMPRESS subset (GZIP via transform-compress-v1 / TRANSFORM_COMPRESS) is implemented and
+remote-validated GREEN on both S3 runners (WebTestClient and AWS CLI) against the single-node
+storage-engine backend, so REQ-TRANSFORM-001 is @partial for that subset. Storage-policy CRYPT,
+erasure-coding composition, and all combined subsets remain not implemented: their configured
+steps are pass-through implementations and cannot yet satisfy those scenarios. Existing physical
+EC-only behavior remains covered separately by REQ-PIPELINE-015. The `TRANSFORM_*`
 storage-class values below are validation-catalog selectors rather than promised public names;
 `PARANOID_MODE` is the reserved product profile name. No combination in this feature may be
 promoted from @not-implemented until every enabled transformation changes the
@@ -13031,15 +13034,15 @@ And fixture "target/test-fixtures/transforms/round-trip-4m.bin" contains 4194304
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:37`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:48`
 |Rule |Every transform subset has one exact forward and inverse S3 result
 |Requirement ID(s) |`REQ-TRANSFORM-001`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@integrity`, `@restart-safety`, `@compression`, `@encryption`, `@erasure-coding`
 |Validation mode tags |`@webclient-required`, `@awscli-required`, `@filesystem-inspection-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@partial`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@REQ-TRANSFORM-001`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@restart-safety`, `@compression`, `@encryption`, `@erasure-coding`, `@webclient-required`, `@awscli-required`, `@filesystem-inspection-required`, `@not-implemented`
+|All tags |`@requirement`, `@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@REQ-TRANSFORM-001`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@restart-safety`, `@compression`, `@encryption`, `@erasure-coding`, `@webclient-required`, `@awscli-required`, `@filesystem-inspection-required`, `@partial`
 |===
 
 .Rule description
@@ -13103,7 +13106,7 @@ decompression. A missing step is skipped without changing the order of the remai
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:83`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:94`
 |Rule |A committed manifest, not the current catalog, owns inverse transformation
 |Requirement ID(s) |`REQ-TRANSFORM-002`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13158,7 +13161,7 @@ creates a new profile version and does not reinterpret objects written before de
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:111`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:122`
 |Rule |Inverse transformation fails closed at the exact damaged boundary
 |Requirement ID(s) |`REQ-TRANSFORM-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

@@ -10,6 +10,7 @@ import com.example.magrathea.storageengine.application.pipeline.ReadPipelineObse
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.application.port.StoredObjectRepository;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipelinePort;
+import com.example.magrathea.storageengine.application.pipeline.CompressionDecoderPort;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventPublisher;
 import com.example.magrathea.storageengine.application.service.ReactiveStorageOrchestrator;
 import com.example.magrathea.storageengine.domain.service.CompleteUploadService;
@@ -217,6 +218,7 @@ public class StorageEngineFilesystemConfig {
             ObjectManifestRepository objectManifestRepository,
             StorageEventPublisher storageEventPublisher,
             DataProcessingPipelinePort dataPipelinePort,
+            CompressionDecoderPort compressionDecoderPort,
             ObjectProvider<ReadPipelineObserver> readPipelineObserver) {
         return new ReactiveStorageOrchestrator(
             completeUploadService,
@@ -231,6 +233,7 @@ public class StorageEngineFilesystemConfig {
             defaultChunkSizeBytes,
             storageEventPublisher,
             dataPipelinePort,
+            compressionDecoderPort,
             readPipelineObserver.getIfAvailable(() -> ReadPipelineObserver.NO_OP));
     }
 }

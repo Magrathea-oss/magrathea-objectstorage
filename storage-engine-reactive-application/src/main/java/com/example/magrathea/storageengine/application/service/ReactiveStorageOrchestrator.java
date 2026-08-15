@@ -3,10 +3,13 @@ package com.example.magrathea.storageengine.application.service;
 import com.example.magrathea.storageengine.application.port.ChunkStorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
 import com.example.magrathea.storageengine.application.port.ObjectManifestRepository;
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.application.port.StoredObjectRepository;
+import com.example.magrathea.storageengine.application.pipeline.CompressionDecoderPort;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipeline;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipelinePort;
+import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.pipeline.StorageCleanupHandle;
 import com.example.magrathea.storageengine.application.pipeline.StorageContext;
 import com.example.magrathea.storageengine.application.pipeline.StorageEvent;
@@ -38,6 +41,7 @@ import com.example.magrathea.storageengine.domain.pipeline.StepSpec;
 import com.example.magrathea.storageengine.domain.valueobject.DedupConfig;
 import com.example.magrathea.storageengine.domain.valueobject.EcShardLayout;
 import com.example.magrathea.storageengine.domain.valueobject.EffectiveStoragePolicy;
+import com.example.magrathea.storageengine.domain.valueobject.StoragePolicy;
 import com.example.magrathea.storageengine.domain.valueobject.EncryptionConfig;
 import com.example.magrathea.storageengine.domain.valueobject.Fingerprint;
 import com.example.magrathea.storageengine.domain.valueobject.FingerprintAlgorithm;
@@ -114,8 +118,16 @@ public class ReactiveStorageOrchestrator {
     /** Required pipeline port for the DataProcessingPipeline. */
     private final DataProcessingPipelinePort dataPipelinePort;
 
+    /** Required inverse DECOMPRESS port used to invert a committed COMPRESS boundary on reads. */
+    private final CompressionDecoderPort compressionDecoderPort;
+
     private final int defaultChunkSizeBytes;
 
+    /**
+     * Legacy constructor without a compression decoder (source compatibility for focused
+     * fixtures that never commit a physical COMPRESS boundary). Reads that encounter a
+     * committed COMPRESS descriptor with a null decoder fail loudly as a wiring error.
+     */
     public ReactiveStorageOrchestrator(
             CompleteUploadService completeUploadService,
             StoragePolicyCatalog storagePolicyCatalog,
@@ -132,7 +144,28 @@ public class ReactiveStorageOrchestrator {
         this(completeUploadService, storagePolicyCatalog, effectivePolicyResolver, virtualDeviceResolver,
                 persistencePlanner, contentAddressIndex, chunkStorePort, storedObjectRepository,
                 objectManifestRepository, defaultChunkSizeBytes, eventPublisher, dataPipelinePort,
-                ReadPipelineObserver.NO_OP);
+                null, ReadPipelineObserver.NO_OP);
+    }
+
+    /** Legacy constructor with a read observer but no compression decoder. */
+    public ReactiveStorageOrchestrator(
+            CompleteUploadService completeUploadService,
+            StoragePolicyCatalog storagePolicyCatalog,
+            EffectivePolicyResolver effectivePolicyResolver,
+            VirtualDeviceResolver virtualDeviceResolver,
+            PersistencePlanner persistencePlanner,
+            ContentAddressIndex contentAddressIndex,
+            ChunkStorePort chunkStorePort,
+            StoredObjectRepository storedObjectRepository,
+            ObjectManifestRepository objectManifestRepository,
+            int defaultChunkSizeBytes,
+            StorageEventPublisher eventPublisher,
+            DataProcessingPipelinePort dataPipelinePort,
+            ReadPipelineObserver readPipelineObserver) {
+        this(completeUploadService, storagePolicyCatalog, effectivePolicyResolver, virtualDeviceResolver,
+                persistencePlanner, contentAddressIndex, chunkStorePort, storedObjectRepository,
+                objectManifestRepository, defaultChunkSizeBytes, eventPublisher, dataPipelinePort,
+                null, readPipelineObserver);
     }
 
     public ReactiveStorageOrchestrator(
@@ -148,6 +181,7 @@ public class ReactiveStorageOrchestrator {
             int defaultChunkSizeBytes,
             StorageEventPublisher eventPublisher,
             DataProcessingPipelinePort dataPipelinePort,
+            CompressionDecoderPort compressionDecoderPort,
             ReadPipelineObserver readPipelineObserver) {
         this.completeUploadService = completeUploadService;
         this.storagePolicyCatalog = storagePolicyCatalog;
@@ -163,6 +197,7 @@ public class ReactiveStorageOrchestrator {
         this.storageEventPublisher = eventPublisher;
         this.defaultChunkSizeBytes = defaultChunkSizeBytes;
         this.dataPipelinePort = dataPipelinePort;
+        this.compressionDecoderPort = compressionDecoderPort;
         this.readPipelineObserver = readPipelineObserver;
         this.pipelineExecutor = new StoragePipelineExecutor(eventPublisher);
     }
@@ -291,8 +326,14 @@ public class ReactiveStorageOrchestrator {
 
     private Mono<StorageContext> resolveWritePolicy(StorageContext context) {
         CompleteUploadCommand command = context.command().orElseThrow();
+        // Resolve both the effective policy and the declared catalog identity (policyId + version)
+        // so the committed manifest can record the applied policy identity/version (REQ-TRANSFORM-001),
+        // not only the storage-class id and a derived configuration fingerprint.
         return storagePolicyCatalog.findBy(command.context().storageClassId())
-                .map(policy -> {
+                .zipWith(storagePolicyCatalog.findIdentityBy(command.context().storageClassId()))
+                .map(tuple -> {
+                    StoragePolicy policy = tuple.getT1();
+                    PolicyIdentity identity = tuple.getT2();
                     var effectivePolicy = effectivePolicyResolver.resolve(policy, command.context());
                     VirtualDevice device = virtualDeviceResolver.resolve(effectivePolicy, command.context().bucket());
                     PersistencePlan plan = persistencePlanner.createPlan(effectivePolicy, device);
@@ -301,6 +342,7 @@ public class ReactiveStorageOrchestrator {
                             ? plan.effectivePolicy().dedup().map(DedupConfig::chunkSize).orElse((long) defaultChunkSizeBytes)
                             : defaultChunkSizeBytes;
                     return context.withPolicyDecision(effectivePolicy, device, plan, Math.toIntExact(chunkSize))
+                            .withPolicyIdentity(identity)
                             .withStageDecision("policy-resolution", "chunk-size-bytes=" + chunkSize);
                 });
     }
@@ -393,9 +435,16 @@ public class ReactiveStorageOrchestrator {
                                     .toList();
                             List<StorageArtifactReferenceDescriptor> descriptors =
                                     buildDescriptors(context, persistedArtifacts);
+                            // The physical COMPRESS boundary evidence is committed with the
+                            // manifest so reads can invert it from the committed record.
+                            java.util.Optional<FramedCompressionDescriptor> compressionDescriptor =
+                                    state.traces().stream()
+                                            .flatMap(t -> t.compressionDescriptor().stream())
+                                            .findFirst();
                             return context
                                     .withChunkTraces(traces)
                                     .withChunkDescriptors(descriptors)
+                                    .withCompressionDescriptor(compressionDescriptor)
                                     .withStageDecision("chunk-persistence",
                                             "chunk-trace-count=" + traces.size())
                                     .addCleanupHandle(StorageCleanupHandle.named(
@@ -670,7 +719,10 @@ public class ReactiveStorageOrchestrator {
                             .withManifest(manifest)
                             .withStoredObject(storedObject);
                 })
-                .flatMap(prepared -> objectManifestRepository.save(prepared.manifest().orElseThrow())
+                .flatMap(prepared -> objectManifestRepository.save(
+                                prepared.manifest().orElseThrow(),
+                                prepared.compressionDescriptor(),
+                                prepared.policyIdentity())
                         .thenReturn(prepared
                                 .withStageDecision("manifest-persistence", "manifest-committed")
                                 .addCleanupHandle(StorageCleanupHandle.named("manifest-persistence", Mono.empty()))));
@@ -736,11 +788,23 @@ public class ReactiveStorageOrchestrator {
     }
 
     private Mono<StorageContext> planRead(StorageContext context) {
-        return objectManifestRepository.findBy(context.requestedManifestId().orElseThrow())
-                .map(manifest -> context
-                        .withManifest(manifest)
-                        .withChunkDescriptors(manifest.chunks())
-                        .withStageDecision("read-planning", "manifest-chunk-count=" + manifest.chunks().size()));
+        ManifestId manifestId = context.requestedManifestId().orElseThrow();
+        // The inverse DECOMPRESS boundary is driven by the committed manifest record, never the
+        // current policy catalog: the committed COMPRESS descriptor is loaded with the manifest
+        // and carried into the response-streaming stage to invert the framed artifact stream.
+        return objectManifestRepository.findBy(manifestId)
+                .zipWith(objectManifestRepository.findCompressionDescriptor(manifestId))
+                .map(tuple -> {
+                    ObjectManifest manifest = tuple.getT1();
+                    java.util.Optional<FramedCompressionDescriptor> descriptor = tuple.getT2();
+                    return context
+                            .withManifest(manifest)
+                            .withChunkDescriptors(manifest.chunks())
+                            .withCompressionDescriptor(descriptor)
+                            .withStageDecision("read-planning",
+                                    "manifest-chunk-count=" + manifest.chunks().size()
+                                            + ",compress-boundary=" + descriptor.isPresent());
+                });
     }
 
     private Mono<StorageContext> prepareChunkReading(
@@ -785,12 +849,28 @@ public class ReactiveStorageOrchestrator {
     }
 
     private Mono<StorageContext> prepareResponseStreaming(StorageContext context) {
-        Flux<DataBuffer> observedResponse = context.responseContent().orElseThrow()
+        // Invert a committed COMPRESS boundary on the read path, driven by the committed
+        // descriptor recorded with the manifest (never the current catalog). The framed artifact
+        // stream is decoded before response emission; logical length and plaintext ETag remain
+        // distinct from the stored encoded length.
+        Flux<DataBuffer> stream = context.responseContent().orElseThrow();
+        java.util.Optional<FramedCompressionDescriptor> compression = context.compressionDescriptor();
+        if (compression.isPresent()) {
+            FramedCompressionDescriptor descriptor = compression.get();
+            stream = compressionDecoderPort.decode(
+                    stream,
+                    descriptor.decodedLength(),
+                    descriptor.maxExpansionBytes(),
+                    descriptor.frameDecodedLimit());
+        }
+        Flux<DataBuffer> observedResponse = stream
                 .onErrorResume(error -> storageEventPublisher.publish(lazyReadFailed(context, error))
                         .thenMany(Flux.error(error)));
         return Mono.just(context
                 .withResponseContent(observedResponse)
-                .withStageDecision("response-streaming", "deferred-flux"));
+                .withStageDecision("response-streaming",
+                        "deferred-flux" + (compression.isPresent()
+                                ? ",decompress=" + compression.get().algorithm() : "")));
     }
 
     private static Optional<String> manifestIdValue(StorageContext context) {

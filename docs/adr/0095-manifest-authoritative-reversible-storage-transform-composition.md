@@ -1,6 +1,6 @@
 # ADR 0095: Manifest-authoritative reversible storage-transform composition
 
-- Status: Proposed — requirement-first; COMPRESS and storage-policy CRYPT are not implemented
+- Status: Proposed — requirement-first; COMPRESS subset is implemented and remote-validated GREEN (Slice 1, 2026-08-14); storage-policy CRYPT and EC-composition remain not implemented
 - Date: 2026-08-11
 - Requirements: `REQ-TRANSFORM-001` through `REQ-TRANSFORM-008`, `REQ-PERF-041`
 - Relates to: ADR 0025 conditional chunking, ADR 0032/0039 local EC, ADR 0060 authenticated local S3 encryption, and ADR 0094 bounded signed PUT execution
@@ -119,6 +119,14 @@ dedup scope; `PARANOID_MODE` does not weaken that boundary by name alone.
 New transformed writes require manifest schema 4. Current schema-2 typed whole objects and schema-3
 EC objects remain readable under their existing rules. They are never upgraded by inference.
 
+*Implementation-informed reconciliation (RQR-006, 2026-08-14):* COMPRESS Slice 1
+(`transform-compress-v1` / `TRANSFORM_COMPRESS`) does NOT write schema 4. `schemaVersionFor` emits
+TYPED_ARTIFACT_SCHEMA_VERSION=2 for this non-EC transformed object, and the repository supports
+manifest schemas through 3 only; schema 4 is never emitted. The compression descriptor is recorded
+in that existing schema-2 manifest, which satisfies REQ-TRANSFORM-001's acceptance criteria.
+Schema-4 authority is @not-implemented/planned under REQ-TRANSFORM-005 and is NOT claimed for this
+slice. The schema-4 text above is the planned full-transform contract, not implemented evidence.
+
 Schema 4 adds a manifest-authoritative, ordered representation plan. At minimum it records:
 
 - effective policy identifier and immutable version;
@@ -173,6 +181,20 @@ The exact initial codec implementation, pinned library version, and default leve
 and supply-chain validated before implementation. Every performance packet records them; no
 simulated codec may use a production algorithm name.
 
+*Implementation-informed (Slice 1, 2026-08-14):* The initial COMPRESS codec is now implemented and
+remote-validated GREEN for the `transform-compress-v1` / `TRANSFORM_COMPRESS` subset
+(`EV-REQ-TRANSFORM-001-S1-001`, both WebTestClient and AWS CLI runners plus physical framed-GZIP
+evidence). The GZIP level is fixed at the JDK default 6: `GZIPOutputStream` has no level constructor
+(javap-verified), so the policy's `compression.level: 6` records the actual applied level and must
+not be treated as a configurable parameter. See ADR 0096. CRYPT and EC-composition codecs are not
+yet implemented.
+
+For this slice the COMPRESS descriptor is recorded in the EXISTING schema-2 manifest (RQR-006):
+`schemaVersionFor` emits TYPED_ARTIFACT_SCHEMA_VERSION=2 for this non-EC transformed object, and the
+repository supports manifest schemas through 3 only. Schema-4 authority is @not-implemented/planned
+under REQ-TRANSFORM-005 and is NOT claimed here (RQR-006); the schema-4 descriptor is the planned
+full-transform contract, not the storage format actually published by COMPRESS Slice 1.
+
 ### 5. Physical CRYPT contract
 
 Storage-policy CRYPT is authenticated encryption behind a storage-engine application port. The
@@ -226,6 +248,14 @@ A successful write publishes only after:
 
 No pass-through result may be upgraded by an enum, policy flag, class name, or synthetic no-op
 outcome. Failure or cancellation cleans every unpublished output in reverse ownership order.
+
+*Implementation-informed reconciliation (RQR-006, 2026-08-14):* Steps 1-4 and 6 are satisfied for
+COMPRESS Slice 1 (`transform-compress-v1`): complete physical output, exact adjacent
+length/checksum links, reread-and-verify of temporary final artifacts, atomic sidecar/typed-artifact
+visibility, and commit of the latest S3 object reference. Step 5 (schema-4 manifest publication) is
+NOT satisfied — Slice 1 publishes the EXISTING schema-2 manifest (`schemaVersionFor` emits
+TYPED_ARTIFACT_SCHEMA_VERSION=2 for this non-EC object). Schema-4 publication is part of the
+planned full-transform contract under REQ-TRANSFORM-005 and is NOT claimed for this slice.
 
 On read, final artifact integrity precedes EC, authenticated decryption precedes decompression, and
 all decoded lengths remain bounded by committed metadata. If failure is known before the HTTP
@@ -295,8 +325,9 @@ This decision covers single-node ordinary PutObject and full GetObject. It does 
 - A future DEDUP-enabled `PARANOID_MODE` version is possible without reintroducing universal
   chunking or reinterpreting old objects, but compatibility-key and equality-leakage rules become
   mandatory.
-- Current COMPRESS and storage-policy CRYPT remain explicitly not implemented. The existing no-op
-  wiring, simulated adapter, synthetic outcomes, and SSE filter cannot upgrade their status.
+- The COMPRESS subset is implemented and remote-validated GREEN (Slice 1); storage-policy CRYPT and
+  EC-composition remain explicitly not implemented. The existing no-op wiring, simulated adapter,
+  synthetic outcomes, and SSE filter cannot upgrade their status.
 - Current EC-only requirements and ADRs remain valid; composition with other transforms is new
   work.
 
@@ -351,6 +382,12 @@ Every new scenario is `@not-implemented`. No implementation, runner result, perf
 completion status is claimed by this ADR. Promotion requires production code plus all declared
 semantic validation modes; performance execution follows, never substitutes for, those gates.
 
+*Implementation-informed (Slice 1, 2026-08-14):* The COMPRESS subset of `REQ-TRANSFORM-001` is now
+implemented and remote-validated GREEN with both runners and physical framed-GZIP evidence
+(`docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S1-001.md`). The shared feature status is `@partial`
+— only the COMPRESS example is validated; CRYPT, EC, and all combinations remain `@not-implemented`,
+so the full requirement is NOT `@implemented-and-validated`.
+
 ## Related decisions
 
 - ADR 0025 — conditional chunking and typed storage-artifact taxonomy.
@@ -361,3 +398,4 @@ semantic validation modes; performance execution follows, never substitutes for,
 - ADR 0086–0088 — asynchronous payload verification and immutable publication baseline.
 - ADR 0090 — zero-copy exact signed payload hashing.
 - ADR 0094 — stateless SigV4 and shared bounded filesystem AIO.
+- ADR 0096 — GZIP compression level is fixed at the JDK default 6 (COMPRESS subset, implementation-informed).

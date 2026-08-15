@@ -11,6 +11,7 @@ import com.example.magrathea.storageengine.application.pipeline.StorageOperation
 import com.example.magrathea.storageengine.application.pipeline.ReadPipelineObserver;
 import com.example.magrathea.storageengine.application.pipeline.StoragePipelineExecutor;
 import com.example.magrathea.storageengine.application.pipeline.StorageStage;
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.domain.service.CompleteUploadService;
 import com.example.magrathea.storageengine.domain.service.EffectivePolicyResolver;
@@ -1503,6 +1504,12 @@ public class Phase3PipelineUnitSteps {
         @Override
         public Mono<StoragePolicy> findBy(StorageClassId id) {
             return Mono.just(policy);
+        }
+
+        @Override
+        public Mono<PolicyIdentity> findIdentityBy(StorageClassId id) {
+            // Deterministic test fallback: the fixture policy has no declared YAML identity.
+            return Mono.just(PolicyIdentity.of(policy.id().value(), "1"));
         }
 
         @Override

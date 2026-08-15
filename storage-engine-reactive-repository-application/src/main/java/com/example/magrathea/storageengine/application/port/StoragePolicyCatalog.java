@@ -36,6 +36,18 @@ public interface StoragePolicyCatalog {
     Mono<StoragePolicy> findBy(StorageClassId id);
 
     /**
+     * Returns the declared catalog identity (policyId + version) for a storage class.
+     *
+     * <p>The declared identity is distinct from the {@code StorageClassId} and from any
+     * derived configuration fingerprint. The committed manifest records it so audit evidence
+     * attributes the applied policy by its declared identity/version (REQ-TRANSFORM-001).</p>
+     *
+     * @param id the storage class identifier
+     * @return the declared policy identity, or empty if the storage class is not mapped
+     */
+    Mono<PolicyIdentity> findIdentityBy(StorageClassId id);
+
+    /**
      * Returns all loaded policies.
      *
      * @return all policies in the catalog

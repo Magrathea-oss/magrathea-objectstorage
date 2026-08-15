@@ -12,6 +12,7 @@ import com.example.magrathea.storageengine.application.pipeline.StorageEvent;
 import com.example.magrathea.storageengine.application.pipeline.StorageTrace;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventPublisher;
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.application.service.ReactiveStorageOrchestrator;
 import com.example.magrathea.storageengine.domain.aggregate.StoredObject;
@@ -1242,6 +1243,12 @@ final class ReqPipeline017EcReconstructionAcceptance {
         @Override
         public Mono<StoragePolicy> findBy(StorageClassId id) {
             return Mono.justOrEmpty(id.equals(policy.id()) ? policy : null);
+        }
+
+        @Override
+        public Mono<PolicyIdentity> findIdentityBy(StorageClassId id) {
+            // Deterministic test fallback: the fixture policy has no declared YAML identity.
+            return Mono.just(PolicyIdentity.of(policy.id().value(), "1"));
         }
 
         @Override

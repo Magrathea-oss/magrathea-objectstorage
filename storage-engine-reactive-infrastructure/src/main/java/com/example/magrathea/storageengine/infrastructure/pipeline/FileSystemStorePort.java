@@ -1,8 +1,12 @@
 package com.example.magrathea.storageengine.infrastructure.pipeline;
 
+import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
+import com.example.magrathea.storageengine.application.pipeline.FramedCompressionEncode;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
 import com.example.magrathea.storageengine.application.pipeline.StorageTrace;
 import com.example.magrathea.storageengine.application.pipeline.StorageUnit;
+import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
+import com.example.magrathea.storageengine.domain.valueobject.ContentHash;
 import com.example.magrathea.storageengine.domain.valueobject.ChunkId;
 import com.example.magrathea.storageengine.domain.valueobject.EcShardLayout;
 import com.example.magrathea.storageengine.domain.valueobject.Fingerprint;
@@ -191,6 +195,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
     private Mono<StorageTrace> writeBoundUnit(StorageUnit unit) {
         return switch (unit) {
             case StorageUnit.FileUnit f          -> streamFileUnitToWholeObjectsDir(f);
+            case StorageUnit.CompressedFileUnit c -> streamCompressedFileUnitToWholeObjectsDir(c);
             case StorageUnit.ChunkUnit c         -> {
                 // Deduplicated chunks carry the deduplicatedReuse flag set by DeduplicationStep.
                 // When true, no data is written — we emit a reuse trace directly.
@@ -235,6 +240,55 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
     /** Stores a FileUnit in the dedicated whole-object namespace. */
     private Mono<StorageTrace> streamFileUnitToWholeObjectsDir(StorageUnit.FileUnit unit) {
         return streamToStore(unit, directObjectsRoot, "whole-object");
+    }
+
+    /**
+     * Stores a physically compressed whole-object unit and completes its COMPRESS
+     * boundary evidence with the encoded side confirmed from the bytes written.
+     * The decoded side comes from the codec step's {@link FramedCompressionEncode}.
+     */
+    private Mono<StorageTrace> streamCompressedFileUnitToWholeObjectsDir(
+            StorageUnit.CompressedFileUnit unit) {
+        return streamToStore(unit, directObjectsRoot, "whole-object")
+                .map(trace -> completedCompressedTrace(unit, trace));
+    }
+
+    private static StorageTrace completedCompressedTrace(
+            StorageUnit.CompressedFileUnit unit, StorageTrace trace) {
+        FramedCompressionEncode encode = unit.encode();
+        Fingerprint fingerprint = trace.fingerprint().orElseThrow(() ->
+                new IllegalStateException(
+                        "Compressed whole-object trace is missing its stored fingerprint"));
+        ContentHash encodedChecksum = ContentHash.of(
+                ChecksumAlgorithm.SHA256,
+                fingerprint.value());
+        FramedCompressionDescriptor descriptor = new FramedCompressionDescriptor(
+                encode.algorithm(),
+                encode.level(),
+                encode.frameDecodedLimit(),
+                encode.maxExpansionBytes(),
+                encode.decodedLength(),
+                trace.storedSize(),
+                encode.decodedChecksum(),
+                encodedChecksum,
+                encode.frameCount());
+        if (descriptor.encodedLength() != trace.storedSize()) {
+            throw new IllegalStateException(
+                    "Compressed whole-object encoded length differs from stored length");
+        }
+        // The artifact's logical (decoded) length is the COMPRESS input length, not the
+        // framed bytes written; storedSize carries the encoded length.
+        return new StorageTrace(
+                trace.info(),
+                trace.unitKind(),
+                trace.fingerprint(),
+                trace.storageRef(),
+                false,
+                encode.decodedLength(),
+                trace.storedSize(),
+                trace.locations(),
+                Optional.empty(),
+                Optional.of(descriptor));
     }
 
     /**

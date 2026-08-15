@@ -390,4 +390,16 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 |Committed-state-first continuation
 |Accepted ADR 0054 / implemented-and-validated `REQ-CLUSTER-048` recovery rule for resolving consensus-committed state before any post-fault submission after actual client non-success. Generation 1 is confirmed PRESENT; no retry occurs. Blind retry, payload recopy, recreated acknowledgement, generation 2, and duplicate authority are forbidden.
+
+|COMPRESS/DECOMPRESS boundary
+|The physical forward/inverse byte-transform pair for the storage-policy COMPRESS stage (`REQ-TRANSFORM-001` COMPRESS subset). Forward COMPRESS turns the logical object into a framed GZIP artifact; inverse DECOMPRESS restores exactly the committed logical length (4194304 bytes) and checksum. The inverse chain is `DECOMPRESS`, committed in the EXISTING schema-2 manifest; schema-4 manifest authority is `@not-implemented`/planned under `REQ-TRANSFORM-005` and is NOT claimed for this slice (reconciliation RQR-006). `implementation-informed` for the `transform-compress-v1` / `TRANSFORM_COMPRESS` subset (Slice 1, remote-validated GREEN, 2026-08-14); CRYPT/EC and combinations remain `@not-implemented` (ADR 0095 §1/§4, ADR 0096)
+
+|Framed GZIP
+|The storage representation produced by the physical COMPRESS stage: the logical object is split into fixed bounded frames (frameDecodedLimit 65536, frameCount 64 for a 4 MiB object), each GZIP-compressed at the fixed JDK default level 6, and prefixed with a big-endian length prefix before the RFC-1952 GZIP magic (`1f8b`). Each frame records exact encoded/decoded lengths and checksums; the decoder enforces the committed logical length, per-frame limit, and configured maximum expansion. `implementation-informed` (ADR 0095 §4, ADR 0096, `EV-REQ-TRANSFORM-001-S1-001`)
+
+|FramedCompressionDescriptor
+|The non-secret schema-2 manifest record for the COMPRESS stage (`compression.*` properties): algorithm `GZIP`, level `6`, decoded/encoded lengths, frame count, per-frame decoded limit, maximum expansion, decoded/encoded SHA-256 checksums, and the policy-configuration fingerprint (`deviceHash`). It documents the actual applied level and never carries plaintext or key material. Schema-4 manifest authority is `@not-implemented`/planned under `REQ-TRANSFORM-005` and is NOT claimed for this slice (reconciliation RQR-006). `implementation-informed` (ADR 0095 §3/§4)
+
+|TRANSFORM_COMPRESS storage class
+|The storage-class selector for the COMPRESS-only reversible transform policy `transform-compress-v1` (version `1`). It maps the COMPRESS forward / DECOMPRESS inverse chain; CRYPT, EC, and all combined subsets remain disabled/not implemented. It is a validation-catalog selector, not a new promised public storage-class name beyond the reserved `PARANOID_MODE` profile name. `implementation-informed` for the COMPRESS subset (ADR 0095, ADR 0096, `EV-REQ-TRANSFORM-001-S1-001`)
 |===

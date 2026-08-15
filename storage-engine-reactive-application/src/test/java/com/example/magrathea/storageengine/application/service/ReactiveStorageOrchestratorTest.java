@@ -3,7 +3,9 @@ package com.example.magrathea.storageengine.application.service;
 import com.example.magrathea.storageengine.application.port.ChunkStorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
+import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.port.ObjectManifestRepository;
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.application.port.StoredObjectRepository;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipeline;
@@ -553,6 +555,13 @@ class ReactiveStorageOrchestratorTest {
         }
 
         @Override
+        public Mono<PolicyIdentity> findIdentityBy(StorageClassId id) {
+            // Deterministic test fallback: the fixture policy has no declared YAML identity, so
+            // derive one from its storage-class id (these tests never assert manifest policyId).
+            return Mono.just(PolicyIdentity.of(policy.id().value(), "1"));
+        }
+
+        @Override
         public Flux<StoragePolicy> findAll() {
             return Flux.just(policy);
         }
@@ -831,15 +840,32 @@ class ReactiveStorageOrchestratorTest {
 
     private static final class InMemoryManifestRepository implements ObjectManifestRepository {
         private final Map<ManifestId, ObjectManifest> savedById = new LinkedHashMap<>();
+        private final Map<ManifestId, Optional<FramedCompressionDescriptor>> descriptorsById =
+                new LinkedHashMap<>();
         private final AtomicInteger reads = new AtomicInteger();
         private RuntimeException failSavesWith;
 
         @Override
         public Mono<Void> save(ObjectManifest manifest) {
+            return save(manifest, Optional.empty());
+        }
+
+        @Override
+        public Mono<Void> save(
+                ObjectManifest manifest, Optional<FramedCompressionDescriptor> compressionDescriptor) {
+            return save(manifest, compressionDescriptor, Optional.empty());
+        }
+
+        @Override
+        public Mono<Void> save(
+                ObjectManifest manifest,
+                Optional<FramedCompressionDescriptor> compressionDescriptor,
+                Optional<PolicyIdentity> policyIdentity) {
             if (failSavesWith != null) {
                 return Mono.error(failSavesWith);
             }
             savedById.put(manifest.manifestId(), manifest);
+            descriptorsById.put(manifest.manifestId(), compressionDescriptor);
             return Mono.empty();
         }
 
@@ -847,6 +873,12 @@ class ReactiveStorageOrchestratorTest {
         public Mono<ObjectManifest> findBy(ManifestId manifestId) {
             reads.incrementAndGet();
             return Mono.just(savedById.get(manifestId));
+        }
+
+        @Override
+        public Mono<Optional<FramedCompressionDescriptor>> findCompressionDescriptor(
+                ManifestId manifestId) {
+            return Mono.just(descriptorsById.getOrDefault(manifestId, Optional.empty()));
         }
     }
 

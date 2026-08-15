@@ -2,6 +2,7 @@ package com.example.magrathea.admin.web;
 
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.domain.valueobject.DeviceHealth;
 import com.example.magrathea.storageengine.domain.valueobject.DiskSet;
@@ -355,6 +356,15 @@ class AdminRouterTest {
             return Mono.justOrEmpty(policies.values().stream()
                 .filter(policy -> policy.id().equals(id))
                 .findFirst());
+        }
+
+        @Override
+        public Mono<PolicyIdentity> findIdentityBy(StorageClassId id) {
+            // Deterministic test fallback: the fixture policies have no declared YAML identity.
+            return Mono.justOrEmpty(policies.values().stream()
+                .filter(policy -> policy.id().equals(id))
+                .findFirst()
+                .map(policy -> PolicyIdentity.of(policy.id().value(), "1")));
         }
 
         @Override

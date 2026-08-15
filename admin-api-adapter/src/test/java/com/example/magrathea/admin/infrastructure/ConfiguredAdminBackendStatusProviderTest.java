@@ -2,6 +2,7 @@ package com.example.magrathea.admin.infrastructure;
 
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.domain.valueobject.StorageClassId;
 import com.example.magrathea.storageengine.domain.valueobject.StoragePolicy;
@@ -62,6 +63,11 @@ class ConfiguredAdminBackendStatusProviderTest {
 
             @Override
             public Mono<StoragePolicy> findBy(StorageClassId id) {
+                return Mono.empty();
+            }
+
+            @Override
+            public Mono<PolicyIdentity> findIdentityBy(StorageClassId id) {
                 return Mono.empty();
             }
 

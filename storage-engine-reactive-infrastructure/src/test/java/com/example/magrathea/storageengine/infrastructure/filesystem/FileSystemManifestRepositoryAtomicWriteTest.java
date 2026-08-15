@@ -1,11 +1,14 @@
 package com.example.magrathea.storageengine.infrastructure.filesystem;
 
 import com.example.magrathea.storageengine.application.exception.ManifestIntegrityException;
+import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
+import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.domain.valueobject.BucketId;
 import com.example.magrathea.storageengine.domain.valueobject.BucketRef;
 import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ChunkId;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactReferenceDescriptor;
+import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ContentHash;
 import com.example.magrathea.storageengine.domain.valueobject.DeviceConfigurationHash;
 import com.example.magrathea.storageengine.domain.valueobject.EffectiveStoragePolicy;
@@ -100,6 +103,85 @@ class FileSystemManifestRepositoryAtomicWriteTest {
                     assertThat(restored.chunkCount()).isEqualTo(manifest.chunkCount());
                     assertThat(restored.totalOriginalSize()).isEqualTo(manifest.totalOriginalSize());
                 })
+                .verifyComplete();
+    }
+
+    @Test
+    void saveWithPolicyIdentityRecordsAndReadsBackDeclaredIdentity() {
+        // REQ-TRANSFORM-001: the committed manifest must record the declared policy identity
+        // (policyId + version), not only the storage-class id and a derived configuration
+        // fingerprint. Save with the declared identity and verify the serialized committed file
+        // carries it and that read-back still verifies the manifest checksum (which covers it).
+        FileSystemManifestRepository writer = repository();
+        ObjectManifest manifest = sampleManifest();
+        PolicyIdentity identity = PolicyIdentity.of("transform-compress-v1", "1");
+
+        StepVerifier.create(writer.save(manifest, Optional.empty(), Optional.of(identity)))
+                .verifyComplete();
+
+        Path manifestFile = writer.manifestsRoot().resolve(
+                manifest.manifestId().value() + ".properties");
+        String content;
+        try {
+            content = Files.readString(manifestFile);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException("Failed to read committed manifest", e);
+        }
+        assertThat(content).contains("policyId=transform-compress-v1");
+        assertThat(content).contains("policyVersion=1");
+
+        // Read-back: the manifest parses and its self-checksum (covering the identity properties)
+        // verifies, so the declared identity round-trips with integrity.
+        FileSystemManifestRepository reader = repository();
+        StepVerifier.create(reader.findBy(manifest.manifestId()))
+                .expectNextCount(1)
+                .verifyComplete();
+    }
+
+    @Test
+    void saveWithCompressionDescriptorPersistsAndReadsBackCommittedBoundary() {
+        FileSystemManifestRepository writer = repository();
+        ObjectManifest manifest = sampleManifest();
+        FramedCompressionDescriptor descriptor = new FramedCompressionDescriptor(
+                CompressionAlgorithm.GZIP,
+                6,
+                65536L,
+                4194304L,
+                4194304L,
+                1048576L,
+                ContentHash.of(ChecksumAlgorithm.SHA256, "decoded-hash"),
+                ContentHash.of(ChecksumAlgorithm.SHA256, "encoded-hash"),
+                64);
+
+        StepVerifier.create(writer.save(manifest, Optional.of(descriptor))).verifyComplete();
+
+        FileSystemManifestRepository reader = repository();
+        StepVerifier.create(reader.findCompressionDescriptor(manifest.manifestId()))
+                .assertNext(restored -> {
+                    assertThat(restored).isPresent();
+                    FramedCompressionDescriptor actual = restored.orElseThrow();
+                    assertThat(actual.algorithm()).isEqualTo(CompressionAlgorithm.GZIP);
+                    assertThat(actual.level()).isEqualTo(6);
+                    assertThat(actual.frameDecodedLimit()).isEqualTo(65536L);
+                    assertThat(actual.maxExpansionBytes()).isEqualTo(4194304L);
+                    assertThat(actual.decodedLength()).isEqualTo(4194304L);
+                    assertThat(actual.encodedLength()).isEqualTo(1048576L);
+                    assertThat(actual.decodedChecksum().value()).isEqualTo("decoded-hash");
+                    assertThat(actual.encodedChecksum().value()).isEqualTo("encoded-hash");
+                    assertThat(actual.frameCount()).isEqualTo(64);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void saveWithoutCompressionDescriptorReturnsEmptyOnReadBack() {
+        FileSystemManifestRepository writer = repository();
+        ObjectManifest manifest = sampleManifest();
+        StepVerifier.create(writer.save(manifest)).verifyComplete();
+
+        FileSystemManifestRepository reader = repository();
+        StepVerifier.create(reader.findCompressionDescriptor(manifest.manifestId()))
+                .assertNext(restored -> assertThat(restored).isEmpty())
                 .verifyComplete();
     }
 

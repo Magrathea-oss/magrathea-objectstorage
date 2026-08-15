@@ -1,17 +1,21 @@
 package com.example.magrathea.storageengine.infrastructure.filesystem.config;
 
+import com.example.magrathea.storageengine.application.pipeline.CompressionDecoderPort;
 import com.example.magrathea.storageengine.application.pipeline.CompressionStep;
 import com.example.magrathea.storageengine.application.pipeline.EncryptionStep;
 import com.example.magrathea.storageengine.application.pipeline.ErasureCodingStep;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
+import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm;
+import com.example.magrathea.storageengine.domain.valueobject.CompressionConfig;
 import com.example.magrathea.storageengine.domain.valueobject.NodeId;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingPipelineFactory;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingSpecBuilder;
 import com.example.magrathea.storageengine.infrastructure.pipeline.FileSystemStorePort;
-import com.example.magrathea.storageengine.infrastructure.pipeline.NoOpCompressionStep;
+import com.example.magrathea.storageengine.infrastructure.pipeline.GzipCompressionDecoder;
+import com.example.magrathea.storageengine.infrastructure.pipeline.GzipCompressionStep;
 import com.example.magrathea.storageengine.infrastructure.pipeline.NoOpEncryptionStep;
 import com.example.magrathea.storageengine.infrastructure.pipeline.NoOpErasureCodingStep;
 import org.springframework.beans.factory.ObjectProvider;
@@ -25,8 +29,11 @@ import java.util.concurrent.ExecutorService;
 
 /**
  * Spring configuration for the DataProcessingPipeline infrastructure.
- * Compression and encryption remain pass-through implementations in this phase;
- * deduplication and policy-derived fixed-stripe erasure coding are physical steps.
+ * Compression is now a physical framed GZIP step: {@link GzipCompressionStep} encodes the
+ * forward COMPRESS path and {@link GzipCompressionDecoder} decodes the DECOMPRESS read path
+ * (uint32 big-endian length prefix + RFC-1952 GZIP members, never pass-through). Encryption
+ * remains a pass-through NoOp implementation in this phase; deduplication and policy-derived
+ * fixed-stripe erasure coding are physical steps.
  *
  * <p>There is intentionally NO singleton {@code DeduplicationStep} bean declared here.
  * Deduplication chunk size is a per-policy value carried by
@@ -48,7 +55,15 @@ public class StorageEnginePipelineConfig {
 
     @Bean
     public CompressionStep compressionStep() {
-        return new NoOpCompressionStep();
+        // Default physical GZIP step used as a fallback for legacy factory callers. The active
+        // DataProcessingPipelineFactory creates a fresh {@link GzipCompressionStep} per spec from
+        // the policy's CompressionConfig, so per-policy algorithm and level are honoured.
+        return new GzipCompressionStep(CompressionConfig.of(CompressionAlgorithm.GZIP, 6));
+    }
+
+    @Bean
+    public CompressionDecoderPort compressionDecoderPort() {
+        return new GzipCompressionDecoder();
     }
 
     @Bean
