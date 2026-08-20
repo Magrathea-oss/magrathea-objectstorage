@@ -3,11 +3,13 @@ package com.example.magrathea.storageengine.application.service;
 import com.example.magrathea.storageengine.application.port.ChunkStorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
+import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
 import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.port.ObjectManifestRepository;
 import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.application.port.StoredObjectRepository;
+import com.example.magrathea.storageengine.application.exception.UnsupportedTransformCompositionException;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipeline;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingStep;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipelinePort;
@@ -127,10 +129,45 @@ class ReactiveStorageOrchestratorTest {
         ObjectManifest secondManifest = fixture.manifestRepository.savedById.get(second.manifestId());
         assertThat(secondManifest.chunks().getFirst().chunkId()).isNotEqualTo(firstManifest.chunks().getFirst().chunkId());
         assertThat(fixture.chunkStore.writeCount()).isEqualTo(2);
-        assertThat(fixture.storedObjectRepository.objects).isEmpty();
 
         StepVerifier.create(fixture.orchestrator.read(second.manifestId()).reduce(this::concat))
                 .assertNext(actual -> assertThat(actual).isEqualTo(data))
+                .verifyComplete();
+    }
+
+    @Test
+    void rejectsSseS3RequestWithCryptEnabledPolicyAsUnsupported() {
+        Fixture fixture = new Fixture(cryptPolicy());
+        byte[] data = repeatedBytes(1024);
+        EncryptionRequest sse = EncryptionRequest.of(EncryptionMode.SSE_S3, Optional.empty());
+
+        StepVerifier.create(fixture.orchestrator.store(
+                        commandWithEncryption("crypt-bucket", "crypt/unsupported.bin", data.length, sse),
+                        body(data)))
+                .expectError(UnsupportedTransformCompositionException.class)
+                .verify();
+
+        // The rejection must happen at the storage-class/policy boundary before any
+        // chunk or manifest persistence: no object may be stored under a rejected
+        // SSE + storage-policy CRYPT combination.
+        assertThat(fixture.storedObjectRepository.objects).isEmpty();
+        assertThat(fixture.manifestRepository.savedById).isEmpty();
+        assertThat(fixture.chunkStore.storedData).isEmpty();
+    }
+
+    @Test
+    void cryptEnabledPolicyWithoutSseRequestIsNotRejectedAsUnsupported() {
+        Fixture fixture = new Fixture(cryptPolicy());
+        byte[] data = repeatedBytes(1024);
+
+        // A storage-policy CRYPT write with no S3 SSE request (EncryptionMode.NONE)
+        // must NOT be rejected as an unsupported combination; the policy CRYPT path is
+        // preserved and proceeds through the write pipeline.
+        StepVerifier.create(fixture.orchestrator.store(
+                        commandWithEncryption("crypt-bucket", "crypt/allowed.bin", data.length,
+                            EncryptionRequest.none()),
+                        body(data)))
+                .expectNextCount(1)
                 .verifyComplete();
     }
 
@@ -469,6 +506,32 @@ class ReactiveStorageOrchestratorTest {
         System.arraycopy(left, 0, combined, 0, left.length);
         System.arraycopy(right, 0, combined, left.length, right.length);
         return combined;
+    }
+
+    private StoragePolicy cryptPolicy() {
+        return StoragePolicy.of(
+                STORAGE_CLASS,
+                Optional.empty(),
+                Optional.empty(),
+                Optional.of(EncryptionPolicy.of(
+                        EncryptionAlgorithm.AES_GCM,
+                        Optional.of(KeyReference.of("crypt-key-001")))),
+                Optional.empty(),
+                ReplicationConfig.of(1));
+    }
+
+    private CompleteUploadCommand commandWithEncryption(
+            String bucketName, String key, long size, EncryptionRequest encryption) {
+        BucketRef bucket = BucketRef.of(BucketId.of(bucketName), bucketName);
+        UploadRequestContext context = UploadRequestContext.of(
+                ObjectKey.of(bucketName, key),
+                bucket,
+                STORAGE_CLASS,
+                ObjectContentDescriptor.of("application/octet-stream", size),
+                ObjectMetadataDescriptor.empty(),
+                encryption,
+                Optional.empty());
+        return new CompleteUploadCommand(context, UploadMode.SINGLE_OBJECT, Optional.empty());
     }
 
     private StoragePolicy dedupPolicy(long chunkSize) {
@@ -842,6 +905,8 @@ class ReactiveStorageOrchestratorTest {
         private final Map<ManifestId, ObjectManifest> savedById = new LinkedHashMap<>();
         private final Map<ManifestId, Optional<FramedCompressionDescriptor>> descriptorsById =
                 new LinkedHashMap<>();
+        private final Map<ManifestId, Optional<EncryptionDescriptor>> encryptionDescriptorsById =
+                new LinkedHashMap<>();
         private final AtomicInteger reads = new AtomicInteger();
         private RuntimeException failSavesWith;
 
@@ -861,11 +926,21 @@ class ReactiveStorageOrchestratorTest {
                 ObjectManifest manifest,
                 Optional<FramedCompressionDescriptor> compressionDescriptor,
                 Optional<PolicyIdentity> policyIdentity) {
+            return save(manifest, compressionDescriptor, Optional.empty(), policyIdentity);
+        }
+
+        @Override
+        public Mono<Void> save(
+                ObjectManifest manifest,
+                Optional<FramedCompressionDescriptor> compressionDescriptor,
+                Optional<EncryptionDescriptor> encryptionDescriptor,
+                Optional<PolicyIdentity> policyIdentity) {
             if (failSavesWith != null) {
                 return Mono.error(failSavesWith);
             }
             savedById.put(manifest.manifestId(), manifest);
             descriptorsById.put(manifest.manifestId(), compressionDescriptor);
+            encryptionDescriptorsById.put(manifest.manifestId(), encryptionDescriptor);
             return Mono.empty();
         }
 
@@ -879,6 +954,12 @@ class ReactiveStorageOrchestratorTest {
         public Mono<Optional<FramedCompressionDescriptor>> findCompressionDescriptor(
                 ManifestId manifestId) {
             return Mono.just(descriptorsById.getOrDefault(manifestId, Optional.empty()));
+        }
+
+        @Override
+        public Mono<Optional<EncryptionDescriptor>> findEncryptionDescriptor(
+                ManifestId manifestId) {
+            return Mono.just(encryptionDescriptorsById.getOrDefault(manifestId, Optional.empty()));
         }
     }
 

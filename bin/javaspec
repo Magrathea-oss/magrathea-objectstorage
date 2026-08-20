@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# javaspec project launcher for magrathea objectstorage-crypt-domain.
+#
+# Runs the locally installed immutable javaspec 1.0.0-RC4 CLI artifact directly
+# on the host JVM. The JAR path and SHA-256 are pinned so the launcher cannot
+# drift from the artifact actually executed; --launcher-fingerprint reports the
+# exact selected version, JAR path, and SHA-256 for reproducible agent-driven work.
+#
+# Usage (from the module you want to operate on):
+#   cd storage-engine-domain
+#   ../bin/javaspec --launcher-fingerprint
+#   ../bin/javaspec run --generate --compile --formatter pretty \
+#       --spec-dir src/javaspec/java/spec --source-dir src/main/java
+set -euo pipefail
+
+readonly version="1.0.0-RC4"
+readonly artifact="javaspec-${version}.jar"
+readonly jar="${HOME}/.m2/repository/io/github/jvmspec/javaspec/${version}/${artifact}"
+readonly expected_jar_sha256="75e5b015db69b5749515cfbea0cd97adae58784711eaa934159cc9bd6057ab3f"
+
+if [ ! -f "${jar}" ]; then
+  printf 'javaspec: %s is not installed at %s\n' "${version}" "${jar}" >&2
+  printf 'Install the JavaSpec %s artifact into the local Maven repository first.\n' "${version}" >&2
+  exit 1
+fi
+
+if [ "${1:-}" = "--launcher-version" ]; then
+  printf '%s\n' "${version}"
+  exit 0
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+  jar_sha256="$(sha256sum "${jar}" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+  jar_sha256="$(shasum -a 256 "${jar}" | awk '{print $1}')"
+else
+  printf 'javaspec: SHA-256 utility not found (requires sha256sum or shasum).\n' >&2
+  exit 1
+fi
+
+if [ "${jar_sha256}" != "${expected_jar_sha256}" ]; then
+  printf 'javaspec: SHA-256 mismatch for %s\n' "${jar}" >&2
+  printf 'Expected: %s\n' "${expected_jar_sha256}" >&2
+  printf 'Actual:   %s\n' "${jar_sha256}" >&2
+  exit 1
+fi
+
+if [ "${1:-}" = "--launcher-fingerprint" ]; then
+  printf 'javaspec.launcher.version=%s\n' "${version}"
+  printf 'javaspec.launcher.jar=%s\n' "${jar}"
+  printf 'javaspec.launcher.sha256=%s\n' "${jar_sha256}"
+  exit 0
+fi
+
+exec java -jar "${jar}" "$@"

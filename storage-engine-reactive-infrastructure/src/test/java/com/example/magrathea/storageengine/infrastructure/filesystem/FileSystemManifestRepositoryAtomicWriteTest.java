@@ -1,6 +1,7 @@
 package com.example.magrathea.storageengine.infrastructure.filesystem;
 
 import com.example.magrathea.storageengine.application.exception.ManifestIntegrityException;
+import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
 import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.domain.valueobject.BucketId;
@@ -64,6 +65,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>No temp file remains after successful save</li>
  *   <li>Corrupting the committed manifest file → load → {@link ManifestIntegrityException}</li>
  *   <li>Removing the checksum trailer → load → {@link ManifestIntegrityException}</li>
+ *   <li>Encryption descriptor persists and reads back the CRYPT boundary under the self-checksum</li>
  * </ul>
  */
 class FileSystemManifestRepositoryAtomicWriteTest {
@@ -170,6 +172,98 @@ class FileSystemManifestRepositoryAtomicWriteTest {
                     assertThat(actual.encodedChecksum().value()).isEqualTo("encoded-hash");
                     assertThat(actual.frameCount()).isEqualTo(64);
                 })
+                .verifyComplete();
+    }
+
+    @Test
+    void saveWithEncryptionDescriptorPersistsAndReadsBackCommittedBoundary() {
+        // REQ-TRANSFORM-001 CRYPT (RQR-S2-006): the committed manifest must persist and
+        // read back the non-secret CRYPT encryption descriptor (keyId, generation, algorithm
+        // AES_GCM, envelopeVersion, tagSize, framing, lengths, frame count, checksums) under
+        // the manifest self-checksum. Reads invert CRYPT from this committed record, never
+        // the current catalog, so a lossless read-back is the persistence boundary.
+        FileSystemManifestRepository writer = repository();
+        ObjectManifest manifest = sampleManifest();
+        EncryptionDescriptor descriptor = new EncryptionDescriptor(
+                "crypt-key-001",
+                1,
+                "AES_GCM",
+                1,
+                128,
+                "MAGCRYP1|nonce(12)|ciphertext-and-tag;uint32-BE-length-prefix",
+                "envelopeVersion=1;algorithm=AES_GCM;tagSize=128;object=test-bucket/test-key;"
+                    + "storageClass=STANDARD;unit=whole-object;keyId=crypt-key-001",
+                65536L,
+                4194304L,
+                4196864L,
+                ContentHash.of(ChecksumAlgorithm.SHA256,
+                    "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45"),
+                ContentHash.of(ChecksumAlgorithm.SHA256,
+                    "dfaab68f3d4438b12e2a29d700450f7e2a15806b825457adc84f6fb974e38b38"),
+                64);
+
+        StepVerifier.create(writer.save(manifest, Optional.empty(), Optional.of(descriptor), Optional.empty()))
+                .verifyComplete();
+
+        // The committed properties file carries the full non-secret CRYPT descriptor and a
+        // self-checksum trailer covering it.
+        Path manifestFile = writer.manifestsRoot().resolve(
+                manifest.manifestId().value() + ".properties");
+        String content;
+        try {
+            content = Files.readString(manifestFile);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException("Failed to read committed manifest", e);
+        }
+        assertThat(content).contains("encryption.present=true");
+        assertThat(content).contains("encryption.keyId=crypt-key-001");
+        assertThat(content).contains("encryption.generation=1");
+        assertThat(content).contains("encryption.algorithm=AES_GCM");
+        assertThat(content).contains("encryption.envelopeVersion=1");
+        assertThat(content).contains("encryption.tagSize=128");
+        assertThat(content).contains("encryption.framing=MAGCRYP1|nonce(12)|ciphertext-and-tag;uint32-BE-length-prefix");
+        assertThat(content).contains("manifest.checksum=");
+
+        // Read-back under the manifest self-checksum: the parsed manifest and the CRYPT
+        // descriptor both verify the committed file, so the descriptor round-trips losslessly.
+        FileSystemManifestRepository reader = repository();
+        StepVerifier.create(reader.findEncryptionDescriptor(manifest.manifestId()))
+                .assertNext(restored -> {
+                    assertThat(restored).isPresent();
+                    EncryptionDescriptor actual = restored.orElseThrow();
+                    assertThat(actual.keyId()).isEqualTo("crypt-key-001");
+                    assertThat(actual.generation()).isEqualTo(1);
+                    assertThat(actual.algorithm()).isEqualTo("AES_GCM");
+                    assertThat(actual.envelopeVersion()).isEqualTo(1);
+                    assertThat(actual.tagSize()).isEqualTo(128);
+                    assertThat(actual.framing()).isEqualTo(
+                        "MAGCRYP1|nonce(12)|ciphertext-and-tag;uint32-BE-length-prefix");
+                    assertThat(actual.binding()).contains("keyId=crypt-key-001");
+                    assertThat(actual.frameDecodedLimit()).isEqualTo(65536L);
+                    assertThat(actual.decodedLength()).isEqualTo(4194304L);
+                    assertThat(actual.encodedLength()).isEqualTo(4196864L);
+                    assertThat(actual.decodedChecksum().value()).isEqualTo(
+                        "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45");
+                    assertThat(actual.encodedChecksum().value()).isEqualTo(
+                        "dfaab68f3d4438b12e2a29d700450f7e2a15806b825457adc84f6fb974e38b38");
+                    assertThat(actual.frameCount()).isEqualTo(64);
+                })
+                .verifyComplete();
+        // The manifest self-checksum (covering the encryption properties) still verifies.
+        StepVerifier.create(reader.findBy(manifest.manifestId()))
+                .expectNextCount(1)
+                .verifyComplete();
+    }
+
+    @Test
+    void saveWithoutEncryptionDescriptorReturnsEmptyOnReadBack() {
+        FileSystemManifestRepository writer = repository();
+        ObjectManifest manifest = sampleManifest();
+        StepVerifier.create(writer.save(manifest)).verifyComplete();
+
+        FileSystemManifestRepository reader = repository();
+        StepVerifier.create(reader.findEncryptionDescriptor(manifest.manifestId()))
+                .assertNext(restored -> assertThat(restored).isEmpty())
                 .verifyComplete();
     }
 

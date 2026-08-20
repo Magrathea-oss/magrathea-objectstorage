@@ -6,6 +6,7 @@ import com.example.magrathea.storageengine.application.port.ObjectManifestReposi
 import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
 import com.example.magrathea.storageengine.application.port.StoredObjectRepository;
+import com.example.magrathea.storageengine.application.exception.UnsupportedTransformCompositionException;
 import com.example.magrathea.storageengine.application.pipeline.CompressionDecoderPort;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipeline;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipelinePort;
@@ -42,7 +43,10 @@ import com.example.magrathea.storageengine.domain.valueobject.DedupConfig;
 import com.example.magrathea.storageengine.domain.valueobject.EcShardLayout;
 import com.example.magrathea.storageengine.domain.valueobject.EffectiveStoragePolicy;
 import com.example.magrathea.storageengine.domain.valueobject.StoragePolicy;
+import com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.EncryptionConfig;
+import com.example.magrathea.storageengine.domain.valueobject.EncryptionMode;
+import com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy;
 import com.example.magrathea.storageengine.domain.valueobject.Fingerprint;
 import com.example.magrathea.storageengine.domain.valueobject.FingerprintAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ManifestId;
@@ -121,6 +125,9 @@ public class ReactiveStorageOrchestrator {
     /** Required inverse DECOMPRESS port used to invert a committed COMPRESS boundary on reads. */
     private final CompressionDecoderPort compressionDecoderPort;
 
+    /** Required inverse DECRYPT port used to invert a committed CRYPT boundary on reads. */
+    private final com.example.magrathea.storageengine.application.pipeline.EncryptionDecoderPort encryptionDecoderPort;
+
     private final int defaultChunkSizeBytes;
 
     /**
@@ -144,7 +151,7 @@ public class ReactiveStorageOrchestrator {
         this(completeUploadService, storagePolicyCatalog, effectivePolicyResolver, virtualDeviceResolver,
                 persistencePlanner, contentAddressIndex, chunkStorePort, storedObjectRepository,
                 objectManifestRepository, defaultChunkSizeBytes, eventPublisher, dataPipelinePort,
-                null, ReadPipelineObserver.NO_OP);
+                null, null, ReadPipelineObserver.NO_OP);
     }
 
     /** Legacy constructor with a read observer but no compression decoder. */
@@ -165,7 +172,7 @@ public class ReactiveStorageOrchestrator {
         this(completeUploadService, storagePolicyCatalog, effectivePolicyResolver, virtualDeviceResolver,
                 persistencePlanner, contentAddressIndex, chunkStorePort, storedObjectRepository,
                 objectManifestRepository, defaultChunkSizeBytes, eventPublisher, dataPipelinePort,
-                null, readPipelineObserver);
+                null, null, readPipelineObserver);
     }
 
     public ReactiveStorageOrchestrator(
@@ -182,6 +189,7 @@ public class ReactiveStorageOrchestrator {
             StorageEventPublisher eventPublisher,
             DataProcessingPipelinePort dataPipelinePort,
             CompressionDecoderPort compressionDecoderPort,
+            com.example.magrathea.storageengine.application.pipeline.EncryptionDecoderPort encryptionDecoderPort,
             ReadPipelineObserver readPipelineObserver) {
         this.completeUploadService = completeUploadService;
         this.storagePolicyCatalog = storagePolicyCatalog;
@@ -198,6 +206,7 @@ public class ReactiveStorageOrchestrator {
         this.defaultChunkSizeBytes = defaultChunkSizeBytes;
         this.dataPipelinePort = dataPipelinePort;
         this.compressionDecoderPort = compressionDecoderPort;
+        this.encryptionDecoderPort = encryptionDecoderPort;
         this.readPipelineObserver = readPipelineObserver;
         this.pipelineExecutor = new StoragePipelineExecutor(eventPublisher);
     }
@@ -334,6 +343,20 @@ public class ReactiveStorageOrchestrator {
                 .map(tuple -> {
                     StoragePolicy policy = tuple.getT1();
                     PolicyIdentity identity = tuple.getT2();
+                    // ADR 0095 §5 / RQR-S2-002: a write that applies S3 SSE (SSE_S3/SSE_KMS/SSE_C)
+                    // together with a storage-policy CRYPT-enabled class (AES_GCM authenticated
+                    // encryption carrying a key reference) is unsupported until an explicit external
+                    // requirement defines the semantics. Reject at the storage-class boundary rather
+                    // than silently composing double encryption or substituting SSE for CRYPT.
+                    EncryptionMode requestMode = command.context().encryptionRequest().mode();
+                    boolean policyCrypt = policy.encryption().isPresent()
+                            && policy.encryption().get().algorithm() == EncryptionAlgorithm.AES_GCM
+                            && policy.encryption().get().defaultKeyReference().isPresent();
+                    if (policyCrypt && requestMode != EncryptionMode.NONE) {
+                        throw new UnsupportedTransformCompositionException(
+                                "S3 SSE request (mode=" + requestMode
+                                    + ") combined with storage-policy CRYPT (AES_GCM) is unsupported");
+                    }
                     var effectivePolicy = effectivePolicyResolver.resolve(policy, command.context());
                     VirtualDevice device = virtualDeviceResolver.resolve(effectivePolicy, command.context().bucket());
                     PersistencePlan plan = persistencePlanner.createPlan(effectivePolicy, device);
@@ -435,16 +458,22 @@ public class ReactiveStorageOrchestrator {
                                     .toList();
                             List<StorageArtifactReferenceDescriptor> descriptors =
                                     buildDescriptors(context, persistedArtifacts);
-                            // The physical COMPRESS boundary evidence is committed with the
-                            // manifest so reads can invert it from the committed record.
+                            // The physical COMPRESS and CRYPT boundary evidence is committed with the
+                            // manifest so reads can invert them from the committed record.
                             java.util.Optional<FramedCompressionDescriptor> compressionDescriptor =
                                     state.traces().stream()
                                             .flatMap(t -> t.compressionDescriptor().stream())
+                                            .findFirst();
+                            java.util.Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor>
+                                    encryptionDescriptor =
+                                    state.traces().stream()
+                                            .flatMap(t -> t.encryptionDescriptor().stream())
                                             .findFirst();
                             return context
                                     .withChunkTraces(traces)
                                     .withChunkDescriptors(descriptors)
                                     .withCompressionDescriptor(compressionDescriptor)
+                                    .withEncryptionDescriptor(encryptionDescriptor)
                                     .withStageDecision("chunk-persistence",
                                             "chunk-trace-count=" + traces.size())
                                     .addCleanupHandle(StorageCleanupHandle.named(
@@ -722,6 +751,7 @@ public class ReactiveStorageOrchestrator {
                 .flatMap(prepared -> objectManifestRepository.save(
                                 prepared.manifest().orElseThrow(),
                                 prepared.compressionDescriptor(),
+                                prepared.encryptionDescriptor(),
                                 prepared.policyIdentity())
                         .thenReturn(prepared
                                 .withStageDecision("manifest-persistence", "manifest-committed")
@@ -792,18 +822,24 @@ public class ReactiveStorageOrchestrator {
         // The inverse DECOMPRESS boundary is driven by the committed manifest record, never the
         // current policy catalog: the committed COMPRESS descriptor is loaded with the manifest
         // and carried into the response-streaming stage to invert the framed artifact stream.
-        return objectManifestRepository.findBy(manifestId)
-                .zipWith(objectManifestRepository.findCompressionDescriptor(manifestId))
+        return Mono.zip(
+                    objectManifestRepository.findBy(manifestId),
+                    objectManifestRepository.findCompressionDescriptor(manifestId),
+                    objectManifestRepository.findEncryptionDescriptor(manifestId))
                 .map(tuple -> {
                     ObjectManifest manifest = tuple.getT1();
                     java.util.Optional<FramedCompressionDescriptor> descriptor = tuple.getT2();
+                    java.util.Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor>
+                            encryption = tuple.getT3();
                     return context
                             .withManifest(manifest)
                             .withChunkDescriptors(manifest.chunks())
                             .withCompressionDescriptor(descriptor)
+                            .withEncryptionDescriptor(encryption)
                             .withStageDecision("read-planning",
                                     "manifest-chunk-count=" + manifest.chunks().size()
-                                            + ",compress-boundary=" + descriptor.isPresent());
+                                            + ",compress-boundary=" + descriptor.isPresent()
+                                            + ",crypt-boundary=" + encryption.isPresent());
                 });
     }
 
@@ -854,6 +890,18 @@ public class ReactiveStorageOrchestrator {
         // stream is decoded before response emission; logical length and plaintext ETag remain
         // distinct from the stored encoded length.
         Flux<DataBuffer> stream = context.responseContent().orElseThrow();
+        // Inverse CRYPT (ADR 0095 §5): authenticated decryption precedes decompression, driven
+        // by the committed encryption descriptor (never the current catalog). A committed CRYPT
+        // descriptor with a missing decoder fails loudly as a wiring error.
+        java.util.Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor> encryption =
+                context.encryptionDescriptor();
+        if (encryption.isPresent()) {
+            if (encryptionDecoderPort == null) {
+                throw new IllegalStateException(
+                        "Committed CRYPT descriptor requires an encryption decoder (wiring error)");
+            }
+            stream = encryptionDecoderPort.decode(stream, encryption.get());
+        }
         java.util.Optional<FramedCompressionDescriptor> compression = context.compressionDescriptor();
         if (compression.isPresent()) {
             FramedCompressionDescriptor descriptor = compression.get();
@@ -869,8 +917,11 @@ public class ReactiveStorageOrchestrator {
         return Mono.just(context
                 .withResponseContent(observedResponse)
                 .withStageDecision("response-streaming",
-                        "deferred-flux" + (compression.isPresent()
-                                ? ",decompress=" + compression.get().algorithm() : "")));
+                        "deferred-flux"
+                                + (encryption.isPresent()
+                                        ? ",decrypt=" + encryption.get().algorithm() : "")
+                                + (compression.isPresent()
+                                        ? ",decompress=" + compression.get().algorithm() : "")));
     }
 
     private static Optional<String> manifestIdValue(StorageContext context) {

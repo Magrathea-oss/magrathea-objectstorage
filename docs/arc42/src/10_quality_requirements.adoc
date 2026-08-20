@@ -632,7 +632,7 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 - **Context:** A custom test-only cluster runs three real `RaftServer` voters continuously with the production `ClusterControlStateMachine`, codec, fixed group ID/UUID peers, UUID-bound mTLS, identity persistence, snapshots, and filesystem semantics. Advertised peer targets use TLS-transparent opaque proxy ingresses `30801/30802/30803` to direct server backends `19801/19802/19803`; coordinator client `19701/19702/19703`, admin `19601/19602/19603`, filesystem, and replica-data paths remain direct.
 - **Stimulus:** Forward all routes; block B target ingress and restore it; block B+C target ingress for a stable one-second observation; restore both, reconcile committed state, and issue at most one exact same-operation retry.
 - **Response:** Baseline commits one generation. With B blocked, A+C retain majority and commit while B's applied state lags; restoration catches B up without artifact recopy. With B+C blocked, no apply or commit occurs during the stable observation and copied artifacts remain non-authoritative, but A's possible local append is explicitly uncertain. Restoration may replicate that pending entry; reconciliation plus exact retry returns the same result, creates at most one authoritative generation, and performs no filesystem or grpc-java recopy.
-- **Metric:** Exact experiment/target/attempt/endpoint/direction bindings, finite fail-closed controls/capacities, direct applied/committed-state observations, opaque payload-free counters, restoration, compatibility assertions, and zero owned-resource leaks pass. Two consecutive focused `045` runs pass; `041` and `044` regressions pass independently. The exact configured 27-runner current-tree selector through `047` passed locally under a user-confirmed systemd sleep inhibitor with `BUILD SUCCESS` in 16:27; all 27 unique expected Surefire runner reports are present with zero failures/errors in `target/ci-ep10/req-cluster-008-015-021-047-focused-mechanisms-local.log`. No remote result exists, and remote CI is not claimed green. Generated requirements are fresh at 741 source scenarios from 38 feature files. `REQ-TRANSFORM-001` is now `@partial` (only the COMPRESS subset is implemented and remote-validated GREEN with both runners and physical framed-GZIP evidence, `EV-REQ-TRANSFORM-001-S1-001`); `REQ-TRANSFORM-002..008` and `REQ-PERF-041` remain explicitly `@not-implemented`. This does not change the recorded EP-10 evidence.
+- **Metric:** Exact experiment/target/attempt/endpoint/direction bindings, finite fail-closed controls/capacities, direct applied/committed-state observations, opaque payload-free counters, restoration, compatibility assertions, and zero owned-resource leaks pass. Two consecutive focused `045` runs pass; `041` and `044` regressions pass independently. The exact configured 27-runner current-tree selector through `047` passed locally under a user-confirmed systemd sleep inhibitor with `BUILD SUCCESS` in 16:27; all 27 unique expected Surefire runner reports are present with zero failures/errors in `target/ci-ep10/req-cluster-008-015-021-047-focused-mechanisms-local.log`. No remote result exists, and remote CI is not claimed green. Generated requirements are fresh at 741 source scenarios from 38 feature files. `REQ-TRANSFORM-001` is now `@partial` (the COMPRESS subset is remote-validated GREEN with both runners and physical framed-GZIP evidence, `EV-REQ-TRANSFORM-001-S1-001`; the CRYPT subset is remote-validated GREEN with both runners and physical MAGCRYP1 envelope evidence, `EV-REQ-TRANSFORM-001-S2-001`; EC, COMPRESS+CRYPT, CRYPT+EC, COMPRESS+EC, and PARANOID_MODE combined subsets remain `@not-implemented`); `REQ-TRANSFORM-002..008` and `REQ-PERF-041` remain explicitly `@not-implemented`. This does not change the recorded EP-10 evidence.
 - **Limitations:** Production and C4 remain unchanged. This is target-wide peer ingress, not voter stop, generalized quorum partition, client-ingress loss, source-specific pair filtering, IP packets, or election/stale-leader/split-brain evidence. Proxies do not terminate TLS or parse/classify Raft/protobuf content. Leader isolation, election timeout changes, delay/reorder/duplication, selective response loss, duplicate identity, dynamic membership, scale/readiness, broad `REQ-CLUSTER-018`, EP-10 completion, and production availability remain excluded.
 
 ==== Scenario 31 — Bounded Network-induced Leader-transition Safety (`REQ-CLUSTER-046`)
@@ -661,6 +661,133 @@ These request/repair-triggered scenarios deliberately exclude prepared-artifact 
 - **Observed response:** Before A steps down, the exact new term/index position is present on A/B/C while no state machine applies the command, no committed reference/generation exists, and no client succeeds. A loses response-confirmed majority and steps down. B or C becomes one higher-term leader with reachable A, and that majority commits pending generation 1 despite prior client non-success. Recovery never infers authority from proxy counters, log presence, client outcome, or connection state. Generation 1 is confirmed PRESENT; no retry or submission occurs. Final authority is generation 1 with no recopy, recreated acknowledgement, generation 2, or duplicate authority.
 - **Metric:** Exactly one A-pinned command; exact target/connection/direction/epoch/voter/term/index/sample/attempt/operation/query/deadline bindings; all three voters running; no apply/reference/success in the pre-stepdown observation; one sole higher-term leader in `{B,C}` with A support; actual bounded client non-success; forwarding restored before fault-era connection closure; new connection identities and bounded ordinary convergence; committed-state query before submission; generation 1 PRESENT; zero retries, recopy, generation 2; finite resource ownership, payload-free evidence, deterministic teardown, and zero leaks. Any missing, stale, mixed, duplicate, late, contradictory, fallback, blind-retry, success-before-required-observation, generation-2, recopy, or duplicate-authority result fails closed.
 - **Limitations:** A proxy `InputStream` chunk is not an IP packet, TCP segment, TLS record, HTTP/2 frame, gRPC/protobuf/Ratis message, Raft reply, or acknowledgement, and grants no consensus semantics. This scenario excludes source-pair filtering, delay/reorder/duplication/mutation, fresh-handshake or connection-establishment evidence, long/arbitrary partitions, broad split-brain proof/tolerance, readiness/availability, production controls, broad `REQ-CLUSTER-018`, and EP-10 completion. `REQ-CLUSTER-017` and EP-10 remain partial. Accepted `REQ-CLUSTER-047` results are historical context only.
+
+==== Scenario 34 — Physical CRYPT Authenticated-Encryption Round Trip (`REQ-TRANSFORM-001` CRYPT subset)
+
+- **Status:** `implementation-informed`, `@partial` (CRYPT example validated; EC and combined subsets `@not-implemented`); accepted ADR 0095 §5, ADR 0097.
+- **Context:** The `transform-crypt-v1` / `TRANSFORM_CRYPT` policy enables storage-policy CRYPT authenticated encryption (AES-256-GCM) behind the storage-engine application port on the single-node filesystem backend.
+- **Stimulus:** Signed PutObject of a 4 MiB fixture (`round-trip-4m.bin`) commits the CRYPT forward representation; a signed full GetObject runs the DECRYPT inverse from the committed manifest.
+- **Response:** PutObject succeeds with plaintext ETag `6571ec0aad63dcd09f50e76da3cb20cd`; the manifest records policy identity/version, logical length 4194304, forward chain `CRYPT`, inverse chain `DECRYPT`, and a non-secret encryption descriptor (keyId `crypt-key-001`, generation 1, algorithm `AES_GCM`, envelopeVersion 1, tagSize 128, framing, lengths, frame count, checksums) under self-checksum; filesystem inspection proves a physical authenticated `MAGCRYP1` ciphertext-envelope artifact (not pass-through) with nonce-uniqueness evidence; full GetObject returns exactly 4194304 bytes SHA-256 `575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45`; response metadata describes client plaintext; no plaintext, key material, or nonce secret enters diagnostics.
+- **Metric:** CRYPT WebTestClient runner 1/1 GREEN, AWS CLI runner 1/1 GREEN, `AesGcmCodecMechanismTest` 9/9, storage-engine mechanism suites GREEN (2026-08-16, remote host, `EV-REQ-TRANSFORM-001-S2-001`). Two identical writes produce distinct ciphertext (unique 96-bit nonce), both decryptable after restart. Decryption fails closed on missing key/generation, changed binding, malformed envelope, nonce/layout contradiction, tag failure, or output beyond the committed decoded length. COMPRESS regression runner stays 1/1 GREEN.
+- **Limitations:** The CRYPT descriptor is recorded in the EXISTING schema-2 manifest (reconciliation RQR-006); schema-4 manifest authority is `@not-implemented`/planned under `REQ-TRANSFORM-005` and is NOT claimed for this slice. EC composition, COMPRESS+CRYPT, CRYPT+EC, COMPRESS+EC, PARANOID_MODE combined subsets, ranged GET, multipart/CopyObject transformation, S3 SSE-S3 double encryption, key rotation beyond retained generations, and any performance claim remain excluded. `REQ-TRANSFORM-001` stays `@partial`.
+
+[[section-perf-transform-throughput]]
+=== Storage-Policy Transform Throughput — Performance Appendix (Reporting Structure)
+
+*Status: `planned` / `pending` — measurement infrastructure is prepared, no timed run has been
+executed, and no throughput numbers are published in this appendix.*
+
+This subsection is the ARC42 reporting structure for `REQ-PERF-041` storage-policy transform
+throughput characterization (ADR 0095 §9). It fixes the observable metrics, admission matrix,
+physical-evidence columns, timing protocol, and environment before any measurement. It contains
+no measured values; every numeric column below is the *declared* reporting schema, not data.
+
+The generated executable requirement lives in
+`s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-performance.feature`
+(`@REQ-PERF-041`, `@performance-characterization`, `@transform-performance-required`, `@not-implemented`)
+and is mirrored in the top-level generated requirements appendix. The opt-in runner is
+`TransformPerformanceRequirementsCucumberIT` under the Maven profile `perf-transform`
+(`s3-reactive-api-adapter/pom.xml`); it is never part of the default `test-compile`/`test` phase and
+must be invoked explicitly with `-Pperf-transform` on the authorized host.
+
+==== Measurement contract
+
+- **Contract:** ADR 0095 §9 (requirement-first performance characterization); `REQ-PERF-041`.
+- **Feature:** `specs/storage-policy-transform-performance.feature` (single shared feature, read-only).
+- **Runner + glue:** `TransformPerformanceRequirementsCucumberIT`, `TransformPerformanceSteps`,
+  `TransformPerformanceValidation` (measurement glue), `TransformPerformanceCucumberConfig`.
+- **Profile:** Maven `perf-transform` (opt-in; excluded from default `test-compile`/`test`).
+- **Authorized host:** `pop@192.168.5.161` exclusively; never `192.168.5.157`.
+- **Intra-Magrathea scope:** a loopback characterization, not a MinIO comparison.
+- **Anti-fabrication rule:** a mode enters timing only after semantic preflight proves exact signed
+  PUT/full-GET and restart round trip, a self-sufficient committed inverse plan, physical
+  codec/cipher/shard evidence for every enabled step, exact logical/intermediate/stored
+  lengths/checksums, and no pass-through COMPRESS/CRYPT implementation.
+
+==== Observable throughput parameter schema
+
+For every admitted timed phase (each repetition × concurrency) the runner records:
+
+|=== |Metric |Definition / reporting column
+
+|logical MiB/s |Logical object bytes delivered per second (compressible and high-entropy families reported separately)
+|persisted MiB/s |Persisted/transformed representation bytes per second
+|operations |Successful PutObject operations per second
+|p50 / p95 / p99 |Latency percentiles (ms)
+|max latency |Maximum observed phase latency (ms)
+|CPU time |Process CPU time / percent for the phase
+|RSS |Sampled resident-set size (bytes), max observed per mode
+|JVM threads |Maximum JVM thread count per mode
+|OS tasks |Maximum `/proc/<pid>/task` count per mode
+|block reads / writes |Process-level read/write bytes and OS task block I/O
+|throttling |Throttling counter for the phase
+|terminal failures |Unexpected responses, timeouts, admission rejections, integrity failures, OOM, or restart
+|===
+
+==== Fixture families and timing protocol
+
+- **Fixtures:** deterministic 4 MiB families — a highly compressible corpus and a seeded
+  high-entropy corpus — each with recorded SHA-256 and plaintext ETag.
+- **Phases:** 10-second warm-up, then three 12-second unique-key PutObject repetitions at
+  concurrency 1, 4, 8, and 16 (PUT-only; no GET/DeleteObject/JVM dump/filesystem
+  inspection/cleanup/key-rotation/EC-repair/healing/reconstruction/retirement inside a timed
+  interval).
+- **Post-phase:** signed GetObject samples return byte-exact plaintext; post-restart samples
+  execute the committed inverse chain.
+- **Environment:** fresh roots, real loopback TCP, stateless SigV4, one scoped transient principal,
+  one compiled client, one shared bounded filesystem AIO executor, runtime retirement disabled
+  only for the fresh-root diagnostic; identical unrestricted CPU, memory, swap, PID, heap, and
+  active-processor settings per mode.
+
+==== Admission matrix (pending/blocked — no measured numbers)
+
+|=== |Mode |Forward chain |Admission |Reporting status
+
+|PLAIN |NONE |Admitted |pending — no measured data
+|COMPRESS |COMPRESS |Admitted |pending — no measured data
+|CRYPT |CRYPT |Admitted |pending — no measured data
+|COMPRESS_CRYPT |COMPRESS,CRYPT |Rejected by admission preflight (not semantically validated) |`@not-implemented` / gated — blocked
+|EC_4_2 |ERASURE_CODING |Rejected by admission preflight (not semantically validated) |`@not-implemented` / gated — blocked
+|COMPRESS_EC |COMPRESS,ERASURE_CODING |Rejected by admission preflight (not semantically validated) |`@not-implemented` / gated — blocked
+|CRYPT_EC |CRYPT,ERASURE_CODING |Rejected by admission preflight (not semantically validated) |`@not-implemented` / gated — blocked
+|PARANOID_MODE |COMPRESS,CRYPT,ERASURE_CODING |Rejected by admission preflight (not semantically validated) |`@not-implemented` / gated — blocked
+|===
+
+Only `PLAIN (NONE)`, `COMPRESS`, and `CRYPT` are admitted into timing; the combined
+`COMPRESS_CRYPT` subset is `@not-implemented` and the EC/PARANOID subsets are gated. The admission
+preflight rejects those modes *before* any timed phase, so no throughput is ever published for them.
+
+==== Physical-evidence columns
+
+For each admitted mode the reporting structure records immutable, non-secret physical evidence:
+
+|=== |Column |Definition
+
+|immutable policy |Exact policy identity/version and storage-class id used by the phase
+|codec version |Codec implementation and version (e.g. transform codec `v1`)
+|compression level |Configured compression level
+|key-provider / key-generation |Non-secret key-provider and key-generation identifiers (never key material)
+|envelope format |Authenticated encryption envelope format and version
+|transformed length |Transformed representation length (logical vs persisted)
+|frame/stripe counts |Frame count / EC stripe and shard counts where applicable
+|policy checksum |Self-checksum of the committed policy/manifest
+|===
+
+CRYPT key material is runner-specific glue (ADR 0095 §5); only the non-secret id/generation ever
+enters manifests or diagnostics. No plaintext, key material, or nonce secret enters published output.
+
+==== Reporting rules (anti-fabrication)
+
+- Results are reported phase-by-phase, comparing each transformed mode with the `PLAIN` control
+  while separating the compressible corpus from the seeded high-entropy corpus.
+- No claim of saturation, production sizing, general superiority, cross-product parity,
+  stable-media durability, ranged-read, multipart, distributed EC, healing performance, or causal
+  improvement is made.
+- Throughput numbers are published only after a completed admitted timed phase with zero terminal
+  failures; until then the appendix remains `planned`/`pending` and contains no measured values.
+
+*Status: `planned` / `pending` (no measured data). This appendix is a reporting structure only and
+must not be treated as evidence until an admitted timed run completes on the authorized host.*
 
 // The generated Gherkin requirements report is included as a top-level ARC42 appendix
 // from arc42-template.adoc (see AGENTS.md §B.7), not as a subsection of this chapter.

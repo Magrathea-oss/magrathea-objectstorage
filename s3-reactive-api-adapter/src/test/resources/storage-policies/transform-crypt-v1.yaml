@@ -1,0 +1,21 @@
+policyId: transform-crypt-v1
+version: "1"
+storageClassId: TRANSFORM_CRYPT
+
+compression:
+  enabled: false
+  algorithm: GZIP
+  level: 6
+
+encryption:
+  enabled: true
+  mode: AES_GCM
+  keyReference: crypt-key-001
+
+replication:
+  factor: 1
+
+erasureCoding:
+  enabled: false
+  dataBlocks: 1
+  parityBlocks: 0

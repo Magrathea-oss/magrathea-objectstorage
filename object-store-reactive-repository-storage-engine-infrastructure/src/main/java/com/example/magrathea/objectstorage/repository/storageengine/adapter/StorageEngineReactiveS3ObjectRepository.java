@@ -386,7 +386,10 @@ public class StorageEngineReactiveS3ObjectRepository
         }))).onErrorMap(BucketQuotaExceededException.class,
                 error -> capacityFailure(ObjectStorageCapacityException.Kind.QUOTA, error))
             .onErrorMap(StorageCapacityException.class,
-                error -> capacityFailure(ObjectStorageCapacityException.Kind.BACKEND, error));
+                error -> capacityFailure(ObjectStorageCapacityException.Kind.BACKEND, error))
+            .onErrorMap(com.example.magrathea.storageengine.application.exception.UnsupportedTransformCompositionException.class,
+                error -> new com.example.magrathea.objectstore.reactive.repository.application.UnsupportedTransformCompositionException(
+                        error.getMessage(), error));
     }
 
     @Override
@@ -465,7 +468,10 @@ public class StorageEngineReactiveS3ObjectRepository
         }))).onErrorMap(BucketQuotaExceededException.class,
                 error -> capacityFailure(ObjectStorageCapacityException.Kind.QUOTA, error))
             .onErrorMap(StorageCapacityException.class,
-                error -> capacityFailure(ObjectStorageCapacityException.Kind.BACKEND, error));
+                error -> capacityFailure(ObjectStorageCapacityException.Kind.BACKEND, error))
+            .onErrorMap(com.example.magrathea.storageengine.application.exception.UnsupportedTransformCompositionException.class,
+                error -> new com.example.magrathea.objectstore.reactive.repository.application.UnsupportedTransformCompositionException(
+                        error.getMessage(), error));
     }
 
     @Override

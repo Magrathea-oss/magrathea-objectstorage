@@ -23,7 +23,8 @@ public record StorageTrace(
     long storedSize,                      // bytes actually written (after compress/encrypt/EC)
     List<NodeId> locations,               // ordered node/device identities committed by the store adapter
     Optional<EcShardLayout> ecShardLayout, // explicit for EC shards; never inferred from emission order
-    Optional<FramedCompressionDescriptor> compressionDescriptor // COMPRESS boundary evidence for the committed manifest
+    Optional<FramedCompressionDescriptor> compressionDescriptor, // COMPRESS boundary evidence for the committed manifest
+    Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor> encryptionDescriptor // CRYPT boundary evidence for the committed manifest
 ) {
 
     public StorageTrace {
@@ -34,6 +35,7 @@ public record StorageTrace(
         java.util.Objects.requireNonNull(locations, "locations must not be null");
         java.util.Objects.requireNonNull(ecShardLayout, "ecShardLayout must not be null");
         java.util.Objects.requireNonNull(compressionDescriptor, "compressionDescriptor must not be null");
+        java.util.Objects.requireNonNull(encryptionDescriptor, "encryptionDescriptor must not be null");
         locations = List.copyOf(locations);
     }
 
@@ -48,7 +50,8 @@ public record StorageTrace(
             long storedSize,
             List<NodeId> locations) {
         this(info, unitKind, fingerprint, storageRef, deduplicatedReuse,
-                originalSize, storedSize, locations, Optional.empty(), Optional.empty());
+                originalSize, storedSize, locations, Optional.empty(), Optional.empty(),
+                Optional.empty());
     }
 
     /** Compatibility constructor for explicit EC layouts written before compression evidence. */
@@ -63,7 +66,8 @@ public record StorageTrace(
             List<NodeId> locations,
             Optional<EcShardLayout> ecShardLayout) {
         this(info, unitKind, fingerprint, storageRef, deduplicatedReuse,
-                originalSize, storedSize, locations, ecShardLayout, Optional.empty());
+                originalSize, storedSize, locations, ecShardLayout, Optional.empty(),
+                Optional.empty());
     }
 
     /** Compatibility constructor for stores that do not expose an ordered location. */
@@ -76,13 +80,15 @@ public record StorageTrace(
             long originalSize,
             long storedSize) {
         this(info, unitKind, fingerprint, storageRef, deduplicatedReuse,
-                originalSize, storedSize, List.of(), Optional.empty(), Optional.empty());
+                originalSize, storedSize, List.of(), Optional.empty(), Optional.empty(),
+                Optional.empty());
     }
 
     public static String kindOf(StorageUnit unit) {
         return switch (unit) {
             case StorageUnit.FileUnit ignored     -> "file";
             case StorageUnit.CompressedFileUnit ignored -> "file";
+            case StorageUnit.EncryptedFileUnit ignored -> "file";
             case StorageUnit.ChunkUnit ignored    -> "chunk";
             case StorageUnit.ECStripeUnit ignored -> "ec-stripe";
             case StorageUnit.ECShardUnit shard    -> shard.parity()

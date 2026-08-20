@@ -402,4 +402,19 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 |TRANSFORM_COMPRESS storage class
 |The storage-class selector for the COMPRESS-only reversible transform policy `transform-compress-v1` (version `1`). It maps the COMPRESS forward / DECOMPRESS inverse chain; CRYPT, EC, and all combined subsets remain disabled/not implemented. It is a validation-catalog selector, not a new promised public storage-class name beyond the reserved `PARANOID_MODE` profile name. `implementation-informed` for the COMPRESS subset (ADR 0095, ADR 0096, `EV-REQ-TRANSFORM-001-S1-001`)
+
+|CRYPT/DECRYPT boundary
+|The physical forward/inverse authenticated-encryption pair for the storage-policy CRYPT stage (`REQ-TRANSFORM-001` CRYPT subset). Forward CRYPT turns the logical object into a versioned `MAGCRYP1` authenticated ciphertext-envelope artifact (AES-256-GCM); inverse DECRYPT verifies the envelope version, associated-data binding, and authentication tag before releasing any plaintext frame, restoring exactly the committed logical length (4194304 bytes) and checksum. The inverse chain is `DECRYPT`, committed in the EXISTING schema-2 manifest; schema-4 manifest authority is `@not-implemented`/planned under `REQ-TRANSFORM-005` and is NOT claimed for this slice (reconciliation RQR-006). `implementation-informed` for the `transform-crypt-v1` / `TRANSFORM_CRYPT` subset (Slice 2, remote-validated GREEN, 2026-08-16); EC/COMPRESS combinations remain `@not-implemented` (ADR 0095 §5, ADR 0097)
+
+|MAGCRYP1 envelope (authenticated ciphertext envelope)
+|The versioned storage representation produced by the physical CRYPT stage: a big-endian uint32 length prefix, the `MAGCRYP1` magic, a 96-bit SecureRandom nonce, and the AES-256-GCM ciphertext-and-tag (128-bit tag). Each frame is authenticated before its plaintext is released downstream; associated data binds the envelope version, immutable object/manifest identity, a 1-based frame ordinal, and the committed resource binding, never key material. Two identical writes produce distinct ciphertext via unique nonce evidence, both decryptable after restart. `implementation-informed` (ADR 0095 §5, ADR 0097, `EV-REQ-TRANSFORM-001-S2-001`)
+
+|EncryptionDescriptor
+|The non-secret schema-2 manifest record for the CRYPT stage (`encryption.*` properties): key id `crypt-key-001`, key generation 1, algorithm `AES_GCM`, envelope version, tag size 128, framing, associated-data binding, decoded/encoded lengths, frame count, decoded/encoded SHA-256 checksums, and the policy-configuration fingerprint (`deviceHash`). It holds no key material, nonce secret, or ciphertext-envelope body. Schema-4 manifest authority is `@not-implemented`/planned under `REQ-TRANSFORM-005` and is NOT claimed for this slice (reconciliation RQR-006). `implementation-informed` (ADR 0095 §3/§5, ADR 0097)
+
+|Key id / key generation
+|Non-secret identity returned by the CRYPT key provider (`AesGcmKeyProvider`) for historical decryption: a stable key identifier (e.g. `crypt-key-001`) plus a generation (e.g. 1). Keys never enter manifests, logs, metrics, test packets, or filenames; old generations are retained for historical decrypt and supported rotation. Missing key/generation fails closed on DECRYPT (ADR 0095 §5, ADR 0097)
+
+|TRANSFORM_CRYPT storage class
+|The storage-class selector for the CRYPT-only reversible transform policy `transform-crypt-v1` (version `1`). It maps the CRYPT forward / DECRYPT inverse chain; COMPRESS, EC, and all combined subsets remain disabled/not implemented. It is a validation-catalog selector, not a new promised public storage-class name beyond the reserved `PARANOID_MODE` profile name. `implementation-informed` for the CRYPT subset (ADR 0095, ADR 0097, `EV-REQ-TRANSFORM-001-S2-001`)
 |===

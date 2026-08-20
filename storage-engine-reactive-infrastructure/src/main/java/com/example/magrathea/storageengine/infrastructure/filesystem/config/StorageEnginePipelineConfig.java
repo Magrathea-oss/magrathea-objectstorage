@@ -2,15 +2,19 @@ package com.example.magrathea.storageengine.infrastructure.filesystem.config;
 
 import com.example.magrathea.storageengine.application.pipeline.CompressionDecoderPort;
 import com.example.magrathea.storageengine.application.pipeline.CompressionStep;
+import com.example.magrathea.storageengine.application.pipeline.EncryptionDecoderPort;
 import com.example.magrathea.storageengine.application.pipeline.EncryptionStep;
 import com.example.magrathea.storageengine.application.pipeline.ErasureCodingStep;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
+import com.example.magrathea.storageengine.application.port.KeyProvider;
 import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.CompressionConfig;
 import com.example.magrathea.storageengine.domain.valueobject.NodeId;
+import com.example.magrathea.storageengine.infrastructure.filesystem.AesGcmKeyProvider;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
+import com.example.magrathea.storageengine.infrastructure.pipeline.AesGcmEncryptionDecoder;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingPipelineFactory;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingSpecBuilder;
 import com.example.magrathea.storageengine.infrastructure.pipeline.FileSystemStorePort;
@@ -25,6 +29,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 
 /**
@@ -66,8 +71,29 @@ public class StorageEnginePipelineConfig {
         return new GzipCompressionDecoder();
     }
 
+    /**
+     * CRYPT key provider (ADR 0095 §5): reads non-secret key id/generations and their AES-256
+     * key material from {@code storage.engine.crypt.key-file} (runner-specific fixture, never
+     * in the shared feature). Retains every configured generation as decrypt-capable.
+     */
+    @Bean
+    public KeyProvider cryptKeyProvider(
+            @Value("${storage.engine.crypt.key-file:}") String keyFile) {
+        if (keyFile == null || keyFile.isBlank()) {
+            return new AesGcmKeyProvider(Map.of());
+        }
+        return new AesGcmKeyProvider(Path.of(keyFile));
+    }
+
+    @Bean
+    public EncryptionDecoderPort encryptionDecoderPort(KeyProvider cryptKeyProvider) {
+        return new AesGcmEncryptionDecoder(cryptKeyProvider);
+    }
+
     @Bean
     public EncryptionStep encryptionStep() {
+        // NoOp fallback retained for legacy factory callers; the active factory creates a
+        // fresh physical {@link AesGcmEncryptionStep} per enabled CRYPT spec entry.
         return new NoOpEncryptionStep();
     }
 
@@ -112,10 +138,13 @@ public class StorageEnginePipelineConfig {
             CompressionStep compress,
             EncryptionStep encrypt,
             ErasureCodingStep ec,
-            StorePort store) {
+            StorePort store,
+            KeyProvider cryptKeyProvider) {
         // Pass ContentAddressIndex so build() can create FixedWindowDedupStep with
         // the chunk size from the spec (DedupConfig.chunkSize()) rather than a hardcoded default.
+        // Pass the CRYPT key provider so an enabled Encrypt spec entry becomes a fresh
+        // physical {@link AesGcmEncryptionStep}.
         ContentAddressIndex index = contentAddressIndexProvider.getIfAvailable();
-        return new DataProcessingPipelineFactory(index, compress, encrypt, ec, store);
+        return new DataProcessingPipelineFactory(index, compress, encrypt, ec, store, cryptKeyProvider);
     }
 }

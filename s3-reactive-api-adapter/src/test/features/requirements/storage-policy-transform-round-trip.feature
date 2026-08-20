@@ -10,12 +10,13 @@ Business Need: Reversible storage-policy transformations preserve S3 object byte
   validation. Runner-specific policy catalogs, process control, filesystem inspection, and key
   material belong in glue and fixtures rather than duplicated feature text.
 
-  The COMPRESS subset (GZIP via transform-compress-v1 / TRANSFORM_COMPRESS) is implemented and
-  remote-validated GREEN on both S3 runners (WebTestClient and AWS CLI) against the single-node
-  storage-engine backend, so REQ-TRANSFORM-001 is @partial for that subset. Storage-policy CRYPT,
-  erasure-coding composition, and all combined subsets remain not implemented: their configured
-  steps are pass-through implementations and cannot yet satisfy those scenarios. Existing physical
-  EC-only behavior remains covered separately by REQ-PIPELINE-015. The `TRANSFORM_*`
+  The COMPRESS subset (GZIP via transform-compress-v1 / TRANSFORM_COMPRESS) and the CRYPT subset
+  (AES-256-GCM authenticated encryption via transform-crypt-v1 / TRANSFORM_CRYPT) are implemented
+  and remote-validated GREEN on both S3 runners (WebTestClient and AWS CLI) against the single-node
+  storage-engine backend, so REQ-TRANSFORM-001 is @partial for those subsets. Erasure-coding
+  composition and all combined subsets remain not implemented: their configured steps are
+  pass-through implementations and cannot yet satisfy those scenarios. Existing physical EC-only
+  behavior remains covered separately by REQ-PIPELINE-015. The `TRANSFORM_*`
   storage-class values below are validation-catalog selectors rather than promised public names;
   `PARANOID_MODE` is the reserved product profile name. No combination in this feature may be
   promoted from @not-implemented until every enabled transformation changes the
@@ -36,14 +37,16 @@ Business Need: Reversible storage-policy transformations preserve S3 object byte
     committed inverse order: EC reassembly or reconstruction, then authenticated decryption, then
     decompression. A missing step is skipped without changing the order of the remaining steps.
 
-    # Status: @partial. Only the COMPRESS subset (transform-compress-v1 / TRANSFORM_COMPRESS) is
-    # implemented and remote-validated GREEN on authorized host paperboy@192.168.5.157 via both
-    # TransformCompressWebTestClientRequirementsCucumberTest 1/1 and
-    # TransformCompressAwsCliRequirementsCucumberTest 1/1, with physical evidence (manifest GZIP
-    # level 6, framed 38528-byte artifact, exact 4194304-byte round trip, committed SHA-256;
-    # evidence docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S1-001.md). CRYPT, EC, and all
-    # COMPRESS+CRYPT, COMPRESS+EC, CRYPT+EC, and PARANOID_MODE combined subsets remain
-    # @not-implemented. Not @implemented-and-validated because 7 of 8 examples are unimplemented.
+    # Status: @partial. The COMPRESS subset (transform-compress-v1 / TRANSFORM_COMPRESS) and the CRYPT
+    # subset (transform-crypt-v1 / TRANSFORM_CRYPT) are implemented and remote-validated GREEN on
+    # authorized host paperboy@192.168.5.157 via both WebTestClient and AWS CLI runners 1/1 each, with
+    # physical evidence (COMPRESS: GZIP level 6 framed 38528-byte artifact, exact 4194304-byte round
+    # trip; CRYPT: AES-256-GCM MAGCRYP1 versioned envelope, nonce uniqueness, manifest keyId/generation,
+    # exact 4194304-byte round trip; evidence EV-REQ-TRANSFORM-001-S1-001.md and
+    # EV-REQ-TRANSFORM-001-S2-001.md). Of the 8 examples, NONE (PLAIN), COMPRESS, and CRYPT are
+    # validated; the other 5 remain @not-implemented: ERASURE_CODING, COMPRESS+CRYPT,
+    # COMPRESS+EC, CRYPT+EC, and PARANOID_MODE combined subsets.
+    # Not @implemented-and-validated because 5 of 8 examples are unimplemented.
     @REQ-TRANSFORM-001 @functional-requirement @non-functional-requirement @integrity @restart-safety @compression @encryption @erasure-coding @webclient-required @awscli-required @filesystem-inspection-required @partial
     Scenario Outline: Signed PutObject and GetObject preserve bytes for one transform combination
       Given validation mode "<validation_mode>" is selected for requirement "REQ-TRANSFORM-001"

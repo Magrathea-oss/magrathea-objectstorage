@@ -9,6 +9,7 @@ import com.example.magrathea.storageengine.application.pipeline.EncryptionStep;
 import com.example.magrathea.storageengine.application.pipeline.ErasureCodingStep;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
+import com.example.magrathea.storageengine.application.port.KeyProvider;
 import com.example.magrathea.storageengine.domain.pipeline.DataProcessingSpec;
 import com.example.magrathea.storageengine.domain.pipeline.StepSpec;
 
@@ -48,13 +49,38 @@ public class DataProcessingPipelineFactory implements DataProcessingPipelinePort
     private final EncryptionStep encryptionStep;
     private final ErasureCodingStep erasureCodingStep;
     private final StorePort storePort;
+    private final KeyProvider keyProvider;
 
     /**
      * Primary constructor: creates a {@link FixedWindowDedupStep} per spec invocation,
-     * using the chunk size from the spec's {@link com.example.magrathea.storageengine.domain.valueobject.DedupConfig}.
+     * using the chunk size from the spec's {@link com.example.magrathea.storageengine.domain.valueobject.DedupConfig},
+     * and a fresh physical {@link AesGcmEncryptionStep} per spec for any enabled CRYPT step.
      *
      * @param contentAddressIndex the content address index; may be {@code null}, in which
      *                             case any dedup spec entry falls back to a NoOp step.
+     * @param keyProvider         the CRYPT key provider used to build a fresh
+     *                            {@link AesGcmEncryptionStep} for an enabled Encrypt spec entry
+     */
+    public DataProcessingPipelineFactory(
+            ContentAddressIndex contentAddressIndex,
+            CompressionStep compressionStep,
+            EncryptionStep encryptionStep,
+            ErasureCodingStep erasureCodingStep,
+            StorePort storePort,
+            KeyProvider keyProvider) {
+        this.contentAddressIndex = contentAddressIndex;
+        this.fallbackDeduplicationStep = new NoOpDeduplicationStep();
+        this.compressionStep = compressionStep;
+        this.encryptionStep = encryptionStep;
+        this.erasureCodingStep = erasureCodingStep;
+        this.storePort = storePort;
+        this.keyProvider = keyProvider;
+    }
+
+    /**
+     * Legacy constructor without a CRYPT key provider. Any Encrypt spec entry falls back to
+     * the supplied {@link EncryptionStep} (e.g. {@link NoOpEncryptionStep}); retained for
+     * test and backward-compatibility callers that never enable storage-policy CRYPT.
      */
     public DataProcessingPipelineFactory(
             ContentAddressIndex contentAddressIndex,
@@ -62,12 +88,8 @@ public class DataProcessingPipelineFactory implements DataProcessingPipelinePort
             EncryptionStep encryptionStep,
             ErasureCodingStep erasureCodingStep,
             StorePort storePort) {
-        this.contentAddressIndex = contentAddressIndex;
-        this.fallbackDeduplicationStep = new NoOpDeduplicationStep();
-        this.compressionStep = compressionStep;
-        this.encryptionStep = encryptionStep;
-        this.erasureCodingStep = erasureCodingStep;
-        this.storePort = storePort;
+        this(contentAddressIndex, compressionStep, encryptionStep, erasureCodingStep,
+                storePort, null);
     }
 
     /**
@@ -88,6 +110,7 @@ public class DataProcessingPipelineFactory implements DataProcessingPipelinePort
         this.encryptionStep = encryptionStep;
         this.erasureCodingStep = erasureCodingStep;
         this.storePort = storePort;
+        this.keyProvider = null;
     }
 
     public DataProcessingPipeline build(DataProcessingSpec spec) {
@@ -108,7 +131,17 @@ public class DataProcessingPipelineFactory implements DataProcessingPipelinePort
                     // algorithm and level are honoured (same per-spec pattern as dedup).
                     yield new GzipCompressionStep(c.config());
                 }
-                case StepSpec.Encrypt ignored  -> encryptionStep;
+                case StepSpec.Encrypt e -> {
+                    // Create a fresh physical CRYPT step per spec so the configured algorithm and
+                    // non-secret key reference are honoured (same per-spec pattern as dedup/compress).
+                    // When no key provider is wired (legacy test constructors) the configured
+                    // EncryptionStep fallback is used; production wiring always supplies a KeyProvider.
+                    if (keyProvider != null) {
+                        yield new AesGcmEncryptionStep(e.config(), keyProvider);
+                    } else {
+                        yield encryptionStep;
+                    }
+                }
                 case StepSpec.EC ec            -> new FixedStripeErasureCodingStep(ec.config());
             };
             steps.add(step);

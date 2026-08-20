@@ -11,6 +11,7 @@ import com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorith
 import com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy;
 import com.example.magrathea.storageengine.domain.valueobject.ErasureCodingConfig;
 import com.example.magrathea.storageengine.domain.valueobject.FingerprintAlgorithm;
+import com.example.magrathea.storageengine.domain.valueobject.KeyReference;
 import com.example.magrathea.storageengine.domain.valueobject.ReplicationConfig;
 import com.example.magrathea.storageengine.domain.valueobject.StorageClassId;
 import com.example.magrathea.storageengine.domain.valueobject.StoragePolicy;
@@ -351,9 +352,14 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
         EncryptionAlgorithm algorithm = switch (yaml.mode == null ? "SSE_S3" : yaml.mode.toUpperCase()) {
             case "SSE_S3"  -> EncryptionAlgorithm.SSE_S3;
             case "SSE_KMS" -> EncryptionAlgorithm.SSE_KMS;
+            case "AES_GCM" -> EncryptionAlgorithm.AES_GCM; // storage-policy CRYPT (ADR 0095 §5)
             default -> throw new IllegalStateException(
                     "Unknown encryption mode '" + yaml.mode + "' in " + source);
         };
-        return EncryptionPolicy.of(algorithm, Optional.empty());
+        // Non-secret key reference for storage-policy CRYPT (never key material).
+        Optional<KeyReference> keyRef = (yaml.keyReference == null || yaml.keyReference.isBlank())
+                ? Optional.empty()
+                : Optional.of(KeyReference.of(yaml.keyReference));
+        return EncryptionPolicy.of(algorithm, keyRef);
     }
 }

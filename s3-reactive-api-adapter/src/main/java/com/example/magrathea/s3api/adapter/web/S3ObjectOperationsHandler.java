@@ -13,6 +13,7 @@ import com.example.magrathea.s3api.adapter.web.headers.S3ResponseBuilder;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectStorageCapacityException;
+import com.example.magrathea.objectstore.reactive.repository.application.UnsupportedTransformCompositionException;
 import com.example.magrathea.s3api.dto.command.DeleteObjectsCommand;
 import com.example.magrathea.s3api.security.S3PayloadHashMismatchException;
 import com.example.magrathea.s3api.security.S3ServerSideEncryptionWebFilter;
@@ -112,6 +113,9 @@ public class S3ObjectOperationsHandler {
                     "XAmzContentSHA256Mismatch".equals(error.errorCode())
                         ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST,
                     error.errorCode(), error.getMessage()))
+            .onErrorResume(UnsupportedTransformCompositionException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "SSE request combined with storage-policy CRYPT is unsupported"))
             .onErrorResume(error -> !(error instanceof S3EntityTooLargeException)
                     && !(error instanceof S3PayloadHashMismatchException),
                 e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR, "InternalError", e.getMessage()));
@@ -160,6 +164,9 @@ public class S3ObjectOperationsHandler {
                 sourceObject, targetKey, request))
             .switchIfEmpty(S3WebSupport.xmlError(
                 HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
+            .onErrorResume(UnsupportedTransformCompositionException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "SSE request combined with storage-policy CRYPT is unsupported"))
             .onErrorResume(Throwable.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }

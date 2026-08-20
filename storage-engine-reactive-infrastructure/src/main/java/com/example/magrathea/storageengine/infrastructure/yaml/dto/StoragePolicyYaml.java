@@ -58,9 +58,14 @@ public class StoragePolicyYaml {
         public boolean enabled;
         /**
          * Encryption mode / algorithm hint.
-         * Recognised values: {@code NONE}, {@code SSE_S3}, {@code SSE_KMS}.
+         * Recognised values: {@code NONE}, {@code SSE_S3}, {@code SSE_KMS}, {@code AES_GCM}
+         * (storage-policy CRYPT authenticated encryption, ADR 0095 §5).
          */
         public String mode;
+        /**
+         * Non-secret key reference (key id) for storage-policy CRYPT; never key material.
+         */
+        public String keyReference;
     }
 
     public static class DedupYaml {

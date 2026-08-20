@@ -32,8 +32,23 @@ public interface ObjectManifestRepository {
             Optional<FramedCompressionDescriptor> compressionDescriptor,
             Optional<PolicyIdentity> policyIdentity);
 
+    /**
+     * Saves the manifest together with its optional committed COMPRESS and CRYPT boundary
+     * descriptors and the declared storage-policy identity in a single atomic committed file
+     * (REQ-TRANSFORM-001: the committed manifest records policy identity/version and the
+     * non-secret CRYPT inverse metadata).
+     */
+    Mono<Void> save(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<EncryptionDescriptor> encryptionDescriptor,
+            Optional<PolicyIdentity> policyIdentity);
+
     Mono<ObjectManifest> findBy(ManifestId manifestId);
 
     /** Returns the committed COMPRESS boundary descriptor recorded with the manifest, if any. */
     Mono<Optional<FramedCompressionDescriptor>> findCompressionDescriptor(ManifestId manifestId);
+
+    /** Returns the committed CRYPT boundary descriptor recorded with the manifest, if any. */
+    Mono<Optional<EncryptionDescriptor>> findEncryptionDescriptor(ManifestId manifestId);
 }

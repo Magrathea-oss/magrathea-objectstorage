@@ -219,6 +219,7 @@ public class StorageEngineFilesystemConfig {
             StorageEventPublisher storageEventPublisher,
             DataProcessingPipelinePort dataPipelinePort,
             CompressionDecoderPort compressionDecoderPort,
+            com.example.magrathea.storageengine.application.pipeline.EncryptionDecoderPort encryptionDecoderPort,
             ObjectProvider<ReadPipelineObserver> readPipelineObserver) {
         return new ReactiveStorageOrchestrator(
             completeUploadService,
@@ -234,6 +235,7 @@ public class StorageEngineFilesystemConfig {
             storageEventPublisher,
             dataPipelinePort,
             compressionDecoderPort,
+            encryptionDecoderPort,
             readPipelineObserver.getIfAvailable(() -> ReadPipelineObserver.NO_OP));
     }
 }

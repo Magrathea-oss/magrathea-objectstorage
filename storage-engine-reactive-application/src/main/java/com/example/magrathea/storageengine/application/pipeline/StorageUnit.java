@@ -86,6 +86,41 @@ public sealed interface StorageUnit {
         }
     }
 
+    /**
+     * Whole-object unit produced by a physical CRYPT (authenticated-encryption) step. Carries
+     * the framed authenticated-ciphertext data plus a mutable holder for the decoded-side CRYPT
+     * evidence (filled by the step as it streams the framed output). The store completes the
+     * evidence with the encoded side it writes and emits a {@link StorageTrace} that records the
+     * {@link com.example.magrathea.storageengine.application.port.EncryptionDescriptor} in the
+     * manifest (ADR 0095 §5).
+     */
+    record EncryptedFileUnit(
+        Flux<DataBuffer> data,
+        StorageUnitInfo info,
+        java.util.concurrent.atomic.AtomicReference<EncryptionEncode> encodeRef
+    ) implements StorageUnit {
+        public EncryptedFileUnit {
+            java.util.Objects.requireNonNull(data, "data must not be null");
+            java.util.Objects.requireNonNull(info, "info must not be null");
+            java.util.Objects.requireNonNull(encodeRef, "encodeRef must not be null");
+        }
+
+        @Override
+        public StorageUnit withData(Flux<DataBuffer> newData) {
+            return new EncryptedFileUnit(newData, info, encodeRef);
+        }
+
+        /** Decoded-side CRYPT evidence once the framed stream has been fully emitted. */
+        public EncryptionEncode encode() {
+            EncryptionEncode encode = encodeRef.get();
+            if (encode == null) {
+                throw new IllegalStateException(
+                        "EncryptedFileUnit is missing CRYPT boundary evidence");
+            }
+            return encode;
+        }
+    }
+
     record ChunkUnit(
         Flux<DataBuffer> data,
         StorageUnitInfo info,

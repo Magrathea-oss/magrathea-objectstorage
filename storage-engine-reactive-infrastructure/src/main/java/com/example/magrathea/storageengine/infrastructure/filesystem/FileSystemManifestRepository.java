@@ -2,6 +2,7 @@ package com.example.magrathea.storageengine.infrastructure.filesystem;
 
 import com.example.magrathea.storageengine.application.exception.ManifestIntegrityException;
 import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
+import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
 import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.ObjectManifestRepository;
 import com.example.magrathea.storageengine.domain.valueobject.BucketId;
@@ -155,13 +156,22 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     public Mono<Void> save(
             ObjectManifest manifest,
             Optional<FramedCompressionDescriptor> compressionDescriptor) {
-        return save(manifest, compressionDescriptor, Optional.empty());
+        return save(manifest, compressionDescriptor, Optional.empty(), Optional.empty());
     }
 
     @Override
     public Mono<Void> save(
             ObjectManifest manifest,
             Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<PolicyIdentity> policyIdentity) {
+        return save(manifest, compressionDescriptor, Optional.empty(), policyIdentity);
+    }
+
+    @Override
+    public Mono<Void> save(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<EncryptionDescriptor> encryptionDescriptor,
             Optional<PolicyIdentity> policyIdentity) {
         return Mono.defer(() -> {
             Path finalPath = manifestsRoot.resolve(
@@ -170,7 +180,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                 manifest.manifestId().value() + ".properties"
                     + TMP_SUFFIX_FORMAT + UUID.randomUUID());
             String finalContent = buildContentWithChecksum(
-                serialize(manifest, compressionDescriptor, policyIdentity));
+                serialize(manifest, compressionDescriptor, encryptionDescriptor, policyIdentity));
             byte[] finalBytes = finalContent.getBytes(StandardCharsets.UTF_8);
 
             return writeTemporaryManifest(tempPath, finalBytes)
@@ -312,6 +322,27 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             byte[] rawContent = Files.readAllBytes(manifestFile);
             verifiedManifestChecksum(rawContent, manifestId);
             return readCompressionDescriptor(
+                new String(rawContent, StandardCharsets.UTF_8));
+        });
+    }
+
+    @Override
+    public Mono<Optional<EncryptionDescriptor>> findEncryptionDescriptor(
+            ManifestId manifestId) {
+        return BlockingFileSystemOperation.fromCallable(() -> {
+            Path manifestFile = manifestsRoot.resolve(
+                manifestId.value() + ".properties");
+            if (!Files.exists(manifestFile)) {
+                // Backward compatibility with the previous extension during rolling upgrades.
+                manifestFile = manifestsRoot.resolve(manifestId.value() + ".json");
+            }
+            if (!Files.exists(manifestFile)) {
+                throw new java.util.NoSuchElementException(
+                    "Manifest not found: " + manifestId.value());
+            }
+            byte[] rawContent = Files.readAllBytes(manifestFile);
+            verifiedManifestChecksum(rawContent, manifestId);
+            return readEncryptionDescriptor(
                 new String(rawContent, StandardCharsets.UTF_8));
         });
     }
@@ -513,6 +544,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     private String serialize(
             ObjectManifest manifest,
             Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<EncryptionDescriptor> encryptionDescriptor,
             Optional<PolicyIdentity> policyIdentity) {
         Properties properties = new Properties();
         int schemaVersion = schemaVersionFor(manifest);
@@ -594,6 +626,37 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             properties.setProperty("compression.encodedChecksum.value",
                     descriptor.encodedChecksum().value());
             properties.setProperty("compression.frameCount",
+                    Integer.toString(descriptor.frameCount()));
+        });
+
+        // Non-secret CRYPT boundary evidence (ADR 0095 §5): algorithm, envelope version, tag
+        // size, framing, non-secret key identity/generation, lengths, and checksums. Key
+        // material never enters the manifest.
+        encryptionDescriptor.ifPresent(descriptor -> {
+            properties.setProperty("encryption.present", "true");
+            properties.setProperty("encryption.keyId", descriptor.keyId());
+            properties.setProperty("encryption.generation", Integer.toString(descriptor.generation()));
+            properties.setProperty("encryption.algorithm", descriptor.algorithm());
+            properties.setProperty("encryption.envelopeVersion",
+                    Integer.toString(descriptor.envelopeVersion()));
+            properties.setProperty("encryption.tagSize", Integer.toString(descriptor.tagSize()));
+            properties.setProperty("encryption.framing", descriptor.framing());
+            properties.setProperty("encryption.binding", descriptor.binding());
+            properties.setProperty("encryption.frameDecodedLimit",
+                    Long.toString(descriptor.frameDecodedLimit()));
+            properties.setProperty("encryption.decodedLength",
+                    Long.toString(descriptor.decodedLength()));
+            properties.setProperty("encryption.encodedLength",
+                    Long.toString(descriptor.encodedLength()));
+            properties.setProperty("encryption.decodedChecksum.algorithm",
+                    descriptor.decodedChecksum().algorithm().name());
+            properties.setProperty("encryption.decodedChecksum.value",
+                    descriptor.decodedChecksum().value());
+            properties.setProperty("encryption.encodedChecksum.algorithm",
+                    descriptor.encodedChecksum().algorithm().name());
+            properties.setProperty("encryption.encodedChecksum.value",
+                    descriptor.encodedChecksum().value());
+            properties.setProperty("encryption.frameCount",
                     Integer.toString(descriptor.frameCount()));
         });
 
@@ -767,6 +830,38 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                                 required(properties, "compression.encodedChecksum.algorithm")),
                         required(properties, "compression.encodedChecksum.value")),
                 Integer.parseInt(required(properties, "compression.frameCount"))));
+    }
+
+    private Optional<EncryptionDescriptor> readEncryptionDescriptor(String manifestData) {
+        Properties properties = new Properties();
+        try {
+            properties.load(new StringReader(manifestData));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to parse manifest", e);
+        }
+        if (!Boolean.parseBoolean(properties.getProperty("encryption.present", "false"))) {
+            return Optional.empty();
+        }
+        return Optional.of(new EncryptionDescriptor(
+                required(properties, "encryption.keyId"),
+                Integer.parseInt(required(properties, "encryption.generation")),
+                required(properties, "encryption.algorithm"),
+                Integer.parseInt(required(properties, "encryption.envelopeVersion")),
+                Integer.parseInt(required(properties, "encryption.tagSize")),
+                required(properties, "encryption.framing"),
+                required(properties, "encryption.binding"),
+                Long.parseLong(required(properties, "encryption.frameDecodedLimit")),
+                Long.parseLong(required(properties, "encryption.decodedLength")),
+                Long.parseLong(required(properties, "encryption.encodedLength")),
+                ContentHash.of(
+                        ChecksumAlgorithm.valueOf(
+                                required(properties, "encryption.decodedChecksum.algorithm")),
+                        required(properties, "encryption.decodedChecksum.value")),
+                ContentHash.of(
+                        ChecksumAlgorithm.valueOf(
+                                required(properties, "encryption.encodedChecksum.algorithm")),
+                        required(properties, "encryption.encodedChecksum.value")),
+                Integer.parseInt(required(properties, "encryption.frameCount"))));
     }
 
     private Optional<DeclaredChecksum> readOptionalDeclaredChecksum(Properties properties, String prefix) {

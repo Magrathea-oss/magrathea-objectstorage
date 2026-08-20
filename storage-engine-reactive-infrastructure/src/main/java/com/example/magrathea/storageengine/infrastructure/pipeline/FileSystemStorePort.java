@@ -1,7 +1,9 @@
 package com.example.magrathea.storageengine.infrastructure.pipeline;
 
 import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
+import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
 import com.example.magrathea.storageengine.application.pipeline.FramedCompressionEncode;
+import com.example.magrathea.storageengine.application.pipeline.EncryptionEncode;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
 import com.example.magrathea.storageengine.application.pipeline.StorageTrace;
 import com.example.magrathea.storageengine.application.pipeline.StorageUnit;
@@ -196,6 +198,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
         return switch (unit) {
             case StorageUnit.FileUnit f          -> streamFileUnitToWholeObjectsDir(f);
             case StorageUnit.CompressedFileUnit c -> streamCompressedFileUnitToWholeObjectsDir(c);
+            case StorageUnit.EncryptedFileUnit e  -> streamEncryptedFileUnitToWholeObjectsDir(e);
             case StorageUnit.ChunkUnit c         -> {
                 // Deduplicated chunks carry the deduplicatedReuse flag set by DeduplicationStep.
                 // When true, no data is written — we emit a reuse trace directly.
@@ -253,6 +256,60 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 .map(trace -> completedCompressedTrace(unit, trace));
     }
 
+    /**
+     * Stores a physically authenticated-encrypted whole-object unit and completes its CRYPT
+     * boundary evidence with the encoded side confirmed from the bytes written. The decoded
+     * side comes from the codec step's {@link EncryptionEncode}.
+     */
+    private Mono<StorageTrace> streamEncryptedFileUnitToWholeObjectsDir(
+            StorageUnit.EncryptedFileUnit unit) {
+        return streamToStore(unit, directObjectsRoot, "whole-object")
+                .map(trace -> completedEncryptedTrace(unit, trace));
+    }
+
+    private static StorageTrace completedEncryptedTrace(
+            StorageUnit.EncryptedFileUnit unit, StorageTrace trace) {
+        EncryptionEncode encode = unit.encode();
+        Fingerprint fingerprint = trace.fingerprint().orElseThrow(() ->
+                new IllegalStateException(
+                        "Encrypted whole-object trace is missing its stored fingerprint"));
+        ContentHash encodedChecksum = ContentHash.of(
+                ChecksumAlgorithm.SHA256,
+                fingerprint.value());
+        EncryptionDescriptor descriptor = new EncryptionDescriptor(
+                encode.keyId(),
+                encode.generation(),
+                encode.algorithm(),
+                encode.envelopeVersion(),
+                encode.tagSize(),
+                encode.framing(),
+                encode.binding(),
+                encode.frameDecodedLimit(),
+                encode.decodedLength(),
+                trace.storedSize(),
+                encode.decodedChecksum(),
+                encodedChecksum,
+                encode.frameCount());
+        if (descriptor.encodedLength() != trace.storedSize()) {
+            throw new IllegalStateException(
+                    "Encrypted whole-object encoded length differs from stored length");
+        }
+        // The artifact's logical (decoded) length is the CRYPT input length, not the
+        // ciphertext-envelope bytes written; storedSize carries the encoded length.
+        return new StorageTrace(
+                trace.info(),
+                trace.unitKind(),
+                trace.fingerprint(),
+                trace.storageRef(),
+                false,
+                encode.decodedLength(),
+                trace.storedSize(),
+                trace.locations(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.of(descriptor));
+    }
+
     private static StorageTrace completedCompressedTrace(
             StorageUnit.CompressedFileUnit unit, StorageTrace trace) {
         FramedCompressionEncode encode = unit.encode();
@@ -288,7 +345,8 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 trace.storedSize(),
                 trace.locations(),
                 Optional.empty(),
-                Optional.of(descriptor));
+                Optional.of(descriptor),
+                Optional.empty());
     }
 
     /**

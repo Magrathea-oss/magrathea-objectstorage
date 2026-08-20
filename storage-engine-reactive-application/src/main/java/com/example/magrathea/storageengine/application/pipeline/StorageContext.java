@@ -45,6 +45,7 @@ public record StorageContext(
         Optional<StoredObject> storedObject,
         Optional<Flux<DataBuffer>> responseContent,
         Optional<FramedCompressionDescriptor> compressionDescriptor,
+        Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor> encryptionDescriptor,
         Optional<PolicyIdentity> policyIdentity,
         Map<String, String> stageDecisions,
         List<StorageCleanupHandle> cleanupHandles) {
@@ -69,6 +70,7 @@ public record StorageContext(
         Objects.requireNonNull(storedObject, "storedObject must not be null");
         Objects.requireNonNull(responseContent, "responseContent must not be null");
         Objects.requireNonNull(compressionDescriptor, "compressionDescriptor must not be null");
+        Objects.requireNonNull(encryptionDescriptor, "encryptionDescriptor must not be null");
         Objects.requireNonNull(policyIdentity, "policyIdentity must not be null");
         stageDecisions = Map.copyOf(Objects.requireNonNull(stageDecisions, "stageDecisions must not be null"));
         cleanupHandles = List.copyOf(Objects.requireNonNull(cleanupHandles, "cleanupHandles must not be null"));
@@ -108,6 +110,7 @@ public record StorageContext(
                 Optional.empty(),
                 Optional.empty(),
                 Optional.empty(),
+                Optional.empty(),
                 Map.of(),
                 List.of());
     }
@@ -134,37 +137,45 @@ public record StorageContext(
     public StorageContext withCommand(CompleteUploadCommand value) {
         return copy(Optional.of(value), uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withUploadData(Flux<DataBuffer> value) {
         return copy(command, Optional.of(value), requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withRequestedManifestId(ManifestId value) {
         return copy(command, uploadData, Optional.of(value), uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withManifestId(ManifestId value) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, Optional.of(value), objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withCompressionDescriptor(Optional<FramedCompressionDescriptor> value) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, value, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, storedObject, responseContent, value, encryptionDescriptor, policyIdentity,
+                stageDecisions, cleanupHandles);
+    }
+
+    public StorageContext withEncryptionDescriptor(Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor> value) {
+        return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
+                chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
+                manifest, storedObject, responseContent, compressionDescriptor, value, policyIdentity,
+                stageDecisions, cleanupHandles);
     }
 
     public StorageContext withUploadTrace(UploadCompletionTrace value) {
         return copy(command, uploadData, requestedManifestId, Optional.of(value), effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withPolicyDecision(EffectiveStoragePolicy policy, VirtualDevice resolvedDevice,
@@ -172,52 +183,52 @@ public record StorageContext(
         return copy(command, uploadData, requestedManifestId, uploadTrace, Optional.of(policy), Optional.of(resolvedDevice),
                 Optional.of(persistencePlan), Optional.of(resolvedChunkSizeBytes), chunkTraces,
                 chunkDescriptors, manifestId, objectId, versionId, manifest, storedObject, responseContent,
-                compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withPolicyIdentity(PolicyIdentity value) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, Optional.of(value),
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, Optional.of(value),
                 stageDecisions, cleanupHandles);
     }
 
     public StorageContext withChunkTraces(List<ChunkPersistenceTrace> traces) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, traces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withChunkDescriptors(List<StorageArtifactReferenceDescriptor> descriptors) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, descriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withManifestIdentity(ManifestId newManifestId, ObjectId newObjectId, VersionId newVersionId) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, Optional.of(newManifestId),
                 Optional.of(newObjectId), Optional.of(newVersionId), manifest, storedObject, responseContent,
-                compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withManifest(ObjectManifest value) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, Optional.of(value.manifestId()),
                 Optional.of(value.objectId()), Optional.of(value.versionId()), Optional.of(value), storedObject,
-                responseContent, compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withStoredObject(StoredObject value) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, Optional.of(value), responseContent, compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, Optional.of(value), responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withResponseContent(Flux<DataBuffer> value) {
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, Optional.of(value), compressionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+                manifest, storedObject, Optional.of(value), compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withStageDecision(String key, String value) {
@@ -225,7 +236,7 @@ public record StorageContext(
         updated.put(key, value);
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, policyIdentity, updated, cleanupHandles);
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, updated, cleanupHandles);
     }
 
     public StorageContext addCleanupHandle(StorageCleanupHandle handle) {
@@ -233,7 +244,7 @@ public record StorageContext(
         updated.add(handle);
         return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
                 chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, objectId, versionId,
-                manifest, storedObject, responseContent, compressionDescriptor, policyIdentity, stageDecisions, updated);
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, updated);
     }
 
     private StorageContext copy(
@@ -254,13 +265,15 @@ public record StorageContext(
             Optional<StoredObject> newStoredObject,
             Optional<Flux<DataBuffer>> newResponseContent,
             Optional<FramedCompressionDescriptor> newCompressionDescriptor,
+            Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor> newEncryptionDescriptor,
             Optional<PolicyIdentity> newPolicyIdentity,
             Map<String, String> newStageDecisions,
             List<StorageCleanupHandle> newCleanupHandles) {
         return new StorageContext(operation, correlationId, newCommand, newUploadData, newRequestedManifestId,
                 newUploadTrace, newEffectivePolicy, newDevice, newPlan, newChunkSizeBytes,
                 newChunkTraces, newChunkDescriptors, newManifestId, newObjectId, newVersionId, newManifest,
-                newStoredObject, newResponseContent, newCompressionDescriptor, newPolicyIdentity,
+                newStoredObject, newResponseContent, newCompressionDescriptor, newEncryptionDescriptor,
+                newPolicyIdentity,
                 newStageDecisions, newCleanupHandles);
     }
 

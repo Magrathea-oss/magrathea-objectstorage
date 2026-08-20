@@ -1,6 +1,6 @@
 # ADR 0095: Manifest-authoritative reversible storage-transform composition
 
-- Status: Proposed — requirement-first; COMPRESS subset is implemented and remote-validated GREEN (Slice 1, 2026-08-14); storage-policy CRYPT and EC-composition remain not implemented
+- Status: Proposed — requirement-first; COMPRESS subset is implemented and remote-validated GREEN (Slice 1, 2026-08-14); CRYPT subset is implemented and remote-validated GREEN (Slice 2, 2026-08-16); EC-composition and combined subsets remain not implemented
 - Date: 2026-08-11
 - Requirements: `REQ-TRANSFORM-001` through `REQ-TRANSFORM-008`, `REQ-PERF-041`
 - Relates to: ADR 0025 conditional chunking, ADR 0032/0039 local EC, ADR 0060 authenticated local S3 encryption, and ADR 0094 bounded signed PUT execution
@@ -216,6 +216,23 @@ storage-policy CRYPT must be rejected as unsupported until an explicit external 
 whether that is intentional double encryption or one mapped policy operation. Performance tests
 cannot silently replace one with the other.
 
+*Implementation-informed (Slice 2, 2026-08-16):* The CRYPT subset of `REQ-TRANSFORM-001` is now
+implemented and remote-validated GREEN (both runners + physical `MAGCRYP1` envelope evidence,
+`EV-REQ-TRANSFORM-001-S2-001`). The codec uses AES-256-GCM via the JDK `javax.crypto` API with no
+new dependency; the versioned `MAGCRYP1` envelope is `magic || 96-bit SecureRandom nonce ||
+ciphertext-and-tag` with a 128-bit authentication tag; encryption is framed per frame with a
+1-based frame-ordinal AAD binding the envelope version + object/manifest identity + frame ordinal +
+committed resource binding. `AesGcmKeyProvider` returns a non-secret keyId/generation
+(`crypt-key-001` / generation 1) and retains old generations for historical decrypt. The manifest
+persists a non-secret `EncryptionDescriptor` (keyId, generation, algorithm `AES_GCM`, envelopeVersion,
+tagSize 128, framing) under its own self-checksum, with no key material. Two identical writes differ
+via unique nonce evidence and both remain decryptable. Inverse decrypt fails closed on missing
+key/generation, changed binding, malformed envelope, nonce/layout contradiction, tag failure, or
+output beyond the committed decoded length. See ADR 0097. The CRYPT descriptor is recorded in the
+EXISTING schema-2 manifest (RQR-006); schema-4 authority is @not-implemented/planned under
+REQ-TRANSFORM-005 and is NOT claimed here. EC-composition and combined subsets remain not
+implemented.
+
 ### 6. EC composition contract
 
 EC consumes the exact output stream of the preceding transform, not the original-object length by
@@ -325,9 +342,9 @@ This decision covers single-node ordinary PutObject and full GetObject. It does 
 - A future DEDUP-enabled `PARANOID_MODE` version is possible without reintroducing universal
   chunking or reinterpreting old objects, but compatibility-key and equality-leakage rules become
   mandatory.
-- The COMPRESS subset is implemented and remote-validated GREEN (Slice 1); storage-policy CRYPT and
-  EC-composition remain explicitly not implemented. The existing no-op wiring, simulated adapter,
-  synthetic outcomes, and SSE filter cannot upgrade their status.
+- The COMPRESS subset (Slice 1) and the CRYPT subset (Slice 2) are implemented and remote-validated
+  GREEN; EC-composition and all combined subsets remain explicitly not implemented. The existing
+  no-op wiring, simulated adapter, synthetic outcomes, and SSE filter cannot upgrade their status.
 - Current EC-only requirements and ADRs remain valid; composition with other transforms is new
   work.
 
@@ -388,6 +405,13 @@ implemented and remote-validated GREEN with both runners and physical framed-GZI
 — only the COMPRESS example is validated; CRYPT, EC, and all combinations remain `@not-implemented`,
 so the full requirement is NOT `@implemented-and-validated`.
 
+*Implementation-informed (Slice 2, 2026-08-16):* The CRYPT subset of `REQ-TRANSFORM-001` is now
+implemented and remote-validated GREEN with both runners and physical `MAGCRYP1` envelope evidence
+(`docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S2-001.md`). The shared feature status stays `@partial`
+— COMPRESS and CRYPT examples are validated, but EC, COMPRESS+CRYPT, CRYPT+EC, COMPRESS+EC, and
+`PARANOID_MODE` combined subsets remain `@not-implemented`, so the full requirement is NOT
+`@implemented-and-validated`.
+
 ## Related decisions
 
 - ADR 0025 — conditional chunking and typed storage-artifact taxonomy.
@@ -399,3 +423,4 @@ so the full requirement is NOT `@implemented-and-validated`.
 - ADR 0090 — zero-copy exact signed payload hashing.
 - ADR 0094 — stateless SigV4 and shared bounded filesystem AIO.
 - ADR 0096 — GZIP compression level is fixed at the JDK default 6 (COMPRESS subset, implementation-informed).
+- ADR 0097 — CRYPT authenticated-encryption codec and envelope (CRYPT subset, implementation-informed).

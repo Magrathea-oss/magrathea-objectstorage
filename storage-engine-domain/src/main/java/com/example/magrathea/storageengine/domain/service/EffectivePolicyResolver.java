@@ -93,7 +93,17 @@ public class EffectivePolicyResolver {
         EncryptionMode requestMode = context.encryptionRequest().mode();
 
         if (requestMode == EncryptionMode.NONE) {
-            encryption = Optional.empty(); // no encryption requested
+            // A request with no S3 SSE must not erase a policy-declared storage-policy
+            // CRYPT: authenticated encryption (AES_GCM) that carries a key reference is
+            // preserved as effective encryption, distinguishing storage-policy CRYPT
+            // from S3 SSE request semantics. S3 SSE declarations (SSE_S3/SSE_KMS/SSE_C)
+            // remain request-driven and are dropped when no SSE is requested.
+            boolean policyCrypt = encryption.isPresent()
+                    && encryption.get().algorithm() == com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorithm.AES_GCM
+                    && encryption.get().defaultKeyReference().isPresent();
+            if (!policyCrypt) {
+                encryption = Optional.empty(); // no S3 SSE requested
+            }
         } else if (requestMode == EncryptionMode.SSE_C) {
             // For SSE-C, derive encryption config from request
             KeyReference keyRef = context.encryptionRequest().keyReference()
