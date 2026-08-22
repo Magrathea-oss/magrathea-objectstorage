@@ -160,6 +160,70 @@ class FileSystemStorageNodeAtomicWriteTest {
     }
 
     // ─────────────────────────────────────────────────────
+    //  Bounded read (RQR-S3-004): per-shard size bound before allocation
+    // ─────────────────────────────────────────────────────
+
+    @Test
+    void readBoundedAcceptsChunkWhoseOnDiskSizeMatchesCommittedBound() throws IOException {
+        FileSystemStorageNode node = node();
+        ChunkId chunkId = ChunkId.generate();
+        byte[] content = "bounded read happy path".getBytes(StandardCharsets.UTF_8);
+
+        node.write(chunkId, content).block();
+
+        StepVerifier.create(node.readBounded(chunkId, content.length))
+                .assertNext(bytes -> assertThat(bytes).isEqualTo(content))
+                .verifyComplete();
+    }
+
+    @Test
+    void readBoundedRejectsOversizedChunkBeforeByteAllocation() throws IOException {
+        FileSystemStorageNode node = node();
+        ChunkId chunkId = ChunkId.generate();
+        byte[] content = "committed size".getBytes(StandardCharsets.UTF_8);
+
+        node.write(chunkId, content).block();
+
+        // Overwrite the committed chunk file with an oversized payload (beyond the committed
+        // bound) to simulate a corrupt/oversized shard on disk.
+        Path chunkFile = node.chunksDir().resolve(chunkId.value().toString());
+        byte[] oversized = new byte[content.length + 4096];
+        java.util.Arrays.fill(oversized, (byte) 0x5a);
+        Files.write(chunkFile, oversized);
+
+        // The bounded read must reject the size mismatch BEFORE Files.readAllBytes, so the
+        // guard fires before any byte allocation and the read path never allocates more than
+        // the committed bounded shard size.
+        StepVerifier.create(node.readBounded(chunkId, content.length))
+                .expectErrorSatisfies(error -> {
+                    assertThat(error).isInstanceOf(ChunkIntegrityException.class);
+                    assertThat(error.getMessage()).contains("on-disk size");
+                    assertThat(error.getMessage()).contains("committed bound");
+                })
+                .verify();
+    }
+
+    @Test
+    void readBoundedRejectsShrunkChunkBeforeByteAllocation() throws IOException {
+        FileSystemStorageNode node = node();
+        ChunkId chunkId = ChunkId.generate();
+        byte[] content = "committed size".getBytes(StandardCharsets.UTF_8);
+
+        node.write(chunkId, content).block();
+
+        // Truncate the committed chunk file below the committed bound.
+        Path chunkFile = node.chunksDir().resolve(chunkId.value().toString());
+        Files.write(chunkFile, new byte[]{1, 2, 3});
+
+        StepVerifier.create(node.readBounded(chunkId, content.length))
+                .expectErrorSatisfies(error -> {
+                    assertThat(error).isInstanceOf(ChunkIntegrityException.class);
+                    assertThat(error.getMessage()).contains("on-disk size");
+                })
+                .verify();
+    }
+
+    // ─────────────────────────────────────────────────────
     //  Multiple chunks are independent
     // ─────────────────────────────────────────────────────
 

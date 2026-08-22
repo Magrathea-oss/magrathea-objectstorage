@@ -38,6 +38,7 @@ import com.example.magrathea.storageengine.domain.valueobject.CompleteUploadComm
 import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ContentHash;
 import com.example.magrathea.storageengine.domain.pipeline.DataProcessingSpec;
+import com.example.magrathea.storageengine.application.pipeline.BoundedEcReconstructionPort;
 import com.example.magrathea.storageengine.domain.pipeline.StepSpec;
 import com.example.magrathea.storageengine.domain.valueobject.DedupConfig;
 import com.example.magrathea.storageengine.domain.valueobject.EcShardLayout;
@@ -128,6 +129,9 @@ public class ReactiveStorageOrchestrator {
     /** Required inverse DECRYPT port used to invert a committed CRYPT boundary on reads. */
     private final com.example.magrathea.storageengine.application.pipeline.EncryptionDecoderPort encryptionDecoderPort;
 
+    /** Required bounded EC_REASSEMBLY port used to invert a committed ERASURE_CODING boundary on reads. */
+    private final BoundedEcReconstructionPort ecReconstructionPort;
+
     private final int defaultChunkSizeBytes;
 
     /**
@@ -151,7 +155,7 @@ public class ReactiveStorageOrchestrator {
         this(completeUploadService, storagePolicyCatalog, effectivePolicyResolver, virtualDeviceResolver,
                 persistencePlanner, contentAddressIndex, chunkStorePort, storedObjectRepository,
                 objectManifestRepository, defaultChunkSizeBytes, eventPublisher, dataPipelinePort,
-                null, null, ReadPipelineObserver.NO_OP);
+                null, null, null, ReadPipelineObserver.NO_OP);
     }
 
     /** Legacy constructor with a read observer but no compression decoder. */
@@ -172,7 +176,7 @@ public class ReactiveStorageOrchestrator {
         this(completeUploadService, storagePolicyCatalog, effectivePolicyResolver, virtualDeviceResolver,
                 persistencePlanner, contentAddressIndex, chunkStorePort, storedObjectRepository,
                 objectManifestRepository, defaultChunkSizeBytes, eventPublisher, dataPipelinePort,
-                null, null, readPipelineObserver);
+                null, null, null, readPipelineObserver);
     }
 
     public ReactiveStorageOrchestrator(
@@ -190,6 +194,7 @@ public class ReactiveStorageOrchestrator {
             DataProcessingPipelinePort dataPipelinePort,
             CompressionDecoderPort compressionDecoderPort,
             com.example.magrathea.storageengine.application.pipeline.EncryptionDecoderPort encryptionDecoderPort,
+            BoundedEcReconstructionPort ecReconstructionPort,
             ReadPipelineObserver readPipelineObserver) {
         this.completeUploadService = completeUploadService;
         this.storagePolicyCatalog = storagePolicyCatalog;
@@ -207,6 +212,7 @@ public class ReactiveStorageOrchestrator {
         this.dataPipelinePort = dataPipelinePort;
         this.compressionDecoderPort = compressionDecoderPort;
         this.encryptionDecoderPort = encryptionDecoderPort;
+        this.ecReconstructionPort = ecReconstructionPort;
         this.readPipelineObserver = readPipelineObserver;
         this.pipelineExecutor = new StoragePipelineExecutor(eventPublisher);
     }
@@ -845,6 +851,18 @@ public class ReactiveStorageOrchestrator {
 
     private Mono<StorageContext> prepareChunkReading(
             StorageContext context, DataBufferFactory responseBufferFactory) {
+        // A committed ERASURE_CODING boundary is inverted by EC_REASSEMBLY: every stripe is
+        // reconstructed from k checksum-valid survivors driven by the committed manifest
+        // descriptor (never the current catalog), before any DECRYPT/DECOMPRESS. Non-EC reads
+        // stream the referenced artifacts directly (parity shards are never emitted).
+        if (isEcManifest(context.chunkDescriptors())) {
+            return prepareEcChunkReading(context, responseBufferFactory);
+        }
+        return prepareOrdinaryChunkReading(context, responseBufferFactory);
+    }
+
+    private Mono<StorageContext> prepareOrdinaryChunkReading(
+            StorageContext context, DataBufferFactory responseBufferFactory) {
         return Flux.fromIterable(context.chunkDescriptors())
                 .filter(artifact -> artifact.artifactKind() != StorageArtifactKind.EC_PARITY_SHARD)
                 .index()
@@ -882,6 +900,172 @@ public class ReactiveStorageOrchestrator {
                                     "prepared-artifact-handles=" + prepared.size()
                                             + ",manifest-order-prefetch=1");
                 });
+    }
+
+    private boolean isEcManifest(List<StorageArtifactReferenceDescriptor> descriptors) {
+        return descriptors.stream().anyMatch(ReactiveStorageOrchestrator::isEcShard);
+    }
+
+    private static boolean isEcShard(StorageArtifactReferenceDescriptor artifact) {
+        return isEcShard(artifact.artifactKind());
+    }
+
+    /**
+     * Inverts a committed ERASURE_CODING boundary (REQ-TRANSFORM-001 EC_REASSEMBLY).
+     * Every stripe is reconstructed from exactly k checksum-valid survivors driven by the
+     * committed schema-3 manifest descriptor (never the current catalog), before any
+     * DECRYPT/DECOMPRESS step. Reads only the k data shards per stripe as survivors and lets
+     * the bounded decoder regenerate/verify the m parity shards, so each stripe stays bounded
+     * and the whole object is never materialized.
+     */
+    private Mono<StorageContext> prepareEcChunkReading(
+            StorageContext context, DataBufferFactory responseBufferFactory) {
+        List<StorageArtifactReferenceDescriptor> descriptors = context.chunkDescriptors();
+        if (descriptors.isEmpty()) {
+            throw new IllegalStateException(
+                    "Committed EC manifest has no referenced artifacts");
+        }
+        Map<Long, List<StorageArtifactReferenceDescriptor>> byStripe = new LinkedHashMap<>();
+        Set<Long> stripeIndices = new HashSet<>();
+        for (StorageArtifactReferenceDescriptor artifact : descriptors) {
+            if (!isEcShard(artifact)) {
+                throw new IllegalStateException(
+                        "EC read requires every manifest artifact to be a shard: "
+                                + artifact.artifactKind());
+            }
+            EcShardLayout layout = artifact.ecShardLayout().orElseThrow(() ->
+                    new IllegalStateException(
+                            "EC read requires explicit schema-3 layout; artifact order is not inferred"));
+            stripeIndices.add(layout.stripeIndex());
+            byStripe.computeIfAbsent(layout.stripeIndex(), ignored -> new ArrayList<>()).add(artifact);
+        }
+        List<Long> orderedStripes = stripeIndices.stream().sorted().toList();
+        Flux<DataBuffer> logicalStream = Flux.fromIterable(orderedStripes)
+                .concatMap(stripeIndex -> {
+                    List<StorageArtifactReferenceDescriptor> stripe = byStripe.get(stripeIndex);
+                    ChunkId firstChunk = stripe.get(0).chunkId();
+                    int ordinal = Math.toIntExact(stripeIndex);
+                    readPipelineObserver.chunkReadRequested(
+                            context.correlationId(), ordinal, firstChunk);
+                    java.util.concurrent.atomic.AtomicBoolean firstBlock =
+                            new java.util.concurrent.atomic.AtomicBoolean();
+                    return reconstructStripe(context, stripeIndex, stripe)
+                            .flatMapMany(result -> Flux.fromIterable(
+                                    bufferForVerifiedStripe(responseBufferFactory, result)))
+                            .doOnNext(ignored -> {
+                                if (firstBlock.compareAndSet(false, true)) {
+                                    readPipelineObserver.responseChunkEmitted(
+                                            context.correlationId(), ordinal, firstChunk);
+                                }
+                            })
+                            .doOnComplete(() -> readPipelineObserver.chunkVerified(
+                                    context.correlationId(), ordinal, firstChunk));
+                }, 1)
+                .doOnRequest(requested -> readPipelineObserver.downstreamRequested(
+                        context.correlationId(), requested));
+        return Mono.just(context
+                .withResponseContent(logicalStream)
+                .withStageDecision("chunk-reading",
+                        "ec-reassembly-stripes=" + orderedStripes.size()
+                                + ",manifest-schema-3-driven=true"));
+    }
+
+    /**
+     * Reconstructs one stripe from its committed schema-3 shard set. The k data shards are
+     * read as survivors (each checksum-validated by the decoder) and the m parity shards are
+     * declared unavailable so the bounded decoder regenerates and verifies them against the
+     * committed checksums before returning the logical stripe bytes.
+     */
+    private Mono<BoundedEcReconstructionPort.VerifiedStripe> reconstructStripe(
+            StorageContext context,
+            long stripeIndex,
+            List<StorageArtifactReferenceDescriptor> stripeArtifacts) {
+        EcShardLayout layout = stripeArtifacts.get(0).ecShardLayout().orElseThrow(() ->
+                new IllegalStateException(
+                        "EC stripe is missing explicit schema-3 layout"));
+        int dataBlocks = layout.dataBlocks();
+        int parityBlocks = layout.parityBlocks();
+        int exactShardSet = dataBlocks + parityBlocks;
+        // Bounded-read guard (RQR-S3-003): reject a committed EC stripe whose descriptor set
+        // exceeds the exact k+m shard set BEFORE any unbounded materialization. The survivors
+        // collectList() below is therefore bounded to at most k shards per stripe (k * 1 MiB).
+        if (stripeArtifacts.size() > exactShardSet) {
+            throw new IllegalStateException(
+                    "Committed EC stripe " + stripeIndex + " exceeds the exact bounded k+m="
+                            + exactShardSet + " shard set (" + stripeArtifacts.size()
+                            + "); bounded read rejects oversized EC shard sets before materialization");
+        }
+        // RQR-S3-004 per-shard byte-size gate: reject any committed shard whose stored size is
+        // not the bounded 1-MiB shard size BEFORE reading/allocating any bytes, so the read path
+        // never allocates more than the committed bounded shard size (k * 1 MiB per stripe).
+        for (StorageArtifactReferenceDescriptor artifact : stripeArtifacts) {
+            if (artifact.storedSize() != EcShardLayout.SHARD_SIZE_BYTES) {
+                throw new IllegalStateException(
+                        "Committed EC shard " + artifact.ecShardLayout().orElseThrow().shardIndex()
+                                + " stored length " + artifact.storedSize()
+                                + " != bounded 1-MiB shard size " + EcShardLayout.SHARD_SIZE_BYTES
+                                + "; read path rejects an oversized shard before any byte allocation");
+            }
+        }
+        // RQR-S3-004 survivor-cap gate: reject a stripe whose data-shard survivor count is not
+        // exactly k BEFORE building survivor arrays, so an inconsistent layout can never retain
+        // up to k+m survivor arrays before decoder rejection.
+        int survivorCandidateCount = (int) stripeArtifacts.stream()
+                .filter(artifact -> !artifact.ecShardLayout().orElseThrow().parity())
+                .count();
+        if (survivorCandidateCount != dataBlocks) {
+            throw new IllegalStateException(
+                    "Committed EC stripe " + stripeIndex + " declares " + survivorCandidateCount
+                            + " data-shard survivors, not exactly k=" + dataBlocks
+                            + "; read path rejects an inconsistent survivor set before materialization");
+        }
+        Set<Integer> unavailable = stripeArtifacts.stream()
+                .filter(artifact -> artifact.ecShardLayout().orElseThrow().parity())
+                .map(artifact -> artifact.ecShardLayout().orElseThrow().shardIndex())
+                .collect(java.util.stream.Collectors.toSet());
+        return Flux.fromIterable(stripeArtifacts)
+                .concatMap(artifact -> {
+                    EcShardLayout shardLayout = artifact.ecShardLayout().orElseThrow();
+                    int shardIndex = shardLayout.shardIndex();
+                    if (unavailable.contains(shardIndex)) {
+                        // Parity shard is regenerated and checksum-validated by the decoder; it is
+                        // not a survivor for the healthy k-data-shard stripe read.
+                        return Mono.empty();
+                    }
+                    return chunkStorePort.read(artifact)
+                            .map(bytes -> new BoundedEcReconstructionPort.ShardSurvivor(
+                                    shardIndex, bytes));
+                }, 1)
+                .collectList()
+                .flatMap(survivors -> {
+                    if (survivors.size() != dataBlocks) {
+                        return Mono.error(new com.example.magrathea.storageengine.application.exception.EcReconstructionException(
+                                com.example.magrathea.storageengine.application.exception.EcReconstructionException.Reason.INSUFFICIENT_SURVIVORS,
+                                "EC stripe " + stripeIndex + " requires k=" + dataBlocks
+                                        + " checksum-valid survivors; found " + survivors.size()));
+                    }
+                    if (ecReconstructionPort == null) {
+                        return Mono.error(new IllegalStateException(
+                                "Committed ERASURE_CODING descriptor requires an EC reconstruction port (wiring error)"));
+                    }
+                    BoundedEcReconstructionPort.ReconstructionRequest request =
+                            new BoundedEcReconstructionPort.ReconstructionRequest(
+                                    3,
+                                    stripeIndex,
+                                    stripeArtifacts,
+                                    survivors,
+                                    unavailable);
+                    return ecReconstructionPort.reconstruct(request)
+                            .map(BoundedEcReconstructionPort.ReconstructionResult::verifiedStripe);
+                });
+    }
+
+    private static List<DataBuffer> bufferForVerifiedStripe(
+            DataBufferFactory responseBufferFactory,
+            BoundedEcReconstructionPort.VerifiedStripe result) {
+        // The logical stripe is a bounded per-stripe output (at most k shard sizes); it is
+        // emitted as one response-native buffer per stripe without whole-object materialization.
+        return List.of(responseBufferFactory.wrap(result.logicalBytes()));
     }
 
     private Mono<StorageContext> prepareResponseStreaming(StorageContext context) {

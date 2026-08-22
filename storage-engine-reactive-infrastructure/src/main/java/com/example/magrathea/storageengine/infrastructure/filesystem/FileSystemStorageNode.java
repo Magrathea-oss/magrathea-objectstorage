@@ -131,12 +131,22 @@ public class FileSystemStorageNode {
      * @throws NoSuchFileException if the chunk file does not exist (propagated from Files.readAllBytes).
      */
     public Mono<byte[]> read(ChunkId chunkId) {
-        return readFrom(chunksDir, chunkId, "chunk");
+        return readFrom(chunksDir, chunkId, "chunk", java.util.Optional.empty());
     }
 
     /** Reads a schema-2 whole-object artifact from its dedicated namespace. */
     public Mono<byte[]> readWholeObject(ChunkId artifactId) {
-        return readFrom(wholeObjectsDir, artifactId, "whole-object artifact");
+        return readFrom(wholeObjectsDir, artifactId, "whole-object artifact", java.util.Optional.empty());
+    }
+
+    /**
+     * Bounded chunk read for EC reconstruction (RQR-S3-004): verifies the actual on-disk size
+     * equals the committed expected size BEFORE allocating/reading any bytes, so an oversized
+     * or corrupt shard is rejected before {@code Files.readAllBytes} and never allocates beyond
+     * the committed bounded shard size. Integrity/checksum verification still runs after read.
+     */
+    public Mono<byte[]> readBounded(ChunkId chunkId, long expectedSize) {
+        return readFrom(chunksDir, chunkId, "chunk", java.util.Optional.of(expectedSize));
     }
 
     public Flux<byte[]> streamChunk(ChunkId artifactId) {
@@ -229,11 +239,35 @@ public class FileSystemStorageNode {
         });
     }
 
-    private Mono<byte[]> readFrom(Path root, ChunkId artifactId, String artifactType) {
+    private Mono<byte[]> readFrom(
+            Path root, ChunkId artifactId, String artifactType, java.util.Optional<Long> expectedSize) {
         return BlockingFileSystemOperation.fromCallable(() -> {
             String fileName = artifactId.value().toString();
             Path dataFile = root.resolve(fileName);
             Path checksumFile = root.resolve(fileName + SHA256_EXTENSION);
+            // Bounded-read guard (RQR-S3-004): verify the actual on-disk artifact size BEFORE
+            // allocating/reading any bytes. An oversized or corrupt artifact must never allocate
+            // beyond the committed bounded size, so it is rejected before Files.readAllBytes.
+            // NoSuchFileException is preserved for the read path's missing-artifact handling.
+            if (expectedSize.isPresent()) {
+                long expected = expectedSize.get();
+                long actual;
+                try {
+                    actual = Files.size(dataFile);
+                } catch (NoSuchFileException missing) {
+                    throw missing;
+                } catch (IOException io) {
+                    throw new UncheckedIOException(
+                            "Failed to size storage artifact " + artifactId.value(), io);
+                }
+                if (actual != expected) {
+                    throw new ChunkIntegrityException(
+                            "Storage artifact " + artifactId.value()
+                                    + " on-disk size " + actual
+                                    + " != committed bound " + expected
+                                    + "; read path rejects an oversized/corrupt artifact before byte allocation");
+                }
+            }
             byte[] data = Files.readAllBytes(dataFile);
             String checksumSubject = artifactType.equals("chunk")
                     ? "Chunk checksum" : "Whole-object artifact checksum";

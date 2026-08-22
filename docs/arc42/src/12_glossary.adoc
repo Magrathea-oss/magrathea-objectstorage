@@ -417,4 +417,19 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 |TRANSFORM_CRYPT storage class
 |The storage-class selector for the CRYPT-only reversible transform policy `transform-crypt-v1` (version `1`). It maps the CRYPT forward / DECRYPT inverse chain; COMPRESS, EC, and all combined subsets remain disabled/not implemented. It is a validation-catalog selector, not a new promised public storage-class name beyond the reserved `PARANOID_MODE` profile name. `implementation-informed` for the CRYPT subset (ADR 0095, ADR 0097, `EV-REQ-TRANSFORM-001-S2-001`)
+
+|ERASURE_CODING / EC_REASSEMBLY boundary
+|The physical forward/inverse byte-transform pair for the storage-policy ERASURE_CODING stage (`REQ-TRANSFORM-001` ERASURE_CODING subset). Forward ERASURE_CODING turns the logical object into an explicit `k=4` data + `m=2` parity 1-MiB shard set (`FixedStripeErasureCodingStep`/`GaloisField256Codec`); inverse EC_REASSEMBLY reconstructs the logical stripe from exactly `k` checksum-valid survivors before any DECRYPT/DECOMPRESS. The inverse chain is `EC_REASSEMBLY`, committed in the schema-3 manifest (`EcShardLayout` on `StorageArtifactReferenceDescriptor`); schema-4 manifest authority is `@not-implemented`/planned under `REQ-TRANSFORM-005` and is NOT claimed for this slice. `implementation-informed` for the `transform-ec-4-2-v1` / `EC_4_2` subset (Slice 3, remote-validated GREEN, 2026-08-21); EC composition and combined subsets remain `@not-implemented` (ADR 0095 §6)
+
+|EC shard (single-node transform chain)
+|One physical 1048576-byte schema-3 artifact in the single-node ERASURE_CODING representation: `EC_DATA_SHARD` (shard index 0..3, parity=false) or `EC_PARITY_SHARD` (shard index 4..5, parity=true). Each shard carries the non-secret `ecLayout` (dataBlocks 4, parityBlocks 2, stripeIndex 0, stripeLogicalLength 4194304) and a committed lowercase SHA-256; a `.sha256` sidecar equals the committed `finalChecksum.value`. The representation is a shard set, never a pass-through single whole-object artifact. `implementation-informed` (ADR 0095 §6, `EV-REQ-TRANSFORM-001-S3-001`)
+
+|EC reassembly (single-node inverse)
+|The inverse-chain stage (`EC_REASSEMBLY`) that reconstructs a committed single-node ERASURE_CODING artifact from exactly `k` checksum-valid data-shard survivors (`ChunkStorePort.read`) with the `m` parity shards passed as unavailable to `BoundedEcReconstructionPort.reconstruct`, emitting verified logical stripe bytes before any DECRYPT/DECOMPRESS. It is driven by the committed schema-3 manifest descriptor, never the current catalog, filename, or artifact order; non-EC reads keep the existing streaming path. `implementation-informed` (ADR 0095 §6, `EV-REQ-TRANSFORM-001-S3-001`)
+
+|EC geometry (single-node transform chain)
+|The non-secret explicit data/parity layout recorded in the committed schema-3 manifest for the single-node transform chain: `artifactCount` 6, `dataBlocks=4`, `parityBlocks=2`, stripe/shard layout, shard index and parity flag, and committed shard checksums. It is distinct from cluster-safe EC geometry (ADR 0040) and grants no distributed placement, healing, rebalance, retirement, or cleanup authority. `implementation-informed` (ADR 0095 §6, `EV-REQ-TRANSFORM-001-S3-001`)
+
+|EC stripe (single-node transform chain)
+|The single logical 4194304-byte (4 MiB) stripe represented by six 1-MiB shards (4 data + 2 parity) in the single-node ERASURE_CODING transform chain; `stripeLogicalLength=4194304`. EC_REASSEMBLY groups artifacts by stripe index and reconstructs each stripe from the committed checksum-valid data shards. `implementation-informed` (ADR 0095 §6, `EV-REQ-TRANSFORM-001-S3-001`)
 |===

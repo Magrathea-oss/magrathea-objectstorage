@@ -13,7 +13,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
  * AWS CLI runner for the REQ-TRANSFORM-001 compress example.
  *
  * <p>Line-selects the {@code transform-compress-v1} / {@code TRANSFORM_COMPRESS} row
- * (line 82) of the shared {@code requirements/storage-policy-transform-round-trip.feature}
+ * (line 84) of the shared {@code requirements/storage-policy-transform-round-trip.feature}
  * (the {@code @awscli} compress example) and drives it through {@code aws s3api} against a
  * real HTTP server started by {@link TransformCompressAwsCliCucumberConfig}. This is the
  * SigV4-signed validation mode for the same shared feature text used by the WebTestClient
@@ -22,7 +22,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @Suite
 @SelectClasspathResource(
     value = "requirements/storage-policy-transform-round-trip.feature",
-    line = 82)
+    line = 84)
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "com.example.magrathea.s3api.transformawscli")
 @ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME, value = "@awscli-required")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME, value = "pretty,json:target/cucumber-json/transform-compress-awscli.json")

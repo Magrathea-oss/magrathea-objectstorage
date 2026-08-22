@@ -1,6 +1,6 @@
 # ADR 0095: Manifest-authoritative reversible storage-transform composition
 
-- Status: Proposed — requirement-first; COMPRESS subset is implemented and remote-validated GREEN (Slice 1, 2026-08-14); CRYPT subset is implemented and remote-validated GREEN (Slice 2, 2026-08-16); EC-composition and combined subsets remain not implemented
+- Status: Proposed — requirement-first; COMPRESS subset is implemented and remote-validated GREEN (Slice 1, 2026-08-14); CRYPT subset is implemented and remote-validated GREEN (Slice 2, 2026-08-16); ERASURE_CODING (EC_4_2) subset is implemented and remote-validated GREEN (Slice 3, 2026-08-21, both WebTestClient and AWS CLI runners, physical explicit 4+2 shard-set evidence, evidence report `docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S3-001.md`); EC-composition and the combined subsets (COMPRESS+EC, CRYPT+EC, PARANOID_MODE, COMPRESS+CRYPT) remain @not-implemented
 - Date: 2026-08-11
 - Requirements: `REQ-TRANSFORM-001` through `REQ-TRANSFORM-008`, `REQ-PERF-041`
 - Relates to: ADR 0025 conditional chunking, ADR 0032/0039 local EC, ADR 0060 authenticated local S3 encryption, and ADR 0094 bounded signed PUT execution
@@ -342,9 +342,10 @@ This decision covers single-node ordinary PutObject and full GetObject. It does 
 - A future DEDUP-enabled `PARANOID_MODE` version is possible without reintroducing universal
   chunking or reinterpreting old objects, but compatibility-key and equality-leakage rules become
   mandatory.
-- The COMPRESS subset (Slice 1) and the CRYPT subset (Slice 2) are implemented and remote-validated
-  GREEN; EC-composition and all combined subsets remain explicitly not implemented. The existing
-  no-op wiring, simulated adapter, synthetic outcomes, and SSE filter cannot upgrade their status.
+- The COMPRESS subset (Slice 1), the CRYPT subset (Slice 2), and the ERASURE_CODING subset
+  (Slice 3) are implemented and remote-validated GREEN; EC-composition and all combined subsets
+  remain explicitly not implemented. The existing no-op wiring, simulated adapter, synthetic
+  outcomes, and SSE filter cannot upgrade their status.
 - Current EC-only requirements and ADRs remain valid; composition with other transforms is new
   work.
 

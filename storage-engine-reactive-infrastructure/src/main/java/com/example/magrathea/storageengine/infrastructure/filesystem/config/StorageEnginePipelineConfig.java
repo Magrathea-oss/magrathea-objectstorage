@@ -2,6 +2,7 @@ package com.example.magrathea.storageengine.infrastructure.filesystem.config;
 
 import com.example.magrathea.storageengine.application.pipeline.CompressionDecoderPort;
 import com.example.magrathea.storageengine.application.pipeline.CompressionStep;
+import com.example.magrathea.storageengine.application.pipeline.BoundedEcReconstructionPort;
 import com.example.magrathea.storageengine.application.pipeline.EncryptionDecoderPort;
 import com.example.magrathea.storageengine.application.pipeline.EncryptionStep;
 import com.example.magrathea.storageengine.application.pipeline.ErasureCodingStep;
@@ -15,6 +16,7 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.AesGcmKeyPr
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
 import com.example.magrathea.storageengine.infrastructure.pipeline.AesGcmEncryptionDecoder;
+import com.example.magrathea.storageengine.infrastructure.pipeline.BoundedEcReconstructionAdapter;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingPipelineFactory;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingSpecBuilder;
 import com.example.magrathea.storageengine.infrastructure.pipeline.FileSystemStorePort;
@@ -22,6 +24,8 @@ import com.example.magrathea.storageengine.infrastructure.pipeline.GzipCompressi
 import com.example.magrathea.storageengine.infrastructure.pipeline.GzipCompressionStep;
 import com.example.magrathea.storageengine.infrastructure.pipeline.NoOpEncryptionStep;
 import com.example.magrathea.storageengine.infrastructure.pipeline.NoOpErasureCodingStep;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -88,6 +92,26 @@ public class StorageEnginePipelineConfig {
     @Bean
     public EncryptionDecoderPort encryptionDecoderPort(KeyProvider cryptKeyProvider) {
         return new AesGcmEncryptionDecoder(cryptKeyProvider);
+    }
+
+    /**
+     * Bounded EC_REASSEMBLY scheduler (REQ-TRANSFORM-001 / REQ-PIPELINE-017): CPU-heavy
+     * GF(256) reconstruction runs on this bounded scheduler, never on a Reactor caller thread.
+     */
+    @Bean(destroyMethod = "dispose")
+    public Scheduler storageEcReconstructionScheduler() {
+        return Schedulers.newBoundedElastic(
+                1, 16, "storage-ec-reconstruction");
+    }
+
+    /**
+     * Bounded local EC reconstruction adapter used to invert a committed ERASURE_CODING
+     * boundary on the read path (EC_REASSEMBLY), driven by the committed manifest descriptor.
+     */
+    @Bean
+    public BoundedEcReconstructionPort boundedEcReconstructionPort(
+            Scheduler storageEcReconstructionScheduler) {
+        return new BoundedEcReconstructionAdapter(storageEcReconstructionScheduler);
     }
 
     @Bean

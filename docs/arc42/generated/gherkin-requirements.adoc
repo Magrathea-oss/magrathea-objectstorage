@@ -13008,13 +13008,14 @@ These scenarios cover ordinary signed PutObject and full GetObject through the s
 storage-engine backend. They are the shared requirement source for WebTestClient and AWS CLI
 validation. Runner-specific policy catalogs, process control, filesystem inspection, and key
 material belong in glue and fixtures rather than duplicated feature text.
-The COMPRESS subset (GZIP via transform-compress-v1 / TRANSFORM_COMPRESS) and the CRYPT subset
-(AES-256-GCM authenticated encryption via transform-crypt-v1 / TRANSFORM_CRYPT) are implemented
-and remote-validated GREEN on both S3 runners (WebTestClient and AWS CLI) against the single-node
-storage-engine backend, so REQ-TRANSFORM-001 is @partial for those subsets. Erasure-coding
-composition and all combined subsets remain not implemented: their configured steps are
-pass-through implementations and cannot yet satisfy those scenarios. Existing physical EC-only
-behavior remains covered separately by REQ-PIPELINE-015. The `TRANSFORM_*`
+The COMPRESS subset (GZIP via transform-compress-v1 / TRANSFORM_COMPRESS), the CRYPT subset
+(AES-256-GCM authenticated encryption via transform-crypt-v1 / TRANSFORM_CRYPT), and the
+ERASURE_CODING subset (explicit 4+2 data/parity shards via transform-ec-4-2-v1 / EC_4_2) are
+implemented and remote-validated GREEN on both S3 runners (WebTestClient and AWS CLI) against the
+single-node storage-engine backend on authorized host paperboy@192.168.5.157 (evidence
+EV-REQ-TRANSFORM-001-S3-001.md), so REQ-TRANSFORM-001 is @partial. Of the 8 examples, NONE
+(PLAIN), COMPRESS, CRYPT, and ERASURE_CODING are validated; the remaining 4 subsets remain not implemented: COMPRESS+CRYPT, COMPRESS+EC, CRYPT+EC, and PARANOID_MODE combined subsets.
+The `TRANSFORM_*`
 storage-class values below are validation-catalog selectors rather than promised public names;
 `PARANOID_MODE` is the reserved product profile name. No combination in this feature may be
 promoted from @not-implemented until every enabled transformation changes the
@@ -13035,7 +13036,7 @@ And fixture "target/test-fixtures/transforms/round-trip-4m.bin" contains 4194304
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:51`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:53`
 |Rule |Every transform subset has one exact forward and inverse S3 result
 |Requirement ID(s) |`REQ-TRANSFORM-001`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13107,7 +13108,7 @@ decompression. A missing step is skipped without changing the order of the remai
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:97`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:99`
 |Rule |A committed manifest, not the current catalog, owns inverse transformation
 |Requirement ID(s) |`REQ-TRANSFORM-002`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -13162,7 +13163,7 @@ creates a new profile version and does not reinterpret objects written before de
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:125`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature:127`
 |Rule |Inverse transformation fails closed at the exact damaged boundary
 |Requirement ID(s) |`REQ-TRANSFORM-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

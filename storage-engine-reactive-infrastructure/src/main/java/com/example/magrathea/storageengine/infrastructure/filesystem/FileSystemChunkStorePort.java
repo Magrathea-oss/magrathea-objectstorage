@@ -127,7 +127,7 @@ public class FileSystemChunkStorePort implements ChunkStorePort {
             FileSystemStorageNode node, StorageArtifactReferenceDescriptor artifact) {
         return artifact.artifactKind() == StorageArtifactKind.WHOLE_OBJECT
                 ? node.readWholeObject(artifact.chunkId())
-                : node.read(artifact.chunkId());
+                : node.readBounded(artifact.chunkId(), artifact.storedSize());
     }
 
     @Override

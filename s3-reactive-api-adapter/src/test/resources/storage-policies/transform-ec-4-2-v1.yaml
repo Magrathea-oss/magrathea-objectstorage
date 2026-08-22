@@ -1,0 +1,20 @@
+policyId: transform-ec-4-2-v1
+version: "1"
+storageClassId: EC_4_2
+
+compression:
+  enabled: false
+  algorithm: GZIP
+  level: 6
+
+encryption:
+  enabled: false
+  mode: NONE
+
+replication:
+  factor: 1
+
+erasureCoding:
+  enabled: true
+  dataBlocks: 4
+  parityBlocks: 2
