@@ -29,6 +29,16 @@ public interface DataProcessingStep {
 
     Publisher<StorageUnit> apply(StorageUnit unit);
 
+    /**
+     * Applies the step with the per-write {@link TransformBoundaryEvidence} accumulator so a
+     * transform codec can record its own forward-boundary descriptor. Transform steps override
+     * this; structural/dedup steps inherit the pass-through default and ignore the accumulator.
+     */
+    default Publisher<StorageUnit> apply(
+            StorageUnit unit, TransformBoundaryEvidence evidence) {
+        return apply(unit);
+    }
+
     default Mono<StorageUnit> before(StorageUnit unit) {
         return Mono.just(unit);
     }

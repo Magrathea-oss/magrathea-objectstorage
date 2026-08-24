@@ -8,6 +8,7 @@ import com.example.magrathea.storageengine.application.pipeline.DeduplicationSte
 import com.example.magrathea.storageengine.application.pipeline.EncryptionStep;
 import com.example.magrathea.storageengine.application.pipeline.ErasureCodingStep;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
+import com.example.magrathea.storageengine.application.pipeline.TransformBoundaryEvidence;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
 import com.example.magrathea.storageengine.application.port.KeyProvider;
 import com.example.magrathea.storageengine.domain.pipeline.DataProcessingSpec;
@@ -146,6 +147,9 @@ public class DataProcessingPipelineFactory implements DataProcessingPipelinePort
             };
             steps.add(step);
         }
-        return new DataProcessingPipeline(steps, storePort);
+        // A fresh TransformBoundaryEvidence is created per write (per execute) by the pipeline;
+        // the factory wires the per-write supplier so each upload carries its own bounded
+        // forward-boundary descriptor accumulator across the transform steps and the store.
+        return new DataProcessingPipeline(steps, storePort, TransformBoundaryEvidence::new);
     }
 }

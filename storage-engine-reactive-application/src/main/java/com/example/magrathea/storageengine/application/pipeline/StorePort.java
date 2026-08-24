@@ -15,4 +15,14 @@ import reactor.core.publisher.Mono;
  */
 public interface StorePort {
     Mono<StorageTrace> write(StorageUnit unit);
+
+    /**
+     * Writes with the per-write {@link TransformBoundaryEvidence} accumulator. The store
+     * completes the CRYPT descriptor's encoded side from the ciphertext it writes and reads
+     * the already-complete COMPRESS descriptor from the accumulator (no reconstruction).
+     */
+    default Mono<StorageTrace> write(
+            StorageUnit unit, TransformBoundaryEvidence evidence) {
+        return write(unit);
+    }
 }

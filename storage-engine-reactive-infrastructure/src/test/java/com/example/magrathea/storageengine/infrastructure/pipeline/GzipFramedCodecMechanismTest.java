@@ -1,6 +1,6 @@
 package com.example.magrathea.storageengine.infrastructure.pipeline;
 
-import com.example.magrathea.storageengine.application.pipeline.FramedCompressionEncode;
+import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.pipeline.StorageUnit;
 import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.CompressionConfig;
@@ -136,13 +136,19 @@ class GzipFramedCodecMechanismTest {
     void compressRoundTrip_returnsExactDecodedInput() {
         byte[] plaintext = fixture(4194304);
         FramedCodec codec = compressToFramed(plaintext);
-        FramedCompressionEncode encode = codec.encode();
+        FramedCompressionDescriptor encode = codec.encode();
 
         assertThat(encode.algorithm()).isEqualTo(CompressionAlgorithm.GZIP);
         assertThat(encode.decodedLength()).isEqualTo(plaintext.length);
         assertThat(encode.frameCount()).isEqualTo(64); // 4194304 / 65536
         assertThat(encode.decodedChecksum().value())
                 .isEqualTo(HexFormat.of().formatHex(sha256(plaintext)));
+        // The step computes the COMPLETE descriptor at its forward boundary: the encoded side
+        // (length + SHA-256 over the framed GZIP output) is measured by the codec itself, not
+        // reconstructed by the store.
+        assertThat(encode.encodedLength()).isEqualTo(codec.framed().length);
+        assertThat(encode.encodedChecksum().value())
+                .isEqualTo(HexFormat.of().formatHex(sha256(codec.framed())));
 
         byte[] decoded = collect(decoder.decode(
                 buffers(codec.framed()), encode.decodedLength(),
@@ -233,7 +239,7 @@ class GzipFramedCodecMechanismTest {
                 .hasMessageContaining("truncated");
     }
 
-    private record FramedCodec(byte[] framed, FramedCompressionEncode encode) {}
+    private record FramedCodec(byte[] framed, FramedCompressionDescriptor encode) {}
 
     private static FramedCodec compressToFramed(byte[] plaintext) {
         GzipCompressionStep step = new GzipCompressionStep(

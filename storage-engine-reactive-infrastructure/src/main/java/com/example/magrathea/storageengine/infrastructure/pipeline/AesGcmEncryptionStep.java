@@ -3,6 +3,7 @@ package com.example.magrathea.storageengine.infrastructure.pipeline;
 import com.example.magrathea.storageengine.application.pipeline.EncryptionEncode;
 import com.example.magrathea.storageengine.application.pipeline.EncryptionStep;
 import com.example.magrathea.storageengine.application.pipeline.StorageUnit;
+import com.example.magrathea.storageengine.application.pipeline.TransformBoundaryEvidence;
 import com.example.magrathea.storageengine.application.port.KeyProvider;
 import com.example.magrathea.storageengine.application.port.ResolvedKey;
 import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
@@ -121,22 +122,33 @@ public class AesGcmEncryptionStep implements EncryptionStep {
 
     @Override
     public Publisher<StorageUnit> apply(StorageUnit unit) {
+        return apply(unit, new TransformBoundaryEvidence());
+    }
+
+    @Override
+    public Publisher<StorageUnit> apply(
+            StorageUnit unit, TransformBoundaryEvidence evidence) {
         if (unit instanceof StorageUnit.FileUnit fileUnit) {
-            return encrypt(fileUnit, bindingOf(fileUnit.info()));
+            return encrypt(fileUnit, bindingOf(fileUnit.info()), evidence);
         }
         if (unit instanceof StorageUnit.CompressedFileUnit compressed) {
-            return encrypt(compressed, bindingOf(compressed.info()));
+            return encrypt(compressed, bindingOf(compressed.info()), evidence);
         }
         // Non-whole-object units pass through unchanged (CRYPT is a whole-object step).
         return Mono.just(unit);
     }
 
-    private Publisher<StorageUnit> encrypt(StorageUnit unit, String binding) {
+    private Publisher<StorageUnit> encrypt(
+            StorageUnit unit, String binding, TransformBoundaryEvidence evidence) {
         KeyReference keyRef = config.keyReference().orElseThrow(() ->
                 new IllegalStateException("ENABLED_TRANSFORM_NOT_APPLIED: CRYPT key reference missing"));
         ResolvedKey key = keyProvider.resolveCurrent(keyRef.keyId());
         AtomicReference<EncryptionEncode> encodeRef = new AtomicReference<>();
-        Flux<DataBuffer> framed = frameAndEncrypt(unit.data(), key, binding, encodeRef);
+        Flux<DataBuffer> framed = frameAndEncrypt(unit.data(), key, binding, encodeRef, evidence);
+        // CRYPT carries only its own encodeRef (decoded-side evidence). For a combined
+        // COMPRESS+CRYPT artifact the already-complete COMPRESS descriptor is carried by the
+        // per-write TransformBoundaryEvidence accumulator, not copied onto this unit (no
+        // nullable dual-meaning field, no cross-step coupling).
         return Mono.just(new StorageUnit.EncryptedFileUnit(
                 framed, unit.info(), encodeRef));
     }
@@ -159,7 +171,8 @@ public class AesGcmEncryptionStep implements EncryptionStep {
             Flux<DataBuffer> input,
             ResolvedKey key,
             String binding,
-            AtomicReference<EncryptionEncode> encodeRef) {
+            AtomicReference<EncryptionEncode> encodeRef,
+            TransformBoundaryEvidence evidence) {
         return Flux.defer(() -> {
             AtomicLong decodedLength = new AtomicLong(0);
             AtomicInteger frameCount = new AtomicInteger(0);
@@ -179,20 +192,26 @@ public class AesGcmEncryptionStep implements EncryptionStep {
                     .concatWith(Mono.defer(() -> accumulator.finish()
                             .flatMap(frame -> encryptFrame(frame, key, binding, encodedLength, frameOrdinal))))
                     .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
-                    .doOnComplete(() -> encodeRef.set(new EncryptionEncode(
-                            key.keyId(),
-                            key.generation(),
-                            ALGORITHM_LABEL,
-                            ENVELOPE_VERSION,
-                            TAG_BITS,
-                            FRAMING_LABEL,
-                            binding,
-                            frameDecodedLimit,
-                            decodedLength.get(),
-                            ContentHash.of(
-                                    ChecksumAlgorithm.SHA256,
-                                    HexFormat.of().formatHex(digest.digest())),
-                            frameCount.get())));
+                    .doOnComplete(() -> {
+                        EncryptionEncode encode = new EncryptionEncode(
+                                key.keyId(),
+                                key.generation(),
+                                ALGORITHM_LABEL,
+                                ENVELOPE_VERSION,
+                                TAG_BITS,
+                                FRAMING_LABEL,
+                                binding,
+                                frameDecodedLimit,
+                                decodedLength.get(),
+                                ContentHash.of(
+                                        ChecksumAlgorithm.SHA256,
+                                        HexFormat.of().formatHex(digest.digest())),
+                                frameCount.get());
+                        encodeRef.set(encode);
+                        // CRYPT fills its decoded-side boundary evidence into the per-write
+                        // accumulator; the store completes the encoded side from ciphertext.
+                        evidence.recordEncryptionEncode(encode);
+                    });
         });
     }
 

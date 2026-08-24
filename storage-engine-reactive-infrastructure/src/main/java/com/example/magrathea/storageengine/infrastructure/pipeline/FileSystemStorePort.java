@@ -2,11 +2,11 @@ package com.example.magrathea.storageengine.infrastructure.pipeline;
 
 import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
-import com.example.magrathea.storageengine.application.pipeline.FramedCompressionEncode;
 import com.example.magrathea.storageengine.application.pipeline.EncryptionEncode;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
 import com.example.magrathea.storageengine.application.pipeline.StorageTrace;
 import com.example.magrathea.storageengine.application.pipeline.StorageUnit;
+import com.example.magrathea.storageengine.application.pipeline.TransformBoundaryEvidence;
 import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ContentHash;
 import com.example.magrathea.storageengine.domain.valueobject.ChunkId;
@@ -182,23 +182,31 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
 
     @Override
     public Mono<StorageTrace> write(StorageUnit unit) {
+        return write(unit, new TransformBoundaryEvidence());
+    }
+
+    @Override
+    public Mono<StorageTrace> write(
+            StorageUnit unit, TransformBoundaryEvidence evidence) {
         java.util.Objects.requireNonNull(unit, "unit must not be null");
-        if (localFaultAdapter == null) return writeBoundUnit(unit);
+        java.util.Objects.requireNonNull(evidence, "evidence must not be null");
+        if (localFaultAdapter == null) return writeBoundUnit(unit, evidence);
         return Mono.defer(() -> {
             if (!activeWriteClaimed.compareAndSet(false, true)) {
                 return Mono.error(new FaultInjectionException(
                         FaultInjectionException.Code.EVENT_ID_CONFLICT,
                         "active local operation binding already consumed by one write"));
             }
-            return writeBoundUnit(unit);
+            return writeBoundUnit(unit, evidence);
         });
     }
 
-    private Mono<StorageTrace> writeBoundUnit(StorageUnit unit) {
+    private Mono<StorageTrace> writeBoundUnit(
+            StorageUnit unit, TransformBoundaryEvidence evidence) {
         return switch (unit) {
             case StorageUnit.FileUnit f          -> streamFileUnitToWholeObjectsDir(f);
-            case StorageUnit.CompressedFileUnit c -> streamCompressedFileUnitToWholeObjectsDir(c);
-            case StorageUnit.EncryptedFileUnit e  -> streamEncryptedFileUnitToWholeObjectsDir(e);
+            case StorageUnit.CompressedFileUnit c -> streamCompressedFileUnitToWholeObjectsDir(c, evidence);
+            case StorageUnit.EncryptedFileUnit e  -> streamEncryptedFileUnitToWholeObjectsDir(e, evidence);
             case StorageUnit.ChunkUnit c         -> {
                 // Deduplicated chunks carry the deduplicatedReuse flag set by DeduplicationStep.
                 // When true, no data is written — we emit a reuse trace directly.
@@ -246,30 +254,35 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
     }
 
     /**
-     * Stores a physically compressed whole-object unit and completes its COMPRESS
-     * boundary evidence with the encoded side confirmed from the bytes written.
-     * The decoded side comes from the codec step's {@link FramedCompressionEncode}.
+     * Stores a physically compressed whole-object unit and reads the COMPLETE COMPRESS inverse
+     * descriptor computed by the codec step at its forward boundary from the per-write
+     * {@link TransformBoundaryEvidence} accumulator (no store-side reconstruction).
      */
     private Mono<StorageTrace> streamCompressedFileUnitToWholeObjectsDir(
-            StorageUnit.CompressedFileUnit unit) {
+            StorageUnit.CompressedFileUnit unit, TransformBoundaryEvidence evidence) {
         return streamToStore(unit, directObjectsRoot, "whole-object")
-                .map(trace -> completedCompressedTrace(unit, trace));
+                .map(trace -> completedCompressedTrace(unit, trace, evidence));
     }
 
     /**
-     * Stores a physically authenticated-encrypted whole-object unit and completes its CRYPT
-     * boundary evidence with the encoded side confirmed from the bytes written. The decoded
-     * side comes from the codec step's {@link EncryptionEncode}.
+     * Stores a physically authenticated-encrypted whole-object unit. Completes the CRYPT
+     * descriptor's encoded side from the ciphertext bytes written and reads the already-complete
+     * COMPRESS descriptor from the accumulator — no implicit reconstruction
+     * ("CRYPT decoded == COMPRESS encoded" is never assumed). Adapter is thin.
      */
     private Mono<StorageTrace> streamEncryptedFileUnitToWholeObjectsDir(
-            StorageUnit.EncryptedFileUnit unit) {
+            StorageUnit.EncryptedFileUnit unit, TransformBoundaryEvidence evidence) {
         return streamToStore(unit, directObjectsRoot, "whole-object")
-                .map(trace -> completedEncryptedTrace(unit, trace));
+                .map(trace -> completedEncryptedTrace(unit, trace, evidence));
     }
 
     private static StorageTrace completedEncryptedTrace(
-            StorageUnit.EncryptedFileUnit unit, StorageTrace trace) {
-        EncryptionEncode encode = unit.encode();
+            StorageUnit.EncryptedFileUnit unit,
+            StorageTrace trace,
+            TransformBoundaryEvidence evidence) {
+        EncryptionEncode encode = evidence.encryptionEncode()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Encrypted whole-object trace is missing the CRYPT decoded-side evidence"));
         Fingerprint fingerprint = trace.fingerprint().orElseThrow(() ->
                 new IllegalStateException(
                         "Encrypted whole-object trace is missing its stored fingerprint"));
@@ -294,6 +307,13 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
             throw new IllegalStateException(
                     "Encrypted whole-object encoded length differs from stored length");
         }
+        evidence.completeEncryption(descriptor);
+        // The CRYPT boundary's decoded side is the CRYPT input (for a combined COMPRESS+CRYPT
+        // artifact that is the compressed framed intermediate, measured by CRYPT itself). The
+        // already-complete COMPRESS descriptor is read from the accumulator — never reconstructed
+        // from the assumption "CRYPT decoded == COMPRESS encoded".
+        Optional<FramedCompressionDescriptor> compressionDescriptor =
+                evidence.compressionDescriptor();
         // The artifact's logical (decoded) length is the CRYPT input length, not the
         // ciphertext-envelope bytes written; storedSize carries the encoded length.
         return new StorageTrace(
@@ -306,32 +326,30 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 trace.storedSize(),
                 trace.locations(),
                 Optional.empty(),
-                Optional.empty(),
+                compressionDescriptor,
                 Optional.of(descriptor));
     }
 
     private static StorageTrace completedCompressedTrace(
-            StorageUnit.CompressedFileUnit unit, StorageTrace trace) {
-        FramedCompressionEncode encode = unit.encode();
+            StorageUnit.CompressedFileUnit unit,
+            StorageTrace trace,
+            TransformBoundaryEvidence evidence) {
+        FramedCompressionDescriptor descriptor = evidence.compressionDescriptor()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Compressed whole-object trace is missing the COMPRESS boundary descriptor"));
         Fingerprint fingerprint = trace.fingerprint().orElseThrow(() ->
                 new IllegalStateException(
                         "Compressed whole-object trace is missing its stored fingerprint"));
-        ContentHash encodedChecksum = ContentHash.of(
-                ChecksumAlgorithm.SHA256,
-                fingerprint.value());
-        FramedCompressionDescriptor descriptor = new FramedCompressionDescriptor(
-                encode.algorithm(),
-                encode.level(),
-                encode.frameDecodedLimit(),
-                encode.maxExpansionBytes(),
-                encode.decodedLength(),
-                trace.storedSize(),
-                encode.decodedChecksum(),
-                encodedChecksum,
-                encode.frameCount());
+        // Thin adapter: the codec step computed the complete descriptor at its forward boundary.
+        // Confirm the encoded side it measured matches the bytes actually written (integrity
+        // check, not reconstruction).
         if (descriptor.encodedLength() != trace.storedSize()) {
             throw new IllegalStateException(
                     "Compressed whole-object encoded length differs from stored length");
+        }
+        if (!descriptor.encodedChecksum().value().equals(fingerprint.value())) {
+            throw new IllegalStateException(
+                    "Compressed whole-object encoded checksum differs from the stored fingerprint");
         }
         // The artifact's logical (decoded) length is the COMPRESS input length, not the
         // framed bytes written; storedSize carries the encoded length.
@@ -341,7 +359,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 trace.fingerprint(),
                 trace.storageRef(),
                 false,
-                encode.decodedLength(),
+                descriptor.decodedLength(),
                 trace.storedSize(),
                 trace.locations(),
                 Optional.empty(),

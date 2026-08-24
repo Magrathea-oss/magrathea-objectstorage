@@ -13009,12 +13009,12 @@ storage-engine backend. They are the shared requirement source for WebTestClient
 validation. Runner-specific policy catalogs, process control, filesystem inspection, and key
 material belong in glue and fixtures rather than duplicated feature text.
 The COMPRESS subset (GZIP via transform-compress-v1 / TRANSFORM_COMPRESS), the CRYPT subset
-(AES-256-GCM authenticated encryption via transform-crypt-v1 / TRANSFORM_CRYPT), and the
-ERASURE_CODING subset (explicit 4+2 data/parity shards via transform-ec-4-2-v1 / EC_4_2) are
-implemented and remote-validated GREEN on both S3 runners (WebTestClient and AWS CLI) against the
-single-node storage-engine backend on authorized host paperboy@192.168.5.157 (evidence
-EV-REQ-TRANSFORM-001-S3-001.md), so REQ-TRANSFORM-001 is @partial. Of the 8 examples, NONE
-(PLAIN), COMPRESS, CRYPT, and ERASURE_CODING are validated; the remaining 4 subsets remain not implemented: COMPRESS+CRYPT, COMPRESS+EC, CRYPT+EC, and PARANOID_MODE combined subsets.
+(AES-256-GCM authenticated encryption via transform-crypt-v1 / TRANSFORM_CRYPT), the
+ERASURE_CODING subset (explicit 4+2 data/parity shards via transform-ec-4-2-v1 / EC_4_2), and the
+COMPRESS+CRYPT subset (transform-compress-crypt-v1 / TRANSFORM_COMPRESS_CRYPT) are implemented and
+remote-validated GREEN on both S3 runners (WebTestClient and AWS CLI) against the single-node
+storage-engine backend on authorized host paperboy@192.168.5.157 (evidence
+EV-REQ-TRANSFORM-001-S4-001.md), so REQ-TRANSFORM-001 is @partial: 5 of 8 examples (NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT) are validated and the remaining 3 subsets (COMPRESS+EC, CRYPT+EC, PARANOID_MODE) are @not-implemented.
 The `TRANSFORM_*`
 storage-class values below are validation-catalog selectors rather than promised public names;
 `PARANOID_MODE` is the reserved product profile name. No combination in this feature may be

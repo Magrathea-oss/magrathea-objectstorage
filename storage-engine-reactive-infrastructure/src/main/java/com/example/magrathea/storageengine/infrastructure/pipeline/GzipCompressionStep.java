@@ -1,8 +1,9 @@
 package com.example.magrathea.storageengine.infrastructure.pipeline;
 
+import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.pipeline.CompressionStep;
-import com.example.magrathea.storageengine.application.pipeline.FramedCompressionEncode;
 import com.example.magrathea.storageengine.application.pipeline.StorageUnit;
+import com.example.magrathea.storageengine.application.pipeline.TransformBoundaryEvidence;
 import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ContentHash;
 import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm;
@@ -51,10 +52,15 @@ import java.util.zip.GZIPOutputStream;
  * Every frame is a real RFC-1952 GZIP member, so the output is always a valid framed GZIP
  * representation even when incompressible input makes it larger than the input. A physical
  * activation is proven by valid codec framing plus exact reversible evidence — never by a
- * "stored size must shrink" assertion. The decoded side of the COMPRESS boundary evidence
- * (algorithm, level, frame bounds, decoded length, decoded SHA-256, frame count) is computed
- * while streaming and stored in the unit's {@code encodeRef}. The store completes the
- * descriptor with the encoded side it writes.
+ * "stored size must shrink" assertion. The COMPLETE COMPRESS inverse descriptor
+ * (decoded+encoded length, decoded+encoded SHA-256, frameCount, algorithm, level, bounds) is
+ * computed at this step's own forward boundary: the decoded side while streaming the input,
+ * and the encoded side (a SHA-256 digest over the framed GZIP output plus an encoded-length
+ * accumulator) while emitting the framed bytes. On completion the step builds the full
+ * {@link com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor},
+ * holds it in the unit's {@code encodeRef}, and records it in the per-write
+ * {@link TransformBoundaryEvidence} accumulator. Self-contained — no store/CRYPT completion
+ * or reconstruction is needed.
  *
  * Bounded/demand-driven: only one frame (at most {@code frameDecodedLimit} decoded bytes) is
  * materialized at a time; the whole object is never aggregated.
@@ -121,65 +127,90 @@ public class GzipCompressionStep implements CompressionStep {
 
     @Override
     public Publisher<StorageUnit> apply(StorageUnit unit) {
+        return apply(unit, new TransformBoundaryEvidence());
+    }
+
+    @Override
+    public Publisher<StorageUnit> apply(
+            StorageUnit unit, TransformBoundaryEvidence evidence) {
         if (unit instanceof StorageUnit.FileUnit fileUnit) {
-            return compress(fileUnit);
+            return compress(fileUnit, evidence);
         }
         // Non-FileUnit units pass through unchanged (compression is a whole-object step).
         return Mono.just(unit);
     }
 
-    private Publisher<StorageUnit> compress(StorageUnit.FileUnit fileUnit) {
-        AtomicReference<FramedCompressionEncode> encodeRef = new AtomicReference<>();
-        Flux<DataBuffer> framed = frameAndGzip(fileUnit.data(), encodeRef);
+    private Publisher<StorageUnit> compress(
+            StorageUnit.FileUnit fileUnit, TransformBoundaryEvidence evidence) {
+        AtomicReference<FramedCompressionDescriptor> encodeRef = new AtomicReference<>();
+        Flux<DataBuffer> framed = frameAndGzip(fileUnit.data(), encodeRef, evidence);
         return Mono.just(new StorageUnit.CompressedFileUnit(
                 framed, fileUnit.info(), encodeRef));
     }
 
     /**
      * Windows the input stream into bounded decoded frames, GZIP-compresses each frame into a
-     * length-prefixed frame, and completes the decoded-side COMPRESS evidence once the framed
-     * stream has been fully emitted.
+     * length-prefixed frame, and computes the COMPLETE COMPRESS inverse descriptor at this
+     * forward boundary once the framed stream has been fully emitted: the decoded side comes
+     * from the decoded-frame digest/length, and the encoded side from a SHA-256 digest over the
+     * framed GZIP output plus the encoded-length accumulator. Self-contained — no store/CRYPT
+     * completion or reconstruction is needed.
      */
     private Flux<DataBuffer> frameAndGzip(
-            Flux<DataBuffer> input, AtomicReference<FramedCompressionEncode> encodeRef) {
+            Flux<DataBuffer> input,
+            AtomicReference<FramedCompressionDescriptor> encodeRef,
+            TransformBoundaryEvidence evidence) {
         return Flux.defer(() -> {
             AtomicLong decodedLength = new AtomicLong(0);
             AtomicInteger frameCount = new AtomicInteger(0);
             AtomicLong encodedLength = new AtomicLong(0);
-            MessageDigest digest = sha256();
+            MessageDigest decodedDigest = sha256();
+            MessageDigest encodedDigest = sha256();
             FrameAccumulator accumulator = new FrameAccumulator(
-                    frameDecodedLimit, digest, decodedLength, frameCount);
+                    frameDecodedLimit, decodedDigest, decodedLength, frameCount);
 
             return input
                     .concatMap(buffer -> Flux.fromIterable(accumulator.append(buffer))
-                            .concatMap(frame -> gzipFrame(frame, encodedLength), 1), 1)
+                            .concatMap(frame -> gzipFrame(frame, encodedLength, encodedDigest), 1), 1)
                     .concatWith(Mono.defer(() -> accumulator.finish()
-                            .flatMap(frame -> gzipFrame(frame, encodedLength))))
+                            .flatMap(frame -> gzipFrame(frame, encodedLength, encodedDigest))))
                     .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
-                    .doOnComplete(() -> encodeRef.set(new FramedCompressionEncode(
-                            config.algorithm(),
-                            GZIP_LEVEL_APPLIED,
-                            frameDecodedLimit,
-                            maxExpansionBytes,
-                            decodedLength.get(),
-                            ContentHash.of(
-                                    ChecksumAlgorithm.SHA256,
-                                    HexFormat.of().formatHex(digest.digest())),
-                            frameCount.get())));
+                    .doOnComplete(() -> {
+                        FramedCompressionDescriptor descriptor =
+                                new FramedCompressionDescriptor(
+                                        config.algorithm(),
+                                        GZIP_LEVEL_APPLIED,
+                                        frameDecodedLimit,
+                                        maxExpansionBytes,
+                                        decodedLength.get(),
+                                        encodedLength.get(),
+                                        ContentHash.of(
+                                                ChecksumAlgorithm.SHA256,
+                                                HexFormat.of().formatHex(decodedDigest.digest())),
+                                        ContentHash.of(
+                                                ChecksumAlgorithm.SHA256,
+                                                HexFormat.of().formatHex(encodedDigest.digest())),
+                                        frameCount.get());
+                        encodeRef.set(descriptor);
+                        evidence.recordCompression(descriptor);
+                    });
         });
     }
 
     /**
-     * GZIP-compresses one decoded frame and emits the length-prefixed framed bytes.
+     * GZIP-compresses one decoded frame and emits the length-prefixed framed bytes, tracking
+     * the encoded length and updating the encoded-side SHA-256 digest over the framed output.
      * The compression level actually applied is the JDK {@link GZIPOutputStream} default
      * ({@code GZIP_LEVEL_APPLIED}), which the descriptor records so descriptor level equals the
      * actual compression level. The JDK codec cannot accept a custom {@code Deflater}/level.
      */
-    private Mono<DataBuffer> gzipFrame(byte[] frame, AtomicLong encodedLength) {
+    private Mono<DataBuffer> gzipFrame(
+            byte[] frame, AtomicLong encodedLength, MessageDigest encodedDigest) {
         return Mono.fromCallable(() -> {
             byte[] gzip = gzipBytes(frame);
             byte[] framed = lengthPrefix(gzip);
             encodedLength.addAndGet(framed.length);
+            encodedDigest.update(framed);
             return BUF_FACTORY.wrap(framed);
         });
     }

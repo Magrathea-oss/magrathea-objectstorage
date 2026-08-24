@@ -54,9 +54,11 @@ import java.util.regex.Pattern;
  * <p>This is the measurement glue backing for
  * {@code specs/storage-policy-transform-performance.feature}. It admits only the
  * semantically validated modes {@code PLAIN (NONE)}, {@code COMPRESS}, and {@code CRYPT}
- * into timing. The combined {@code COMPRESS_CRYPT} subset is {@code @not-implemented} and
- * the EC/PARANOID subsets are gated, so the admission preflight rejects those modes
- * <em>before</em> any timed phase and no throughput is ever published for them. Every timed
+ * into timing. The combined {@code COMPRESS_CRYPT} subset is semantically validated (both
+ * S3 runners GREEN) but its timing admission remains rejected/gated, so no throughput is
+ * ever published for it; the EC/PARANOID subsets are {@code @not-implemented}/gated. The
+ * admission preflight rejects every combined/gated mode <em>before</em> any timed phase and
+ * no throughput is ever published for them. Every timed
  * mode runs sequentially and alone from a fresh root with identical CPU, memory, swap, PID,
  * heap, and active-processor settings.
  *
@@ -167,9 +169,15 @@ final class TransformPerformanceValidation {
             modeResults.add(modeResult);
         }
         for (String rejected : REJECTED_MODES) {
-            rejections.add(new Rejection(rejected,
-                "combined/gated subset not semantically validated; admission preflight rejected "
-                    + "before timing; no throughput published"));
+            // COMPRESS+CRYPT is semantically validated (both S3 runners GREEN), but its timing
+            // admission remains rejected/gated; the EC/PARANOID subsets are not semantically
+            // validated. No throughput is published for any rejected mode.
+            String reason = "COMPRESS_CRYPT".equals(rejected)
+                ? "COMPRESS+CRYPT is semantically validated (both S3 runners GREEN), but its "
+                    + "timing admission remains rejected/gated; no throughput published"
+                : "combined/gated subset not semantically validated; admission preflight rejected "
+                    + "before timing; no throughput published";
+            rejections.add(new Rejection(rejected, reason));
         }
         Result result = new Result(modeResults, List.copyOf(rejections), resultRoot);
         writeEvidence(result, resultRoot);

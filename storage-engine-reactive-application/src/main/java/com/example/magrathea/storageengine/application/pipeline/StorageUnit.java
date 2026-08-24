@@ -1,5 +1,6 @@
 package com.example.magrathea.storageengine.application.pipeline;
 
+import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.domain.valueobject.Fingerprint;
 import com.example.magrathea.storageengine.domain.valueobject.StorageUnitInfo;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -54,15 +55,16 @@ public sealed interface StorageUnit {
 
     /**
      * Whole-object unit produced by a physical compression step. Carries the framed
-     * compressed data plus a mutable holder for the decoded-side COMPRESS evidence
-     * (filled by the step as it streams the framed output). The store completes the
-     * evidence with the encoded side it writes and emits a {@link StorageTrace} that
-     * records the descriptor in the manifest.
+     * compressed data plus an AtomicReference holding the COMPLETE immutable
+     * {@link FramedCompressionDescriptor} (decoded+encoded length, decoded+encoded checksum,
+     * frameCount, algorithm, level, bounds) computed by the compression step at its own
+     * forward boundary. The reference is only the async handoff mechanism for the complete
+     * descriptor; the store reads it (or the per-write accumulator) without reconstruction.
      */
     record CompressedFileUnit(
         Flux<DataBuffer> data,
         StorageUnitInfo info,
-        java.util.concurrent.atomic.AtomicReference<FramedCompressionEncode> encodeRef
+        java.util.concurrent.atomic.AtomicReference<FramedCompressionDescriptor> encodeRef
     ) implements StorageUnit {
         public CompressedFileUnit {
             java.util.Objects.requireNonNull(data, "data must not be null");
@@ -75,9 +77,9 @@ public sealed interface StorageUnit {
             return new CompressedFileUnit(newData, info, encodeRef);
         }
 
-        /** Decoded-side COMPRESS evidence once the framed stream has been fully emitted. */
-        public FramedCompressionEncode encode() {
-            FramedCompressionEncode encode = encodeRef.get();
+        /** The COMPLETE COMPRESS descriptor once the framed stream has been fully emitted. */
+        public FramedCompressionDescriptor encode() {
+            FramedCompressionDescriptor encode = encodeRef.get();
             if (encode == null) {
                 throw new IllegalStateException(
                         "CompressedFileUnit is missing COMPRESS boundary evidence");
@@ -93,6 +95,12 @@ public sealed interface StorageUnit {
      * evidence with the encoded side it writes and emits a {@link StorageTrace} that records the
      * {@link com.example.magrathea.storageengine.application.port.EncryptionDescriptor} in the
      * manifest (ADR 0095 §5).
+     *
+     * <p>The unit carries ONLY its own CRYPT boundary evidence ({@code encodeRef}); it does not
+     * copy or carry the COMPRESS holder from an input {@link CompressedFileUnit}. For a combined
+     * COMPRESS+CRYPT artifact the already-complete COMPRESS descriptor is carried by the
+     * per-write {@link TransformBoundaryEvidence} accumulator, so there is no nullable
+     * dual-meaning field and no cross-step coupling.
      */
     record EncryptedFileUnit(
         Flux<DataBuffer> data,

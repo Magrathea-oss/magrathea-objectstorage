@@ -17,10 +17,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>This glue runs the measurement scenario for the semantically admitted modes
  * {@code PLAIN (NONE)}, {@code COMPRESS}, and {@code CRYPT} on the authorized
- * {@code pop@192.168.5.161} host. The combined {@code COMPRESS_CRYPT} subset is
- * {@code @not-implemented} and EC/PARANOID subsets are gated, so the admission preflight
- * rejects those modes before timing and no throughput is published for them. The shared
- * feature is read-only; this runner only adds runner-specific glue, never Gherkin text.
+ * {@code pop@192.168.5.161} host. The combined {@code COMPRESS_CRYPT} subset is semantically
+ * validated (both S3 runners GREEN), but its timing admission remains rejected/gated (no
+ * throughput published); EC/PARANOID subsets are {@code @not-implemented}/gated. The
+ * admission preflight rejects every combined/gated mode before timing and no throughput is
+ * published for them. The shared feature is read-only; this runner only adds runner-specific
+ * glue, never Gherkin text.
  *
  * <p>Because this is the opt-in measurement runner (bound to the {@code perf-transform}
  * Maven profile, never the default test phase), the steps validate the measurement against
@@ -64,8 +66,10 @@ public class TransformPerformanceSteps {
     @And("modes PLAIN, COMPRESS, CRYPT, EC_4_2, COMPRESS_CRYPT, COMPRESS_EC, CRYPT_EC, and PARANOID_MODE run sequentially and alone from fresh roots with identical unrestricted CPU, memory, swap, PID, heap, and active-processor settings")
     public void modesRunSequentially() throws Exception {
         // Admitted timed modes PLAIN, COMPRESS, CRYPT run sequentially and alone from fresh
-        // roots. The combined COMPRESS_CRYPT subset and the EC/PARANOID subsets are not
-        // semantically validated, so the admission preflight rejects them before timing.
+        // roots. COMPRESS+CRYPT is semantically validated (both S3 runners GREEN), but its
+        // timing admission remains rejected/gated (no throughput published); EC/PARANOID
+        // subsets are not semantically validated, so the admission preflight rejects every
+        // combined/gated mode before timing.
         assertEquals(List.of("PLAIN", "COMPRESS", "CRYPT"), result().admittedModes());
         for (TransformPerformanceValidation.ModeResult mode : result().modes()) {
             assertTrue(mode.credentialsRemoved(), mode.mode().id() + " credentials not removed");
@@ -220,7 +224,9 @@ public class TransformPerformanceSteps {
     @And("the result makes no claim of saturation, production sizing, general superiority, cross-product parity, stable-media durability, ranged-read performance, multipart performance, distributed EC performance, healing performance, or causal improvement")
     public void noOverclaim() throws Exception {
         // The result carries the intra-Magrathea characterization disclaimer and publishes no
-        // throughput for rejected (not semantically validated) modes.
+        // throughput for timing-rejected modes: COMPRESS+CRYPT is semantically validated (both
+        // S3 runners GREEN) but its timing admission remains gated; EC/PARANOID subsets are not
+        // semantically validated.
         assertTrue(TransformPerformanceValidation.DISCLAIMER.contains("not saturation"),
             "result must disclaim saturation");
         assertTrue(TransformPerformanceValidation.DISCLAIMER.contains("production sizing"),
