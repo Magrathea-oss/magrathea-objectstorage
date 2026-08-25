@@ -1,0 +1,20 @@
+policyId: transform-compress-ec-v1
+version: "1"
+storageClassId: TRANSFORM_COMPRESS_EC
+
+compression:
+  enabled: true
+  algorithm: GZIP
+  level: 6
+
+encryption:
+  enabled: false
+  mode: NONE
+
+replication:
+  factor: 1
+
+erasureCoding:
+  enabled: true
+  dataBlocks: 4
+  parityBlocks: 2

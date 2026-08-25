@@ -463,18 +463,27 @@ public class ReactiveStorageOrchestrator {
                                     .map(PersistedArtifactTrace::persistenceTrace)
                                     .toList();
                             // The EC input is the representation that erasure-coding consumes, not
-                            // necessarily the S3 plaintext length: for CRYPT+EC the EC step shards
-                            // the authenticated ciphertext stream (encryption.encodedLength), so the
-                            // stripe-count/layout validation must use the ciphertext length rather
-                            // than the plaintext objectSize. The CRYPT descriptor is completed at its
-                            // own forward boundary and carried by the persisted shard traces.
+                            // necessarily the S3 plaintext length. The forward order is COMPRESS then
+                            // CRYPT then ERASURE_CODING, so the EC step shards whatever the previous
+                            // enabled step emitted: for CRYPT+EC the authenticated ciphertext stream
+                            // (encryption.encodedLength), for COMPRESS+EC the compressed framed stream
+                            // (compression.encodedLength). The stripe-count/layout validation must use
+                            // that representation length rather than the plaintext objectSize. Both
+                            // descriptors are completed at their own forward boundary and carried by
+                            // the persisted shard traces; CRYPT takes precedence because it follows
+                            // COMPRESS in the ordered forward chain.
                             long ecInputLength = state.traces().stream()
                                     .flatMap(t -> t.encryptionDescriptor().stream())
                                     .findFirst()
                                     .map(com.example.magrathea.storageengine.application.port
                                             .EncryptionDescriptor::encodedLength)
-                                    .orElse(context.command().orElseThrow().context()
-                                            .contentDescriptor().objectSize());
+                                    .orElseGet(() -> state.traces().stream()
+                                            .flatMap(t -> t.compressionDescriptor().stream())
+                                            .findFirst()
+                                            .map(com.example.magrathea.storageengine.application.port
+                                                    .FramedCompressionDescriptor::encodedLength)
+                                            .orElseGet(() -> context.command().orElseThrow().context()
+                                                    .contentDescriptor().objectSize()));
                             List<StorageArtifactReferenceDescriptor> descriptors =
                                     buildDescriptors(context, persistedArtifacts, ecInputLength);
                             // The physical COMPRESS and CRYPT boundary evidence is committed with the

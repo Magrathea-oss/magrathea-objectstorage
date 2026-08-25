@@ -12,7 +12,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
  * WebTestClient runner for the REQ-TRANSFORM-001 CRYPT+EC example.
  *
  * <p>Line-selects the {@code transform-crypt-ec-v1} / {@code TRANSFORM_CRYPT_EC}
- * row (line 81) of the shared {@code requirements/storage-policy-transform-round-trip.feature}
+ * row (line 85) of the shared {@code requirements/storage-policy-transform-round-trip.feature}
  * (the {@code @webclient} CRYPT+EC example) and drives it through the single-node
  * storage-engine backend via {@link WebTestClient}. The feature text is shared read-only
  * with the AWS CLI companion runner; runner-specific behavior lives in this glue package.
@@ -25,7 +25,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @Suite
 @SelectClasspathResource(
     value = "requirements/storage-policy-transform-round-trip.feature",
-    line = 81)
+    line = 85)
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "com.example.magrathea.s3api.cryptectransform")
 @ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME, value = "@webclient-required")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME, value = "pretty,json:target/cucumber-json/transform-crypt-ec-webclient.json")

@@ -22,7 +22,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @Suite
 @SelectClasspathResource(
     value = "requirements/storage-policy-transform-round-trip.feature",
-    line = 88)
+    line = 92)
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "com.example.magrathea.s3api.transformawscli")
 @ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME, value = "@awscli-required")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME, value = "pretty,json:target/cucumber-json/transform-compress-awscli.json")
