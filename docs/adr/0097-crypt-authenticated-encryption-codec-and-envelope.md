@@ -121,8 +121,11 @@ carry a different object-key binding and must be decrypted with that binding, no
   plaintext length.
 - Historical decrypt is possible only while the named key generation is retained as decrypt-capable
   (ADR 0095 §3); rotation keeps old generations.
-- The CRYPT subset is implemented and remote-validated GREEN; `REQ-TRANSFORM-001` remains
-  `@partial` — EC and combined subsets are not implemented.
+- The CRYPT subset (Slice 2), the ERASURE_CODING / `EC_4_2` subset (Slice 3), and the CRYPT+EC
+  combined subset (Slice 5) are implemented and remote-validated GREEN (CRYPT+EC, 2026-08-25,
+  `EV-REQ-TRANSFORM-001-S5-001.md`); `REQ-TRANSFORM-001` remains `@partial` — EC alone
+  (ERASURE_CODING / `EC_4_2`) was validated in Slice 3, CRYPT+EC was validated in Slice 5, and
+  only the combined subsets COMPRESS+EC and `PARANOID_MODE` are not implemented.
 
 ## Alternatives considered
 
@@ -168,8 +171,9 @@ object envelope unsafe under concurrency (ADR 0095 §8). CRYPT is framed (`frame
 - Regression guard: `TransformCompressWebTestClientRequirementsCucumberTest` still 1/1 GREEN after
   moving the CRYPT runners into sibling glue packages (`...crypttransform` / `...cryptawscli`), so
   each Cucumber Spring runner loads exactly one `@CucumberContextConfiguration`.
-- The shared feature status is `@partial` — only the CRYPT example is validated; EC and all
-  combinations remain `@not-implemented`, so the full requirement is NOT
+- The shared feature status is `@partial` — the CRYPT (Slice 2), ERASURE_CODING / `EC_4_2`
+  (Slice 3), and CRYPT+EC (Slice 5) examples are validated; the combined subsets COMPRESS+EC and
+  `PARANOID_MODE` remain `@not-implemented`, so the full requirement is NOT
   `@implemented-and-validated`. Schema-4 authority is @not-implemented/planned under
   REQ-TRANSFORM-005.
 

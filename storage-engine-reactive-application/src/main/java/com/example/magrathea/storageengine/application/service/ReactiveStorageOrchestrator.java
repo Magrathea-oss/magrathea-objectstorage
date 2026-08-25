@@ -462,8 +462,21 @@ public class ReactiveStorageOrchestrator {
                             List<ChunkPersistenceTrace> traces = persistedArtifacts.stream()
                                     .map(PersistedArtifactTrace::persistenceTrace)
                                     .toList();
+                            // The EC input is the representation that erasure-coding consumes, not
+                            // necessarily the S3 plaintext length: for CRYPT+EC the EC step shards
+                            // the authenticated ciphertext stream (encryption.encodedLength), so the
+                            // stripe-count/layout validation must use the ciphertext length rather
+                            // than the plaintext objectSize. The CRYPT descriptor is completed at its
+                            // own forward boundary and carried by the persisted shard traces.
+                            long ecInputLength = state.traces().stream()
+                                    .flatMap(t -> t.encryptionDescriptor().stream())
+                                    .findFirst()
+                                    .map(com.example.magrathea.storageengine.application.port
+                                            .EncryptionDescriptor::encodedLength)
+                                    .orElse(context.command().orElseThrow().context()
+                                            .contentDescriptor().objectSize());
                             List<StorageArtifactReferenceDescriptor> descriptors =
-                                    buildDescriptors(context, persistedArtifacts);
+                                    buildDescriptors(context, persistedArtifacts, ecInputLength);
                             // The physical COMPRESS and CRYPT boundary evidence is committed with the
                             // manifest so reads can invert them from the committed record.
                             java.util.Optional<FramedCompressionDescriptor> compressionDescriptor =
@@ -1210,10 +1223,11 @@ public class ReactiveStorageOrchestrator {
 
     private List<StorageArtifactReferenceDescriptor> buildDescriptors(
             StorageContext context,
-            List<PersistedArtifactTrace> persistedArtifacts) {
+            List<PersistedArtifactTrace> persistedArtifacts,
+            long ecInputLength) {
         validateEcTraceSet(
                 context.plan().orElseThrow(),
-                context.command().orElseThrow().context().contentDescriptor().objectSize(),
+                ecInputLength,
                 persistedArtifacts);
         List<StorageArtifactReferenceDescriptor> descriptors = new ArrayList<>();
         for (PersistedArtifactTrace persistedArtifact : persistedArtifacts) {

@@ -9,17 +9,18 @@ import java.util.Optional;
  * Per-write, pipeline-scoped bounded accumulator for transform boundary evidence
  * (domain-expert forward-boundary descriptor-capture refactor).
  *
- * <p>Each codec step records its own forward-boundary evidence at the boundary it owns, and
- * the store completes the CRYPT descriptor from the written ciphertext:
+ * <p>Each codec step records its own forward-boundary evidence at the boundary it owns:
  * <ul>
  *   <li>{@link GzipCompressionStep} computes the COMPLETE COMPRESS inverse descriptor
  *       (decoded+encoded length, decoded+encoded checksum, frameCount, algorithm, level,
  *       bounds) at its own forward boundary and records it via {@link #recordCompression}.</li>
- *   <li>{@link AesGcmEncryptionStep} records its decoded-side CRYPT evidence
- *       ({@link EncryptionEncode}) via {@link #recordEncryptionEncode}; the encoded side is
- *       completed by the store from the ciphertext bytes actually written.</li>
- *   <li>The store completes the CRYPT {@link EncryptionDescriptor} via
- *       {@link #completeEncryption} and reads the already-complete COMPRESS descriptor —
+ *   <li>{@link AesGcmEncryptionStep} completes the FULL CRYPT {@link EncryptionDescriptor} at its
+ *       own forward boundary (measuring the encoded side — encoded length and encoded SHA-256 —
+ *       from the ciphertext stream it emits) via {@link #completeEncryption}, and records the
+ *       decoded-side {@link EncryptionEncode} via {@link #recordEncryptionEncode}.</li>
+ *   <li>The store ({@code FileSystemStorePort}) reads the already-complete CRYPT descriptor and
+ *       VALIDATES it (encodedLength==storedSize, encodedChecksum==fingerprint); it never
+ *       reconstructs the descriptor. It also reads the already-complete COMPRESS descriptor —
  *       there is no implicit reconstruction ("CRYPT decoded == COMPRESS encoded" is never
  *       assumed) and no cross-step holder copied onto the CRYPT unit.</li>
  * </ul>
@@ -46,7 +47,8 @@ public final class TransformBoundaryEvidence {
 
     /**
      * Records the decoded-side CRYPT evidence computed by the encryption step at its own
-     * forward boundary. The encoded side is completed later by the store from the ciphertext.
+     * forward boundary. The full descriptor (including the encoded side) is completed by the
+     * encryption step itself at the same boundary via {@link #completeEncryption}.
      */
     public void recordEncryptionEncode(EncryptionEncode encode) {
         java.util.Objects.requireNonNull(encode, "encode must not be null");
@@ -54,8 +56,11 @@ public final class TransformBoundaryEvidence {
     }
 
     /**
-     * Completes the CRYPT descriptor with the encoded side confirmed by the store from the
-     * ciphertext bytes it wrote, after reading the decoded-side {@link EncryptionEncode}.
+     * Completes the FULL CRYPT {@link EncryptionDescriptor} at the encryption step's own
+     * forward boundary. The step measures the encoded side (encoded length and encoded SHA-256)
+     * from the ciphertext stream it emits, so the descriptor is available before any downstream
+     * structural step (e.g. ERASURE_CODING) splits the ciphertext. The store only validates it
+     * against what it actually writes; it never reconstructs the descriptor.
      */
     public void completeEncryption(EncryptionDescriptor descriptor) {
         java.util.Objects.requireNonNull(descriptor, "descriptor must not be null");
@@ -72,7 +77,8 @@ public final class TransformBoundaryEvidence {
         return encryptionEncode;
     }
 
-    /** The COMPLETE CRYPT descriptor, completed by the store from written ciphertext. */
+    /** The COMPLETE CRYPT descriptor, completed by the encryption step at its own forward
+     * boundary from the ciphertext stream it emits (validated by the store, never reconstructed). */
     public Optional<EncryptionDescriptor> encryptionDescriptor() {
         return encryptionDescriptor;
     }

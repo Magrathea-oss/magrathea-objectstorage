@@ -6,6 +6,7 @@ import com.example.magrathea.storageengine.application.pipeline.StorageUnit;
 import com.example.magrathea.storageengine.application.pipeline.TransformBoundaryEvidence;
 import com.example.magrathea.storageengine.application.port.KeyProvider;
 import com.example.magrathea.storageengine.application.port.ResolvedKey;
+import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
 import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ContentHash;
 import com.example.magrathea.storageengine.domain.valueobject.EncryptionConfig;
@@ -183,14 +184,17 @@ public class AesGcmEncryptionStep implements EncryptionStep {
             AtomicInteger frameOrdinal = new AtomicInteger(0);
             AtomicLong encodedLength = new AtomicLong(0);
             MessageDigest digest = sha256();
+            MessageDigest encodedDigest = sha256();
             FrameAccumulator accumulator = new FrameAccumulator(
                     frameDecodedLimit, digest, decodedLength, frameCount);
 
             return input
                     .concatMap(buffer -> Flux.fromIterable(accumulator.append(buffer))
-                            .concatMap(frame -> encryptFrame(frame, key, binding, encodedLength, frameOrdinal), 1), 1)
+                            .concatMap(frame -> encryptFrame(
+                                    frame, key, binding, encodedLength, frameOrdinal, encodedDigest), 1), 1)
                     .concatWith(Mono.defer(() -> accumulator.finish()
-                            .flatMap(frame -> encryptFrame(frame, key, binding, encodedLength, frameOrdinal))))
+                            .flatMap(frame -> encryptFrame(
+                                    frame, key, binding, encodedLength, frameOrdinal, encodedDigest))))
                     .doOnDiscard(DataBuffer.class, DataBufferUtils::release)
                     .doOnComplete(() -> {
                         EncryptionEncode encode = new EncryptionEncode(
@@ -209,8 +213,30 @@ public class AesGcmEncryptionStep implements EncryptionStep {
                                 frameCount.get());
                         encodeRef.set(encode);
                         // CRYPT fills its decoded-side boundary evidence into the per-write
-                        // accumulator; the store completes the encoded side from ciphertext.
+                        // accumulator.
                         evidence.recordEncryptionEncode(encode);
+                        // CRYPT also completes the full non-secret EncryptionDescriptor at its
+                        // own forward boundary, measuring the encoded side (encoded length and
+                        // encoded SHA-256) from the ciphertext stream it emits. This makes the
+                        // descriptor available before any downstream structural step (e.g. EC)
+                        // splits the ciphertext into shards, so a CRYPT+EC manifest records it
+                        // even though the store never writes one whole-object ciphertext.
+                        evidence.completeEncryption(new EncryptionDescriptor(
+                                encode.keyId(),
+                                encode.generation(),
+                                encode.algorithm(),
+                                encode.envelopeVersion(),
+                                encode.tagSize(),
+                                encode.framing(),
+                                encode.binding(),
+                                encode.frameDecodedLimit(),
+                                encode.decodedLength(),
+                                encodedLength.get(),
+                                encode.decodedChecksum(),
+                                ContentHash.of(
+                                        ChecksumAlgorithm.SHA256,
+                                        HexFormat.of().formatHex(encodedDigest.digest())),
+                                encode.frameCount()));
                     });
         });
     }
@@ -225,7 +251,8 @@ public class AesGcmEncryptionStep implements EncryptionStep {
             ResolvedKey key,
             String binding,
             AtomicLong encodedLength,
-            AtomicInteger frameOrdinal) {
+            AtomicInteger frameOrdinal,
+            MessageDigest encodedDigest) {
         return Mono.fromCallable(() -> {
             int ordinal = frameOrdinal.incrementAndGet();
             byte[] nonce = new byte[NONCE_BYTES];
@@ -235,6 +262,9 @@ public class AesGcmEncryptionStep implements EncryptionStep {
             byte[] envelope = envelope(nonce, ciphertextAndTag);
             byte[] framed = lengthPrefix(envelope);
             encodedLength.addAndGet(framed.length);
+            // Track the encoded-side SHA-256 over the exact ciphertext stream emitted, so the
+            // CRYPT boundary can complete the encoded-checksum fact from the bytes it produces.
+            encodedDigest.update(framed);
             return BUF_FACTORY.wrap(framed);
         });
     }

@@ -240,7 +240,8 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                         .map(trace -> new StorageTrace(
                                 trace.info(), trace.unitKind(), trace.fingerprint(),
                                 trace.storageRef(), false, shard.logicalSize(),
-                                trace.storedSize(), trace.locations(), Optional.of(layout)));
+                                trace.storedSize(), trace.locations(), Optional.of(layout),
+                                evidence.compressionDescriptor(), evidence.encryptionDescriptor()));
             }
             case StorageUnit.PartUnit ignored     -> Mono.error(
                 new UnsupportedOperationException(
@@ -280,34 +281,23 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
             StorageUnit.EncryptedFileUnit unit,
             StorageTrace trace,
             TransformBoundaryEvidence evidence) {
-        EncryptionEncode encode = evidence.encryptionEncode()
+        EncryptionDescriptor descriptor = evidence.encryptionDescriptor()
                 .orElseThrow(() -> new IllegalStateException(
-                        "Encrypted whole-object trace is missing the CRYPT decoded-side evidence"));
+                        "Encrypted whole-object trace is missing the CRYPT boundary descriptor"));
         Fingerprint fingerprint = trace.fingerprint().orElseThrow(() ->
                 new IllegalStateException(
                         "Encrypted whole-object trace is missing its stored fingerprint"));
-        ContentHash encodedChecksum = ContentHash.of(
-                ChecksumAlgorithm.SHA256,
-                fingerprint.value());
-        EncryptionDescriptor descriptor = new EncryptionDescriptor(
-                encode.keyId(),
-                encode.generation(),
-                encode.algorithm(),
-                encode.envelopeVersion(),
-                encode.tagSize(),
-                encode.framing(),
-                encode.binding(),
-                encode.frameDecodedLimit(),
-                encode.decodedLength(),
-                trace.storedSize(),
-                encode.decodedChecksum(),
-                encodedChecksum,
-                encode.frameCount());
+        // Thin adapter: the CRYPT step completed the non-secret descriptor at its forward
+        // boundary from the ciphertext stream it emitted. Confirm the encoded side it measured
+        // matches the bytes actually written (integrity check, not reconstruction).
         if (descriptor.encodedLength() != trace.storedSize()) {
             throw new IllegalStateException(
                     "Encrypted whole-object encoded length differs from stored length");
         }
-        evidence.completeEncryption(descriptor);
+        if (!descriptor.encodedChecksum().value().equals(fingerprint.value())) {
+            throw new IllegalStateException(
+                    "Encrypted whole-object encoded checksum differs from the stored fingerprint");
+        }
         // The CRYPT boundary's decoded side is the CRYPT input (for a combined COMPRESS+CRYPT
         // artifact that is the compressed framed intermediate, measured by CRYPT itself). The
         // already-complete COMPRESS descriptor is read from the accumulator — never reconstructed
@@ -322,7 +312,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 trace.fingerprint(),
                 trace.storageRef(),
                 false,
-                encode.decodedLength(),
+                descriptor.decodedLength(),
                 trace.storedSize(),
                 trace.locations(),
                 Optional.empty(),

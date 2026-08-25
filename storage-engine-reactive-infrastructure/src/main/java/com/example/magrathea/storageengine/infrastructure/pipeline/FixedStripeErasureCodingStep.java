@@ -39,12 +39,33 @@ public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
 
     @Override
     public Publisher<StorageUnit> apply(StorageUnit unit) {
-        if (!(unit instanceof StorageUnit.FileUnit fileUnit)) {
-            return Mono.just(unit);
+        // Consume any whole-object unit's data stream so the configured 4+2 one-MiB shard set
+        // is applied to whatever representation precedes EC in the ordered pipeline:
+        //   FileUnit          — EC_4_2 (plain whole object)
+        //   CompressedFileUnit — COMPRESS+EC (EC shards of the compressed representation)
+        //   EncryptedFileUnit  — CRYPT+EC (EC shards of the authenticated ciphertext)
+        // CRYPT+EC therefore erasure-codes the ciphertext stream (4196864-byte MAGCRYP1
+        // envelope) rather than passing it through as a single whole-object artifact. The
+        // step remains structural: it never applies domain rules, only the committed geometry.
+        if (unit instanceof StorageUnit.FileUnit fileUnit) {
+            return shardWholeObject(fileUnit);
         }
+        if (unit instanceof StorageUnit.CompressedFileUnit compressed) {
+            return shardWholeObject(compressed);
+        }
+        if (unit instanceof StorageUnit.EncryptedFileUnit encrypted) {
+            return shardWholeObject(encrypted);
+        }
+        // Non-whole-object units (ChunkUnit, ECStripeUnit, ECShardUnit, PartUnit) pass through
+        // unchanged: EC is a whole-object structural step, not a per-chunk transform.
+        return Mono.just(unit);
+    }
+
+    /** Shards one whole-object unit's data stream into the committed 4+2 stripe set. */
+    private Publisher<StorageUnit> shardWholeObject(StorageUnit unit) {
         return Flux.defer(() -> {
-            StripeAccumulator accumulator = new StripeAccumulator(fileUnit);
-            return fileUnit.data()
+            StripeAccumulator accumulator = new StripeAccumulator(unit);
+            return unit.data()
                     .concatMap(buffer -> Flux.fromIterable(accumulator.append(buffer)), 1)
                     .concatWith(Flux.defer(accumulator::finish))
                     .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
@@ -52,13 +73,13 @@ public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
     }
 
     private final class StripeAccumulator {
-        private final StorageUnit.FileUnit fileUnit;
+        private final StorageUnit unit;
         private final byte[] stripe = new byte[stripeSize];
         private int length;
         private int stripeIndex;
 
-        private StripeAccumulator(StorageUnit.FileUnit fileUnit) {
-            this.fileUnit = fileUnit;
+        private StripeAccumulator(StorageUnit unit) {
+            this.unit = unit;
         }
 
         private List<StorageUnit> append(DataBuffer buffer) {
@@ -105,12 +126,12 @@ public final class FixedStripeErasureCodingStep implements ErasureCodingStep {
             List<StorageUnit> units = new ArrayList<>(dataBlocks + parityBlocks);
             for (int shard = 0; shard < dataBlocks; shard++) {
                 units.add(new StorageUnit.ECShardUnit(
-                        Flux.just(BUFFER_FACTORY.wrap(data[shard])), fileUnit.info(), index, shard,
+                        Flux.just(BUFFER_FACTORY.wrap(data[shard])), unit.info(), index, shard,
                         false, logicalSizes[shard], dataBlocks, parityBlocks, logicalLength));
             }
             for (int shard = 0; shard < parityBlocks; shard++) {
                 units.add(new StorageUnit.ECShardUnit(
-                        Flux.just(BUFFER_FACTORY.wrap(parity[shard])), fileUnit.info(), index,
+                        Flux.just(BUFFER_FACTORY.wrap(parity[shard])), unit.info(), index,
                         dataBlocks + shard, true, 0L, dataBlocks, parityBlocks, logicalLength));
             }
             return units;

@@ -12,11 +12,12 @@ Business Need: Reversible storage-policy transformations preserve S3 object byte
 
   The COMPRESS subset (GZIP via transform-compress-v1 / TRANSFORM_COMPRESS), the CRYPT subset
   (AES-256-GCM authenticated encryption via transform-crypt-v1 / TRANSFORM_CRYPT), the
-  ERASURE_CODING subset (explicit 4+2 data/parity shards via transform-ec-4-2-v1 / EC_4_2), and the
-  COMPRESS+CRYPT subset (transform-compress-crypt-v1 / TRANSFORM_COMPRESS_CRYPT) are implemented and
+  ERASURE_CODING subset (explicit 4+2 data/parity shards via transform-ec-4-2-v1 / EC_4_2), the
+  COMPRESS+CRYPT subset (transform-compress-crypt-v1 / TRANSFORM_COMPRESS_CRYPT), and the CRYPT+EC
+  subset (transform-crypt-ec-v1 / TRANSFORM_CRYPT_EC) are implemented and
   remote-validated GREEN on both S3 runners (WebTestClient and AWS CLI) against the single-node
   storage-engine backend on authorized host paperboy@192.168.5.157 (evidence
-  EV-REQ-TRANSFORM-001-S4-001.md), so REQ-TRANSFORM-001 is @partial: 5 of 8 examples (NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT) are validated and the remaining 3 subsets (COMPRESS+EC, CRYPT+EC, PARANOID_MODE) are @not-implemented.
+  EV-REQ-TRANSFORM-001-S5-001.md), so REQ-TRANSFORM-001 is @partial: 6 of 8 examples (NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT, CRYPT+EC) are validated and the remaining 2 subsets (COMPRESS+EC, PARANOID_MODE) are @not-implemented.
   The `TRANSFORM_*`
   storage-class values below are validation-catalog selectors rather than promised public names;
   `PARANOID_MODE` is the reserved product profile name. No combination in this feature may be
@@ -40,15 +41,18 @@ Business Need: Reversible storage-policy transformations preserve S3 object byte
 
     # Status: @partial. The COMPRESS subset (transform-compress-v1 / TRANSFORM_COMPRESS), the CRYPT
     # subset (transform-crypt-v1 / TRANSFORM_CRYPT), the ERASURE_CODING subset (transform-ec-4-2-v1
-    # / EC_4_2), and the COMPRESS+CRYPT subset (transform-compress-crypt-v1 / TRANSFORM_COMPRESS_CRYPT)
+    # / EC_4_2), the COMPRESS+CRYPT subset (transform-compress-crypt-v1 / TRANSFORM_COMPRESS_CRYPT),
+    # and the CRYPT+EC subset (transform-crypt-ec-v1 / TRANSFORM_CRYPT_EC)
     # are implemented and remote-validated GREEN on authorized host paperboy@192.168.5.157
     # via both WebTestClient and AWS CLI runners 1/1 each, with physical evidence
-    # EV-REQ-TRANSFORM-001-S4-001.md (COMPRESS: GZIP level 6 framed 38528-byte artifact, exact
+    # EV-REQ-TRANSFORM-001-S5-001.md (COMPRESS: GZIP level 6 framed 38528-byte artifact, exact
     # 4194304-byte round trip; CRYPT: AES-256-GCM MAGCRYP1 versioned envelope, nonce uniqueness,
     # manifest keyId/generation, exact 4194304-byte round trip; ERASURE_CODING: explicit 4+2
     # data/parity shard set, exact 4194304-byte round trip; COMPRESS+CRYPT: encrypted-compressed
-    # artifact, exact 4194304-byte round trip). 5 of 8 examples are validated: NONE (PLAIN), COMPRESS,
-    # CRYPT, ERASURE_CODING, and COMPRESS+CRYPT; the remaining 3 are @not-implemented: COMPRESS+EC, CRYPT+EC, and PARANOID_MODE (not @implemented-and-validated because 3 of 8 are unimplemented).
+    # artifact, exact 4194304-byte round trip; CRYPT+EC: EC shards of authenticated ciphertext,
+    # exact 4194304-byte round trip). 6 of 8 examples are validated: NONE (PLAIN), COMPRESS,
+    # CRYPT, ERASURE_CODING, COMPRESS+CRYPT, and CRYPT+EC; the remaining 2 are @not-implemented:
+    # COMPRESS+EC and PARANOID_MODE (not @implemented-and-validated because 2 of 8 are unimplemented).
     @REQ-TRANSFORM-001 @functional-requirement @non-functional-requirement @integrity @restart-safety @compression @encryption @erasure-coding @webclient-required @awscli-required @filesystem-inspection-required @partial
     Scenario Outline: Signed PutObject and GetObject preserve bytes for one transform combination
       Given validation mode "<validation_mode>" is selected for requirement "REQ-TRANSFORM-001"

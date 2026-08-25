@@ -91,10 +91,13 @@ public sealed interface StorageUnit {
     /**
      * Whole-object unit produced by a physical CRYPT (authenticated-encryption) step. Carries
      * the framed authenticated-ciphertext data plus a mutable holder for the decoded-side CRYPT
-     * evidence (filled by the step as it streams the framed output). The store completes the
-     * evidence with the encoded side it writes and emits a {@link StorageTrace} that records the
-     * {@link com.example.magrathea.storageengine.application.port.EncryptionDescriptor} in the
-     * manifest (ADR 0095 §5).
+     * evidence (filled by the step as it streams the framed output). {@link AesGcmEncryptionStep}
+     * completes the full
+     * {@link com.example.magrathea.storageengine.application.port.EncryptionDescriptor} at its own
+     * forward boundary (measuring encoded length and encoded SHA-256 from the ciphertext stream
+     * it emits); the store reads the completed descriptor from evidence and VALIDATES it
+     * (encodedLength==storedSize, encodedChecksum==fingerprint) — it does not reconstruct — and
+     * emits a {@link StorageTrace} that records the descriptor in the manifest (ADR 0095 §5).
      *
      * <p>The unit carries ONLY its own CRYPT boundary evidence ({@code encodeRef}); it does not
      * copy or carry the COMPRESS holder from an input {@link CompressedFileUnit}. For a combined
