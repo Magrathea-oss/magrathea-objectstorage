@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -255,11 +256,10 @@ public class TransformCompressEcSteps {
         // of the EC shard logical lengths (38528), not the plaintext length.
         assertEquals(String.valueOf(COMPRESSED_LENGTH), manifest.getProperty("totalOriginalSize"),
             "manifest totalOriginalSize must equal the EC input (compressed) length");
-        // Exact ordered forward chain COMPRESS,ERASURE_CODING via the committed policy decisions.
-        assertTrue(policyDecisionEnabled(manifest, "COMPRESS"),
-            "manifest policy decisions must record COMPRESS as enabled");
-        assertTrue(policyDecisionEnabled(manifest, "ERASURE_CODING"),
-            "manifest policy decisions must record ERASURE_CODING as enabled");
+        // Exact ordered forward chain COMPRESS,ERASURE_CODING via the committed policy decisions:
+        // COMPRESS must be ENABLED at its exact decision index (1) and ERASURE_CODING at its exact
+        // decision index (3), in that exact order — never an unordered membership search.
+        assertOrderedForwardChain(manifest, forwardChainValue);
         // Non-secret COMPRESS inverse metadata.
         assertEquals("true", manifest.getProperty("compression.present"),
             "manifest must record a non-secret COMPRESS descriptor");
@@ -603,16 +603,51 @@ public class TransformCompressEcSteps {
         return storageRoot.resolve("nodes/node-001/chunks");
     }
 
-    private static boolean policyDecisionEnabled(Properties manifest, String feature) {
+    private static void assertOrderedForwardChain(Properties manifest, String forwardChainValue) {
+        // The forward chain parameter is the authoritative ordered chain from the shared feature
+        // (e.g. "COMPRESS,ERASURE_CODING"). The committed policy decisions are recorded in
+        // plan-step order at fixed indices (DEDUP=0, COMPRESS=1, CRYPT=2, ERASURE_CODING=3,
+        // REPLICATION=4, STORE=5), so the exact ordered chain must appear at those exact indices
+        // in order — COMPRESS (index 1) then ERASURE_CODING (index 3) — never an unordered search.
+        List<String> expectedFeatures = Arrays.stream(forwardChainValue.trim().split(","))
+            .map(String::trim)
+            .toList();
         int count = Integer.parseInt(manifest.getProperty("policyDecisionCount", "0"));
+        Map<String, Integer> indexOf = new HashMap<>();
+        Map<String, String> statusOf = new HashMap<>();
         for (int i = 0; i < count; i++) {
             String prefix = "policyDecision." + i + ".";
-            if (feature.equals(manifest.getProperty(prefix + "feature"))
-                && "ENABLED".equals(manifest.getProperty(prefix + "status"))) {
-                return true;
+            indexOf.put(manifest.getProperty(prefix + "feature"), i);
+            statusOf.put(manifest.getProperty(prefix + "feature"), manifest.getProperty(prefix + "status"));
+        }
+        // Every expected feature must be recorded as ENABLED at its exact decision index.
+        for (String feature : expectedFeatures) {
+            assertTrue(indexOf.containsKey(feature),
+                "manifest must record a policy decision for " + feature);
+            assertEquals("ENABLED", statusOf.get(feature),
+                "manifest must record " + feature + " as ENABLED at its exact decision index "
+                    + indexOf.get(feature));
+        }
+        // The exact ordered chain: committed decision indices strictly increase in chain order,
+        // so COMPRESS (index 1) is recorded before ERASURE_CODING (index 3).
+        for (int j = 1; j < expectedFeatures.size(); j++) {
+            assertTrue(indexOf.get(expectedFeatures.get(j - 1)) < indexOf.get(expectedFeatures.get(j)),
+                "manifest must record the exact ordered forward chain " + forwardChainValue
+                    + " at increasing decision indices");
+        }
+        // Exactness: among the forward-transform decisions (DEDUP, COMPRESS, CRYPT,
+        // ERASURE_CODING at indices 0..3), the ENABLED ones in index order must exactly equal the
+        // expected chain — no extra or interposed enabled transform step (CRYPT stays DISABLED).
+        List<String> enabledTransformFeatures = new ArrayList<>();
+        for (int i = 0; i < Math.min(count, 4); i++) {
+            String prefix = "policyDecision." + i + ".";
+            if ("ENABLED".equals(manifest.getProperty(prefix + "status"))) {
+                enabledTransformFeatures.add(manifest.getProperty(prefix + "feature"));
             }
         }
-        return false;
+        assertEquals(expectedFeatures, enabledTransformFeatures,
+            "committed enabled forward-transform decisions must exactly equal the ordered chain "
+                + forwardChainValue);
     }
 
     private void assertNoDiagnosticContainsPlaintext(Path root, byte[] plaintext) {

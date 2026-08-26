@@ -1,6 +1,6 @@
 # ADR 0095: Manifest-authoritative reversible storage-transform composition
 
-- Status: Proposed — requirement-first; COMPRESS subset is implemented and remote-validated GREEN (Slice 1, 2026-08-14); CRYPT subset is implemented and remote-validated GREEN (Slice 2, 2026-08-16); ERASURE_CODING (EC_4_2) subset is implemented and remote-validated GREEN (Slice 3, 2026-08-21, both WebTestClient and AWS CLI runners, physical explicit 4+2 shard-set evidence, evidence report `docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S3-001.md`); COMPRESS+CRYPT subset is implemented and remote-validated GREEN (Slice 4, 2026-08-23, both WebTestClient and AWS CLI runners 1/1 each, authorized host paperboy@192.168.5.157, evidence report `docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S4-001.md`); CRYPT+EC subset is implemented and remote-validated GREEN (Slice 5, 2026-08-25, both WebTestClient and AWS CLI runners 1/1 each, authorized host paperboy@192.168.5.157, evidence report `docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S5-001.md`); REQ-TRANSFORM-001 stays @partial (6 of 8 examples validated: NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT, CRYPT+EC); the remaining combined subsets (COMPRESS+EC, PARANOID_MODE) remain @not-implemented
+- Status: Proposed — requirement-first; COMPRESS subset is implemented and remote-validated GREEN (Slice 1, 2026-08-14); CRYPT subset is implemented and remote-validated GREEN (Slice 2, 2026-08-16); ERASURE_CODING (EC_4_2) subset is implemented and remote-validated GREEN (Slice 3, 2026-08-21, both WebTestClient and AWS CLI runners, physical explicit 4+2 shard-set evidence, evidence report `docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S3-001.md`); COMPRESS+CRYPT subset is implemented and remote-validated GREEN (Slice 4, 2026-08-23, both WebTestClient and AWS CLI runners 1/1 each, authorized host paperboy@192.168.5.157, evidence report `docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S4-001.md`); CRYPT+EC subset is implemented and remote-validated GREEN (Slice 5, 2026-08-25, both WebTestClient and AWS CLI runners 1/1 each, authorized host paperboy@192.168.5.157, evidence report `docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S5-001.md`); COMPRESS+EC subset is implemented and remote-validated GREEN (Slice 6, 2026-08-25/26, both WebTestClient and AWS CLI runners 1/1 each plus regression 12/12 GREEN, evidence report `docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S6-001.md`); REQ-TRANSFORM-001 stays @partial (7 of 8 examples validated: NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT, CRYPT+EC, COMPRESS+EC); the remaining combined subset (PARANOID_MODE) remains @not-implemented
 - Date: 2026-08-11
 - Requirements: `REQ-TRANSFORM-001` through `REQ-TRANSFORM-008`, `REQ-PERF-041`
 - Relates to: ADR 0025 conditional chunking, ADR 0032/0039 local EC, ADR 0060 authenticated local S3 encryption, and ADR 0094 bounded signed PUT execution
@@ -263,7 +263,7 @@ or cluster authority.
 
 *Implementation-informed (Slice 5, 2026-08-25):* The CRYPT+EC subset of `REQ-TRANSFORM-001`
 (`transform-crypt-ec-v1` / `TRANSFORM_CRYPT_EC`) is now implemented and remote-validated GREEN
-(`EV-REQ-TRANSFORM-001-S5-001.md`, HEAD `19192263`, authorized host paperboy@192.168.5.157).
+(`EV-REQ-TRANSFORM-001-S5-001.md`, HEAD `18f3c2c6`, authorized host paperboy@192.168.5.157).
 `FixedStripeErasureCodingStep.apply` now consumes any whole-object unit's data stream
 (`FileUnit`/`CompressedFileUnit`/`EncryptedFileUnit`) and EC-shards the (possibly encrypted) stream via
 the generic `shardWholeObject(StorageUnit)`, so EC shards the ciphertext rather than passing
@@ -376,11 +376,12 @@ This decision covers single-node ordinary PutObject and full GetObject. It does 
   chunking or reinterpreting old objects, but compatibility-key and equality-leakage rules become
   mandatory.
 - The COMPRESS subset (Slice 1), the CRYPT subset (Slice 2), the ERASURE_CODING subset
-  (Slice 3), the COMPRESS+CRYPT subset (Slice 4), and the CRYPT+EC subset (Slice 5) are
-  implemented and remote-validated GREEN (6 of 8 REQ-TRANSFORM-001 examples validated:
-  NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT, CRYPT+EC); the remaining combined
-  subsets (COMPRESS+EC, PARANOID_MODE) remain explicitly @not-implemented. The existing no-op
-  wiring, simulated adapter, synthetic outcomes, and SSE filter cannot upgrade their status.
+  (Slice 3), the COMPRESS+CRYPT subset (Slice 4), the CRYPT+EC subset (Slice 5), and the
+  COMPRESS+EC subset (Slice 6) are implemented and remote-validated GREEN (7 of 8
+  REQ-TRANSFORM-001 examples validated: NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING,
+  COMPRESS+CRYPT, CRYPT+EC, COMPRESS+EC); the remaining combined subset (PARANOID_MODE) remains
+  explicitly @not-implemented. The existing no-op wiring, simulated adapter, synthetic outcomes,
+  and SSE filter cannot upgrade their status.
 - *Implementation-informed (Slice 4, 2026-08-23):* the cleaner per-step forward-boundary
   descriptor-capture refactor keeps transform boundary evidence self-contained. `GzipCompressionStep`
   computes the complete `FramedCompressionDescriptor` at its own forward boundary; the manifest
@@ -395,6 +396,30 @@ This decision covers single-node ordinary PutObject and full GetObject. It does 
   whole-object ciphertext; the store validates the completed descriptor against stored bytes; and EC
   planning uses the ciphertext length (4196864), not the plaintext objectSize (4194304). The inverse
   chain EC_REASSEMBLY then DECRYPT was already correct.
+- *Implementation-informed (Slice 6, 2026-08-25/26):* the COMPRESS+EC composition fix makes EC consume
+  the exact compressed-framed representation the preceding COMPRESS step emits. An empirical probe
+  (temporary `CompressEcProbe`, removed after) confirmed `FixedStripeErasureCodingStep.apply` already
+  shards `CompressedFileUnit` (the Slice 5 EC composition fix already consumed `CompressedFileUnit`),
+  but exposed a real orchestration defect: `ReactiveStorageOrchestrator.buildDescriptors` /
+  `validateEcTraceSet` derived the EC input length from the plaintext `objectSize` (4194304) when no
+  CRYPT descriptor was present, causing a 500 error ("Persisted EC stripe logical length contradicts
+  its explicit stripe index") on the single 38528-byte compressed stripe. The fix extends the
+  `ecInputLength` derivation to prefer `encryption.encodedLength` (CRYPT), then
+  `compression.encodedLength` (COMPRESS+EC), then falls back to `objectSize` — exactly analogous to the
+  Slice 5 CRYPT+EC fix. The COMPRESS descriptor is completed at its own forward boundary
+  (`GzipCompressionStep` measures `encodedLength=38528` from the emitted framed stream) and carried by
+  the persisted shard traces before EC splits; natural reactive cardinality is preserved; no
+  `StepSpec`/`EffectivePolicyResolver`/domain code changed. The inverse chain EC_REASSEMBLY then
+  DECOMPRESS was already correct. The COMPRESS+EC physical round trip is exact: signed full GetObject
+  returns exactly 4194304 bytes (SHA-256 `575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45`,
+  plaintext ETag `6571ec0aad63dcd09f50e76da3cb20cd`); the committed manifest records the ordered forward
+  chain COMPRESS then ERASURE_CODING, the compression descriptor (decodedLength 4194304, encodedLength
+  38528, frameCount 64, GZIP level 6, encodedChecksum `8eae25800035666047264909d423ff0915ce99048c1efecbbc6300cc47cc16bd`,
+  artifactCount=6, totalOriginalSize=38528), and the EC shard layout (4 data + 2 parity,
+  stripeLogicalLength 38528). Filesystem inspection proves the compressed erasure-coded artifact
+  (6 shards × 1048576 bytes; the first data shard begins with the uint32-BE length prefix `00000256`
+  then the RFC-1952 GZIP magic `1f8b`), never pass-through. COMPRESS+EC is `@implemented-and-validated`;
+  REQ-TRANSFORM-001 stays `@partial` (7 of 8 examples validated).
 - Current EC-only requirements and ADRs remain valid; composition with other transforms is new
   work.
 

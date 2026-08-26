@@ -1,6 +1,6 @@
 # ADR 0097: CRYPT authenticated-encryption codec and envelope
 
-- Status: Accepted — implementation-informed (CRYPT subset of `REQ-TRANSFORM-001` remote-validated GREEN, Slice 2, 2026-08-16)
+- Status: Accepted — implementation-informed (CRYPT subset of `REQ-TRANSFORM-001` remote-validated GREEN, Slice 2, 2026-08-16; CRYPT+EC validated Slice 5, 2026-08-25; COMPRESS+EC validated Slice 6, 2026-08-25/26, evidence report `docs/bdd-java-baseline/EV-REQ-TRANSFORM-001-S6-001.md`); REQ-TRANSFORM-001 stays @partial (7 of 8 examples validated: NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT, CRYPT+EC, COMPRESS+EC); only PARANOID_MODE remains @not-implemented
 - Date: 2026-08-16
 - Requirements: `REQ-TRANSFORM-001` (CRYPT example, `transform-crypt-v1` / `TRANSFORM_CRYPT`); `REQ-TRANSFORM-005` (schema-4 authority, @not-implemented/planned)
 - Relates to: ADR 0095 (manifest-authoritative reversible storage-transform composition), ADR 0060 (versioned authenticated local S3 encryption envelopes), ADR 0061 (additive local-key rotation)
@@ -121,11 +121,11 @@ carry a different object-key binding and must be decrypted with that binding, no
   plaintext length.
 - Historical decrypt is possible only while the named key generation is retained as decrypt-capable
   (ADR 0095 §3); rotation keeps old generations.
-- The CRYPT subset (Slice 2), the ERASURE_CODING / `EC_4_2` subset (Slice 3), and the CRYPT+EC
-  combined subset (Slice 5) are implemented and remote-validated GREEN (CRYPT+EC, 2026-08-25,
-  `EV-REQ-TRANSFORM-001-S5-001.md`); `REQ-TRANSFORM-001` remains `@partial` — EC alone
-  (ERASURE_CODING / `EC_4_2`) was validated in Slice 3, CRYPT+EC was validated in Slice 5, and
-  only the combined subsets COMPRESS+EC and `PARANOID_MODE` are not implemented.
+- The CRYPT subset (Slice 2), the ERASURE_CODING / `EC_4_2` subset (Slice 3), the CRYPT+EC
+  combined subset (Slice 5), and the COMPRESS+EC combined subset (Slice 6) are implemented and
+  remote-validated GREEN; `REQ-TRANSFORM-001` remains `@partial` — 7 of 8 examples validated
+  (NONE/PLAIN, COMPRESS, CRYPT, ERASURE_CODING, COMPRESS+CRYPT, CRYPT+EC, COMPRESS+EC) — and only
+  the combined subset `PARANOID_MODE` is not implemented.
 
 ## Alternatives considered
 
@@ -172,8 +172,8 @@ object envelope unsafe under concurrency (ADR 0095 §8). CRYPT is framed (`frame
   moving the CRYPT runners into sibling glue packages (`...crypttransform` / `...cryptawscli`), so
   each Cucumber Spring runner loads exactly one `@CucumberContextConfiguration`.
 - The shared feature status is `@partial` — the CRYPT (Slice 2), ERASURE_CODING / `EC_4_2`
-  (Slice 3), and CRYPT+EC (Slice 5) examples are validated; the combined subsets COMPRESS+EC and
-  `PARANOID_MODE` remain `@not-implemented`, so the full requirement is NOT
+  (Slice 3), CRYPT+EC (Slice 5), and COMPRESS+EC (Slice 6) examples are validated; only the
+  combined subset `PARANOID_MODE` remains `@not-implemented`, so the full requirement is NOT
   `@implemented-and-validated`. Schema-4 authority is @not-implemented/planned under
   REQ-TRANSFORM-005.
 
