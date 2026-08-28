@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="file-title file-desc">
+  <title id="file-title">File</title>
+  <desc id="file-desc">Original document outline with a folded corner and two text lines.</desc>
+  <path d="M15 6h25l11 12v40H15V6Z" fill="#eef3ef" stroke="#08282d" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M40 7v12h11M23 32h20M23 42h15" fill="none" stroke="#0c776e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

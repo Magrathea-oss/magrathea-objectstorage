@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="package-artifact-title package-artifact-desc">
+  <title id="package-artifact-title">Package artifact</title>
+  <desc id="package-artifact-desc">Original sealed package box drawn as three readable faces.</desc>
+  <path d="m32 6 25 13v28L32 59 7 47V19L32 6Z" fill="#eef3ef" stroke="#08282d" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M8 20 32 33l24-13M32 33v25M20 13l24 13" fill="none" stroke="#0c776e" stroke-width="4" stroke-linejoin="round"/>
+</svg>

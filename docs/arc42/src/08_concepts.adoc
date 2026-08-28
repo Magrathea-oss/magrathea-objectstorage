@@ -596,6 +596,16 @@ The **Object Storage Admin Application** is this repository's Product Extension 
 
 Operational-report provider ports are optional and fail closed. With no recovery, garbage-collection, scrub, audit, metrics, or traces provider configured, HTTP 503 `report-provider-not-configured` is rendered as `not-configured`; no records or healthy defaults are fabricated. Credential/tenant administration is absent. Status: *implementation-informed* for `REQ-ADMIN-001..044`; EP-7 overall remains partial.
 
+==== Frontend Presentation and Iconography (EP-7 graphics revision)
+
+Status: *implementation-informed* for the graphics-revision slice (`BJL-FE-ADMIN-PANEL-GRAPHICS-001`, 2026-08-27, HEAD `52804016`). The Object Storage admin panel (`magrathea-ui/apps/object-storage-admin`) adopts the `magrathea-git` `graphical-web-frontend` V3 template as a full visual-system restyle: design tokens (canvas `#eef3ef`, ink `#10282b`, accent `#0c776e`, night `#08282d`, danger/signal/planned, radii/spaces) and `forge-icons-v3` iconography, while preserving the existing Vue component structure (nav, docs-viewer, i18n en/it/es/de/cn). No admin API or backend logic changes; the revision is a presentation change grounded in `phase-ep7-admin-panel.feature` (`REQ-ADMIN-023`, frontend e2e roles). No new Gherkin requirement was added.
+
+Iconography is a local asset copy with provenance, not a runtime reference to the `magrathea-git` repository (per AGENTS.md B.6 and repository separation). `public/assets/forge-icons-v3/icon-provenance.json` proves 27/27 SVGs: the user-made glossy semantic icons (`cli`, `codebase`, `repository`, `settings`, `users`), custom icons, and 10 NEW glossy icons created in the same style (`health`, `storage`, `object`, `backend`, `operations`, `storage-policy`, `device`, `disk-set`, `bucket`, `docs`). Each asset carries `exactSourcePath`, `sourceSha256`, `localPath`, `localSha256`, `assetStatus`, `catalogStatus`, `licenseStatus`, and intended UI roles; the proposal and production-authorization records bind the baseline and receipt IDs/hashes.
+
+The restyle keeps the shell/token model (ADR 0026): Design Tokens and Shell Primitives remain product-neutral; the Object Storage Product Extension composes them deterministically. Accessibility is preserved (keyboard nav, focus-visible, skip-link, aria labels, color-contrast; focus-on-light `#075f59`, focus-on-dark `#ffbd4a`, danger/signal colors), and responsive desktop/tablet/mobile plus i18n multi-locale behavior is unchanged.
+
+The PARANOID_MODE transform slice is DEFERRED (user: wait) and is not part of this slice.
+
 === Pluggable S3 API Module
 
 `s3-reactive-api-adapter` is an auto-configuring module that plugs into the Spring Boot context:

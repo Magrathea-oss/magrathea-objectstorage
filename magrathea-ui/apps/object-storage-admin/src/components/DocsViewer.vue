@@ -8,6 +8,7 @@
           ← {{ $t('nav.dashboard') }}
         </button>
         <button class="docs-refresh-btn" @click="refreshDocs">
+          <ShellGlossyIcon :src="'/assets/forge-icons-v3/icons/custom/refresh.svg'" size="sm" />
           {{ $t('actions.refresh') }}
         </button>
       </div>
@@ -75,6 +76,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, useRoute } from 'vue-router'
+import { ShellGlossyIcon } from '@magrathea/product-shell'
 import DocBlockRenderer from './DocBlockRenderer.vue'
 
 const { t } = useI18n()

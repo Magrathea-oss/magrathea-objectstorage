@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="pull-request-title pull-request-desc">
+  <title id="pull-request-title">Pull request</title>
+  <desc id="pull-request-desc">Original review path joining a source rail to a target node.</desc>
+  <path d="M17 19v26M47 19v9c0 10-8 18-18 18h-6" fill="none" stroke="#08282d" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="17" cy="12" r="6" fill="#eef3ef" stroke="#0c776e" stroke-width="4"/>
+  <circle cx="17" cy="52" r="6" fill="#eef3ef" stroke="#0c776e" stroke-width="4"/>
+  <path d="m40 18 7-7 7 7" fill="none" stroke="#0c776e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="device-title device-desc" class="standard-icon glossy-icon icon-device" data-icon-kind="device" data-icon-theme="glossy">
+<title id="device-title">Device icon</title><desc id="device-desc">Original glossy semantic approximation for a storage device.</desc>
+<defs>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#72c9ff"/><stop offset=".5" stop-color="#287fc7"/><stop offset="1" stop-color="#123b70"/></linearGradient>
+<linearGradient id="glyph" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".52" stop-color="#d8f1ff"/><stop offset="1" stop-color="#7ab9e7"/></linearGradient>
+<filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#10243b" flood-opacity=".45"/></filter>
+</defs>
+<rect x="1" y="1" width="62" height="62" rx="15" fill="url(#tile)" stroke="#fff" stroke-opacity=".72" filter="url(#shadow)"/>
+<path d="M9 9 Q32 1 55 9 L51 27 Q32 18 13 27 Z" fill="#fff" fill-opacity=".32"/>
+<g fill="url(#glyph)" stroke="#17304d" stroke-width="2" stroke-linejoin="round">
+<circle cx="32" cy="30" r="14"/>
+<circle cx="32" cy="30" r="6" fill="#17304d"/>
+</g>
+<circle cx="32" cy="30" r="3" fill="#d8f1ff"/>
+<path d="M22 48h20" stroke="#17304d" stroke-width="2" stroke-linecap="round"/>
+<rect x="3" y="3" width="58" height="58" rx="13" fill="none" stroke="#fff" stroke-opacity=".42"/>
+</svg>

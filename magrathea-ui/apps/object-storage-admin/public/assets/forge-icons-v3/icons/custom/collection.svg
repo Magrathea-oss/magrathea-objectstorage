@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="collection-title collection-desc">
+  <title id="collection-title">Repository collection</title>
+  <desc id="collection-desc">Original stacked repository rows with a shared collection rail.</desc>
+  <path d="M9 10h46v13H9V10Zm0 31h46v13H9V41Z" fill="#eef3ef" stroke="#08282d" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M18 23v18M18 16h1M18 48h1M29 16h17M29 48h17" fill="none" stroke="#0c776e" stroke-width="4" stroke-linecap="round"/>
+</svg>

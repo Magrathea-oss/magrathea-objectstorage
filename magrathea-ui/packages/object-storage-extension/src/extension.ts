@@ -2,16 +2,16 @@ import type { ProductExtension } from '@magrathea/product-shell'
 import AdminPage from './AdminPage.vue'
 
 const pages = [
-  ['dashboard', '/admin', 'objectStorage.nav.dashboard', 'dashboard', 'health', 'overview'],
-  ['backend', '/admin/backend-status', 'objectStorage.nav.backend', 'backend', 'health', 'gauge'],
-  ['data-hygiene', '/admin/data-hygiene', 'objectStorage.nav.dataHygiene', 'data-hygiene', 'health', 'operations'],
-  ['observability', '/admin/observability', 'objectStorage.nav.observability', 'observability', 'health', 'activity'],
-  ['policies', '/admin/storage-policies', 'objectStorage.nav.policies', 'policies', 'storage', 'layers'],
-  ['devices', '/admin/storage-devices', 'objectStorage.nav.devices', 'devices', 'storage', 'gauge'],
-  ['disk-sets', '/admin/disk-sets', 'objectStorage.nav.diskSets', 'disk-sets', 'storage', 'layers'],
-  ['policy-validation', '/admin/storage-policies/validate', 'objectStorage.nav.validatePolicy', 'policy-validation', 'configuration', 'checklist'],
-  ['capacity', '/admin/capacity', 'objectStorage.nav.capacity', 'capacity', 'configuration', 'settings'],
-  ['diagnostics', '/admin/s3-diagnostics', 'objectStorage.nav.diagnostics', 'diagnostics', 'configuration', 'operations'],
+  ['dashboard', '/admin', 'objectStorage.nav.dashboard', 'dashboard', 'health', 'overview', 'object'],
+  ['backend', '/admin/backend-status', 'objectStorage.nav.backend', 'backend', 'health', 'gauge', 'backend'],
+  ['data-hygiene', '/admin/data-hygiene', 'objectStorage.nav.dataHygiene', 'data-hygiene', 'health', 'operations', 'operations'],
+  ['observability', '/admin/observability', 'objectStorage.nav.observability', 'observability', 'health', 'activity', 'health'],
+  ['policies', '/admin/storage-policies', 'objectStorage.nav.policies', 'policies', 'storage', 'layers', 'storage-policy'],
+  ['devices', '/admin/storage-devices', 'objectStorage.nav.devices', 'devices', 'storage', 'gauge', 'device'],
+  ['disk-sets', '/admin/disk-sets', 'objectStorage.nav.diskSets', 'disk-sets', 'storage', 'layers', 'disk-set'],
+  ['policy-validation', '/admin/storage-policies/validate', 'objectStorage.nav.validatePolicy', 'policy-validation', 'configuration', 'checklist', 'storage-policy'],
+  ['capacity', '/admin/capacity', 'objectStorage.nav.capacity', 'capacity', 'configuration', 'settings', 'bucket'],
+  ['diagnostics', '/admin/s3-diagnostics', 'objectStorage.nav.diagnostics', 'diagnostics', 'configuration', 'operations', 'operations'],
 ] as const
 
 const messages = {
@@ -47,12 +47,12 @@ export function createObjectStorageExtension(): ProductExtension {
     order: 10,
     capabilities: [{ id: 'object-storage-admin', description: 'Object Storage Admin Control Plane' }],
     navigationGroups: [
-      { id: 'health', labelKey: 'objectStorage.nav.groups.health', descriptionKey: 'objectStorage.nav.groupDescriptions.health', icon: 'activity', order: 10 },
-      { id: 'storage', labelKey: 'objectStorage.nav.groups.storage', descriptionKey: 'objectStorage.nav.groupDescriptions.storage', icon: 'layers', order: 20 },
-      { id: 'configuration', labelKey: 'objectStorage.nav.groups.configuration', descriptionKey: 'objectStorage.nav.groupDescriptions.configuration', icon: 'settings', order: 30 },
+      { id: 'health', labelKey: 'objectStorage.nav.groups.health', descriptionKey: 'objectStorage.nav.groupDescriptions.health', icon: 'activity', glossyIcon: 'health', order: 10 },
+      { id: 'storage', labelKey: 'objectStorage.nav.groups.storage', descriptionKey: 'objectStorage.nav.groupDescriptions.storage', icon: 'layers', glossyIcon: 'storage', order: 20 },
+      { id: 'configuration', labelKey: 'objectStorage.nav.groups.configuration', descriptionKey: 'objectStorage.nav.groupDescriptions.configuration', icon: 'settings', glossyIcon: 'settings', order: 30 },
     ],
-    navigation: pages.map(([id, route, labelKey, , groupId, icon], order) => ({
-      id, route, labelKey, groupId, icon,
+    navigation: pages.map(([id, route, labelKey, , groupId, icon, glossyIcon], order) => ({
+      id, route, labelKey, groupId, icon, glossyIcon,
       descriptionKey: `objectStorage.nav.descriptions.${id === 'policy-validation' ? 'validatePolicy' : id}`,
       order,
     })),

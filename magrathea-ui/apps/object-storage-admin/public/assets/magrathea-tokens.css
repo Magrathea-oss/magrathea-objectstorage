@@ -1,0 +1,74 @@
+/*
+ * Magrathea production visual system — design tokens.
+ *
+ * Local static resource copied from the `graphical-web-frontend` V3 template
+ * (magrathea-git) for the Object Storage admin panel graphics revision.
+ * Source: graphical-web-frontend/style.css `:root` (design token block).
+ * Provenance: see ASSET-PROVENANCE.md in this directory.
+ *
+ * These are the adopted Magrathea token names (canvas/surface/ink/accent/night/
+ * danger/signal/planned/radii/spaces/focus). frontend-ui-coder wires them into
+ * the admin `style.css` (and optionally product-shell `theme.css`) via the
+ * mapping in TOKEN-MAPPING.md. This file is scaffolding only: it defines the
+ * tokens, it does not apply them to any component.
+ *
+ * Accessibility contract (REQ-ADMIN-023): keyboard focus uses focus-on-light
+ * #075f59 on light surfaces and focus-on-dark #ffbd4a on the night global bar.
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --canvas: #eef3ef;
+  --surface: #ffffff;
+  --surface-soft: #f6f9f7;
+  --surface-tint: #edf6f3;
+  --surface-accent: #e2f1ec;
+
+  /* Ink (text) */
+  --ink: #10282b;
+  --ink-soft: #334e50;
+  --ink-muted: #5d7272;
+
+  /* Lines / borders */
+  --line: #d4dfda;
+  --line-strong: #aebfba;
+
+  /* Accent (brand) */
+  --accent: #0c776e;
+  --accent-strong: #075f59;
+  --accent-soft: #d9f0eb;
+
+  /* Night (dark header / inverse surfaces) */
+  --night: #08282d;
+  --night-deep: #041a1f;
+  --night-raised: #123a3e;
+  --night-ink: #f2faf7;
+
+  /* Focus (accessibility) */
+  --focus-on-light: #075f59;
+  --focus-on-dark: #ffbd4a;
+
+  /* Signal / planned / danger semantics */
+  --signal: #b66c15;
+  --signal-soft: #fff0d3;
+  --danger: #8d3432;
+  --danger-soft: #fbe9e6;
+  --planned-bg: #f6f0e6;
+  --planned-ink: #674915;
+
+  /* Radii */
+  --radius-small: 0.25rem;
+  --radius-medium: 0.42rem;
+
+  /* Spaces */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+
+  /* Layout */
+  --content-width: 84rem;
+}

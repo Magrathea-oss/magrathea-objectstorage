@@ -13,6 +13,7 @@ import { resolveBrandTokens, resolveProductIdentity } from '../identity'
 import { createNavigationSections } from '../presentation'
 import type { ProductShellLabels, ShellBreadcrumb } from '../presentation'
 import ShellIcon from './ShellIcon.vue'
+import ShellGlossyIcon from './ShellGlossyIcon.vue'
 
 const defaultLabels: ProductShellLabels = Object.freeze({
   skipToMain: 'Skip to main content',
@@ -45,6 +46,8 @@ const props = withDefaults(defineProps<{
   selectedLocale?: string
   appearance?: AppearancePreference
   showAppearanceControl?: boolean
+  /** Optional adopted glossy/custom icon catalog (key -> local asset path). Product-owned. */
+  glossyIcons?: Readonly<Record<string, string>>
   extensionLoadStates?: readonly ExtensionLoadState[]
 }>(), {
   identity: undefined,
@@ -59,6 +62,7 @@ const props = withDefaults(defineProps<{
   selectedLocale: 'en',
   appearance: 'system',
   showAppearanceControl: false,
+  glossyIcons: () => ({}),
   extensionLoadStates: () => [],
 })
 
@@ -168,7 +172,8 @@ function selectAppearance(event: Event): void {
         <div class="product-shell__sections">
           <section v-for="(section, sectionIndex) in navigationSections" :key="section.group?.id || `ungrouped-${sectionIndex}`" class="product-shell__nav-section">
             <header v-if="section.group" class="product-shell__nav-section-heading">
-              <ShellIcon v-if="section.group.icon" :name="section.group.icon" />
+              <ShellGlossyIcon v-if="section.group.glossyIcon && glossyIcons[section.group.glossyIcon]" :src="glossyIcons[section.group.glossyIcon]" size="md" />
+              <ShellIcon v-else-if="section.group.icon" :name="section.group.icon" />
               <div>
                 <h2><slot name="navigation-group-label" :group="section.group">{{ section.group.labelKey }}</slot></h2>
                 <p v-if="section.group.descriptionKey"><slot name="navigation-group-description" :group="section.group">{{ section.group.descriptionKey }}</slot></p>
@@ -177,7 +182,7 @@ function selectAppearance(event: Event): void {
             <ul>
               <li v-for="entry in section.entries" :key="entry.id">
                 <a :href="entry.route" :aria-current="entry.route === activeRoute ? 'page' : undefined" @click="navigationOpen = false">
-                  <span class="product-shell__nav-icon" aria-hidden="true"><ShellIcon :name="entry.icon || 'overview'" /></span>
+                  <span class="product-shell__nav-icon" aria-hidden="true"><ShellGlossyIcon v-if="entry.glossyIcon && glossyIcons[entry.glossyIcon]" :src="glossyIcons[entry.glossyIcon]" size="md" /><ShellIcon v-else :name="entry.icon || 'overview'" /></span>
                   <span class="product-shell__nav-copy">
                     <span class="product-shell__nav-label"><slot name="navigation-label" :entry="entry">{{ entry.labelKey }}</slot></span>
                     <span v-if="entry.descriptionKey" class="product-shell__nav-description"><slot name="navigation-description" :entry="entry">{{ entry.descriptionKey }}</slot></span>
@@ -256,9 +261,12 @@ function selectAppearance(event: Event): void {
 .product-shell__navigation a { min-width: 0; min-height: 2.75rem; display: flex; align-items: center; gap: var(--shell-space-3); padding: 0.58rem 0.7rem; overflow-wrap: anywhere; color: #c8d0dc; border: 1px solid transparent; border-radius: var(--shell-radius-sm); text-decoration: none; }
 .product-shell__navigation a:hover { color: #fff; background: #192235; border-color: #2b3850; }
 .product-shell__navigation a[aria-current='page'] { color: #fff; background: linear-gradient(90deg, rgb(128 103 220 / 24%), rgb(39 166 154 / 8%)); border-color: rgb(128 103 220 / 36%); box-shadow: inset 3px 0 #8b72e6; }
-.product-shell__nav-icon { width: 1.8rem; height: 1.8rem; display: grid; place-items: center; flex: none; color: #95a3b8; background: #192235; border: 1px solid #303c52; border-radius: 0.45rem; }
+.product-shell__nav-icon { width: 1.8rem; height: 1.8rem; display: grid; place-items: center; flex: none; color: #95a3b8; background: var(--shell-night-raised); border: 1px solid #303c52; border-radius: 0.45rem; }
 .product-shell__navigation a[aria-current='page'] .product-shell__nav-icon { color: #c0b4f2; background: #2b2750; border-color: #5d4dac; }
 .product-shell__nav-icon .shell-icon { width: 1rem; height: 1rem; }
+.product-shell__nav-icon .shell-glossy-icon { width: 1.6rem; height: 1.6rem; }
+.product-shell__nav-section-heading > .shell-glossy-icon { width: 1rem; height: 1rem; margin-top: 0.12rem; }
+.product-shell__navigation a:focus-visible, .product-shell__menu:focus-visible, .product-shell__control select:focus-visible { box-shadow: 0 0 0 2px var(--shell-night-raised), 0 0 0 5px var(--shell-focus-on-dark); }
 .product-shell__nav-copy { min-width: 0; display: grid; gap: 0.12rem; flex: 1; }
 .product-shell__nav-label { font-size: var(--shell-text-sm); font-weight: 700; }
 .product-shell__nav-description { color: #8f9bae; font-size: 0.7rem; line-height: 1.3; }

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="directory-title directory-desc">
+  <title id="directory-title">Directory</title>
+  <desc id="directory-desc">Original open folder silhouette with a distinct tab.</desc>
+  <path d="M6 17h20l7 8h25v31H6V17Z" fill="#dff0eb" stroke="#08282d" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M7 29h50" fill="none" stroke="#0c776e" stroke-width="4" stroke-linecap="round"/>
+</svg>

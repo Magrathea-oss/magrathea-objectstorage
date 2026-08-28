@@ -66,6 +66,8 @@ export interface ProductNavigationGroup extends ContributionAvailability {
   readonly labelKey: MessageKey
   readonly descriptionKey?: MessageKey
   readonly icon?: ProductNavigationIconId
+  /** Optional adopted Magrathea glossy/custom icon key (forge-icons-v3 local catalog). */
+  readonly glossyIcon?: string
   readonly order?: number
 }
 
@@ -79,6 +81,8 @@ export interface ProductNavigationEntry extends ContributionAvailability {
   readonly groupId?: string
   readonly descriptionKey?: MessageKey
   readonly icon?: ProductNavigationIconId
+  /** Optional adopted Magrathea glossy/custom icon key (forge-icons-v3 local catalog). */
+  readonly glossyIcon?: string
   readonly status?: ProductNavigationStatus
 }
 

@@ -1,0 +1,68 @@
+# BDD-Java Baseline Receipt — EP-7 Admin Panel Graphics Revision (Frontend Slice)
+
+- Baseline ID: `BJL-FE-ADMIN-PANEL-GRAPHICS-001`
+- Workflow: bdd-java
+- Session: 2026-08-27, ObjectStorage, HEAD `52804016` on `main`
+- Producer agent: `frontend-scaffolder` / `frontend-ui-coder` (frontend agents from base pi-multiagent skill)
+- Status tags: the frontend graphics revision is grounded in `phase-ep7-admin-panel.feature` (REQ-ADMIN-023, frontend e2e validation roles); the revision is a visual/graphics change to the existing admin panel, not new admin API behavior.
+
+## Initial user intent
+
+Revise the graphics of the Object Storage admin panel (`magrathea-ui/apps/object-storage-admin`) adopting
+the template already present in magrathea-git — the `graphical-web-frontend` V3 (actively worked on:
+widget-rich V3 repository workspace, forge-icons-v3, magrathea-orbit artwork, complete Magrathea
+production visual system). For icons, use the user-made semantic icons from forge-icons-v3 (glossy
+64x64 SVG: repository, codebase, cli, users, settings) or create new ones in the same glossy style
+where the admin panel needs them (e.g. bucket, object, storage-policy, disk-set, backend, health).
+
+## User-approved scope (2026-08-27)
+
+The user confirmed both scope points:
+1. **Full restyle of the visual system + iconography**, maintaining the existing Vue component
+   structure of the admin panel (nav, docs-viewer, i18n multi-locale). Risk-minimal: maximum graphic
+   impact, no re-architecture of components.
+2. **Asset copy**: copy forge-icons-v3 + artwork (magrathea-orbit) + design tokens into `magrathea-ui`
+   as local static resources (with provenance from icon-provenance.json), NOT referencing the
+   magrathea-git repo at runtime. Per AGENTS.md B.6 and repo separation.
+
+## Requirement / acceptance-criterion IDs (this slice)
+
+- `REQ-ADMIN-023` (`Business Need`, `@admin-api`, `@admin-api-contract-required`, frontend e2e roles)
+  — the admin panel frontend must present evidence from the Admin Control Plane and support the
+  frontend e2e validation modes (keyboard, desktop, tablet, mobile, offline, direct-navigation).
+- The graphics revision must preserve the existing admin API contract behavior and the frontend
+  presentation requirements in `phase-ep7-admin-panel.feature` (accessibility, responsive, i18n).
+
+## Quality constraints
+
+- The visual system adopted (design tokens: canvas #eef3ef, ink #10282b, accent #0c776e, night
+  #08282d, danger/signal/planned, radii/spaces) and the forge-icons-v3 icons must be copied as LOCAL
+  static resources in `magrathea-ui` with provenance, not runtime-referenced from magrathea-git.
+- Accessibility preserved: keyboard nav, focus-visible, skip-link, aria labels, contrast (the template
+  has focus-on-light #075f59, focus-on-dark #ffbd4a, danger/signal colors).
+- Responsive: desktop/tablet/mobile modes; i18n multi-locale preserved (en/it/es/de/cn).
+- No admin API contract change; no new privileged alternate object API.
+- Frontend e2e validation (keyboard, desktop, tablet, mobile, offline, direct-nav) per
+  phase-ep7-admin-panel.feature.
+- No local Maven/Cucumber run on the dev machine; frontend build/test may run in `magrathea-ui`
+  (npm/vitest/playwright are the frontend toolchain, distinct from Maven).
+
+## Exclusions (approved scope)
+
+- No admin API / backend logic change.
+- No new Gherkin requirement: the graphics revision is grounded in the existing phase-ep7-admin-panel
+  feature (REQ-ADMIN-023); no new feature file needed for the visual-only change.
+- No reference to the magrathea-git repo at runtime; assets are copied locally.
+- The PARANOID_MODE transform slice is DEFERRED (user: wait); not part of this slice.
+
+## Baseline gate
+
+Before frontend edits, the frontend agent verifies the current `magrathea-ui` state (existing
+object-storage-admin app builds; existing e2e tests pass where present). An unrelated red baseline
+must be reported, not hidden. The adopted template assets (forge-icons-v3, artwork, design tokens)
+are read from magrathea-git graphical-web-frontend and copied into `magrathea-ui`.
+
+## Approved user changes
+
+- Continue with the frontend graphics revision per the confirmed scope (full visual system restyle +
+  iconography, maintaining Vue component structure; local asset copy with provenance).

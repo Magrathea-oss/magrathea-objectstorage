@@ -19,10 +19,10 @@ export const brandTokenSlots: readonly BrandTokenSlot[] = Object.freeze([
 ])
 
 export const defaultBrandTokens: Readonly<Record<BrandTokenSlot, string>> = Object.freeze({
-  '--shell-brand-strong': '#173b3f',
-  '--shell-brand': '#0f6564',
-  '--shell-brand-accent': '#d17a22',
-  '--shell-brand-soft': '#dcefed',
+  '--shell-brand-strong': '#075f59',
+  '--shell-brand': '#0c776e',
+  '--shell-brand-accent': '#b66c15',
+  '--shell-brand-soft': '#d9f0eb',
 })
 
 export function resolveProductIdentity(

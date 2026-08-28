@@ -25,10 +25,23 @@ const selectedLocale = ref(supportedLocales.some(({ locale }) => locale === prop
 const selectedAppearance = ref(['system', 'light', 'dark'].includes(props.initialAppearance) ? props.initialAppearance : 'system')
 const extensionReady = computed(() => composition.value.extensionLoadStates.length === 0)
 const navigationGroups = computed(() => extensionReady.value ? (extension.navigationGroups || []) : (composition.value.navigationGroups || []))
+const glossyIconCatalog = Object.freeze({
+  object: '/assets/forge-icons-v3/icons/custom/object.svg',
+  backend: '/assets/forge-icons-v3/icons/custom/backend.svg',
+  operations: '/assets/forge-icons-v3/icons/custom/operations.svg',
+  health: '/assets/forge-icons-v3/icons/custom/health.svg',
+  'storage-policy': '/assets/forge-icons-v3/icons/custom/storage-policy.svg',
+  device: '/assets/forge-icons-v3/icons/custom/device.svg',
+  'disk-set': '/assets/forge-icons-v3/icons/custom/disk-set.svg',
+  bucket: '/assets/forge-icons-v3/icons/custom/bucket.svg',
+  storage: '/assets/forge-icons-v3/icons/custom/storage.svg',
+  settings: '/assets/forge-icons-v3/icons/semantic/settings/glossy.svg',
+  docs: '/assets/forge-icons-v3/icons/custom/docs.svg',
+})
 const navigation = computed(() => [
   ...(extensionReady.value ? (extension.navigation || []) : composition.value.navigation),
   { id: 'documentation', route: '/admin/docs', labelKey: 'objectStorage.nav.documentation',
-    descriptionKey: 'objectStorage.nav.descriptions.documentation', groupId: 'configuration', icon: 'documentation', order: 100 },
+    descriptionKey: 'objectStorage.nav.descriptions.documentation', groupId: 'configuration', icon: 'documentation', glossyIcon: 'docs', order: 100 },
 ])
 const descriptions = {
   dashboard: 'Liveness, readiness, and component status from the Admin Control Plane.',
@@ -103,6 +116,7 @@ onMounted(async () => { composition.value = await composer.start() })
     :page-title="pageTitle" :page-description="pageDescription" :locales="supportedLocales"
     :selected-locale="selectedLocale" :labels="shellLabels(selectedLocale)"
     :appearance="selectedAppearance" :show-appearance-control="true"
+    :glossy-icons="glossyIconCatalog"
     :extension-load-states="composition.extensionLoadStates"
     @locale-change="selectLocale" @appearance-change="selectAppearance" @retry-extension="retryExtension">
     <template #navigation-group-label="{ group }">{{ navigationLabel(group.labelKey) }}</template>

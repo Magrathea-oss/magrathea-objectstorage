@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="code-title code-desc">
+  <title id="code-title">Code</title>
+  <desc id="code-desc">Original paired angle marks separated by a source stroke.</desc>
+  <path d="m24 15-14 17 14 17M40 15l14 17-14 17M36 11 28 53" fill="none" stroke="#08282d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

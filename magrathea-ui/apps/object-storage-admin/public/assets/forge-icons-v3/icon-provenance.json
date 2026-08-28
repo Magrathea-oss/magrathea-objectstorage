@@ -1,0 +1,488 @@
+{
+  "schemaVersion": 1,
+  "proposal": {
+    "baselineId": "BL-REQWEB-FORGE-UX-WIDGETS-ICONS-v1",
+    "baselineSha256": "55bffd427e957a7d69a5273f4e853aa5092e438dffbd66fe32857ea2fa919ecb",
+    "distributionStatus": "review-only"
+  },
+  "productionAuthorization": {
+    "receiptId": "BL-REQWEB-FORGE-UX-V3-APPROVAL-v1",
+    "receiptSha256": "ed4c898c59f52e2f86115b5cc700985fd70c80addfdd6269acfe93ba68ec1127",
+    "status": "authorized",
+    "scope": "Magrathea production use",
+    "exactPublicPackageSpdxIdentifier": "needs-review",
+    "thirdPartyTrademarkAssetsAdmitted": false
+  },
+  "assets": [
+    {
+      "semanticId": "semantic-repository",
+      "source": "Semantic Icons catalog original generic glossy artwork",
+      "author": "Semantic Icons project",
+      "exactSourcePath": "/home/paperboy/workspace/projects/tools/semantic-icons/icons/repository/glossy.svg",
+      "localPath": "icons/semantic/repository/glossy.svg",
+      "sourceSha256": "ba80338476a13f27302bc6d7c999e9de8b13096cd19b06ebe9bc640416d40ca2",
+      "localSha256": "ba80338476a13f27302bc6d7c999e9de8b13096cd19b06ebe9bc640416d40ca2",
+      "assetStatus": "copied",
+      "catalogStatus": "implemented; original generic artwork",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "none; copied byte-for-byte",
+      "intendedUiRoles": [
+        "repository identity at 52px"
+      ]
+    },
+    {
+      "semanticId": "semantic-codebase",
+      "source": "Semantic Icons catalog original generic glossy artwork",
+      "author": "Semantic Icons project",
+      "exactSourcePath": "/home/paperboy/workspace/projects/tools/semantic-icons/icons/codebase/glossy.svg",
+      "localPath": "icons/semantic/codebase/glossy.svg",
+      "sourceSha256": "a4087ad78895bd1cf5244a093994774cc71493ff3678d81aba17186991dae8aa",
+      "localSha256": "a4087ad78895bd1cf5244a093994774cc71493ff3678d81aba17186991dae8aa",
+      "assetStatus": "copied",
+      "catalogStatus": "implemented; original generic artwork",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "none; copied byte-for-byte",
+      "intendedUiRoles": [
+        "About and project summary at 40px"
+      ]
+    },
+    {
+      "semanticId": "semantic-cli",
+      "source": "Semantic Icons catalog original generic glossy artwork",
+      "author": "Semantic Icons project",
+      "exactSourcePath": "/home/paperboy/workspace/projects/tools/semantic-icons/icons/cli/glossy.svg",
+      "localPath": "icons/semantic/cli/glossy.svg",
+      "sourceSha256": "83a22baa0e52bcf77953339bc38630146f6c7bfdfa4b788d281d65a62fe2cd32",
+      "localSha256": "83a22baa0e52bcf77953339bc38630146f6c7bfdfa4b788d281d65a62fe2cd32",
+      "assetStatus": "copied",
+      "catalogStatus": "implemented; original generic artwork",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "none; copied byte-for-byte",
+      "intendedUiRoles": [
+        "planned clone and access status at 36px"
+      ]
+    },
+    {
+      "semanticId": "semantic-users",
+      "source": "Semantic Icons catalog original generic glossy artwork",
+      "author": "Semantic Icons project",
+      "exactSourcePath": "/home/paperboy/workspace/projects/tools/semantic-icons/icons/users/glossy.svg",
+      "localPath": "icons/semantic/users/glossy.svg",
+      "sourceSha256": "d9bda765f43987db167e608bff74af92d0ed716ea2d601f1717cd0cb68cada7f",
+      "localSha256": "d9bda765f43987db167e608bff74af92d0ed716ea2d601f1717cd0cb68cada7f",
+      "assetStatus": "copied",
+      "catalogStatus": "implemented; original generic artwork",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "none; copied byte-for-byte",
+      "intendedUiRoles": [
+        "planned contributors and membership status at 36px"
+      ]
+    },
+    {
+      "semanticId": "semantic-settings",
+      "source": "Semantic Icons catalog original generic glossy artwork",
+      "author": "Semantic Icons project",
+      "exactSourcePath": "/home/paperboy/workspace/projects/tools/semantic-icons/icons/settings/glossy.svg",
+      "localPath": "icons/semantic/settings/glossy.svg",
+      "sourceSha256": "15842b9b8dbe0be4a54cb370789904549af03beb77e26048609f2c459c36d67b",
+      "localSha256": "15842b9b8dbe0be4a54cb370789904549af03beb77e26048609f2c459c36d67b",
+      "assetStatus": "copied",
+      "catalogStatus": "implemented; original generic artwork",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "none; copied byte-for-byte",
+      "intendedUiRoles": [
+        "planned governance and settings status at 36px"
+      ]
+    },
+    {
+      "semanticId": "forge-orbit",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/forge-orbit.svg",
+      "localPath": "icons/custom/forge-orbit.svg",
+      "sourceSha256": "f8e5d708c464361d3fa9b14285c87d6caaa08dc827b1ba0e8885615f1b7709a3",
+      "localSha256": "f8e5d708c464361d3fa9b14285c87d6caaa08dc827b1ba0e8885615f1b7709a3",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "Magrathea forge identity at 32px"
+      ]
+    },
+    {
+      "semanticId": "forge-code",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/code.svg",
+      "localPath": "icons/custom/code.svg",
+      "sourceSha256": "dac70dfb1d9dfc136fd848b9eb6e77655d652780bb71e39f38b1ebb9140e5189",
+      "localSha256": "dac70dfb1d9dfc136fd848b9eb6e77655d652780bb71e39f38b1ebb9140e5189",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "Code navigation at 20px"
+      ]
+    },
+    {
+      "semanticId": "forge-branch-ref",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/branch-ref.svg",
+      "localPath": "icons/custom/branch-ref.svg",
+      "sourceSha256": "e865c57827bfa4c381f914ab90139ea515da1a741b44f68a37cf72d895aa721d",
+      "localSha256": "e865c57827bfa4c381f914ab90139ea515da1a741b44f68a37cf72d895aa721d",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "current ref at 20px",
+        "planned branches and tags at 32px"
+      ]
+    },
+    {
+      "semanticId": "forge-commit",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/commit.svg",
+      "localPath": "icons/custom/commit.svg",
+      "sourceSha256": "4b7b9d9d245ba8294ba36ef1adf26d1a638d284c95aea62d8c48ac47d5a42663",
+      "localSha256": "4b7b9d9d245ba8294ba36ef1adf26d1a638d284c95aea62d8c48ac47d5a42663",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "Commits navigation at 20px",
+        "latest commit at 20px",
+        "pulse metric at 24px"
+      ]
+    },
+    {
+      "semanticId": "forge-pull-request",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/pull-request.svg",
+      "localPath": "icons/custom/pull-request.svg",
+      "sourceSha256": "be72616b385d4ce8e75d0161b4f86ebc4fac188fba0979e4e58b6d7ccf76bf5f",
+      "localSha256": "be72616b385d4ce8e75d0161b4f86ebc4fac188fba0979e4e58b6d7ccf76bf5f",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "Pull requests navigation at 20px",
+        "open pull-request pulse metric at 24px"
+      ]
+    },
+    {
+      "semanticId": "forge-file",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/file.svg",
+      "localPath": "icons/custom/file.svg",
+      "sourceSha256": "03d77952c944e941a8785d0503753cde6c9437597ff14eae73a49f99ab44745f",
+      "localSha256": "03d77952c944e941a8785d0503753cde6c9437597ff14eae73a49f99ab44745f",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "root file entries at 20px",
+        "project document label at 20px"
+      ]
+    },
+    {
+      "semanticId": "forge-directory",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/directory.svg",
+      "localPath": "icons/custom/directory.svg",
+      "sourceSha256": "47920b3177d54845790c944dbc0d318bd5085cf71c24986f10548c9391e3573d",
+      "localSha256": "47920b3177d54845790c944dbc0d318bd5085cf71c24986f10548c9391e3573d",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "root directory entry at 20px",
+        "root-entry pulse metric at 24px"
+      ]
+    },
+    {
+      "semanticId": "forge-release",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/release.svg",
+      "localPath": "icons/custom/release.svg",
+      "sourceSha256": "6506358385aa04a9c606da7a0b3d54fb1a998a7bc6e5b515426fc3eb152192ac",
+      "localSha256": "6506358385aa04a9c606da7a0b3d54fb1a998a7bc6e5b515426fc3eb152192ac",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "planned releases at 32px"
+      ]
+    },
+    {
+      "semanticId": "forge-package-artifact",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/package-artifact.svg",
+      "localPath": "icons/custom/package-artifact.svg",
+      "sourceSha256": "8bf596ccf0d08b341e7e0ebbc25140d653f9b0b59e92dd8ebb9a3e077e887e56",
+      "localSha256": "8bf596ccf0d08b341e7e0ebbc25140d653f9b0b59e92dd8ebb9a3e077e887e56",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "planned external artifacts at 32px"
+      ]
+    },
+    {
+      "semanticId": "forge-check-status",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/check-status.svg",
+      "localPath": "icons/custom/check-status.svg",
+      "sourceSha256": "8145445f6c0f9cb3c4066853a9bf4e77a14e18fa4d184778ec934d85d2355668",
+      "localSha256": "8145445f6c0f9cb3c4066853a9bf4e77a14e18fa4d184778ec934d85d2355668",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "repository pulse at 32px",
+        "planned external checks at 32px"
+      ]
+    },
+    {
+      "semanticId": "forge-collection",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/collection.svg",
+      "localPath": "icons/custom/collection.svg",
+      "sourceSha256": "df6c9fe9948f680028df957fe38285982a1f1a7493d60224f417241cce18a7db",
+      "localSha256": "df6c9fe9948f680028df957fe38285982a1f1a7493d60224f417241cce18a7db",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "Catalog navigation at 18px",
+        "repository collection action at 18px"
+      ]
+    },
+    {
+      "semanticId": "forge-refresh",
+      "source": "Original Magrathea V3 proposal artwork",
+      "author": "Magrathea repository-workspace V3 proposal",
+      "exactSourcePath": "graphical-web-frontend/ux-proposals/repository-workspace-v3/icons/custom/refresh.svg",
+      "localPath": "icons/custom/refresh.svg",
+      "sourceSha256": "c16afdaf305690f2c7ccc83b51359e2a5c8d17dd42fdeef0760f253a3897ae01",
+      "localSha256": "c16afdaf305690f2c7ccc83b51359e2a5c8d17dd42fdeef0760f253a3897ae01",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "canonical proposal source; no downstream modifications",
+      "intendedUiRoles": [
+        "refresh repository action at 18px"
+      ]
+    },
+    {
+      "semanticId": "magrathea-health",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/health.svg",
+      "localPath": "icons/custom/health.svg",
+      "sourceSha256": "003b55e082ea565a2a14228238be95c4e815e4f2b6c7ff62f9039da1b817ccc3",
+      "localSha256": "003b55e082ea565a2a14228238be95c4e815e4f2b6c7ff62f9039da1b817ccc3",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "service health navigation group",
+        "observability page"
+      ]
+    },
+    {
+      "semanticId": "magrathea-storage",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/storage.svg",
+      "localPath": "icons/custom/storage.svg",
+      "sourceSha256": "7d371594c4cde6f5b4f2968da8735bb575ea64dbd862c5d5f05db0f890ca1473",
+      "localSha256": "7d371594c4cde6f5b4f2968da8735bb575ea64dbd862c5d5f05db0f890ca1473",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "storage navigation group"
+      ]
+    },
+    {
+      "semanticId": "magrathea-object",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/object.svg",
+      "localPath": "icons/custom/object.svg",
+      "sourceSha256": "62eea07d99997f71aebf9a179e2b0f48b5c2c69c004d3f9f6a200519c0a1c1db",
+      "localSha256": "62eea07d99997f71aebf9a179e2b0f48b5c2c69c004d3f9f6a200519c0a1c1db",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "dashboard (object storage identity)"
+      ]
+    },
+    {
+      "semanticId": "magrathea-backend",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/backend.svg",
+      "localPath": "icons/custom/backend.svg",
+      "sourceSha256": "ffd4a1b0b0d4382e6ffdc9fc1cc8bef6ecfbe2af8d580a6e4a230e5a5e9d9668",
+      "localSha256": "ffd4a1b0b0d4382e6ffdc9fc1cc8bef6ecfbe2af8d580a6e4a230e5a5e9d9668",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "backend status page"
+      ]
+    },
+    {
+      "semanticId": "magrathea-operations",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/operations.svg",
+      "localPath": "icons/custom/operations.svg",
+      "sourceSha256": "840fcfbfc2bee09019516c63b6c22ffe437f23a224d078a972b0387ce5c0ad11",
+      "localSha256": "840fcfbfc2bee09019516c63b6c22ffe437f23a224d078a972b0387ce5c0ad11",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "data hygiene page",
+        "S3 diagnostics page"
+      ]
+    },
+    {
+      "semanticId": "magrathea-storage-policy",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/storage-policy.svg",
+      "localPath": "icons/custom/storage-policy.svg",
+      "sourceSha256": "5c09c6e0f348f63e94c8dfe8ca7bd59085c265044106da76a75d27061eaf23b7",
+      "localSha256": "5c09c6e0f348f63e94c8dfe8ca7bd59085c265044106da76a75d27061eaf23b7",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "storage policies page",
+        "policy validation page"
+      ]
+    },
+    {
+      "semanticId": "magrathea-device",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/device.svg",
+      "localPath": "icons/custom/device.svg",
+      "sourceSha256": "e8e5eb29a46911397be6ba3e75dd14db8ba6e0d896ef22cee8cb279bced8fa6f",
+      "localSha256": "e8e5eb29a46911397be6ba3e75dd14db8ba6e0d896ef22cee8cb279bced8fa6f",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "storage devices page"
+      ]
+    },
+    {
+      "semanticId": "magrathea-disk-set",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/disk-set.svg",
+      "localPath": "icons/custom/disk-set.svg",
+      "sourceSha256": "9c094ec07de1c8f90ad244c9e07d459553e20e320c0a45ddbd80f868817a0346",
+      "localSha256": "9c094ec07de1c8f90ad244c9e07d459553e20e320c0a45ddbd80f868817a0346",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "disk-set topology page"
+      ]
+    },
+    {
+      "semanticId": "magrathea-bucket",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/bucket.svg",
+      "localPath": "icons/custom/bucket.svg",
+      "sourceSha256": "3e9a6fbe16e357e2ba08f091ff90ee6d5a5f9f79904126463545b5ecf93ca4df",
+      "localSha256": "3e9a6fbe16e357e2ba08f091ff90ee6d5a5f9f79904126463545b5ecf93ca4df",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "bucket capacity page"
+      ]
+    },
+    {
+      "semanticId": "magrathea-docs",
+      "source": "Original Magrathea Object Storage admin V3 artwork created by frontend-ui-coder",
+      "author": "Magrathea Object Storage admin V3 proposal",
+      "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/docs.svg",
+      "localPath": "icons/custom/docs.svg",
+      "sourceSha256": "85cfa611d2eb06d50a8d1c187ba6b753ae050cd3ad06cf108b56a68aaf953fee",
+      "localSha256": "85cfa611d2eb06d50a8d1c187ba6b753ae050cd3ad06cf108b56a68aaf953fee",
+      "assetStatus": "custom",
+      "catalogStatus": "proposal-local original; not cataloged",
+      "trademarkReviewRequired": false,
+      "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "intendedUiRoles": [
+        "documentation navigation"
+      ]
+    }
+  ]
+}
