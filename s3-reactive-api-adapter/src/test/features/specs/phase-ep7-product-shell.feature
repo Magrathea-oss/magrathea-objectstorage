@@ -86,15 +86,18 @@ Ability: Reuse the product-neutral Magrathea Product Shell
   Rule: Shell navigation is accessible and responsive by contract
 
     @REQ-ADMIN-021 @functional-requirement @non-functional-requirement @accessibility @responsive @navigation @frontend-contract-required @implemented-and-validated
-    Scenario Outline: Extension navigation adapts without losing keyboard operation
+    Scenario Outline: Global-bar header navigation stays keyboard accessible across viewports
       Given extensions contribute 12 primary navigation entries
       And the shell viewport is <width> pixels wide
-      When the user opens and traverses primary navigation using only the keyboard
-      Then every entry is reachable in a logical order
-      And the current entry is programmatically identified
-      And collapsed navigation exposes its accessible name, expanded state, and Escape behavior
+      When a keyboard user traverses the global-bar header navigation in the shell
+      Then every primary navigation entry is reachable in a logical order
+      And the header exposes the brand identity with an accessible name and a logo or mark
+      And every primary navigation entry is a horizontal link with an accessible label
+      And the current entry is identified by an aria-current page attribute
+      And the breadcrumbs context-bar exposes a labeled breadcrumb navigation
+      And keyboard focus is visible on navigation links, identity, and appearance/locale controls
+      And appearance and locale controls expose their accessible labels and remain keyboard operable
       And no navigation entry is clipped or requires horizontal page scrolling
-      And focus returns to the navigation trigger when collapsed navigation closes
 
       Examples:
         | width |

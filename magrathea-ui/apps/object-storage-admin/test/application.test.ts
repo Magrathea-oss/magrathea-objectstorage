@@ -97,6 +97,25 @@ describe('deployable Object Storage Admin application', () => {
     expect(wrapper.get('.product-shell').attributes('data-appearance')).toBe('dark')
   })
 
+  it('renders the Magrathea logo and custom (non-glossy) forge-icons-v3 nav icons in the global-bar header', async () => {
+    const { wrapper } = await mountApplication('/admin/storage-policies/minio-standard')
+
+    // Logo wired: App.vue sets identity.logoUrl to the local magrathea-orbit.svg asset.
+    const logo = wrapper.get('img.product-shell__logo')
+    expect(logo.attributes('src')).toBe('/assets/magrathea-orbit.svg')
+    expect(logo.attributes('alt')).toBe('')
+    expect(wrapper.get('.product-shell__identity').attributes('aria-label')).toBe('Magrathea Object Storage administration home')
+
+    // Iconography: every nav/group icon resolves to the custom forge-icons-v3 catalog,
+    // never the glossy 64x64 semantic tiles (graphics correction BJL-FE-ADMIN-PANEL-GRAPHICS-001).
+    const iconSrcs = wrapper.findAll('.product-shell__nav-section-heading img.shell-glossy-icon, .product-shell__nav-icon img.shell-glossy-icon')
+      .map((icon) => icon.attributes('src'))
+    expect(iconSrcs.length).toBeGreaterThan(0)
+    expect(iconSrcs.every((src) => src.startsWith('/assets/forge-icons-v3/icons/custom/'))).toBe(true)
+    expect(iconSrcs.some((src) => src.includes('/icons/semantic/'))).toBe(false)
+    expect(wrapper.text()).toContain('Administer configuration')
+  })
+
   it('persists a locale change without losing the copied deep link and reports English page-title fallback', async () => {
     const save = vi.fn()
     const onLocaleApplied = vi.fn()

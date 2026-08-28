@@ -65,13 +65,15 @@ describe('default shell visual contract', () => {
     expect(productShell).not.toContain('#7357d9')
   })
 
-  it('defines compact, 768px, and wide navigation layouts without horizontal page overflow', () => {
+  it('defines a global-bar header layout with compact, 768px, and wide navigation without horizontal page overflow', () => {
     expect(productShell).toContain('overflow-x: clip')
-    expect(productShell).toContain('width: min(20rem, 88vw)')
+    expect(productShell).toContain('.product-shell__header')
+    expect(productShell).toContain('.product-shell__navigation')
     expect(productShell).toContain('@media (min-width: 48rem)')
     expect(productShell).toContain('@media (min-width: 75rem)')
-    expect(productShell).toContain('overflow-y: auto')
-    expect(productShell).toContain('visibility: hidden')
-    expect(productShell).toContain('visibility: visible')
+    // The Magrathea layout has no sidebar/drawer: no off-canvas panel width or visibility toggling.
+    expect(productShell).not.toContain('width: min(20rem, 88vw)')
+    expect(productShell).not.toContain('visibility: hidden')
+    expect(productShell).not.toContain('visibility: visible')
   })
 })

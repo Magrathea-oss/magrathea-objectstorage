@@ -35,7 +35,7 @@ const glossyIconCatalog = Object.freeze({
   'disk-set': '/assets/forge-icons-v3/icons/custom/disk-set.svg',
   bucket: '/assets/forge-icons-v3/icons/custom/bucket.svg',
   storage: '/assets/forge-icons-v3/icons/custom/storage.svg',
-  settings: '/assets/forge-icons-v3/icons/semantic/settings/glossy.svg',
+  settings: '/assets/forge-icons-v3/icons/custom/check-status.svg',
   docs: '/assets/forge-icons-v3/icons/custom/docs.svg',
 })
 const navigation = computed(() => [
@@ -111,7 +111,7 @@ onMounted(async () => { composition.value = await composer.start() })
 
 <template>
   <ProductShell
-    :identity="{ ...defaultProductIdentity, name: 'Magrathea Object Storage', accessibleName: 'Magrathea Object Storage administration', mark: 'OS' }"
+    :identity="{ ...defaultProductIdentity, name: 'Magrathea Object Storage', accessibleName: 'Magrathea Object Storage administration', mark: 'OS', logoUrl: '/assets/magrathea-orbit.svg' }"
     :navigation="navigation" :navigation-groups="navigationGroups" :active-route="activeRoute" :breadcrumbs="breadcrumbs"
     :page-title="pageTitle" :page-description="pageDescription" :locales="supportedLocales"
     :selected-locale="selectedLocale" :labels="shellLabels(selectedLocale)"

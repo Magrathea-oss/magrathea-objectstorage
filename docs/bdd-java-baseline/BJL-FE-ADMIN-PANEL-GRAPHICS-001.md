@@ -66,3 +66,30 @@ are read from magrathea-git graphical-web-frontend and copied into `magrathea-ui
 
 - Continue with the frontend graphics revision per the confirmed scope (full visual system restyle +
   iconography, maintaining Vue component structure; local asset copy with provenance).
+
+## Graphics correction (2026-08-28, user feedback on the delivered restyle)
+
+The user reviewed the delivered restyle (e38394f7/22da2c6e) and gave corrective feedback:
+1. The glossy icons **clash** ("le icone glossy stonano") — the glossy 64x64 semantic tiles do not fit
+   the admin UI; the template uses the custom forge-icons-v3 as small inline icons (e.g. collection.svg
+   18px), not glossy tiles.
+2. The **Magrathea logo was ignored** ("il logo magrathea l'hai ignorato") — magrathea-orbit.svg is
+   copied to assets but NOT wired as identity.logoUrl (App.vue sets mark 'OS', no logoUrl).
+3. The layout has a **sidebar**, but the Magrathea template has NO sidebar ("il layout magrathea non
+   aveva la barra laterale") — the template is a global-bar header layout (brand logo + horizontal nav,
+   breadcrumbs context-bar); the current ProductShell has a sidebar/drawer nav.
+4. The result is **very different from the magrathea-git template** ("è molto diverso dal template di
+   magrathea git").
+
+APPROVED CORRECTIONS (user: "procedi"):
+1. **Layout -> global-bar header (no sidebar)**: restructure ProductShell navigation from sidebar/drawer
+   to a global-bar header (brand logo + horizontal nav links, breadcrumbs context-bar), matching the
+   magrathea-git template layout.
+2. **Logo**: wire magrathea-orbit.svg (or forge-orbit.svg) as identity.logoUrl so the Magrathea logo
+   appears in the header.
+3. **Iconography**: replace the clashing glossy nav icons with the custom forge-icons-v3 as small inline
+   icons (coherent with the template), keeping glossy only where semantically appropriate or removing
+   them from nav.
+This is a structural layout correction (frontend-core-coder for layout, frontend-ui-coder for logo +
+iconography), still grounded in phase-ep7-admin-panel.feature (REQ-ADMIN-023), no admin API/backend
+logic change, no new Gherkin requirement.

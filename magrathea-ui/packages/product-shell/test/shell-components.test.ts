@@ -115,27 +115,20 @@ describe('product-neutral shell components', () => {
     expect(links.filter((link) => link.attributes('aria-current') === 'page')).toHaveLength(1)
   })
 
-  it('exposes mobile navigation state, moves focus into the drawer, and restores it after Escape or backdrop dismissal', async () => {
+  it('renders primary navigation as a horizontal global-bar header with no sidebar or drawer toggle', () => {
     const wrapper = mountShowcase()
-    const trigger = wrapper.get('button[aria-controls="primary-navigation"]')
-    expect(trigger.attributes('aria-expanded')).toBe('false')
-    expect(trigger.attributes('aria-label')).toBe('Open navigation')
-    await trigger.trigger('click')
-    expect(trigger.attributes('aria-expanded')).toBe('true')
-    expect(trigger.attributes('aria-label')).toBe('Close navigation')
-    expect(wrapper.find('.product-shell__backdrop').exists()).toBe(true)
-    expect(document.activeElement).toBe(wrapper.get('#primary-navigation a').element)
-
-    await wrapper.get('#primary-navigation').trigger('keydown', { key: 'Escape' })
-    await nextTick()
-    expect(trigger.attributes('aria-expanded')).toBe('false')
-    expect(document.activeElement).toBe(trigger.element)
-
-    await trigger.trigger('click')
-    await wrapper.get('.product-shell__backdrop').trigger('click')
-    await nextTick()
-    expect(trigger.attributes('aria-expanded')).toBe('false')
-    expect(document.activeElement).toBe(trigger.element)
+    // The Magrathea layout has no sidebar: no drawer panel, no menu-button toggle, no backdrop.
+    expect(wrapper.find('button[aria-controls="primary-navigation"]').exists()).toBe(false)
+    expect(wrapper.find('.product-shell__menu').exists()).toBe(false)
+    expect(wrapper.find('.product-shell__backdrop').exists()).toBe(false)
+    expect(wrapper.find('.product-shell__navigation--open').exists()).toBe(false)
+    // The navigation is a horizontal bar living inside the global-bar header.
+    const header = wrapper.get('.product-shell__header')
+    expect(header.element.contains(wrapper.get('#primary-navigation').element)).toBe(true)
+    const links = wrapper.findAll('#primary-navigation a')
+    expect(links).toHaveLength(12)
+    expect(links.map((link) => link.text())).toEqual(navigation.map((entry) => entry.labelKey))
+    expect(links.filter((link) => link.attributes('aria-current') === 'page')).toHaveLength(1)
   })
 
   it('renders task-grouped navigation with semantic SVG icons and named status text while retaining legacy entries', () => {
