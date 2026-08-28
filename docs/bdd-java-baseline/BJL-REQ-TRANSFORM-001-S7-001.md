@@ -81,8 +81,12 @@ the reviewed worktree before validation.
 
 ## Approved user changes
 
-- Continue implementing the final REQ-TRANSFORM-001 combined subset (PARANOID_MODE); the user
+- **DEFERRED (2026-08-27, user directive: "cmq puoi aspettare di fare la paranoic_mode")**: the
+  PARANOID_MODE implementation slice is DEFERRED — the user asked to wait on it and to start the
+  frontend graphics revision instead. This baseline records the deferred PARANOID_MODE slice and is
+  NOT part of any delivered commit until the user resumes it. When resumed, it implements the final
+  REQ-TRANSFORM-001 combined subset (PARANOID_MODE = COMPRESS,CRYPT,ERASURE_CODING); the user
   confirmed PARANOID_MODE is the all-encompassing mode and DEDUP is a future stage to be folded in
-  eventually, not part of this slice. No new user-approved scope change beyond the shared feature.
-  The EC composition fix (Slice 5) + ecInputLength derivation (Slice 6) already handle
-  EncryptedFileUnit/CompressedFileUnit; empirical probe is required before declaring config-only.
+  eventually, not part of this slice. The EC composition fix (Slice 5) + ecInputLength derivation
+  (Slice 6) already handle EncryptedFileUnit/CompressedFileUnit; empirical probe is required before
+  declaring config-only.

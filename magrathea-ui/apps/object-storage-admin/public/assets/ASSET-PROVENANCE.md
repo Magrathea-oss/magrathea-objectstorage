@@ -20,7 +20,7 @@ Copy date: 2026-08-27 · Copy agent: frontend-scaffolder
 
 | Asset | Local path | SHA-256 | Source (magrathea-git) |
 |---|---|---|---|
-| Icon provenance manifest | `assets/forge-icons-v3/icon-provenance.json` | `a77426caa85b1d8555c3afb12c2b73778817a2ba8af1f7a8cc3d7b0c24780f9d` | `public/assets/forge-icons-v3/icon-provenance.json` |
+| Icon provenance manifest | `assets/forge-icons-v3/icon-provenance.json` | `0facc9713430de0a015eb6e9ee50322052d8813390c061dc67191b7c144d3fd2` | `public/assets/forge-icons-v3/icon-provenance.json` |
 | Semantic icon — repository | `assets/forge-icons-v3/icons/semantic/repository/glossy.svg` | `ba80338476a13f27302bc6d7c999e9de8b13096cd19b06ebe9bc640416d40ca2` | same |
 | Semantic icon — codebase | `assets/forge-icons-v3/icons/semantic/codebase/glossy.svg` | `a4087ad78895bd1cf5244a093994774cc71493ff3678d81aba17186991dae8aa` | same |
 | Semantic icon — cli | `assets/forge-icons-v3/icons/semantic/cli/glossy.svg` | `83a22baa0e52bcf77953339bc38630146f6c7bfdfa4b788d281d65a62fe2cd32` | same |

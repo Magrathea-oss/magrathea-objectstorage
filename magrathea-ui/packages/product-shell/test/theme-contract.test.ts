@@ -49,8 +49,20 @@ describe('default shell visual contract', () => {
     expect(theme).toContain('--shell-accent-violet')
     expect(theme).toContain('--shell-accent-teal')
     expect(theme).toContain('--shell-accent-orange')
-    expect(productShell).toContain('background: #101725')
+    expect(productShell).toContain('var(--shell-night)')
     expect(productShell).not.toContain('backdrop-filter')
+  })
+
+  it('wires the night chrome and active-navigation accents to adopted tokens with no legacy purple', () => {
+    expect(productShell).toContain('var(--shell-night)')
+    expect(productShell).toContain('var(--shell-accent-violet)')
+    expect(productShell).not.toContain('background: #101725')
+    expect(productShell).not.toContain('rgb(128 103 220')
+    expect(productShell).not.toContain('#8b72e6')
+    expect(productShell).not.toContain('#2b2750')
+    expect(productShell).not.toContain('#5d4dac')
+    expect(productShell).not.toContain('#553bb2')
+    expect(productShell).not.toContain('#7357d9')
   })
 
   it('defines compact, 768px, and wide navigation layouts without horizontal page overflow', () => {
