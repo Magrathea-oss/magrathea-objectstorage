@@ -1,15 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="docs-title docs-desc" class="standard-icon glossy-icon icon-docs" data-icon-kind="docs" data-icon-theme="glossy">
-<title id="docs-title">Documentation icon</title><desc id="docs-desc">Original glossy semantic approximation for documentation.</desc>
-<defs>
-<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#72c9ff"/><stop offset=".5" stop-color="#287fc7"/><stop offset="1" stop-color="#123b70"/></linearGradient>
-<linearGradient id="glyph" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".52" stop-color="#d8f1ff"/><stop offset="1" stop-color="#7ab9e7"/></linearGradient>
-<filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#10243b" flood-opacity=".45"/></filter>
-</defs>
-<rect x="1" y="1" width="62" height="62" rx="15" fill="url(#tile)" stroke="#fff" stroke-opacity=".72" filter="url(#shadow)"/>
-<path d="M9 9 Q32 1 55 9 L51 27 Q32 18 13 27 Z" fill="#fff" fill-opacity=".32"/>
-<g fill="url(#glyph)" stroke="#17304d" stroke-width="2" stroke-linejoin="round">
-<path d="M17 10h20l6 6v30H17V10Z"/>
-</g>
-<path d="M37 10v6h6M23 30h18M23 38h14" fill="none" stroke="#17304d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="3" y="3" width="58" height="58" rx="13" fill="none" stroke="#fff" stroke-opacity=".42"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="docs-title docs-desc">
+  <title id="docs-title">Documentation</title>
+  <desc id="docs-desc">An open book of documentation pages.</desc>
+  <path d="M10 16h20v34H10V16Zm34 0h10v34H44V16Z" fill="#eef3ef" stroke="#08282d" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M30 16v34M20 24h-6M20 30h-6M40 24h6M40 30h6" fill="none" stroke="#0c776e" stroke-width="3.5" stroke-linecap="round"/>
 </svg>

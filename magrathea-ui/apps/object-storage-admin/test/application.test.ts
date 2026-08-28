@@ -1,4 +1,6 @@
 import axe from 'axe-core'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -106,13 +108,31 @@ describe('deployable Object Storage Admin application', () => {
     expect(logo.attributes('alt')).toBe('')
     expect(wrapper.get('.product-shell__identity').attributes('aria-label')).toBe('Magrathea Object Storage administration home')
 
-    // Iconography: every nav/group icon resolves to the custom forge-icons-v3 catalog,
-    // never the glossy 64x64 semantic tiles (graphics correction BJL-FE-ADMIN-PANEL-GRAPHICS-001).
-    const iconSrcs = wrapper.findAll('.product-shell__nav-section-heading img.shell-glossy-icon, .product-shell__nav-icon img.shell-glossy-icon')
-      .map((icon) => icon.attributes('src'))
+    // Iconography: the RENDERED nav/group icons must be small inline custom forge-icons-v3
+    // images (~18px, aria-hidden), never the glossy 64x64 semantic tiles or glossy-treated
+    // custom SVGs (graphics correction BJL-FE-ADMIN-PANEL-GRAPHICS-001; finding RQR-GFX-003).
+    const icons = wrapper.findAll('.product-shell__nav-section-heading img.shell-glossy-icon, .product-shell__nav-icon img.shell-glossy-icon')
+    const iconSrcs = icons.map((icon) => icon.attributes('src'))
     expect(iconSrcs.length).toBeGreaterThan(0)
+    // Every rendered icon points at the custom catalog path, not a semantic glossy path.
     expect(iconSrcs.every((src) => src.startsWith('/assets/forge-icons-v3/icons/custom/'))).toBe(true)
     expect(iconSrcs.some((src) => src.includes('/icons/semantic/'))).toBe(false)
+    // Every rendered icon is a small inline non-glossy image, aria-hidden (label lives in text).
+    for (const icon of icons) {
+      expect(icon.classes()).toContain('shell-glossy-icon--sm')
+      expect(icon.attributes('aria-hidden')).toBe('true')
+    }
+    // The actual SVG content wired by the catalog is non-glossy: no glossy class, no glossy
+    // semantic theme marker, no tile gradient, no drop shadow, no rounded tile rect.
+    const customDir = resolve(import.meta.dirname, '../public/assets/forge-icons-v3/icons/custom')
+    for (const src of iconSrcs) {
+      const fileName = src.split('/').pop()!
+      const svg = readFileSync(resolve(customDir, fileName), 'utf8')
+      expect(svg).not.toMatch(/glossy-icon/)
+      expect(svg).not.toMatch(/data-icon-theme="glossy"/)
+      expect(svg).not.toMatch(/linearGradient|feDropShadow/)
+      expect(svg).not.toMatch(/<rect[^>]*fill="url\(#tile\)/)
+    }
     expect(wrapper.text()).toContain('Administer configuration')
   })
 

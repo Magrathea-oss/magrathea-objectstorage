@@ -33,9 +33,7 @@ test('REQ-ADMIN-032..035 dashboard prioritizes attention and legitimate Admin Co
   await expect(page.getByRole('heading', { name: 'Service requires attention' })).toBeVisible()
   await expect(page.getByText('Selected backend: storage-engine')).toBeVisible()
   await expect(page.getByRole('link', { name: /Inspect degraded device node-1-disk-0/ })).toHaveAttribute('href', '/admin/storage-devices/node-1-disk-0')
-  if (await page.locator('button[aria-controls="primary-navigation"]').isVisible()) {
-    await page.locator('button[aria-controls="primary-navigation"]').click()
-  }
+  // Global-bar layout: the horizontal navigation (with group headings) is always visible, no drawer to open.
   for (const group of ['Assess service health', 'Inspect storage', 'Administer configuration']) {
     await expect(page.getByRole('heading', { name: group })).toBeVisible()
   }
@@ -314,27 +312,16 @@ test('REQ-ADMIN-013/021 every navigation action is keyboard reachable, focused, 
     }
   })
 
-  const width = await page.evaluate(() => window.innerWidth)
-  const menu = page.locator('button[aria-controls="primary-navigation"]')
   const navigation = page.locator('#primary-navigation')
   await expect(navigation).toHaveAttribute('aria-label', 'Primary navigation')
   const links = navigation.locator('a')
   await expect(links).toHaveCount(12)
 
-  const firstLink = links.first()
-  if (width < 768) {
-    for (let presses = 0; presses < 8 && !(await menu.evaluate((element) => element === document.activeElement)); presses += 1) {
-      await page.keyboard.press('Tab')
-    }
-    await expect(menu).toBeFocused()
-    await page.keyboard.press('Enter')
-    await expect(menu).toHaveAttribute('aria-label', 'Close navigation')
-    await expect(menu).toHaveAttribute('aria-expanded', 'true')
-    await navigation.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)))
-  } else {
-    await expect(menu).toBeHidden()
-  }
+  // Global-bar layout: the horizontal navigation is always visible at every width (no drawer/menu trigger).
+  await expect(page.locator('button[aria-controls="primary-navigation"]')).toHaveCount(0)
+  await expect(navigation).toBeVisible()
 
+  const firstLink = links.first()
   for (let presses = 0; presses < 8 && !(await firstLink.evaluate((element) => element === document.activeElement)); presses += 1) {
     await page.keyboard.press('Tab')
   }
@@ -367,12 +354,8 @@ test('REQ-ADMIN-013/021 every navigation action is keyboard reachable, focused, 
     await expect(links.nth(index)).toBeFocused()
   }
 
-  if (width < 768) {
-    await page.keyboard.press('Escape')
-    await expect(menu).toBeFocused()
-    await expect(menu).toHaveAttribute('aria-label', 'Open navigation')
-    await expect(menu).toHaveAttribute('aria-expanded', 'false')
-  }
+  // Breadcrumbs context-bar is part of the global-bar layout.
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
 
   const overflow = await page.evaluate(() => ({ viewport: window.innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth }))
   expect(overflow.document).toBeLessThanOrEqual(overflow.viewport)
@@ -418,19 +401,19 @@ test('REQ-ADMIN-017 forced colors preserve focus and reduced motion disables she
   expect(forcedFocus.outlineWidth).toBe('3px')
   expect(Number.parseFloat(forcedFocus.transitionDuration)).toBeLessThanOrEqual(0.00001)
 
-  const width = await page.evaluate(() => window.innerWidth)
-  if (width < 768) {
-    const menu = page.locator('button[aria-controls="primary-navigation"]')
-    for (let presses = 0; presses < 8 && !(await menu.evaluate((element) => element === document.activeElement)); presses += 1) {
-      await page.keyboard.press('Tab')
-    }
-    await page.keyboard.press('Space')
-    await expect(menu).toHaveAttribute('aria-expanded', 'true')
-    await page.keyboard.press('Escape')
-    await expect(menu).toBeFocused()
-  } else {
-    await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible()
+  // Global-bar layout: the horizontal navigation is always visible at every width (no drawer/menu trigger).
+  await expect(page.locator('button[aria-controls="primary-navigation"]')).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible()
+  const navLink = page.locator('#primary-navigation a').first()
+  for (let presses = 0; presses < 8 && !(await navLink.evaluate((element) => element === document.activeElement)); presses += 1) {
+    await page.keyboard.press('Tab')
   }
+  const navFocus = await navLink.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return { outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth }
+  })
+  expect(navFocus.outlineStyle).toBe('solid')
+  expect(Number.parseFloat(navFocus.outlineWidth)).toBeGreaterThan(0)
 })
 
 /** REQ-ADMIN-035: deterministic visual baselines for hierarchy and key operational states. */

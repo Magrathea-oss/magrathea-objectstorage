@@ -1,15 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="health-title health-desc" class="standard-icon glossy-icon icon-health" data-icon-kind="health" data-icon-theme="glossy">
-<title id="health-title">Health icon</title><desc id="health-desc">Original glossy semantic approximation for service health.</desc>
-<defs>
-<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#72c9ff"/><stop offset=".5" stop-color="#287fc7"/><stop offset="1" stop-color="#123b70"/></linearGradient>
-<linearGradient id="glyph" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".52" stop-color="#d8f1ff"/><stop offset="1" stop-color="#7ab9e7"/></linearGradient>
-<filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#10243b" flood-opacity=".45"/></filter>
-</defs>
-<rect x="1" y="1" width="62" height="62" rx="15" fill="url(#tile)" stroke="#fff" stroke-opacity=".72" filter="url(#shadow)"/>
-<path d="M9 9 Q32 1 55 9 L51 27 Q32 18 13 27 Z" fill="#fff" fill-opacity=".32"/>
-<circle cx="32" cy="31" r="15" fill="url(#glyph)" stroke="#17304d" stroke-width="2"/>
-<path d="M20 31h6l3-6 3 10 3-4h9" fill="none" stroke="#17304d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="44" cy="44" r="5" fill="#17304d"/>
-<path d="m42 44 2 2 3-3" fill="none" stroke="#d8f1ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="3" y="3" width="58" height="58" rx="13" fill="none" stroke="#fff" stroke-opacity=".42"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="health-title health-desc">
+  <title id="health-title">Health</title>
+  <desc id="health-desc">An activity pulse monitoring service health.</desc>
+  <path d="M10 32h13l6-13 8 26 7-17 4 4h16" fill="none" stroke="#08282d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M24 47l8 8 8-8" fill="none" stroke="#0c776e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

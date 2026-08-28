@@ -108,7 +108,7 @@ function selectAppearance(event: Event): void {
         <nav id="primary-navigation" class="product-shell__navigation" :aria-label="labels.primaryNavigation">
           <section v-for="(section, sectionIndex) in navigationSections" :key="section.group?.id || `ungrouped-${sectionIndex}`" class="product-shell__nav-section">
             <header v-if="section.group" class="product-shell__nav-section-heading">
-              <ShellGlossyIcon v-if="section.group.glossyIcon && glossyIcons[section.group.glossyIcon]" :src="glossyIcons[section.group.glossyIcon]" size="md" />
+              <ShellGlossyIcon v-if="section.group.glossyIcon && glossyIcons[section.group.glossyIcon]" :src="glossyIcons[section.group.glossyIcon]" size="sm" />
               <ShellIcon v-else-if="section.group.icon" :name="section.group.icon" />
               <div class="product-shell__nav-section-heading-copy">
                 <h2><slot name="navigation-group-label" :group="section.group">{{ section.group.labelKey }}</slot></h2>
@@ -118,7 +118,7 @@ function selectAppearance(event: Event): void {
             <ul>
               <li v-for="entry in section.entries" :key="entry.id">
                 <a :href="entry.route" :aria-current="entry.route === activeRoute ? 'page' : undefined">
-                  <span class="product-shell__nav-icon" aria-hidden="true"><ShellGlossyIcon v-if="entry.glossyIcon && glossyIcons[entry.glossyIcon]" :src="glossyIcons[entry.glossyIcon]" size="md" /><ShellIcon v-else :name="entry.icon || 'overview'" /></span>
+                  <span class="product-shell__nav-icon" aria-hidden="true"><ShellGlossyIcon v-if="entry.glossyIcon && glossyIcons[entry.glossyIcon]" :src="glossyIcons[entry.glossyIcon]" size="sm" /><ShellIcon v-else :name="entry.icon || 'overview'" /></span>
                   <span class="product-shell__nav-copy">
                     <span class="product-shell__nav-label"><slot name="navigation-label" :entry="entry">{{ entry.labelKey }}</slot></span>
                     <span v-if="entry.descriptionKey" class="product-shell__nav-description"><slot name="navigation-description" :entry="entry">{{ entry.descriptionKey }}</slot></span>
@@ -196,22 +196,24 @@ function selectAppearance(event: Event): void {
 
 /* Global-bar header (no sidebar): brand + horizontal navigation + appearance/locale actions */
 .product-shell__header { position: sticky; z-index: 30; top: 0; color: var(--shell-inverse-text); background: var(--shell-night); border-bottom: 1px solid var(--shell-inverse-border); box-shadow: 0 8px 24px rgb(0 0 0 / 13%); }
-.product-shell__header-inner { width: min(100%, var(--shell-content-max)); min-height: 3.75rem; margin-inline: auto; padding: var(--shell-space-2) clamp(0.75rem, 2vw, 1.5rem); display: flex; align-items: center; gap: var(--shell-space-3); }
+.product-shell__header-inner { width: min(100%, var(--shell-content-max)); min-height: 3.75rem; margin-inline: auto; padding: var(--shell-space-2) clamp(0.75rem, 2vw, 1.5rem); display: flex; flex-wrap: wrap; align-items: center; gap: var(--shell-space-3); }
 .product-shell__identity { min-width: 0; display: inline-flex; align-items: center; gap: var(--shell-space-3); color: inherit; font-size: var(--shell-text-md); font-weight: 800; letter-spacing: -0.015em; text-decoration: none; }
 .product-shell__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .product-shell__mark, .product-shell__logo { width: 2rem; height: 2rem; flex: none; display: grid; place-items: center; border: 1px solid rgb(255 255 255 / 18%); border-radius: 0.6rem; color: var(--shell-on-brand); background: linear-gradient(145deg, var(--shell-accent-violet), var(--shell-accent-teal)); font-weight: 850; box-shadow: inset 0 1px rgb(255 255 255 / 22%); }
 .product-shell__logo { object-fit: contain; background: #fff; }
 
-/* Horizontal global navigation (replaces the sidebar/drawer) */
-.product-shell__navigation { align-self: stretch; min-width: 0; display: flex; align-items: center; gap: var(--shell-space-3); }
-.product-shell__nav-section { min-width: 0; display: flex; align-items: center; gap: var(--shell-space-2); }
+/* Horizontal global navigation (replaces the sidebar/drawer). Takes a full-width header row and wraps
+   gracefully so every link stays inside the navigation bounding box at 360/768/1440 — no overflow/clipping. */
+.product-shell__navigation { align-self: stretch; min-width: 0; flex: 1 1 100%; order: 3; flex-wrap: wrap; align-items: center; gap: var(--shell-space-3); }
+.product-shell__nav-section { min-width: 0; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: var(--shell-space-2); }
 .product-shell__nav-section-heading { min-width: 0; display: flex; align-items: center; gap: var(--shell-space-2); color: var(--shell-inverse-muted); }
 .product-shell__nav-section-heading > .shell-icon { width: 1rem; flex: none; color: var(--shell-inverse-muted); }
 .product-shell__nav-section-heading > .shell-glossy-icon { width: 1rem; height: 1rem; flex: none; }
 .product-shell__nav-section-heading h2 { margin: 0; color: var(--shell-inverse-muted); font-size: var(--shell-text-xs); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
 .product-shell__nav-section-heading p { margin: 0; font-size: 0.7rem; line-height: 1.35; }
-.product-shell__navigation ul { min-width: 0; display: flex; align-items: center; gap: var(--shell-space-1); padding: 0; margin: 0; list-style: none; }
-.product-shell__navigation a { min-width: 0; min-height: 2.75rem; display: inline-flex; align-items: center; gap: var(--shell-space-2); padding: 0.3rem 0.58rem; overflow-wrap: anywhere; color: var(--shell-inverse-text); border-bottom: 2px solid transparent; font-size: var(--shell-text-sm); font-weight: 700; text-decoration: none; }
+.product-shell__navigation ul { min-width: 0; flex: 1 1 0; flex-wrap: wrap; align-items: flex-start; gap: var(--shell-space-1); padding: 0; margin: 0; list-style: none; }
+.product-shell__navigation li { min-width: 0; flex: 1 1 auto; }
+.product-shell__navigation a { min-width: 0; min-height: 2.75rem; display: inline-flex; align-items: center; gap: var(--shell-space-2); padding: 0.3rem 0.58rem; white-space: normal; overflow-wrap: normal; color: var(--shell-inverse-text); border-bottom: 2px solid transparent; font-size: var(--shell-text-sm); font-weight: 700; text-decoration: none; }
 .product-shell__navigation a:hover { color: var(--shell-night-ink); background: var(--shell-night-raised); border-bottom-color: transparent; }
 .product-shell__navigation a[aria-current='page'] { color: var(--shell-night-ink); background: color-mix(in srgb, var(--shell-accent-violet) 18%, transparent); border-bottom-color: var(--shell-accent-teal); }
 .product-shell__nav-icon { width: 1.125rem; height: 1.125rem; display: grid; place-items: center; flex: none; color: var(--shell-inverse-muted); }
@@ -225,7 +227,7 @@ function selectAppearance(event: Event): void {
 .product-shell__nav-status::before { content: ''; width: 0.42rem; height: 0.42rem; display: inline-block; margin-right: var(--shell-space-1); background: currentColor; border-radius: 50%; }
 .product-shell__nav-status--positive { color: color-mix(in srgb, var(--shell-positive) 65%, var(--shell-night-ink)); }.product-shell__nav-status--warning { color: color-mix(in srgb, var(--shell-warning) 70%, var(--shell-night-ink)); }.product-shell__nav-status--critical { color: color-mix(in srgb, var(--shell-danger) 65%, var(--shell-night-ink)); }.product-shell__nav-status--info { color: color-mix(in srgb, var(--shell-info) 65%, var(--shell-night-ink)); }.product-shell__nav-status--unavailable { color: color-mix(in srgb, var(--shell-inverse-muted) 60%, var(--shell-night-ink)); }
 
-.product-shell__header-actions { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: var(--shell-space-2); }
+.product-shell__header-actions { margin-left: auto; min-width: 0; order: 2; display: flex; align-items: center; gap: var(--shell-space-2); }
 .product-shell__control { position: relative; min-height: 2.75rem; display: inline-flex; align-items: center; color: var(--shell-inverse-muted); }
 .product-shell__control > .shell-icon { position: absolute; left: 0.7rem; z-index: 1; width: 1rem; pointer-events: none; }
 .product-shell__control select { width: auto; max-width: 9rem; min-height: 2.75rem; padding: 0.45rem 1.8rem 0.45rem 2.1rem; color: var(--shell-inverse-text); background: var(--shell-night-raised); border: 1px solid var(--shell-inverse-border); border-radius: var(--shell-radius-sm); }

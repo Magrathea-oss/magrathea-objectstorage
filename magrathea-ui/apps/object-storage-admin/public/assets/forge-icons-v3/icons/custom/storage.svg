@@ -1,18 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="storage-title storage-desc" class="standard-icon glossy-icon icon-storage" data-icon-kind="storage" data-icon-theme="glossy">
-<title id="storage-title">Storage icon</title><desc id="storage-desc">Original glossy semantic approximation for object storage.</desc>
-<defs>
-<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#72c9ff"/><stop offset=".5" stop-color="#287fc7"/><stop offset="1" stop-color="#123b70"/></linearGradient>
-<linearGradient id="glyph" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".52" stop-color="#d8f1ff"/><stop offset="1" stop-color="#7ab9e7"/></linearGradient>
-<filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#10243b" flood-opacity=".45"/></filter>
-</defs>
-<rect x="1" y="1" width="62" height="62" rx="15" fill="url(#tile)" stroke="#fff" stroke-opacity=".72" filter="url(#shadow)"/>
-<path d="M9 9 Q32 1 55 9 L51 27 Q32 18 13 27 Z" fill="#fff" fill-opacity=".32"/>
-<g stroke="#17304d" stroke-width="2" stroke-linejoin="round">
-<ellipse cx="32" cy="20" rx="16" ry="6" fill="url(#glyph)"/>
-<path d="M16 20v13a16 6 0 0 0 32 0V20" fill="url(#glyph)"/>
-<ellipse cx="32" cy="33" rx="16" ry="6" fill="#d8f1ff"/>
-<ellipse cx="32" cy="45" rx="16" ry="6" fill="#fff"/>
-</g>
-<path d="M16 33v12M48 33v12" fill="none" stroke="#17304d" stroke-width="2" stroke-linecap="round"/>
-<rect x="3" y="3" width="58" height="58" rx="13" fill="none" stroke="#fff" stroke-opacity=".42"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="storage-title storage-desc">
+  <title id="storage-title">Storage</title>
+  <desc id="storage-desc">A storage cylinder with a data rail.</desc>
+  <path d="M20 10h24a8 8 0 0 1 0 16H20a8 8 0 0 1 0-16Z" fill="#eef3ef" stroke="#08282d" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M20 26h24a8 8 0 0 1 0 16H20a8 8 0 0 1 0-16Z" fill="#dff0eb" stroke="#0c776e" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M20 42h24a8 8 0 0 1 0 16H20a8 8 0 0 1 0-16Z" fill="#eef3ef" stroke="#08282d" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M28 18h14M28 34h14M28 50h14" fill="none" stroke="#08282d" stroke-width="3" stroke-linecap="round"/>
 </svg>

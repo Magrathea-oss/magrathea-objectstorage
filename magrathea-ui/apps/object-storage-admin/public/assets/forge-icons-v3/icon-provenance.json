@@ -317,13 +317,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/health.svg",
       "localPath": "icons/custom/health.svg",
-      "sourceSha256": "003b55e082ea565a2a14228238be95c4e815e4f2b6c7ff62f9039da1b817ccc3",
-      "localSha256": "003b55e082ea565a2a14228238be95c4e815e4f2b6c7ff62f9039da1b817ccc3",
+      "sourceSha256": "723ae6ceacf0eea8e119cdac9c0af7007e7ca79edc79a004660a3e7048c559fd",
+      "localSha256": "723ae6ceacf0eea8e119cdac9c0af7007e7ca79edc79a004660a3e7048c559fd",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "service health navigation group",
         "observability page"
@@ -335,13 +335,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/storage.svg",
       "localPath": "icons/custom/storage.svg",
-      "sourceSha256": "7d371594c4cde6f5b4f2968da8735bb575ea64dbd862c5d5f05db0f890ca1473",
-      "localSha256": "7d371594c4cde6f5b4f2968da8735bb575ea64dbd862c5d5f05db0f890ca1473",
+      "sourceSha256": "6931839685bf16cecbb29d5ec04c4825edd8cbbd66b88998a9209bca58ce5b44",
+      "localSha256": "6931839685bf16cecbb29d5ec04c4825edd8cbbd66b88998a9209bca58ce5b44",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "storage navigation group"
       ]
@@ -352,13 +352,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/object.svg",
       "localPath": "icons/custom/object.svg",
-      "sourceSha256": "62eea07d99997f71aebf9a179e2b0f48b5c2c69c004d3f9f6a200519c0a1c1db",
-      "localSha256": "62eea07d99997f71aebf9a179e2b0f48b5c2c69c004d3f9f6a200519c0a1c1db",
+      "sourceSha256": "acbe1773be3d947f939bfe3e035df8fabfb651943cc6c14964e5ebd8767d956a",
+      "localSha256": "acbe1773be3d947f939bfe3e035df8fabfb651943cc6c14964e5ebd8767d956a",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "dashboard (object storage identity)"
       ]
@@ -369,13 +369,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/backend.svg",
       "localPath": "icons/custom/backend.svg",
-      "sourceSha256": "ffd4a1b0b0d4382e6ffdc9fc1cc8bef6ecfbe2af8d580a6e4a230e5a5e9d9668",
-      "localSha256": "ffd4a1b0b0d4382e6ffdc9fc1cc8bef6ecfbe2af8d580a6e4a230e5a5e9d9668",
+      "sourceSha256": "79253c940cdf4e6b8100f1d9b3cf628b05200980d5f75c7bf39f1396060a7f39",
+      "localSha256": "79253c940cdf4e6b8100f1d9b3cf628b05200980d5f75c7bf39f1396060a7f39",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "backend status page"
       ]
@@ -386,13 +386,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/operations.svg",
       "localPath": "icons/custom/operations.svg",
-      "sourceSha256": "840fcfbfc2bee09019516c63b6c22ffe437f23a224d078a972b0387ce5c0ad11",
-      "localSha256": "840fcfbfc2bee09019516c63b6c22ffe437f23a224d078a972b0387ce5c0ad11",
+      "sourceSha256": "828132d82e82c93da56cb0d7626f97049c461c666d36c595aea942b17bddd9ff",
+      "localSha256": "828132d82e82c93da56cb0d7626f97049c461c666d36c595aea942b17bddd9ff",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "data hygiene page",
         "S3 diagnostics page"
@@ -404,13 +404,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/storage-policy.svg",
       "localPath": "icons/custom/storage-policy.svg",
-      "sourceSha256": "5c09c6e0f348f63e94c8dfe8ca7bd59085c265044106da76a75d27061eaf23b7",
-      "localSha256": "5c09c6e0f348f63e94c8dfe8ca7bd59085c265044106da76a75d27061eaf23b7",
+      "sourceSha256": "a22c5155fc6a92bad0d5b7bb1e1a3664478aaf6516f73e6d428d9faaa30f71ed",
+      "localSha256": "a22c5155fc6a92bad0d5b7bb1e1a3664478aaf6516f73e6d428d9faaa30f71ed",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "storage policies page",
         "policy validation page"
@@ -422,13 +422,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/device.svg",
       "localPath": "icons/custom/device.svg",
-      "sourceSha256": "e8e5eb29a46911397be6ba3e75dd14db8ba6e0d896ef22cee8cb279bced8fa6f",
-      "localSha256": "e8e5eb29a46911397be6ba3e75dd14db8ba6e0d896ef22cee8cb279bced8fa6f",
+      "sourceSha256": "c82149c0caa1a73adfddd988532dffbc2256d72e44fb84513cf082fea7f85de9",
+      "localSha256": "c82149c0caa1a73adfddd988532dffbc2256d72e44fb84513cf082fea7f85de9",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "storage devices page"
       ]
@@ -439,13 +439,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/disk-set.svg",
       "localPath": "icons/custom/disk-set.svg",
-      "sourceSha256": "9c094ec07de1c8f90ad244c9e07d459553e20e320c0a45ddbd80f868817a0346",
-      "localSha256": "9c094ec07de1c8f90ad244c9e07d459553e20e320c0a45ddbd80f868817a0346",
+      "sourceSha256": "fff4687511c86e49a52c66f37c13549edb8a630ca3b5b076c2ce82f03e93b3f0",
+      "localSha256": "fff4687511c86e49a52c66f37c13549edb8a630ca3b5b076c2ce82f03e93b3f0",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "disk-set topology page"
       ]
@@ -456,13 +456,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/bucket.svg",
       "localPath": "icons/custom/bucket.svg",
-      "sourceSha256": "3e9a6fbe16e357e2ba08f091ff90ee6d5a5f9f79904126463545b5ecf93ca4df",
-      "localSha256": "3e9a6fbe16e357e2ba08f091ff90ee6d5a5f9f79904126463545b5ecf93ca4df",
+      "sourceSha256": "a334d63fe4d4e309c2cc086c382d07964d9aedebfa6c685fda777361768f1a23",
+      "localSha256": "a334d63fe4d4e309c2cc086c382d07964d9aedebfa6c685fda777361768f1a23",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "bucket capacity page"
       ]
@@ -473,13 +473,13 @@
       "author": "Magrathea Object Storage admin V3 proposal",
       "exactSourcePath": "apps/object-storage-admin/public/assets/forge-icons-v3/icons/custom/docs.svg",
       "localPath": "icons/custom/docs.svg",
-      "sourceSha256": "85cfa611d2eb06d50a8d1c187ba6b753ae050cd3ad06cf108b56a68aaf953fee",
-      "localSha256": "85cfa611d2eb06d50a8d1c187ba6b753ae050cd3ad06cf108b56a68aaf953fee",
+      "sourceSha256": "81f450e551c5649bc9fd32b0c7ce448d97ed8f733dce73e3de9ead88b1ddf780",
+      "localSha256": "81f450e551c5649bc9fd32b0c7ce448d97ed8f733dce73e3de9ead88b1ddf780",
       "assetStatus": "custom",
-      "catalogStatus": "proposal-local original; not cataloged",
+      "catalogStatus": "proposal-local original; corrected to non-glossy small inline icon (RQR-GFX-003)",
       "trademarkReviewRequired": false,
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
-      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; no downstream modifications",
+      "modifications": "created locally by frontend-ui-coder for the Object Storage admin panel; corrected 2026-08-28 to non-glossy flat line icon (no glossy tile/gradient/shadow), per BJL-FE-ADMIN-PANEL-GRAPHICS-001 approved correction",
       "intendedUiRoles": [
         "documentation navigation"
       ]
