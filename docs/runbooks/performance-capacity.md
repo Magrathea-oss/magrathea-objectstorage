@@ -1014,6 +1014,27 @@ removal.
 - Runner evidence-manifest SHA-256: `02ca1c9364f6da6c33daaa1a02584e0e3104fe1d2c869bcc53dc5606d2c307aa`
 - External packet-manifest SHA-256: `cff9daef39cc0e7bd27f361631bde91fca98e4bc124b2aea128557ea524ecb6a`
 
+#### ADR 0098 equal-resource calendar-isolation repeat
+
+Exact clean revision `f053383413a307d3ea1f6fae9c41edbdb550e17c` passed the MinIO-first matched
+profile on authorized `.161` with Maven 3.9.16, no llama process or background container during the
+run, 2 executed / 16 filtered, and zero response, timeout, admission, corruption, OOM, restart,
+cleanup, or redaction failure. Health maintenance stayed disabled through all measured phases; after
+the foreground container stopped, the exact timer-free production GC task ran in bounded 4,096-record
+pages and reached 249 references/manifests/payloads with zero pending/temp files in 45,204 ms.
+
+Magrathea/MinIO completed 184,424 / 193,334 operations. MinIO/Magrathea PUT ratios were
+0.764–2.824 (median 2.029, geometric mean 1.799; Magrathea led 1/8). GET ratios were 0.710–1.107
+(median 0.949, geometric mean 0.906; Magrathea led 5/8). Under identical 4-CPU/768-MiB/512-PID
+limits, peak memory was 579,652,812 / 795,974,041 bytes, peak PIDs 62/38, and peak sampled CPU
+429.52% / 416.23%. Current evidence therefore shows competitive/faster cache-hot GET, lower peak
+memory for this pair, and a remaining PUT gap; it neither confirms the earlier unrestricted 12/12
+PUT lead nor establishes ABBA non-inferiority, Rust parity, saturation, or sizing.
+
+- Result SHA-256: `2bcb2a49a3e1d6e5cea92969ce43de85a06e3f076e3a5c59fea9045218e5f327`
+- Summary SHA-256: `5f62bb2b406c253b335d8231c672201866056b2ecc7200675689baa7b1aca9dc`
+- External sanitized packet: `/home/paperboy/workspace/.tmp/objectstorage-f0533834-minio-evidence`
+
 ### Separate container-GC ergonomics inspection
 
 Do not infer the collector used by the unrestricted PUT census from the production compose policy.

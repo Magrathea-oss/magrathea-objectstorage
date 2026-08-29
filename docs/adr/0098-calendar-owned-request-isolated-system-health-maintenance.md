@@ -88,12 +88,16 @@ Observed authorized-host evidence at the implementation checkpoint:
 - `REQ-CLUSTER-039`: 18/18 selected scenarios PASS;
 - repair-control regression: 22/22 selected scenarios PASS;
 - request-isolated `REQ-CLUSTER-019/020`: WebTestClient and AWS CLI examples PASS (4 executed,
-  2 tag-filtered).
+  2 tag-filtered);
+- exact revision `f0533834` clean MinIO-first matched profile: 2 executed / 16 filtered PASS,
+  zero functional/resource failure, and exact post-phase bounded-GC convergence in 45.204 seconds.
+  Under equal 4-CPU/768-MiB/512-PID limits, Magrathea led 5/8 GET phases and 1/8 PUT phases;
+  this closes current `REQ-PERF-022` maintenance-isolation evidence but not ABBA non-inferiority.
 
 `REQ-HEALTH-001` remains `@partial` because its complete multi-operation/10,000-request evidence is
 not yet run. `REQ-HEALTH-002..007` remain conservative: device/certificate health, bounded scrub,
 multipart expiry, capacity correction, audit rotation, observability retention, cluster-wide lease,
-complete overdue/readiness policy, and the current-revision ABBA/MinIO performance gate remain open.
+complete overdue/readiness policy, and candidate-versus-baseline ABBA non-inferiority remain open.
 
 ## Decision
 

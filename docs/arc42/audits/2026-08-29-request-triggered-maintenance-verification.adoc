@@ -111,8 +111,10 @@ without creating repair work; an admitted later calendar cycle repairs from auth
 Authorized-host validation passes repository 45/45, coordinator 3/3, EP-4 13/13, EP-6 capacity
 18/18, focused `REQ-CLUSTER-027/029/035/039`, repair-control 22 selected scenarios, and all four
 WebTestClient/AWS CLI `REQ-CLUSTER-019/020` examples. The over-limit pooled-buffer risk is also
-closed by exact release evidence. The current-revision ABBA/MinIO performance gate and wider health
-task catalog remain pending, so full `REQ-HEALTH` completion is not claimed.
+closed by exact release evidence. Exact revision `f0533834` passes the equal-resource MinIO-first
+profile with maintenance absent from timing and exact bounded post-phase GC convergence; Magrathea
+leads 5/8 GET but only 1/8 PUT phases. Candidate-versus-baseline ABBA and the wider health task
+catalog remain pending, so full `REQ-HEALTH` completion is not claimed.
 
 == Required correction
 

@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |435
+|`@implemented-and-validated` |436
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |32
-|`@partial` |11
+|`@partial` |10
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -24537,7 +24537,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
   And committed manifests identify storage class "PLAIN" and only "WHOLE_OBJECT" artifacts with no EC layout or chunk artifact
   And the child process remains alive without an out-of-memory error or forced restart and reports the configured heap bound plus sampled process RSS observations
   And the machine-readable manifest records 4 filesystem read threads and queue capacity 128
-  And it records zero request-linked retirement workers during measured phases, the maintenance calendar state, and exact physical convergence only after an explicit post-measurement calendar cycle
+  And it records zero request-linked retirement workers during measured phases, the maintenance calendar state, and exact physical convergence only after explicit post-measurement bounded maintenance cycles
   And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
   And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 ----
@@ -24720,9 +24720,9 @@ GET reader sizing and cluster healing semantics are outside this requirement.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`
 |Validation mode tags |`@matched-minio-comparison-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@partial`, `@REQ-PERF-022`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`, `@matched-minio-comparison-required`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-022`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`, `@matched-minio-comparison-required`
 |===
 
 .Rule description
@@ -24741,7 +24741,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
   When the same client runs a 10 second warm-up and two 12 second closed-loop PUT and cache-hot GET repetitions at concurrency 1, 4, 8, and 16 in the recorded product and phase order
   Then every phase records operations, MiB per second, p50, p95, p99, maximum latency, failures, cgroup CPU and memory observations, and the exact product version or source revision
   And both products complete with zero unexpected response, timeout, admission rejection, or checksum corruption
-  And Magrathea runs no maintenance during measured phases and reaches exact latest-reference, manifest, payload, and maintenance-backlog convergence only after an explicit admitted calendar cycle
+  And Magrathea runs no maintenance during measured phases and reaches exact latest-reference, manifest, payload, and maintenance-backlog convergence only after explicit admitted bounded maintenance cycles
   And MinIO records standalone single-drive representation without a distributed peer or erasure parity set
   And the result reports every PUT and GET ratio by matching operation, repetition, and concurrency rather than using one mixed aggregate ratio
   And transient credentials, roots, containers, and raw authorization data are removed before checksummed evidence publication

@@ -77,7 +77,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Reproducibility / Comparative evidence
 |Pinned matched Magrathea/MinIO curve
 |Run both products sequentially on one host/filesystem under equal cgroup limits with one scoped SigV4 client, payload set, phase order, integrity checks, physical-mode inspection, redaction, and phase-specific ratios
-|`REQ-PERF-022` is `implemented-and-validated`: clean revision `f84ffdc` passed the opt-in profile with zero failures/corruptions/OOMs/restarts, exact representation and cleanup, 249,551 Magrathea and 327,003 MinIO operations, phase-specific PUT ratios 1.553–2.999 and GET ratios 0.905–1.807; this is one bounded cache-hot observation, not parity or a general competitive claim
+|`REQ-PERF-022` is `implemented-and-validated` at exact revision `f0533834`: the clean MinIO-first equal-resource profile passes 2 executed / 16 filtered with zero failures/corruptions/OOMs/restarts and exact bounded post-phase GC convergence in 45.204 seconds. Magrathea/MinIO complete 184,424 / 193,334 operations; MinIO/Magrathea PUT ratios are 0.764–2.824 (Magrathea leads 1/8) and GET 0.710–1.107 (Magrathea leads 5/8). Peak memory is 579,652,812 / 795,974,041 bytes under identical 4-CPU/768-MiB/512-PID limits. This is one bounded cache-hot pair, not ABBA non-inferiority, parity, saturation, Rust evidence, or production sizing
 
 |Performance / Durability / Restart safety
 |Manifest-backed unmarked calendar collection
