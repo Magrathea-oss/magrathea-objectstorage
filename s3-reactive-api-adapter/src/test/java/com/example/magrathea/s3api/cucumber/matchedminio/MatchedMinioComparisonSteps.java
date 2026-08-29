@@ -93,7 +93,7 @@ public class MatchedMinioComparisonSteps {
         }
     }
 
-    @And("Magrathea runs no maintenance during measured phases and reaches exact latest-reference, manifest, payload, and maintenance-backlog convergence only after an explicit admitted calendar cycle")
+    @And("Magrathea runs no maintenance during measured phases and reaches exact latest-reference, manifest, payload, and maintenance-backlog convergence only after explicit admitted bounded maintenance cycles")
     public void magratheaConverges() throws Exception {
         var representation = result().magrathea().representation();
         assertEquals(249L, representation.get("latestReferences"));

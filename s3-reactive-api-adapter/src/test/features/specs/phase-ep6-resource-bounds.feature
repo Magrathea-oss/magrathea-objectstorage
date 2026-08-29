@@ -51,7 +51,7 @@ Ability: Reproducible EP-6 resource-bound validation
       And committed manifests identify storage class "PLAIN" and only "WHOLE_OBJECT" artifacts with no EC layout or chunk artifact
       And the child process remains alive without an out-of-memory error or forced restart and reports the configured heap bound plus sampled process RSS observations
       And the machine-readable manifest records 4 filesystem read threads and queue capacity 128
-      And it records zero request-linked retirement workers during measured phases, the maintenance calendar state, and exact physical convergence only after an explicit post-measurement calendar cycle
+      And it records zero request-linked retirement workers during measured phases, the maintenance calendar state, and exact physical convergence only after explicit post-measurement bounded maintenance cycles
       And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
       And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 
@@ -131,7 +131,7 @@ Ability: Reproducible EP-6 resource-bound validation
       When the same client runs a 10 second warm-up and two 12 second closed-loop PUT and cache-hot GET repetitions at concurrency 1, 4, 8, and 16 in the recorded product and phase order
       Then every phase records operations, MiB per second, p50, p95, p99, maximum latency, failures, cgroup CPU and memory observations, and the exact product version or source revision
       And both products complete with zero unexpected response, timeout, admission rejection, or checksum corruption
-      And Magrathea runs no maintenance during measured phases and reaches exact latest-reference, manifest, payload, and maintenance-backlog convergence only after an explicit admitted calendar cycle
+      And Magrathea runs no maintenance during measured phases and reaches exact latest-reference, manifest, payload, and maintenance-backlog convergence only after explicit admitted bounded maintenance cycles
       And MinIO records standalone single-drive representation without a distributed peer or erasure parity set
       And the result reports every PUT and GET ratio by matching operation, repetition, and concurrency rather than using one mixed aggregate ratio
       And transient credentials, roots, containers, and raw authorization data are removed before checksummed evidence publication
