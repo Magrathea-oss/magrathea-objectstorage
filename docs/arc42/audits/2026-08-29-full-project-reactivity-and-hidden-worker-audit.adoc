@@ -1,0 +1,328 @@
+= Full-project reactivity and hidden-worker audit
+:toc:
+:toclevels: 3
+
+== Status and scope
+
+* Date: 2026-08-29
+* Revision reviewed: `720610a7`
+* Scope: tracked production Java, Vue/TypeScript Admin application, shared Gherkin requirements, runtime properties, Docker image and HA3 Compose wiring.
+* Method: static source tracing, configuration/default inspection, requirement-status inventory, RefactorKit project scan, and comparison with existing validated evidence.
+* Excluded: Maven/Cucumber execution and backend process profiling on this workstation. Host-authorized runtime validation is still required before closing runtime findings.
+
+This report is an implementation-informed static audit, not a production-readiness certificate. A RefactorKit scan indexed 1,029 files across 17 Java modules. RefactorKit diagnostics could not resolve `com.sun.source` types used by a test-only architecture validator and reported generated-source path warnings; those tool-resolution diagnostics are not treated as application compilation failures.
+
+== Executive verdict
+
+The project is *not uniformly reactive or production-ready*.
+
+The ordinary PLAIN single-node object path has strong positive evidence: the 2026-08-10 static/JFR audit found no successful-path payload, manifest, or latest-reference filesystem syscall on Netty event-loop threads. Production storage-engine wiring also provides finite asynchronous-file and file-read executors.
+
+However, strict project-wide claims are blocked by confirmed exceptions:
+
+. SSE-S3 buffers complete request and response bodies and performs encryption/decryption on the caller thread. Optional inspection-copy filesystem writes are synchronous in the WebFilter chain.
+. Internal gRPC transfer limits declare queue/in-flight/retry bounds that are not applied; client/server executors use implicit unbounded queues.
+. ListObjects is unpaged and fully materialized, and its storage-engine cache/fallback logic can return an incomplete list after restart.
+. Cluster and Admin listener lifecycle contain resource/drain gaps.
+. Several background workers are not exposed through operator-visible status.
+. Audit, tracing, startup reconciliation, and metadata indexes contain growth paths without complete bounds.
+. Significant supported-surface gaps remain explicitly config-only, placeholder, absent, or not implemented.
+
+== Priority findings
+
+=== CRITICAL — SSE-S3 whole-body materialization conflicts with the runtime memory envelope
+
+Evidence:
+
+* `S3ServerSideEncryptionWebFilter.bufferBody()` calls `collectList()` and copies the entire plaintext to one `byte[]`.
+* `encryptPut()` creates an additional complete ciphertext array.
+* encrypted GET calls `DataBufferUtils.join()` and creates complete encrypted and plaintext arrays before writing the response.
+* `LocalS3KeyManagementService` is a whole-array AES-GCM service.
+* default capacity allows 256 MiB single PUTs and 16 concurrent requests.
+* HA3 Compose configures `-Xmx512m`.
+
+One admitted 256 MiB encrypted PUT can transiently retain pooled body buffers, a 256 MiB plaintext array, a ciphertext array, and downstream storage buffers. The declared concurrency envelope can exceed heap by multiple GiB. Disabling the capacity filter removes even its external body bound.
+
+The WebFilter also computes MD5/encrypt/decrypt on the reactive caller thread. If `s3.security.encrypted-inspection-root` is configured, `Files.createDirectories` and `Files.write` execute synchronously inside the reactive chain.
+
+Required action:
+
+* replace the WebFilter whole-body design with bounded framed streaming authenticated encryption/decryption;
+* move bounded crypto work to a dedicated finite scheduler or integrate it into the existing storage transform pipeline;
+* remove or asynchronously isolate inspection copies;
+* derive concurrency admission from an explicit byte budget, not only request count;
+* add JFR/event-loop and retained-byte acceptance for encrypted PUT/GET, cancellation, and timeout.
+
+=== CRITICAL — gRPC transfer queues are not bounded despite the declared limits
+
+Evidence:
+
+* `ReplicaTransferLimits` declares `queueCapacity`, `inFlightFrames`, and `maxRetryCount`.
+* no production reference reads those three accessors.
+* `GrpcReplicaClient` uses `Executors.newSingleThreadExecutor`, whose work queue is unbounded.
+* `GrpcReplicaServer` uses `Executors.newFixedThreadPool(2)`, also backed by an unbounded queue.
+* the server timer uses an unbounded scheduled-executor delay queue.
+
+Manual gRPC demand bounds frames on one stream, but it does not bound the number of queued stream tasks/RPC callbacks. The type-level finite-limit claim therefore does not match runtime allocation.
+
+Required action:
+
+* replace executor factories with explicit `ThreadPoolExecutor`/scheduled policies and finite queues;
+* apply `queueCapacity`, `inFlightFrames`, and retry limits or remove misleading fields;
+* map saturation to typed transfer failure and S3 `SlowDown`/unavailability outcomes;
+* validate parallel transfer saturation, cancellation, and shutdown with real processes.
+
+=== HIGH — ListObjects can become incomplete after restart and is not paginated
+
+Evidence:
+
+`StorageEngineReactiveS3ObjectRepository.findByBucket()` emits `storeByKey` cache entries and reads durable references only through `switchIfEmpty`. After restart:
+
+. the process cache starts empty;
+. a GET of one object caches that object;
+. a later list sees a non-empty cache and never reads the other durable references.
+
+The cache branch is also not lexicographically sorted. `ListObjectsQuery`, `ListObjectsV2Query`, and `ListVersionsQuery` call `collectList()` over the entire visible object stream and ignore S3 `max-keys`, prefix/delimiter, marker, continuation token, and truncation contracts.
+
+Required action:
+
+* make the durable reference index authoritative for listings and merge metadata-only entries deterministically;
+* implement lexicographic bounded pages and continuation tokens;
+* add a restart scenario containing multiple objects, one pre-list point read, and exact paginated results;
+* add high-cardinality memory tests.
+
+=== HIGH — potential pooled DataBuffer leak at the request body limit
+
+`S3CapacityWebFilter.withBoundedBody()` calls `sink.error(...)` when the current buffer crosses the limit but does not explicitly release that buffer. The buffer is not emitted downstream. Subsequent discarded buffers also rely on external discard behavior.
+
+This is a source-level risk, not a proven runtime leak. It needs a pooled Netty buffer test covering over-limit content without `Content-Length`, cancellation, timeout, and repeated requests.
+
+Required action: release the rejected buffer and install/test discard handling with exact allocation/release evidence.
+
+=== HIGH — cluster runtime can leak clients/executors on construction or start failure
+
+`ClusterNodeRuntime` creates remote `GrpcReplicaClient` instances in its constructor. Normal `stop()` closes them only after the runtime reached a running/data-server state. If context shutdown occurs before start, the early return leaves clients open. The `start()` failure catch closes server/voter/schedulers but not the remote clients.
+
+A failed constructor after one or more clients were created cannot invoke bean destruction at all.
+
+Required action:
+
+* construct resources transactionally or in `start()`;
+* close every successfully created client on every constructor/start failure;
+* make `stop()` close clients even when startup never completed;
+* await producer termination and assert zero named threads/channels after failed startup.
+
+=== HIGH — custom Admin listener has no demonstrated graceful drain
+
+`AdminServerConfig.AdminNettyWebServer` calls blocking `bindNow()` during lifecycle start, which is acceptable off event loops, but `stop()` only calls asynchronous `DisposableServer.dispose()`. It does not await disposal or implement a stop callback tied to completion.
+
+Spring Boot graceful shutdown covers the main managed server; it does not by itself prove draining of this manually created Reactor Netty listener. In-flight quota/key rotation can be interrupted while other beans are being destroyed.
+
+Required action: implement bounded `disposeNow`/callback completion and shared graceful-drain requirements for Admin reads and mutations.
+
+=== HIGH — global boundedElastic is a shared, weakly governed bulkhead
+
+The production tree contains 65 uses of `Schedulers.boundedElastic()` across filesystem metadata, bucket capacity, multipart, Ratis, cluster repair/EC, Admin status, and key rotation. Reactor's global bounded-elastic scheduler has a bounded thread count but a very large shared queue and no role isolation.
+
+Consequences:
+
+* unrelated workloads can starve each other;
+* saturation is not consistently mapped to domain unavailability;
+* configured per-role thread/queue budgets do not cover these calls;
+* shutdown/accounting belongs to a global singleton rather than application lifecycle.
+
+Required action: inventory every blocking call and move it to role-specific lifecycle-owned finite executors with typed saturation outcomes. Keep the existing dedicated storage AIO/read/reconstruction/fault pools.
+
+=== HIGH — audit persistence has unbounded growth and shutdown gaps
+
+`FileS3SecurityAuditSink` has a bounded append queue, but:
+
+* the audit file has no rotation or retention policy;
+* startup hash discovery, event reads, and integrity verification use `Files.readAllLines()` over the complete file;
+* `close()` rejects queued appends but does not wait for the active asynchronous append;
+* secured storage-engine mode silently uses `InMemoryS3SecurityAuditSink` when no audit file is configured.
+
+The synchronous `record()` method contains `.block()`, although current production security paths call `recordAsync()`; it is a future misuse hazard rather than an observed current event-loop call.
+
+Required action:
+
+* fail closed or explicitly classify non-durable audit mode;
+* add segment rotation/retention and streaming restart verification;
+* drain or fail the active append deterministically during shutdown;
+* remove/deprecate the blocking adapter from reactive production contracts.
+
+=== HIGH — startup work is not bounded by dataset size
+
+Single-node startup synchronously:
+
+* walks every latest-reference file into three in-memory maps;
+* reconciles bucket capacity by walking every reference;
+* resumes pending GC;
+* calls orphan reconciliation with `Integer.MAX_VALUE`;
+* loads every bucket into memory.
+
+For shared/deduplicated artifacts, reclamation may rescan all manifests to compute reachability. Large orphan sets can therefore create severe startup latency and repeated work.
+
+Required action: checkpoint/index metadata, use bounded resumable pages, expose progress/readiness, and avoid quadratic reachability scans.
+
+=== HIGH — background activity is only partially operator-visible
+
+The cluster runtime starts:
+
+* repair scheduler;
+* anti-entropy scheduler;
+* EC shard-healing scheduler;
+* EC cleanup interval;
+* gRPC client/server executors;
+* EC reconstruction scheduler.
+
+Single-node may additionally start artifact retirement and optional periodic scrub.
+
+`ClusterAdminBackendStatusProvider` exposes some repair and anti-entropy state, but not EC healing scheduler/counters, EC cleanup scheduler/counters, EC read, or rebalance counters. Those getters are otherwise referenced mainly by tests. The Admin UI currently ignores the complete `cluster` section returned by backend status.
+
+The optional `FileSystemIntegrityScrubJob` keeps a `lastReport`, but no production Admin report provider bridges it to `/admin/reports/scrub`; the route remains provider-not-configured. Its scan is synchronous and whole-root.
+
+Required action: expose sanitized status/backlog/failure/last-success fields for every enabled worker; wire real report providers where implementation exists; include them in readiness and Admin UI without inventing evidence.
+
+=== HIGH — OpenTelemetry request span retention is unbounded on missing terminal events
+
+`OpenTelemetryStorageEventListener.requestSpans` is an unbounded `ConcurrentHashMap`. Entries are removed only for a recognized terminal event/stage name. A lost event, publisher failure, novel terminal stage, or abnormal cancellation sequence can retain a span forever. `RequestSpan.startedAt` is stored but not used for eviction.
+
+Required action: finite cap, deadline/TTL cleanup, duplicate-correlation policy, shutdown drain, and metrics for forced eviction/orphan spans.
+
+=== HIGH — default security is trusted-mode, not safe-by-default exposure
+
+The bare application enables S3 and Admin listeners by default while `s3.security.enabled` and `admin.security.enabled` default to false. Documentation correctly warns that this is trusted-network mode. The Docker image exposes 8080/8081, so an operator publishing ports without security overrides exposes unauthenticated object/Admin surfaces.
+
+HA3 Compose is safer for S3 (`S3_SECURITY_ENABLED=true`) and binds unauthenticated Admin ports to loopback only, but internal Compose peers can still reach them.
+
+Required action: production deployment profiles should fail closed unless security/trusted-network acknowledgement is explicit. Add packaging tests for accidental public binding.
+
+=== HIGH — browser Admin authentication is not integrated
+
+The browser Admin client sends no bearer token and there is no repository OIDC Authorization Code + PKCE, BFF, or secure session contract. Existing browser acceptance uses route interception; the historical live-browser run used a bare trusted Admin listener. The UI cannot yet claim an authenticated end-to-end flow against secured Admin Resource Server mode.
+
+S3 diagnostics similarly depend on externally injecting `window.__MAGRATHEA_S3_HEAD_SIGNER__`; no production signer/provider is composed.
+
+Required action: choose and specify either OIDC/PKCE or a same-origin BFF/session boundary. Never store bearer tokens in localStorage, meta tags, or static runtime configuration.
+
+=== MEDIUM/HIGH — metadata and listing indexes scale linearly in heap
+
+Latest references are loaded into process-wide maps (`currentReferences`, manifest reference counts, committed sizes), and the Object Store adapter adds object/manifest caches. Bucket registry and capacity state are also fully resident. There is no declared maximum object/bucket count or eviction/page authority.
+
+This is correct for a bounded preview but not for unbounded object-store scale. Define the supported cardinality envelope and measure restart heap/time.
+
+=== MEDIUM — Micrometer cache cap does not cap registry cardinality
+
+After local cache size reaches 256, new timer/counter builders are still registered in `MeterRegistry`; they are merely not cached in the listener map. Current tag sources appear intended to be low-cardinality, but the implementation does not enforce a closed stage/failure vocabulary.
+
+Required action: validate tags against closed enums and reject/collapse unknown values before registration.
+
+=== MEDIUM — worker lifecycle and failure semantics need tightening
+
+* `ClusterEcShardHealingScheduler.start()` is not idempotent and has no closed/started guard.
+* several periodic loops intentionally swallow errors after incrementing counters; without exposure, persistent failure is silent to operators.
+* `FileSystemRecoveryScanner` publishes observability using untracked fire-and-forget subscription.
+* gRPC close interrupts producers but does not await producer executor termination.
+
+These are not proof of data corruption, but they weaken deterministic lifecycle guarantees.
+
+=== MEDIUM — strict stable-media publication is explicitly deferred
+
+Latest-reference publication documents atomic rename but no file/directory force. `REQ-FS-007/008` and `REQ-PERF-027` remain not implemented. The system has strong crash/restart behavior for many metadata paths but must not claim stable-media power-loss durability for the complete publication chain.
+
+== Functional and requirement gaps
+
+The shared feature inventory contains 747 scenarios:
+
+[cols="3,1,1",options="header"]
+|===
+|Status |Scenarios |Requirement IDs
+|implemented-and-validated |440 |297
+|implemented-not-e2e-validated |22 |28
+|partial |6 |6
+|config-only |68 |67
+|placeholder |9 |8
+|absent |3 |3
+|not-implemented |21 |17
+|no explicit support-status tag |178 |151
+|===
+
+The 178 unclassified scenarios include legacy protocol smoke but also production-looking requirement IDs. This prevents a complete support claim.
+
+Major declared gaps include:
+
+* 67 config-only bucket/versioning/object configuration requirements. Some public-access, ownership, CORS, and policy effects now exist, so individual statuses may also be stale and require semantic reassessment.
+* placeholder ACL/tagging/SSE header/torrent/restore behavior.
+* absent lock/archive query semantics and destination-bucket validation.
+* SelectObjectContent returns placeholder request IDs and acknowledgement rather than selected records.
+* real S3 versioning is absent: the bucket flag is persisted, but the latest-reference model retains one visible generation and exposes no complete version-id/delete-marker API.
+* cluster multipart, dynamic membership/replacement, broader partition behavior, general rolling maintenance, and several conditional/versioned cluster writes remain outside scope.
+* PARANOID_MODE restart/integrity composition and future deduplication remain deferred.
+* vulnerability/coverage evidence remains partial in the executable quality requirements.
+* real recovery/GC/scrub/audit/metrics/traces Admin report providers are absent even when some internal mechanisms/counters exist.
+
+The `single-node-backend-*` features still describe an in-memory Spring default and no storage-engine profile, while current runtime defaults to `storage-engine` and in-memory adapters require `legacy-in-memory-test`. This is requirements/documentation drift and should be corrected before using those scenarios as current product evidence.
+
+== Positive findings
+
+* PLAIN PutObject has prior static/JFR evidence excluding filesystem syscalls from Netty event-loop threads.
+* storage-engine production wiring supplies finite AIO (16/256 default) and file-read (4/128) pools with lifecycle destroy methods.
+* local EC reconstruction uses dedicated bounded schedulers and bounded stripe/shard geometry.
+* manual gRPC frame demand limits one-stream payload retention to bounded frames, despite missing queue-level bounds.
+* Admin security is now actually inserted into the custom Admin listener and secured mode fails startup without a JWT decoder.
+* HA3 Compose uses S3 SigV4, mTLS control/data traffic, read-only containers, dropped capabilities, finite memory/CPU/PID limits, and loopback-only Admin host bindings.
+* artifact retirement workers use finite queues, rejection accounting, restart reconciliation, and access fences.
+* many metadata paths use atomic replacement and directory force; completion claims generally distinguish crash restart from deferred power-loss durability.
+* frontend navigation and Admin operations now have semantic browser feedback, offline asset validation, and zero-violation axe evidence.
+
+== Hidden-worker inventory
+
+A cluster node can own all of the following independently scheduled or threaded components:
+
+[cols="3,2,2,3",options="header"]
+|===
+|Component |Thread/pool |Lifecycle |Main concern
+|storage async file I/O |16 threads, queue 256 default |Spring bean destroy |good finite pool
+|storage file reads |4 threads, queue 128 default |Spring bean destroy |good finite pool
+|artifact retirement |4 daemon workers + retry scheduler |repository close |finite work queue; scheduler delay queue
+|repair scan |single scheduled platform thread |cluster runtime |status partially exposed
+|anti-entropy |single scheduled platform thread |cluster runtime |global boundedElastic probe work
+|EC healing |single daemon scheduled thread |cluster runtime |not exposed; non-idempotent start
+|EC cleanup |Reactor interval |cluster runtime |not exposed
+|EC reconstruction |one bounded-elastic worker, queue 4 |cluster runtime |good finite local pool
+|gRPC client |one producer per remote member |cluster runtime |unbounded queue; incomplete failure cleanup
+|gRPC server |two I/O workers + one timer |cluster runtime |unbounded queues
+|Ratis/Netty |library-owned groups |voter/server |needs runtime thread/leak evidence
+|S3 request deadline |single Reactor scheduler |Spring bean destroy |finite
+|optional scrub |Spring scheduler |application context |whole-root synchronous scan; report not connected
+|global boundedElastic |shared Reactor pool |global singleton |65 call sites; cross-role starvation
+|===
+
+These workers are not malware-like hidden daemons, but they are operationally under-documented and only partially visible.
+
+== Recommended delivery order
+
+. Fix ListObjects authoritative listing correctness and add restart/pagination requirements.
+. Replace SSE whole-body encryption/decryption with bounded streaming and re-derive memory admission.
+. Enforce actual finite gRPC executor/in-flight/retry limits and lifecycle cleanup.
+. Fix Admin graceful drain and `ClusterNodeRuntime` failed-start resource closure.
+. Release/discard over-limit pooled DataBuffers with leak tests.
+. Add worker status/report providers and render cluster status in Admin UI.
+. Bound audit/tracing growth and fail closed on unintended in-memory audit.
+. Replace shared global boundedElastic calls with role-specific finite bulkheads.
+. Page/checkpoint startup reference/capacity/GC reconciliation.
+. Reconcile Gherkin statuses and remove the stale in-memory-default narrative.
+. Specify secured browser authentication and production S3 diagnostic signing.
+. Only then revisit wider S3 compatibility/config enforcement and deferred cluster/transform scope.
+
+== Required runtime follow-up
+
+Run only on the authorized test hosts:
+
+* JFR/blocking audit for SSE PUT/GET and exact-hash multipart under configured concurrency;
+* pooled-buffer leak detection for over-limit, cancel, and timeout paths;
+* gRPC saturation with more streams than executor capacity and zero residual threads after close/start failure;
+* SIGTERM during Admin quota/key mutation and cluster background work;
+* large-index restart/list/GC tests with measured heap and time;
+* secured browser-to-Admin OAuth/BFF end-to-end validation.

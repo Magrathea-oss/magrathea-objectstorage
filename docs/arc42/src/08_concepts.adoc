@@ -471,7 +471,7 @@ The single-node storage-policy COMPRESS+EC stage applies the exact ordered forwa
 
 [WARNING]
 ====
-Status: *implementation-informed / non-conformant in identified paths*. The storage-engine write path has bounded streaming controls, but repository-wide payload streaming and non-blocking thread use are not established. The dated link:../audits/2026-07-14-reactive-streaming-and-pipeline-chaos-source-audit.adoc[source audit] is the bounded implementation-evidence satellite; this section is the central target contract and current status.
+Status: *implementation-informed / non-conformant in identified paths*. The storage-engine PLAIN write path has bounded streaming controls and positive JFR evidence, but repository-wide payload streaming, queue boundedness, lifecycle closure, and non-blocking thread use are not established. The dated link:../audits/2026-07-14-reactive-streaming-and-pipeline-chaos-source-audit.adoc[2026-07-14 source audit] and the current link:../audits/2026-08-29-full-project-reactivity-and-hidden-worker-audit.adoc[full-project reactivity/hidden-worker audit] are implementation-evidence satellites; this section is the central target contract and current status.
 ====
 
 The reactive contract couples demand, byte bounds, ownership, blocking isolation, integrity, and terminal cleanup. `request(n)` and `limitRate(n)` bound elements, not bytes. Every payload representation therefore needs a finite maximum frame size plus finite demand, prefetch, concurrency, queue, retry, and retained-residual counts. A whole request cached as one `DataBuffer` is one element and defeats count-only byte boundedness.
@@ -485,6 +485,8 @@ The target payload discipline is:
 - The no-aggregation rule applies across authentication, encryption, default/development repositories, transforms, persistence, replica transfer, and response decoration; a streaming storage adapter cannot compensate for an earlier whole-body cache.
 
 At the 2026-07-14 review point, exact signed-payload authentication and SSE-S3 PUT contain complete-payload aggregation in source. Signed-body replay exposure is configuration arithmetic, not measured load evidence or a failed Storage Engine semantic gate; P0 must reproduce the risk in supported compositions before changing prior EP status. The in-memory repository also grows arrays by repeatedly copying the accumulated prefix, but owner authority confirms that Storage Engine is the single-node/default product backend. The in-memory adapter has now been isolated behind `legacy-in-memory-test`; it is not a production-default exception to EP-3 evidence and may be retired separately.
+
+The 2026-08-29 cross-project audit confirms that the SSE-S3 WebFilter still materializes complete PUT/GET bodies, gRPC executor queues are not actually bounded by `ReplicaTransferLimits`, and over-limit DataBuffer release needs runtime proof. It additionally identifies incomplete worker visibility, global bounded-elastic sharing, and lifecycle/startup growth gaps; these findings do not revoke narrower passing PLAIN/EC mechanism evidence.
 
 The current single-node filesystem read remains a positive bounded control: ADR 0069 preserves one-open/single-pass demand semantics while `FileSystemStorageNode.streamBuffers` fills at most 64 KiB per response-native `DataBuffer` from a deferred asynchronous channel. `StorageContext` and the prepared `ReactiveStorageOrchestrator` path retain `Flux<DataBuffer>` ownership; explicit legacy, cluster, and range boundaries remain separate migration scopes.
 
