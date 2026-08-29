@@ -181,7 +181,9 @@ final class MatchedMinioComparisonValidation {
         Path mavenRepository = Path.of(System.getProperty("user.home"), ".m2")
             .toAbsolutePath().normalize();
         String name = "magrathea-matched-performance";
+        String maintenanceName = name + "-maintenance";
         Path log = resultDirectory.resolve("magrathea.log");
+        Path maintenanceLog = resultDirectory.resolve("magrathea-maintenance.log");
         List<String> docker = containerPrefix(name, uid, gid, root);
         docker.addAll(List.of(
             "-v", projectRoot + ":" + projectRoot + ":ro",
@@ -247,8 +249,6 @@ final class MatchedMinioComparisonValidation {
             MatchedS3Curve.CurveResult curve = MatchedS3Curve.run(
                 new MatchedS3Curve.Target(URI.create("http://127.0.0.1:" + port),
                     accessKey, secretKey, "PLAIN", true), sampler::alive, phaseResources);
-            long convergenceMillis = awaitMagratheaConvergence(data, Duration.ofMinutes(5));
-            MagratheaRepresentation representation = inspectMagrathea(data, convergenceMillis);
             sampler.stop();
             ContainerResources resources = sampler.result(name);
             copyContainerLog(name, log);
@@ -258,12 +258,38 @@ final class MatchedMinioComparisonValidation {
                 "Magrathea credentials leaked to log");
             require(Files.isRegularFile(audit) && Files.size(audit) > 0,
                 "Magrathea produced no security audit");
+
+            // No maintenance runs during timed phases. Restart the same exact source and root
+            // afterward with an explicit finite calendar budget, then measure convergence.
+            removeContainer(name);
+            List<String> maintenance = new ArrayList<>(docker);
+            int nameOption = maintenance.indexOf("--name");
+            require(nameOption >= 0 && nameOption + 1 < maintenance.size(),
+                "matched container command has no name option");
+            maintenance.set(nameOption + 1, maintenanceName);
+            int healthOption = maintenance.indexOf("--storage.health.enabled=false");
+            require(healthOption >= 0, "foreground command did not disable maintenance");
+            maintenance.set(healthOption, "--storage.health.enabled=true");
+            maintenance.add("--storage.health.cron=*/1 * * * * *");
+            maintenance.add("--storage.health.jitter=0s");
+            maintenance.add("--storage.health.maximum-records=4096");
+            maintenance.add("--storage.health.maximum-cycle-duration=60s");
+            runDetached(maintenance, "cannot start post-phase Magrathea maintenance container");
+            awaitContainerLog(maintenanceName, "Netty started on port " + port,
+                Duration.ofSeconds(90));
+            long convergenceMillis = awaitMagratheaConvergence(data, Duration.ofMinutes(5));
+            MagratheaRepresentation representation = inspectMagrathea(data, convergenceMillis);
+            copyContainerLog(maintenanceName, maintenanceLog);
+            require(!Files.readString(maintenanceLog).contains(accessKey)
+                    && !Files.readString(maintenanceLog).contains(secretKey),
+                "Magrathea maintenance log leaked credentials");
+            removeContainer(maintenanceName);
             return new ProductResult("MAGRATHEA", version.trim(), JAVA_IMAGE,
                 "PLAIN", curve, resources, phaseResources.results(), representation.toMap());
         } finally {
             sampler.stop();
-            copyContainerLog(name, log);
             removeContainer(name);
+            removeContainer(maintenanceName);
         }
     }
 
