@@ -751,7 +751,8 @@ must be invoked explicitly with `-Pperf-transform` on the authorized host.
 
 For every admitted timed phase (each repetition × concurrency) the runner records:
 
-|=== |Metric |Definition / reporting column
+|===
+|Metric |Definition / reporting column
 
 |logical MiB/s |Logical object bytes delivered per second (compressible and high-entropy families reported separately)
 |persisted MiB/s |Persisted/transformed representation bytes per second
@@ -784,7 +785,8 @@ For every admitted timed phase (each repetition × concurrency) the runner recor
 
 ==== Admission matrix (pending/blocked — no measured numbers)
 
-|=== |Mode |Forward chain |Admission |Reporting status
+|===
+|Mode |Forward chain |Admission |Reporting status
 
 |PLAIN |NONE |Admitted |pending — no measured data
 |COMPRESS |COMPRESS |Admitted |pending — no measured data
@@ -843,7 +845,8 @@ preflight rejects these modes *before* any timed phase, so no throughput is ever
 
 For each admitted mode the reporting structure records immutable, non-secret physical evidence:
 
-|=== |Column |Definition
+|===
+|Column |Definition
 
 |immutable policy |Exact policy identity/version and storage-class id used by the phase
 |codec version |Codec implementation and version (e.g. transform codec `v1`)
