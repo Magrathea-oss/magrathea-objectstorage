@@ -1,0 +1,269 @@
+# ADR 0098: Calendar-owned request-isolated system health maintenance
+
+- Status: Accepted target architecture; implementation pending
+- Date: 2026-08-29
+- Requirements: `REQ-HEALTH-001..007`
+- Supersedes for production dispatch: request-triggered local retirement in ADR 0073/0093, request-facing repair activation in ADR 0029, and the independent timer ownership in ADR 0031/0035/0038/0046
+- Preserves: consensus repair/retirement/cleanup authority and fencing, foreground write durability, mandatory security audit, bounded request deadlines, and the accepted stateless-SigV4/shared-AIO result in ADR 0094
+
+## Context
+
+A prior signed-PLAIN PutObject thread census found that Spring Security's unused WebSession support
+activated Reactor's processor-sized `parallel` scheduler and additional execution resources after
+traffic began. ADR 0094 removed that activation by making both S3 security chains stateless, disabling
+request caching, explicitly injecting `NoOpServerSecurityContextRepository`, sharing one bounded
+filesystem AIO executor, and omitting unused non-cluster EC reconstruction wiring.
+
+That exact regression has **not** returned at current revision `3d46cd0a`:
+
+- `S3SecurityConfig` still applies `NoOpServerSecurityContextRepository` to permit-all and secured
+  chains and disables request caching;
+- no production Java source calls `Schedulers.parallel()` or `parallel()`;
+- current history contains ADR 0091–0094 and evidence commit `9e73a645`;
+- the shared asynchronous filesystem executor and one request-deadline timer remain explicit.
+
+The detailed current-source matrix is recorded in
+[`2026-08-29-request-triggered-maintenance-verification.adoc`](../arc42/audits/2026-08-29-request-triggered-maintenance-verification.adoc).
+
+The broader rule requested by the system owner was not completed. Current production still couples
+requests and maintenance in these places:
+
+1. `StorageEngineReactiveS3ObjectRepository` calls `retirementService.retire(...)` after an overwrite,
+   delete, and failed publication. The service immediately submits work to four workers and can wake
+   a separate retry scheduler. Production defaults retirement to enabled.
+2. `ClusterReactiveS3ObjectRepository.getContent()` repairs a missing local whole-object replica
+   before responding and ensures/signals repair work after a streamed integrity failure.
+3. `ClusterNodeRuntime` starts four independent maintenance loops: repair dispatch, whole-replica
+   anti-entropy, EC shard healing, and EC cleanup. Repair, anti-entropy, and cleanup schedule an
+   immediate first scan.
+4. integrity scrub owns a separate Spring `@Scheduled` trigger when enabled.
+5. single-node repository construction resumes pending GC and reconciles every orphan using
+   `Integer.MAX_VALUE`, making cleanup part of startup latency rather than a bounded calendar cycle.
+
+There is no Spring `ApplicationEvent` maintenance listener in the request path. The defect is
+architectural rather than annotation-specific: request continuations invoke maintenance APIs or
+wake their executors. Metrics, tracing, operational logging, request deadlines, asynchronous-file
+callbacks, and mandatory security audit are not maintenance merely because they observe or support
+a request. They remain subject to their own boundedness and event-loop rules.
+
+The accepted clean unrestricted same-host PUT observation at production source
+`51a5560c2e64a92e30c1e916bb0938cf85415ce4` recorded 111,040 Magrathea and 39,118 pinned-MinIO
+measured one-MiB PUTs. Magrathea led all twelve phases by 1.360–5.480x (median 3.311x, geometric mean
+2.930x) and had lower p99 in eight phases. Resource consumption was materially different: Magrathea
+used more CPU, RSS, and operating-system tasks. This is directional historical evidence, not a
+resource-efficiency, statistical-superiority, saturation, or production-sizing claim. It does make
+the foreground topology and non-regression gate mandatory for this migration.
+
+## Decision
+
+### 1. Requests never dispatch maintenance
+
+No S3, Admin, gRPC request, storage-event listener, repository continuation, or request error handler
+may:
+
+- create or mutate a maintenance job solely because the request observed a condition;
+- call repair, retirement, healing, scrub, reconciliation, garbage collection, or rebalance work;
+- submit to or wake a maintenance executor;
+- advance a maintenance cursor;
+- create a maintenance timer, worker, queue, or detached subscription.
+
+A PUT performs only the work required to make that PUT authoritative at its promised durability
+level. In cluster mode, the required W=2/N=3 foreground replication and consensus reference
+publication remain part of the write contract and are not maintenance.
+
+A DELETE removes the authoritative reference but does not reclaim physical bytes. An overwrite
+publishes the replacement but does not enqueue its old generation. A failed publication cleans only
+resources still exclusively owned by its reactive resource scope; anything already durably
+published but unreachable is left discoverable by the calendar job.
+
+A degraded GET may read a remote committed source transiently or fail with a typed unavailable or
+integrity outcome. It must not persist a repaired copy, ensure a repair job, or signal repair. An EC
+GET may collect committed survivors and reconstruct the response without healing any shard.
+Mandatory audit and bounded telemetry may record the request outcome but cannot become a maintenance
+trigger.
+
+### 2. Persisted authority replaces request notifications
+
+The system-health job discovers work from state that already survives a process failure:
+
+- latest references and committed manifests identify unreachable local generations;
+- upload authority and age-qualified temporary files identify abandoned multipart/staging bytes;
+- committed object lengths identify capacity-accounting drift;
+- committed manifests, transform descriptors, checksums, key identifiers, and payloads define scrub
+  obligations;
+- consensus current references define whole-replica and EC shard obligations;
+- consensus repair and cleanup jobs define retryable target-local execution;
+- retirement fences and deletion tokens remain the only destructive cluster authority;
+- configured devices, filesystem facts, certificate validity, audit checkpoints, and bounded
+  observability registries define their own non-object health checks.
+
+No correctness obligation may exist only in a process queue populated by traffic. Discovery is
+idempotent and uses stable persisted identity. A lost process-local cursor may repeat a bounded page
+but cannot lose authoritative work or duplicate an authoritative effect.
+
+### 3. One runtime component owns the calendar
+
+`bootstrap-application` will compose one process-local `SystemHealthMaintenanceCoordinator`. It is
+the only component allowed to own a maintenance timer. Health tasks are ordinary bounded use cases;
+they own no `@Scheduled` method, `Flux.interval`, `ScheduledExecutorService`, timer, listener, or
+self-subscription.
+
+The coordinator uses:
+
+- one UTC cron calendar (`0 */5 * * * *` as the initial proposed default);
+- deterministic per-node jitter of at most 30 seconds;
+- one timer thread;
+- one dedicated maintenance execution worker and at most one pending-cycle slot;
+- one active cycle per process;
+- skip-on-overlap and skip-on-misfire semantics instead of catch-up queues;
+- no immediate startup run: the first cycle waits for its admitted calendar instant;
+- bounded lifecycle cancellation and terminal status during shutdown.
+
+The concrete defaults remain proposed until real-process contention evidence validates them. The
+structural requirements—one owner, finite bounds, no overlap, no request wake-up—are not optional.
+
+### 4. One cycle coordinates a due task catalog
+
+The calendar owner evaluates due task metadata and invokes tasks in dependency-safe order. The
+initial catalog is:
+
+| Order | Task family | Current implementation input | Migration outcome |
+|---|---|---|---|
+| 1 | device, capacity, certificate and catalog health | YAML/device catalogs, filesystem and capacity state | read-only health and bounded reconciliation |
+| 2 | whole-replica anti-entropy and durable repair dispatch | `ClusterAntiEntropyScheduler`, `ClusterRepairScheduler` | timer-free page/dispatch tasks |
+| 3 | EC shard monitoring and healing | `ClusterEcShardHealingScheduler` | timer-free geometry-fenced task |
+| 4 | temporary and stale multipart cleanup | multipart authority and staging roots | age/fence-qualified bounded task |
+| 5 | local orphan manifest/artifact collection | `FileSystemArtifactGarbageCollector` and latest references | request-independent paged collection |
+| 6 | consensus-authorized EC cleanup | `ClusterEcCleanupScheduler` and worker | timer-free target-local cleanup task |
+| 7 | integrity scrub | `FileSystemIntegrityScrubber` | timer-free incremental task |
+| 8 | audit verification/rotation and observability retention | audit chain/checkpoints and bounded registries | explicit bounded providers; unavailable until implemented |
+| 9 | placement/rebalance assessment | committed topology and capacity | report only unless a separate consensus-authorized requirement permits execution |
+
+Automatic key rotation, policy mutation, placement change, or destructive repair cannot be inferred
+from a health observation. Those actions retain explicit authority and separate requirements.
+
+### 5. Maintenance cannot block the foreground path
+
+Each cycle has an initial proposed maximum of:
+
+- 64 records;
+- 16 repairs;
+- 64 destructive deletions;
+- 256 MiB inspected bytes;
+- 30 seconds wall-clock time.
+
+The coordinator checkpoints and ends an incomplete cycle when any bound is reached. Tasks must page
+without materializing complete namespaces or complete object sets. No task may use
+`Integer.MAX_VALUE`, an unbounded executor queue, global `boundedElastic`, or the foreground
+filesystem AIO executor.
+
+Maintenance uses non-blocking/try-style per-artifact fencing. An active read, publication, changed
+generation/epoch, missing token, or foreground pressure causes skip/defer/rejection; a request never
+waits for a maintenance-held namespace-wide or process-wide lock. The coordinator reads bounded
+foreground-admission and filesystem-pressure gauges and defers work above configured thresholds.
+
+### 6. Cluster work avoids a thundering herd
+
+Every process has one calendar owner. Cluster-wide discovery requires a consensus-backed cycle
+lease or current leader-scoped authority. Target-local probes, repair, and cleanup execute only on
+the committed target node. Stable per-node jitter prevents simultaneous root scans. Lease expiry,
+leader change, or node restart leaves persisted jobs eligible for a later cycle and never requires
+client traffic to resume progress.
+
+This changes dispatch ownership, not consensus safety. Existing canonical repair identities, claim
+generations, process-session fencing, topology/policy epochs, retirement records, deletion tokens,
+and exact completion rules remain authoritative.
+
+### 7. Maintenance status is an operator contract
+
+The Admin backend-status provider will expose a sanitized `maintenance` section containing:
+
+- configured calendar/time zone and next due instant;
+- last start, completion, and successful completion;
+- active, skipped-overlap, overdue, paused-for-pressure, and shutdown state;
+- provider availability and checkpoint presence per task;
+- bounded backlog estimate, scanned/fixed/deleted/skipped/blocked/failed counts;
+- exhausted budget and last failure category.
+
+Readiness degradation requires explicit policy for overdue cycles, critical backlog, integrity,
+capacity, or missing required providers. Liveness is not failed merely because maintenance reports a
+recoverable task error. Bucket/object names, payloads, credentials, signatures, key material, and
+filesystem roots never enter status, labels, or logs.
+
+## Migration plan
+
+### Outcome 1: single-node foreground isolation and scheduled convergence
+
+Refresh `REQ-PERF-014`, `REQ-PERF-039`, `REQ-PERF-040`, and comparative convergence wording before
+implementation. Then:
+
+1. remove every `retirementService.retire(...)` call from PUT, DELETE, and error continuations;
+2. remove `FileSystemArtifactRetirementService` and its request-fed worker/retry queues;
+3. retain reference/manifest authority so obsolete and failed generations remain discoverable;
+4. convert garbage collection to a bounded timer-free task with paging and try-style read/publication
+   fences;
+5. move unlimited startup orphan reconciliation into the scheduled task, retaining only minimum
+   startup reconstruction needed before requests are safe;
+6. prove overwrite/delete/failure leave correct S3 authority before the calendar and exact physical
+   convergence after an explicit admitted cycle.
+
+### Outcome 2: cluster recovery without request activation
+
+Refresh `REQ-CLUSTER-019/020/027/029/035/039` before implementation. Then:
+
+1. remove `repairMissingBeforeResponse` and `scheduleAfterIntegrityFailure` from GET;
+2. provide transient degraded reads or typed failure without target publication;
+3. split repair, anti-entropy, EC healing, and EC cleanup classes into timer-free bounded tasks;
+4. remove `signalCommittedWork` and all immediate first scans;
+5. compose those tasks through the one calendar owner while preserving consensus identity, fencing,
+   retry, and target-local authority;
+6. validate node loss, restart, leader change, overdue cycles, and recovery with real isolated JVMs,
+   real mTLS, S3 listeners, Admin status, and filesystem inspection.
+
+### Outcome 3: complete health catalog and operator evidence
+
+Migrate integrity scrub from `@Scheduled`; add bounded temporary/multipart, capacity, audit,
+certificate/device, and observability-retention providers one at a time. An absent provider remains
+explicitly unavailable. Connect real sanitized reports and the Admin UI only after each provider has
+semantic evidence.
+
+### Outcome 4: foreground non-regression
+
+Before production changes, reproduce a clean current-HEAD signed PUT baseline on an authorized host.
+After each outcome, run candidate-versus-baseline ABBA with maintenance outside measured phases and
+with exact scheduler/thread/queue counters. Predeclare throughput and p99 non-inferiority margins at
+concurrency 1/4/8/16. Run pinned MinIO under the same recorded protocol and disclose CPU, RSS,
+process/task count, block I/O, retries, integrity, and cleanup. Preserve the historical 12/12
+unrestricted directional result as evidence, not as a general competitive claim.
+
+## Required validation
+
+No Maven or backend process was used to create this ADR. Implementation acceptance requires:
+
+1. static architecture checks proving no S3 handler/repository/request filter can reference a
+   maintenance coordinator, task, worker dispatch, or wake-up API;
+2. deterministic fake-clock calendar tests for jitter, due calculation, overlap, misfire, pressure,
+   cancellation, and shutdown;
+3. component tests for page, byte, time, repair, deletion, queue, and cursor bounds;
+4. a real-listener run containing at least 10,000 PUT/GET/DELETE operations before the next tick,
+   with zero maintenance submission/wake-up/thread growth;
+5. an explicit tick that discovers and converges the accumulated single-node and cluster work;
+6. concurrent foreground load proving requests never wait for a maintenance lock and recording p99;
+7. restart and leader-change validation with persisted jobs/cursors and no request needed to resume;
+8. the authorized-host ABBA/MinIO performance gate described by `REQ-HEALTH-007`.
+
+## Consequences
+
+- Request throughput and latency no longer depend on cleanup/healing executor activation or disk
+  force contention caused by request-fed retirement.
+- Physical garbage, corruption, or under-replication may remain until the next admitted cycle; status,
+  backlog policy, storage reserve, and calendar SLOs therefore become mandatory.
+- A failed calendar is visible and retryable from persisted authority rather than hidden behind
+  traffic-dependent progress.
+- Existing worker algorithms and consensus state can be reused, but their self-owned scheduling and
+  request-facing activation APIs must be removed rather than wrapped.
+- ADR 0093 remains historical evidence that the foreground path can operate without retirement
+  workers. Its decision that production retirement stays request-fed and enabled by default is
+  superseded by this target.
+- The accepted 2026-08-11 MinIO result remains revision- and envelope-specific. Current performance
+  must be revalidated; it is neither silently discarded nor generalized.

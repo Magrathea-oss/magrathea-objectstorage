@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 38
-* Scenarios discovered: 747
+* Feature files scanned: 39
+* Scenarios discovered: 754
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |440
+|`@implemented-and-validated` |437
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |25
-|`@partial` |6
+|`@not-implemented` |31
+|`@partial` |10
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -67,7 +67,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@pipeline-unit-required` |40
 |`@plain-put-thread-diagnostic-required` |1
 |`@pooled-buffer-leak-tracking-required` |2
-|`@real-process-required` |1
+|`@real-process-required` |2
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
 |`@single-node-no-ec-performance-required` |1
@@ -78,7 +78,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |1
 |`@webclient-required` |321
-|`unknown/not-tagged` |223
+|`unknown/not-tagged` |229
 |===
 
 ==== Classification tag counts
@@ -86,8 +86,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |474
-|`@non-functional-requirement` |399
+|`@functional-requirement` |480
+|`@non-functional-requirement` |406
 |`unknown/not-tagged` |205
 |===
 
@@ -24516,9 +24516,9 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@no-ec`, `@whole-object`, `@integrity`, `@streaming`, `@sigv4`, `@real-process`, `@opt-in`
 |Validation mode tags |`@single-node-no-ec-performance-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@partial`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-014`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@no-ec`, `@whole-object`, `@integrity`, `@streaming`, `@sigv4`, `@real-process`, `@opt-in`, `@single-node-no-ec-performance-required`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@partial`, `@REQ-PERF-014`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@no-ec`, `@whole-object`, `@integrity`, `@streaming`, `@sigv4`, `@real-process`, `@opt-in`, `@single-node-no-ec-performance-required`
 |===
 
 .Gherkin steps
@@ -24534,47 +24534,45 @@ Connection-limit behavior is owned by the separate real-socket connection valida
   And committed manifests identify storage class "PLAIN" and only "WHOLE_OBJECT" artifacts with no EC layout or chunk artifact
   And the child process remains alive without an out-of-memory error or forced restart and reports the configured heap bound plus sampled process RSS observations
   And the machine-readable manifest records 4 filesystem read threads and queue capacity 128
-  And it records 4 retirement threads, queue capacity 256, plus physical convergence after the measured phases
+  And it records zero request-linked retirement workers during measured phases, the maintenance calendar state, and exact physical convergence only after an explicit post-measurement calendar cycle
   And a machine-readable manifest records source revision, dirty-tree state, seed, JVM and host envelope, security mode, no-EC policy checksum, phase order, per-phase results, physical representation counts, resource observations, artifact checksums, and cleanup disposition
   And the result states that the loopback closed-loop observation is not saturation proof, production sizing guidance, cold-read evidence, or a comparative benchmark
 ----
 
 ===== REQ-PERF-039
 
-====== Scenario: Runtime retirement can be disabled without constructing retirement workers
+====== Scenario: Legacy runtime retirement can be disabled without constructing retirement workers
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:69`
-|Rule |Foreground-only diagnostics may retain obsolete physical generations explicitly
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:67`
+|Rule |Foreground-only diagnostics preserve historical zero-retirement evidence
 |Requirement ID(s) |`REQ-PERF-039`
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@bounded-memory`
 |Validation mode tags |`@component-spec-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@partial`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-039`, `@non-functional-requirement`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@bounded-memory`, `@component-spec-required`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@partial`, `@REQ-PERF-039`, `@non-functional-requirement`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@bounded-memory`, `@component-spec-required`
 |===
 
 .Rule description
 ----
-The production default MUST continue to retire unreachable generations. An opt-in diagnostic
-MAY disable only runtime retirement so maintainers can isolate the signed PLAIN foreground path
-without starting retirement workers or forcing deletion directories during the curve. The
-diagnostic MUST retain every completed physical generation until test-root cleanup, record the
-mode in evidence, and MUST NOT claim S3 versioning, Object Lock enforcement, normal physical
+REQ-PERF-039 proved that signed PLAIN foreground execution can run without retirement workers.
+ADR 0098 supersedes its former production-default request-fed retirement decision: the production
+target now uses request-independent calendar discovery under REQ-HEALTH-001..007. The historical
+diagnostic retains every completed physical generation until test-root cleanup, records the mode
+in evidence, and MUST NOT claim S3 versioning, Object Lock enforcement, normal physical
 convergence, production sizing, or fair comparison with a server that reclaims overwritten data.
-Startup reconciliation remains a separate production behavior and the diagnostic MUST use a
-fresh root.
 ----
 
 .Gherkin steps
 [source,gherkin]
 ----
-  Given the production storage-engine retirement configuration and service sources
+  Given the current legacy storage-engine retirement configuration and service sources
   When the maintainer selects diagnostic runtime retirement disabled
-  Then the production default remains enabled with four workers and queue capacity 256
+  Then the request-fed production default is reported as non-conformant with REQ-HEALTH-001 rather than retained as the target
   And disabled mode constructs no retirement or retry executor
   And each submitted obsolete manifest is counted as retained without deleting its payload, checksum, or manifest
   And close and status inspection remain safe without a worker lifecycle
@@ -24585,8 +24583,8 @@ fresh root.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:78`
-|Rule |Foreground-only diagnostics may retain obsolete physical generations explicitly
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:76`
+|Rule |Foreground-only diagnostics preserve historical zero-retirement evidence
 |Requirement ID(s) |`REQ-PERF-039`
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@integrity`, `@real-process`, `@opt-in`
@@ -24598,14 +24596,12 @@ fresh root.
 
 .Rule description
 ----
-The production default MUST continue to retire unreachable generations. An opt-in diagnostic
-MAY disable only runtime retirement so maintainers can isolate the signed PLAIN foreground path
-without starting retirement workers or forcing deletion directories during the curve. The
-diagnostic MUST retain every completed physical generation until test-root cleanup, record the
-mode in evidence, and MUST NOT claim S3 versioning, Object Lock enforcement, normal physical
+REQ-PERF-039 proved that signed PLAIN foreground execution can run without retirement workers.
+ADR 0098 supersedes its former production-default request-fed retirement decision: the production
+target now uses request-independent calendar discovery under REQ-HEALTH-001..007. The historical
+diagnostic retains every completed physical generation until test-root cleanup, records the mode
+in evidence, and MUST NOT claim S3 versioning, Object Lock enforcement, normal physical
 convergence, production sizing, or fair comparison with a server that reclaims overwritten data.
-Startup reconciliation remains a separate production behavior and the diagnostic MUST use a
-fresh root.
 ----
 
 .Gherkin steps
@@ -24627,7 +24623,7 @@ fresh root.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:98`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:96`
 |Rule |Signed PLAIN PutObject does not activate unrelated execution resources
 |Requirement ID(s) |`REQ-PERF-040`
 |Classification |`@non-functional-requirement`
@@ -24668,7 +24664,7 @@ for this diagnostic. GET reader sizing and cluster healing semantics are outside
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:109`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:107`
 |Rule |Signed PLAIN PutObject does not activate unrelated execution resources
 |Requirement ID(s) |`REQ-PERF-040`
 |Classification |`@non-functional-requirement`
@@ -24715,15 +24711,15 @@ for this diagnostic. GET reader sizing and cluster healing semantics are outside
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:129`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:127`
 |Rule |Same-host MinIO observations use one matched signed workload
 |Requirement ID(s) |`REQ-PERF-022`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`
 |Validation mode tags |`@matched-minio-comparison-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@partial`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-022`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`, `@matched-minio-comparison-required`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@partial`, `@REQ-PERF-022`, `@functional-requirement`, `@non-functional-requirement`, `@performance-characterization`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`, `@matched-minio-comparison-required`
 |===
 
 .Rule description
@@ -24742,7 +24738,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
   When the same client runs a 10 second warm-up and two 12 second closed-loop PUT and cache-hot GET repetitions at concurrency 1, 4, 8, and 16 in the recorded product and phase order
   Then every phase records operations, MiB per second, p50, p95, p99, maximum latency, failures, cgroup CPU and memory observations, and the exact product version or source revision
   And both products complete with zero unexpected response, timeout, admission rejection, or checksum corruption
-  And Magrathea reaches exact latest-reference, manifest, payload, and pending-retirement convergence after its measured phases
+  And Magrathea runs no maintenance during measured phases and reaches exact latest-reference, manifest, payload, and maintenance-backlog convergence only after an explicit admitted calendar cycle
   And MinIO records standalone single-drive representation without a distributed peer or erasure parity set
   And the result reports every PUT and GET ratio by matching operation, repetition, and concurrency rather than using one mixed aggregate ratio
   And transient credentials, roots, containers, and raw authorization data are removed before checksummed evidence publication
@@ -24756,7 +24752,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:143`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:141`
 |Rule |Same-host MinIO observations use one matched signed workload
 |Requirement ID(s) |`REQ-PERF-026`
 |Classification |`@non-functional-requirement`
@@ -24793,7 +24789,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:155`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:153`
 |Rule |Performance evidence excludes scenario-only event capture
 |Requirement ID(s) |`REQ-PERF-017`
 |Classification |`@non-functional-requirement`
@@ -24821,7 +24817,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:165`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:163`
 |Rule |Plain PutObject does not duplicate payload measurement or reference publication
 |Requirement ID(s) |`REQ-PERF-015`
 |Classification |`@non-functional-requirement`
@@ -24849,7 +24845,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:175`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:173`
 |Rule |Capacity controls expose useful metrics without leaking client data
 |Requirement ID(s) |`REQ-PERF-011`
 |Classification |`@non-functional-requirement`
@@ -24877,7 +24873,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:185`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:183`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-001`
 |Classification |unknown/not-tagged
@@ -24904,7 +24900,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:192`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:190`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-002`
 |Classification |unknown/not-tagged
@@ -24932,7 +24928,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:200`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:198`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -24964,7 +24960,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:214`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:212`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -25007,7 +25003,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:233`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:231`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`
@@ -26827,4 +26823,237 @@ never-reused keys and measures foreground transformation work.
   And the report compares each transformed mode with the PLAIN control phase-by-phase while separating compressible from high-entropy input
   And signed deletion occurs only after all timed modes, all roots, credentials, key material, containers, raw dumps, signatures, and temporary harness sources are removed, and llama-router plus its listener and model inventory are restored
   And the result makes no claim of saturation, production sizing, general superiority, cross-product parity, stable-media durability, ranged-read performance, multipart performance, distributed EC performance, healing performance, or causal improvement
+----
+
+==== s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature
+
+* Feature title: Ability: Calendar-owned system health maintenance remains outside S3 requests
+* Feature tags: `@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`
+* Feature description:
++
+----
+As a storage-system maintainer and operator,
+I want one bounded calendar owner to discover and execute health maintenance,
+So that S3 traffic never starts, wakes, queues, or waits for repair, healing, scrub, reconciliation, or garbage collection.
+A foreground S3 operation may perform only the work required for its own authentication,
+authorization, integrity decision, authoritative commit, response, mandatory audit, and bounded
+observability. Whole-object quorum replication required before a cluster PUT acknowledgement is
+foreground durability, not maintenance. A request must never create a maintenance record, submit
+a maintenance task, signal a worker, advance a maintenance cursor, or activate a maintenance
+scheduler. Maintenance discovers work independently from authoritative persisted state when its
+configured calendar becomes due.
+----
+
+===== REQ-HEALTH-001
+
+====== Scenario: Foreground operations leave all maintenance execution dormant until the calendar tick
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:18`
+|Rule |Request traffic never dispatches maintenance
+|Requirement ID(s) |`REQ-HEALTH-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@performance`, `@threading`, `@backpressure`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-001`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@threading`, `@backpressure`, `@partial`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "real S3 listener with scheduler, queue, thread, job-record, and filesystem inspection" is selected for requirement "REQ-HEALTH-001"
+  And the next system-health calendar tick is at "2026-09-01T02:00:00Z"
+  And bucket "health-fast-path" contains current key "datasets/current.bin" while an overwrite can make its previous manifest unreachable
+  When signed clients complete these operations before that tick:
+  Then no operation creates or mutates a maintenance job
+  And no operation invokes a retirement, repair, healing, scrub, cleanup, reconciliation, or rebalance worker
+  And no operation submits to or wakes a maintenance executor or changes the maintenance thread count
+  And mandatory security audit, metrics, and traces may record bounded request evidence without becoming maintenance triggers
+  And unreachable manifests, abandoned temporary bytes, missing replicas, and corrupt shards remain independently discoverable from authoritative state at a later calendar tick
+----
+
+===== REQ-HEALTH-002
+
+====== Scenario: One coordinator runs due tasks without task-owned timers or overlapping cycles
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:39`
+|Rule |One lifecycle owner controls every maintenance calendar
+|Requirement ID(s) |`REQ-HEALTH-002`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@scheduling`, `@lifecycle`, `@bounded-resources`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-002`, `@functional-requirement`, `@non-functional-requirement`, `@scheduling`, `@lifecycle`, `@bounded-resources`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given production configuration selects UTC calendar "0 */5 * * * *" with deterministic per-node jitter up to 30 seconds
+  And the maintenance execution bulkhead has one worker, one pending-cycle slot, and no unbounded queue
+  When the application starts and three calendar instants become due
+  Then exactly one lifecycle-owned calendar timer exists in that process
+  And health tasks declare work and bounds but own no ScheduledExecutorService, Reactor interval, Spring Scheduled annotation, listener, or detached subscription
+  And at most one maintenance cycle is active in that process
+  And a due instant encountered during an active cycle is recorded as skipped rather than queued for a catch-up storm
+  And graceful shutdown cancels the next due instant, stops new work, and reaches a bounded terminal outcome for the active cycle
+----
+
+===== REQ-HEALTH-003
+
+====== Scenario: A calendar cycle discovers every supported health obligation without request notifications
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:52`
+|Rule |Authoritative state is the only maintenance discovery source
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@durability`, `@restart-safety`, `@idempotence`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@idempotence`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the calendar task catalog contains these bounded responsibilities:
+  When one due cycle starts after requests have stopped and after the process has restarted
+  Then every task derives candidates from its authoritative source rather than an in-memory request queue
+  And repeated discovery deduplicates by stable persisted identity
+  And a lost process-local cursor restarts from a safe bounded page without losing or duplicating authoritative effects
+  And absent task providers are reported as unavailable rather than treated as healthy or successful
+  And key rotation, policy mutation, placement change, or destructive repair is never inferred solely from a health observation
+----
+
+===== REQ-HEALTH-004
+
+====== Scenario: A cycle respects record byte time and foreground-pressure budgets
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:75`
+|Rule |Maintenance yields to foreground traffic and has a finite blast radius
+|Requirement ID(s) |`REQ-HEALTH-004`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@performance`, `@backpressure`, `@resource-bounds`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-004`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@backpressure`, `@resource-bounds`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given one cycle is limited to 64 records, 16 repairs, 64 deletions, 268435456 inspected bytes, and 30 seconds
+  And sixteen signed one-MiB PutObject clients are active against bucket "health-under-load"
+  When the scheduled maintenance cycle evaluates its next bounded page
+  Then it uses a dedicated one-worker maintenance bulkhead rather than the foreground filesystem AIO queue or Netty event loop
+  And it pauses or skips work when foreground admission or filesystem pressure exceeds the configured threshold
+  And it never acquires a namespace-wide or process-wide lock on a request path
+  And an active reader, publication, generation change, epoch change, or missing destructive fence causes that candidate to be skipped or rejected rather than making the request wait
+  And reaching any record, byte, repair, deletion, time, or pressure bound checkpoints the cursor and ends the cycle successfully as incomplete
+----
+
+===== REQ-HEALTH-005
+
+====== Scenario: One calendar coordinates cluster-wide discovery and target-local execution without a thundering herd
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:88`
+|Rule |Cluster scheduling preserves consensus and target-local ownership
+|Requirement ID(s) |`REQ-HEALTH-005`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@cluster`, `@consensus`, `@fencing`, `@restart-safety`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-005`, `@functional-requirement`, `@non-functional-requirement`, `@cluster`, `@consensus`, `@fencing`, `@restart-safety`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given fixed nodes A, B, and C reach the same due UTC calendar window
+  And consensus contains current whole-object, EC shard, repair, retirement, and cleanup authority
+  When their system-health cycles evaluate due cluster tasks
+  Then leader-scoped discovery has at most one valid cluster lease for that cycle identity
+  And target-local probes, repairs, and cleanup execute only on the node named by committed authority
+  And deterministic per-node jitter prevents simultaneous root scans
+  And leader change, node restart, or lease expiry leaves authoritative jobs retryable without relying on an S3 request
+  And no S3 GET or PUT signals the repair dispatcher before the next admitted calendar cycle
+----
+
+===== REQ-HEALTH-006
+
+====== Scenario: Backend status exposes bounded maintenance evidence without client or secret data
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:101`
+|Rule |Operators can distinguish healthy idle overdue blocked and unavailable maintenance
+|Requirement ID(s) |`REQ-HEALTH-006`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@admin-api`, `@observability`, `@redaction`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-006`, `@functional-requirement`, `@non-functional-requirement`, `@admin-api`, `@observability`, `@redaction`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the Admin backend-status provider is authorized for a read-scoped operator
+  When it reports the system-health calendar
+  Then the response includes configured calendar, time zone, next due instant, last start, last completion, last successful completion, active state, skipped-overlap count, and overdue state
+  And each registered task reports provider availability, cursor presence, backlog estimate, scanned, repaired, deleted, skipped, blocked, failed, last failure category, and exhausted budget
+  And readiness becomes degraded only through an explicit overdue, backlog, integrity, capacity, or unavailable-provider policy
+  And bucket names, object keys, payloads, credentials, key material, signatures, and filesystem roots are absent from status, metrics, and logs
+----
+
+===== REQ-HEALTH-007
+
+====== Scenario: Removing request-triggered maintenance preserves the accepted signed PUT topology and throughput
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:112`
+|Rule |Fast-path performance remains a release gate
+|Requirement ID(s) |`REQ-HEALTH-007`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@performance`, `@regression`, `@minio`
+|Validation mode tags |`@real-process-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-007`, `@non-functional-requirement`, `@performance`, `@regression`, `@minio`, `@real-process-required`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the accepted unrestricted same-host directional packet at production source revision "51a5560c2e64a92e30c1e916bb0938cf85415ce4" recorded 111040 Magrathea and 39118 pinned-MinIO measured one-MiB PUTs
+  And Magrathea led all 12 phases by 1.360 to 5.480 times while using materially different CPU, RSS, and process counts
+  And a fresh current-HEAD baseline and the candidate run use the same authorized host, pinned MinIO digest, signed client, unique keys, warm-up, phase order, filesystem, and interference checks
+  When an ABBA candidate-versus-baseline run executes with the maintenance calendar outside every measured phase
+  Then measured requests create zero maintenance tasks, worker wakeups, retirement submissions, repair signals, default Reactor parallel workers, or post-warm-up executor growth
+  And promotion requires a predeclared non-inferiority result for Magrathea throughput and p99 at concurrency 1, 4, 8, and 16
+  And the pinned-MinIO phase direction, CPU, RSS, tasks, block I/O, retries, integrity, and cleanup are reported without converting one unrestricted observation into resource-efficiency, statistical-superiority, saturation, or production-sizing claims
 ----

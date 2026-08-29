@@ -1,9 +1,11 @@
 # ADR 0093: Explicit foreground diagnostic without runtime retirement
 
-- Status: Accepted and validated for the opt-in diagnostic mode only
+- Status: Superseded for production dispatch by ADR 0098; historical opt-in diagnostic evidence remains valid
 - Date: 2026-08-10
+- Superseded: 2026-08-29
 - Requirement: `REQ-PERF-039`
 - Follows: ADR 0091–0092 foreground Scheduler removal and the current thread-placement audit
+- Superseded by: ADR 0098 calendar-owned request-isolated system health maintenance
 
 ## Context
 
@@ -25,8 +27,10 @@ be unfair because MinIO would still reclaim non-versioned overwrites.
 
 ## Decision
 
-1. Production keeps `storage.engine.filesystem.retirement-enabled=true` by default, with four
-   workers and a 256-task queue.
+1. At this historical revision production kept `storage.engine.filesystem.retirement-enabled=true`
+   by default, with four workers and a 256-task queue. ADR 0098 supersedes this as the production
+   target: requests must not feed retirement, and a calendar-owned bounded health cycle must discover
+   obsolete generations from authoritative references/manifests.
 2. An explicit `false` value disables **runtime** retirement construction: no
    `storage-artifact-retirer-*` or retry executor is created. Submitted obsolete manifest IDs are
    counted as retained and no delete/force is attempted.
@@ -104,7 +108,7 @@ code were removed after evidence capture.
 
 - Foreground diagnostics can run without constructing the retirement executors the user intended
   to exclude.
-- Production behavior is unchanged unless the property is explicitly disabled.
+- Production behavior was unchanged at this historical decision unless the property was explicitly disabled; ADR 0098 now requires replacement of that request-fed production behavior.
 - Disabled runtime retirement consumes storage linearly with successful overwrite generations; it
   is unsafe as an unmonitored steady-state mode.
 - This is a test-isolation tool, not a substitute for implementing a durable version catalog,

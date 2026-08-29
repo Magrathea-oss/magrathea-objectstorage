@@ -1,0 +1,119 @@
+@spec @system-health @maintenance @calendarization @request-isolation @storage-engine
+Ability: Calendar-owned system health maintenance remains outside S3 requests
+  As a storage-system maintainer and operator,
+  I want one bounded calendar owner to discover and execute health maintenance,
+  So that S3 traffic never starts, wakes, queues, or waits for repair, healing, scrub, reconciliation, or garbage collection.
+
+  A foreground S3 operation may perform only the work required for its own authentication,
+  authorization, integrity decision, authoritative commit, response, mandatory audit, and bounded
+  observability. Whole-object quorum replication required before a cluster PUT acknowledgement is
+  foreground durability, not maintenance. A request must never create a maintenance record, submit
+  a maintenance task, signal a worker, advance a maintenance cursor, or activate a maintenance
+  scheduler. Maintenance discovers work independently from authoritative persisted state when its
+  configured calendar becomes due.
+
+  Rule: Request traffic never dispatches maintenance
+
+    @REQ-HEALTH-001 @functional-requirement @non-functional-requirement @performance @threading @backpressure @partial
+    Scenario: Foreground operations leave all maintenance execution dormant until the calendar tick
+      Given validation mode "real S3 listener with scheduler, queue, thread, job-record, and filesystem inspection" is selected for requirement "REQ-HEALTH-001"
+      And the next system-health calendar tick is at "2026-09-01T02:00:00Z"
+      And bucket "health-fast-path" contains current key "datasets/current.bin" while an overwrite can make its previous manifest unreachable
+      When signed clients complete these operations before that tick:
+        | operation             | object or upload                                      | expected foreground outcome                         |
+        | PutObject overwrite   | health-fast-path/datasets/current.bin                 | one authoritative replacement                       |
+        | PutObject failure     | health-fast-path/datasets/rejected.bin                | no authoritative object                             |
+        | DeleteObject          | health-fast-path/datasets/deleted.bin                 | the current reference is removed                    |
+        | GetObject degraded    | health-fast-path/replicas/missing-local.bin           | transient read or typed unavailable response        |
+        | GetObject corrupt     | health-fast-path/replicas/corrupt-local.bin           | typed integrity failure                             |
+        | AbortMultipartUpload  | health-fast-path upload "health-multipart-abandoned" | upload authority is removed                         |
+      Then no operation creates or mutates a maintenance job
+      And no operation invokes a retirement, repair, healing, scrub, cleanup, reconciliation, or rebalance worker
+      And no operation submits to or wakes a maintenance executor or changes the maintenance thread count
+      And mandatory security audit, metrics, and traces may record bounded request evidence without becoming maintenance triggers
+      And unreachable manifests, abandoned temporary bytes, missing replicas, and corrupt shards remain independently discoverable from authoritative state at a later calendar tick
+
+  Rule: One lifecycle owner controls every maintenance calendar
+
+    @REQ-HEALTH-002 @functional-requirement @non-functional-requirement @scheduling @lifecycle @bounded-resources @not-implemented
+    Scenario: One coordinator runs due tasks without task-owned timers or overlapping cycles
+      Given production configuration selects UTC calendar "0 */5 * * * *" with deterministic per-node jitter up to 30 seconds
+      And the maintenance execution bulkhead has one worker, one pending-cycle slot, and no unbounded queue
+      When the application starts and three calendar instants become due
+      Then exactly one lifecycle-owned calendar timer exists in that process
+      And health tasks declare work and bounds but own no ScheduledExecutorService, Reactor interval, Spring Scheduled annotation, listener, or detached subscription
+      And at most one maintenance cycle is active in that process
+      And a due instant encountered during an active cycle is recorded as skipped rather than queued for a catch-up storm
+      And graceful shutdown cancels the next due instant, stops new work, and reaches a bounded terminal outcome for the active cycle
+
+  Rule: Authoritative state is the only maintenance discovery source
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @not-implemented
+    Scenario: A calendar cycle discovers every supported health obligation without request notifications
+      Given the calendar task catalog contains these bounded responsibilities:
+        | responsibility                         | authoritative discovery source                                      | permitted outcome                                              |
+        | local obsolete-generation collection   | latest references plus committed manifests                          | fenced deletion of unreachable artifacts                       |
+        | temporary and abandoned upload cleanup | committed upload state plus age-qualified temporary files            | fenced deletion of uncommitted expired bytes                    |
+        | bucket capacity reconciliation          | latest references plus committed object lengths                      | corrected durable accounting or visible blocked report          |
+        | local integrity scrub                   | committed manifests, descriptors, payloads, checksums, and key IDs   | report, quarantine, or separately authorized repair             |
+        | audit integrity and retention           | committed audit segments and chain checkpoints                       | verified rotation or visible fail-closed report                 |
+        | whole-replica anti-entropy              | consensus current references plus target-local artifact evidence     | canonical consensus repair work                                 |
+        | EC shard health and repair              | consensus EC layouts plus target-local shard evidence                | geometry-fenced canonical shard repair                          |
+        | consensus-authorized cleanup            | committed retirement jobs, fences, and deletion tokens               | exact target-local deletion and completion                      |
+        | device and certificate health           | configured devices, filesystem facts, and certificate validity       | sanitized operator status without automatic authority changes  |
+        | observability-state retention           | bounded span, metric, and report registries                           | expiration or compaction under declared retention               |
+      When one due cycle starts after requests have stopped and after the process has restarted
+      Then every task derives candidates from its authoritative source rather than an in-memory request queue
+      And repeated discovery deduplicates by stable persisted identity
+      And a lost process-local cursor restarts from a safe bounded page without losing or duplicating authoritative effects
+      And absent task providers are reported as unavailable rather than treated as healthy or successful
+      And key rotation, policy mutation, placement change, or destructive repair is never inferred solely from a health observation
+
+  Rule: Maintenance yields to foreground traffic and has a finite blast radius
+
+    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @not-implemented
+    Scenario: A cycle respects record byte time and foreground-pressure budgets
+      Given one cycle is limited to 64 records, 16 repairs, 64 deletions, 268435456 inspected bytes, and 30 seconds
+      And sixteen signed one-MiB PutObject clients are active against bucket "health-under-load"
+      When the scheduled maintenance cycle evaluates its next bounded page
+      Then it uses a dedicated one-worker maintenance bulkhead rather than the foreground filesystem AIO queue or Netty event loop
+      And it pauses or skips work when foreground admission or filesystem pressure exceeds the configured threshold
+      And it never acquires a namespace-wide or process-wide lock on a request path
+      And an active reader, publication, generation change, epoch change, or missing destructive fence causes that candidate to be skipped or rejected rather than making the request wait
+      And reaching any record, byte, repair, deletion, time, or pressure bound checkpoints the cursor and ends the cycle successfully as incomplete
+
+  Rule: Cluster scheduling preserves consensus and target-local ownership
+
+    @REQ-HEALTH-005 @functional-requirement @non-functional-requirement @cluster @consensus @fencing @restart-safety @not-implemented
+    Scenario: One calendar coordinates cluster-wide discovery and target-local execution without a thundering herd
+      Given fixed nodes A, B, and C reach the same due UTC calendar window
+      And consensus contains current whole-object, EC shard, repair, retirement, and cleanup authority
+      When their system-health cycles evaluate due cluster tasks
+      Then leader-scoped discovery has at most one valid cluster lease for that cycle identity
+      And target-local probes, repairs, and cleanup execute only on the node named by committed authority
+      And deterministic per-node jitter prevents simultaneous root scans
+      And leader change, node restart, or lease expiry leaves authoritative jobs retryable without relying on an S3 request
+      And no S3 GET or PUT signals the repair dispatcher before the next admitted calendar cycle
+
+  Rule: Operators can distinguish healthy idle overdue blocked and unavailable maintenance
+
+    @REQ-HEALTH-006 @functional-requirement @non-functional-requirement @admin-api @observability @redaction @not-implemented
+    Scenario: Backend status exposes bounded maintenance evidence without client or secret data
+      Given the Admin backend-status provider is authorized for a read-scoped operator
+      When it reports the system-health calendar
+      Then the response includes configured calendar, time zone, next due instant, last start, last completion, last successful completion, active state, skipped-overlap count, and overdue state
+      And each registered task reports provider availability, cursor presence, backlog estimate, scanned, repaired, deleted, skipped, blocked, failed, last failure category, and exhausted budget
+      And readiness becomes degraded only through an explicit overdue, backlog, integrity, capacity, or unavailable-provider policy
+      And bucket names, object keys, payloads, credentials, key material, signatures, and filesystem roots are absent from status, metrics, and logs
+
+  Rule: Fast-path performance remains a release gate
+
+    @REQ-HEALTH-007 @non-functional-requirement @performance @regression @minio @real-process-required @not-implemented
+    Scenario: Removing request-triggered maintenance preserves the accepted signed PUT topology and throughput
+      Given the accepted unrestricted same-host directional packet at production source revision "51a5560c2e64a92e30c1e916bb0938cf85415ce4" recorded 111040 Magrathea and 39118 pinned-MinIO measured one-MiB PUTs
+      And Magrathea led all 12 phases by 1.360 to 5.480 times while using materially different CPU, RSS, and process counts
+      And a fresh current-HEAD baseline and the candidate run use the same authorized host, pinned MinIO digest, signed client, unique keys, warm-up, phase order, filesystem, and interference checks
+      When an ABBA candidate-versus-baseline run executes with the maintenance calendar outside every measured phase
+      Then measured requests create zero maintenance tasks, worker wakeups, retirement submissions, repair signals, default Reactor parallel workers, or post-warm-up executor growth
+      And promotion requires a predeclared non-inferiority result for Magrathea throughput and p99 at concurrency 1, 4, 8, and 16
+      And the pinned-MinIO phase direction, CPU, RSS, tasks, block I/O, retries, integrity, and cleanup are reported without converting one unrestricted observation into resource-efficiency, statistical-superiority, saturation, or production-sizing claims

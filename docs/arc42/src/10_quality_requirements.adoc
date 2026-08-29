@@ -72,7 +72,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Reliability / Durability
 |Fenced background local artifact retirement
 |Acknowledge after authoritative reference/capacity commit; retire obsolete physical generations through a finite lifecycle-owned queue without invalidating prepared reads or racing unpublished manifests
-|`REQ-GC-006` is `implemented-and-validated`: repository infrastructure passes 31/31, storage-engine infrastructure 87/87, EP-4 11/11, Phase 3 WebTestClient 8/8 applicable, static Phase 3 13 applicable, filesystem WebTestClient/AWS CLI 7/4 applicable, capacity modes 3/3 each, and EP-2 metadata durability 3/3. Clean revision `ad44f5d` passes 260,478 operations / 254.373 GiB with zero failures and exact physical convergence in 22,166 ms; all PUT observations move +9.7% to +313.5% versus ADR 0072, without a causal magnitude
+|`REQ-GC-006` is `implemented-and-validated` for its historical fenced-retirement mechanism: repository infrastructure passes 31/31, storage-engine infrastructure 87/87, EP-4 11/11, Phase 3 WebTestClient 8/8 applicable, static Phase 3 13 applicable, filesystem WebTestClient/AWS CLI 7/4 applicable, capacity modes 3/3 each, and EP-2 metadata durability 3/3. Clean revision `ad44f5d` passes 260,478 operations / 254.373 GiB with zero failures and exact physical convergence in 22,166 ms; all PUT observations move +9.7% to +313.5% versus ADR 0072, without a causal magnitude. ADR 0098 supersedes request-fed dispatch and worker/timer ownership while retaining fencing and authoritative reachability semantics
 
 |Performance / Reproducibility / Comparative evidence
 |Pinned matched Magrathea/MinIO curve
@@ -82,7 +82,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance / Durability / Restart safety
 |Manifest-backed unmarked background retirement
 |Use the obsolete unreferenced manifest as the durable retry record; force payload/checksum deletion before manifest deletion, create no new routine marker, and retain legacy-marker resume
-|`REQ-GC-007` is `implemented-and-validated`: collector 5/5, retirement service 2/2, EP-4 Cucumber 11 applicable, WebTestClient 234 applicable, AWS CLI 9+4 applicable, and clean matched exact convergence with zero markers pass
+|`REQ-GC-007` is `implemented-and-validated` for manifest-backed retry and deletion ordering: collector 5/5, retirement service 2/2, EP-4 Cucumber 11 applicable, WebTestClient 234 applicable, AWS CLI 9+4 applicable, and clean matched exact convergence with zero markers pass. ADR 0098 moves discovery/execution to the independent calendar and prohibits request notification as the trigger
 
 |Performance / Durability / Concurrency
 |Deferred generation-batched same-directory force
@@ -162,12 +162,17 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Performance characterization / Test isolation / Garbage collection
 |Explicit foreground-only diagnostic without runtime retirement
 |Run one fresh-root signed `PLAIN` curve with runtime retirement explicitly disabled; construct no retirement/retry workers, retain complete physical generations until inspection, and remove the root without claiming versioning, Object Lock, convergence, sizing, or fair comparison
-|`REQ-PERF-039` is `implemented-and-validated`: component 6 applicable, retirement service 3/3, repository 48/48, and retained Magrathea-only 1 applicable / 15 filtered pass. A clean historical create-only one-off additionally records unique keys, zero retirement workers/obsolete generations, 57,951 / 54,956 signed post-phase deletes, zero llama across 90 samples, unrestricted resource observations, integrity, and root cleanup. Its temporary comparative harness was removed; wide phase variation prohibits general superiority, sizing, or retirement-cost attribution
+|`REQ-PERF-039` is `implemented-and-validated` only as historical proof that foreground execution can run with zero retirement workers: component 6 applicable, retirement service 3/3, repository 48/48, and retained Magrathea-only 1 applicable / 15 filtered pass. A clean historical create-only one-off additionally records unique keys, zero retirement workers/obsolete generations, 57,951 / 54,956 signed post-phase deletes, zero llama across 90 samples, unrestricted resource observations, integrity, and root cleanup. Its former production-default request-fed retirement decision is superseded by ADR 0098; wide phase variation prohibits general superiority, sizing, or retirement-cost attribution
 
 |Performance characterization / Resource bounds / Reactive filesystem / Security
 |Fixed signed `PLAIN` PutObject execution-resource topology
 |Use stateless S3 security, one lifecycle-owned finite filesystem AIO executor, one request-deadline timer, and no unused single-node EC reconstruction Scheduler; retain blocking filesystem work off Netty and reject post-warm-up PUT growth in default Reactor parallel, bounded-elastic, or JDK AIO worker families
 |`REQ-PERF-040` is `implemented-and-validated`: focused component and affected semantic gates pass. The clean MinIO-first PUT-only real-process census executes 1 / filters 18 with zero failure, reduces maximum JVM threads 127→80 and OS tasks 130→92, observes 0 Reactor parallel/default JDK AIO workers, exactly 16 shared AIO workers, one deadline timer, and no post-warm-up bounded-elastic/AIO growth. All 87,345 / 43,466 created Magrathea/MinIO objects are signed-deleted after timing. Phase movement is mixed, so no causal throughput, superiority, or sizing claim follows
+
+|Operability / Performance / Reliability / System health
+|Calendar-owned request-isolated maintenance
+|Allow no S3/Admin/gRPC request or storage-event listener to create, enqueue, signal, wake, or wait for maintenance; discover every obligation from authoritative state through one lifecycle-owned UTC calendar, one finite execution bulkhead, non-overlapping budgeted pages, foreground-pressure deferral, and sanitized Admin status
+|`REQ-HEALTH-001` is `partial`: the former Spring Security/Reactor `parallel` PUT activation remains removed, but local PUT/DELETE still submit retirement and cluster GET still activates repair. `REQ-HEALTH-002..007` are `not-implemented`: independent repair/anti-entropy/EC-healing/EC-cleanup timers, optional `@Scheduled` scrub, and unlimited startup orphan reconciliation remain. ADR 0098 defines the requirement-first migration and authorized-host non-regression gate
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject

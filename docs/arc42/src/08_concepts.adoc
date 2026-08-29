@@ -294,6 +294,21 @@ Process-local status exposes bounded cycle/page/record, exact/missing/corrupt, q
 
 PA-6 `AntiEntropyPlanner` findings/plans remain pure planner output and are never execution evidence. Object payloads remain outside Ratis. This concept adds no rebalance, automated orphan cleanup, reference rewriting, wider topology/healing, production-scale fairness/capacity, ADR 0030 fault, or production-readiness claim. See link:../../adr/0031-bounded-periodic-current-reference-anti-entropy.md[ADR 0031].
 
+=== Calendar-owned Request-isolated System Health Maintenance (accepted target ADR 0098)
+
+[WARNING]
+====
+Status: *target accepted / non-conformant implementation*. `REQ-HEALTH-001` is `@partial`; `REQ-HEALTH-002..007` are `@not-implemented`. Stateless signed S3 remains free of the former Reactor `parallel` activation, but request-fed local retirement, GET-triggered whole-replica repair, four independent cluster loops, optional `@Scheduled` scrub, and unlimited startup orphan reconciliation still violate the target.
+====
+
+S3 and Admin requests never create, enqueue, signal, wake, or wait for maintenance. Foreground work is limited to the request's own security, integrity, authoritative commit, promised write durability, response, mandatory audit, and bounded telemetry. Required W=2/N=3 replica acknowledgement is foreground PUT durability. Reclaiming an old generation, repairing a target, healing a shard, scrubbing bytes, reconciling capacity, or cleaning an upload is maintenance and must not be activated by the request that made or observed the condition.
+
+One lifecycle-owned UTC calendar in each process invokes timer-free, bounded health tasks. Tasks discover candidates from durable latest references, manifests, upload state, consensus references/jobs/fences/tokens, configured devices, audit checkpoints, and bounded registries rather than from request notifications. One active cycle uses finite record/byte/repair/delete/time budgets, a dedicated one-worker bulkhead, skip-on-overlap/misfire semantics, deterministic node jitter, foreground-pressure deferral, and try-style artifact fencing. Tasks own no timer, listener, detached subscription, `@Scheduled`, or Reactor interval.
+
+Cluster-wide discovery requires leader/lease authority; target-local probe/repair/cleanup remains bound to the committed target. Existing canonical identities, claim generations, process-session fences, epochs, retirement records, and deletion tokens remain consensus authority. The new concept supersedes scheduler/request dispatch, not safety state or validation of the bounded worker mechanisms.
+
+Admin status must expose sanitized next/last run, active/overdue/paused state, provider availability, bounded backlog, cursor presence, scanned/fixed/deleted/skipped/blocked/failed counts, and exhausted budgets. The accepted historical unrestricted signed-PUT result that led pinned MinIO in 12/12 phases remains revision-specific input to an authorized-host non-regression gate, not a general superiority or efficiency claim. See link:../../adr/0098-calendar-owned-request-isolated-system-health-maintenance.md[ADR 0098].
+
 === Bounded Local Erasure-coded Reconstruction (accepted ADR 0032)
 
 [NOTE]

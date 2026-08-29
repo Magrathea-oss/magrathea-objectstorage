@@ -1,0 +1,111 @@
+= Request-triggered maintenance verification
+:toc:
+:toclevels: 2
+
+== Scope
+
+* Date: 2026-08-29
+* Source baseline inspected: `3d46cd0a`
+* Method: static source and Git-history inspection plus reconciliation with accepted evidence packets
+* Runtime activity: no Maven, backend process, container, listener, or benchmark was started
+
+The verification answers two separate questions:
+
+. Did the former signed-PUT activation of Reactor's processor-sized `parallel` scheduler return?
+. Does any request still activate maintenance work despite that narrower fix?
+
+== Verdict
+
+The former Spring Security/WebSession scheduler activation *has not returned*.
+
+The broader request-isolation rule is *not satisfied*. Current code still dispatches local artifact
+retirement from PUT/DELETE continuations and activates whole-replica repair from cluster GET. The
+runtime also owns multiple independent maintenance timers rather than one calendar coordinator.
+
+== Exact signed-PUT scheduler regression
+
+[cols="3,1,5",options="header"]
+|===
+|Check |Result |Evidence
+|Permit-all S3 security is stateless |PASS |`S3SecurityConfig` uses `NoOpServerSecurityContextRepository` and disables request cache
+|Secured SigV4 S3 security is stateless |PASS |the chain and `AuthenticationWebFilter` use the same no-op repository and request cache is disabled
+|Production source invokes Reactor `Schedulers.parallel()` or `parallel()` |PASS: absent |project-wide production-Java search returned no call
+|Per-request security creates a WebSession context |PASS: absent |no `WebSessionServerSecurityContextRepository` or `InMemoryWebSessionStore` production reference
+|Shared bounded filesystem AIO remains wired |PASS |payload, verification, manifest, reference, and file audit retain the ADR 0094 lifecycle owner
+|Historical accepted topology evidence remains ancestral |PASS |ADR 0091–0094 and evidence commit `9e73a645` are ancestors of current HEAD
+|===
+
+This proves source-level non-reintroduction. It does not replace the required authorized-host thread
+census after future production changes.
+
+== Current request-to-maintenance coupling
+
+[cols="2,3,4",options="header"]
+|===
+|Request outcome |Current call |Why it violates request isolation
+|single-node overwrite |`StorageEngineReactiveS3ObjectRepository` calls `retirementService.retire(previous)` at lines 381 and 463 |the PUT continuation submits destructive maintenance to background workers
+|single-node failed publication |the repository calls `retirementService.retire(storedObject.manifestId())` at lines 374 and 456 |the failed PUT enqueues persistent-artifact cleanup rather than leaving it for independent discovery
+|single-node delete |the repository calls `retirementService.retire(obsoleteManifest)` at line 281 |DELETE dispatches physical reclamation
+|cluster GET with missing local artifact |`ClusterReactiveS3ObjectRepository.getContent()` calls `repairMissingBeforeResponse` at line 168 |the request creates/executes durable repair before response
+|cluster GET with corrupt stream |the same method calls `scheduleAfterIntegrityFailure` at line 173 |the request ensures work and signals the repair scheduler
+|===
+
+Mandatory request audit and low-cardinality metrics/traces are not classified as maintenance. No
+Spring application-event maintenance listener was found. The non-conformance comes from direct
+request continuations.
+
+== Independent maintenance timers currently present
+
+[cols="3,2,4",options="header"]
+|===
+|Owner |First activation |Current behavior
+|local artifact retirement |request submission |four-worker queue; retry scheduler wakes 250 ms after rejection/deferred/failure
+|cluster repair scheduler |runtime start, delay zero; request signal may add scan |scans up to 16 consensus jobs every 250 ms
+|cluster anti-entropy scheduler |runtime start, delay zero |one reference page/target sequence per configured interval
+|cluster EC shard-healing scheduler |runtime start, after one interval |one local EC page and repair sequence
+|cluster EC cleanup scheduler |runtime start, delay zero |Reactor interval scans target-local cleanup jobs
+|filesystem integrity scrub |60-second proposed default initial delay when enabled |separate Spring `@Scheduled` full-root scrub
+|===
+
+`ClusterNodeRuntime.start()` starts repair, anti-entropy, EC healing, and EC cleanup independently.
+These timers are lifecycle-owned, but they do not meet the one-calendar/no-task-owned-timer target.
+
+The S3 request deadline timer and gRPC stream idle timer are request-control resources, not
+maintenance. Asynchronous-file workers perform foreground storage I/O and are likewise not
+maintenance merely because they are threads.
+
+== Startup maintenance
+
+`StorageEngineReactiveS3ObjectRepository` currently performs pending-GC resume and orphan
+reconciliation in its constructor. Orphan reconciliation is called with `Integer.MAX_VALUE`.
+Although this is not request-triggered, it can delay startup without a bounded page/time budget and
+belongs in the calendar migration. Minimum reference/capacity reconstruction needed for safe
+request admission remains a separate startup invariant.
+
+== Performance evidence to preserve
+
+The accepted clean unrestricted same-host signed-PUT packet used production source
+`51a5560c2e64a92e30c1e916bb0938cf85415ce4` and is recorded by commit `9e73a645`:
+
+* Magrathea: 111,040 measured one-MiB PUTs;
+* pinned MinIO: 39,118;
+* Magrathea led all 12 phases by 1.360–5.480x;
+* median ratio 3.311x, geometric mean 2.930x;
+* Magrathea p99 was lower in 8/12 phases;
+* Magrathea consumed materially more CPU, RSS, and operating-system tasks.
+
+The result is valid directional evidence for that unrestricted revision/envelope. It is not equal
+resource efficiency, statistical superiority, saturation, production sizing, or evidence for the
+current HEAD. ADR 0098 therefore requires a fresh current-HEAD baseline and candidate-versus-baseline
+ABBA gate before accepting the maintenance migration.
+
+== Required correction
+
+The accepted target is defined by
+link:../../adr/0098-calendar-owned-request-isolated-system-health-maintenance.md[ADR 0098] and
+`REQ-HEALTH-001..007` in
+`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature`.
+
+No request may notify maintenance. One calendar owner must discover bounded work from authoritative
+state, execute through a dedicated finite bulkhead, yield to foreground pressure, expose sanitized
+status, and preserve the signed-PUT non-regression gate.
