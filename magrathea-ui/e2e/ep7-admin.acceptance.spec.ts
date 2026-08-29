@@ -525,17 +525,26 @@ test('REQ-ADMIN-023 offline browser mode: shell renders from local assets with n
   const logoResponse = await page.request.get(new URL(logoSrc!, 'http://127.0.0.1:4173').toString())
   expect(logoResponse.status()).toBe(200)
 
-  // Nav icons (glossy/custom SVGs) are served locally and load (HTTP 200).
+  // Nav icons (custom flat forge-icons-v3 SVGs) are served locally and load (HTTP 200).
+  // RQR-GFX-009: assert the EXACT unique custom icon count (11), not merely iconSrcs.length > 0.
+  // The production nav renders 11 unique custom icon URLs: 11 production nav entries each carry
+  // one custom icon; the injected 12th fixture entry has no icon (it is not part of the product
+  // navigation) and the group headings reuse the same custom icons, so the unique set is 11.
   const iconSrcs = await page.locator('#primary-navigation img.shell-glossy-icon').evaluateAll((imgs) =>
     imgs.map((img) => img.getAttribute('src')).filter((src): src is string => !!src),
   )
-  expect(iconSrcs.length).toBeGreaterThan(0)
-  for (const src of iconSrcs) {
+  const uniqueIconSrcs = [...new Set(iconSrcs)]
+  expect(uniqueIconSrcs).toHaveLength(11)
+  // Every rendered icon is a local custom flat forge-icons-v3 static path — no glossy tiles and no
+  // semantic forge-icons-v3 names (repository/codebase/cli/users/settings) in the nav.
+  expect(uniqueIconSrcs.every((src) => src.startsWith('/assets/forge-icons-v3/icons/custom/'))).toBe(true)
+  expect(uniqueIconSrcs.every((src) => !/glossy|repository|codebase|\bcli\b|\busers\b|\bsettings\b/i.test(src))).toBe(true)
+  for (const src of uniqueIconSrcs) {
     const response = await page.request.get(new URL(src, 'http://127.0.0.1:4173').toString())
     expect(response.status()).toBe(200)
   }
   // Icons are local static-resource paths (no runtime magrathea-git / external reference).
-  expect(iconSrcs.every((src) => src.startsWith('/assets/'))).toBe(true)
+  expect(uniqueIconSrcs.every((src) => src.startsWith('/assets/'))).toBe(true)
 
   // No external origin was reached — the offline shell renders entirely from local assets.
   expect(externalRequests).toEqual([])
