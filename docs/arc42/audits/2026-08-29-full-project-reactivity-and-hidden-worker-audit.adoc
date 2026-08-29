@@ -12,6 +12,20 @@
 
 This report is an implementation-informed static audit, not a production-readiness certificate. A RefactorKit scan indexed 1,029 files across 17 Java modules. RefactorKit diagnostics could not resolve `com.sun.source` types used by a test-only architecture validator and reported generated-source path warnings; those tool-resolution diagnostics are not treated as application compilation failures.
 
+=== Post-audit corrections
+
+ADR 0098 subsequently closes the request-triggered maintenance subset: five local retirement call
+sites, two cluster-GET repair triggers, the retirement worker/retry pools, four independent cluster
+scheduler classes, Spring scheduled scrub activation, and unlimited startup orphan reconciliation
+are removed. One calendar owns timer-free bounded GC/repair/healing/cleanup tasks and pauses under
+foreground S3 pressure. Missing local cluster bytes now fail as `ServiceUnavailable` and repair only
+on a later cycle. Authorized-host repository/coordinator/EP-4/EP-6/cluster mechanism and four
+WebTestClient/AWS CLI `REQ-CLUSTER-019/020` examples pass. The over-limit pooled-buffer finding is
+also closed by exact rejected-and-discarded release evidence.
+
+These corrections do not close SSE whole-body materialization, gRPC executor bounds, ListObjects,
+audit growth, startup index scale, browser authentication, or the other findings below.
+
 == Executive verdict
 
 The project is *not uniformly reactive or production-ready*.
@@ -91,13 +105,14 @@ Required action:
 * add a restart scenario containing multiple objects, one pre-list point read, and exact paginated results;
 * add high-cardinality memory tests.
 
-=== HIGH — potential pooled DataBuffer leak at the request body limit
+=== CLOSED — pooled DataBuffer ownership at the request body limit
 
-`S3CapacityWebFilter.withBoundedBody()` calls `sink.error(...)` when the current buffer crosses the limit but does not explicitly release that buffer. The buffer is not emitted downstream. Subsequent discarded buffers also rely on external discard behavior.
-
-This is a source-level risk, not a proven runtime leak. It needs a pooled Netty buffer test covering over-limit content without `Content-Length`, cancellation, timeout, and repeated requests.
-
-Required action: release the rejected buffer and install/test discard handling with exact allocation/release evidence.
+The baseline `S3CapacityWebFilter.withBoundedBody()` crossed the limit with `sink.error(...)`
+without releasing the rejected buffer and relied on unspecified discard behavior for later buffers.
+The correction explicitly releases the rejected current buffer and installs
+`doOnDiscard(DataBuffer.class, DataBufferUtils::release)` for subsequent buffers. The EP-6 pooled
+Netty scenario sends accepted, rejected, and later-discarded chunks and proves all three reference
+counts reach zero exactly; the 18-scenario capacity component gate passes.
 
 === HIGH — cluster runtime can leak clients/executors on construction or start failure
 

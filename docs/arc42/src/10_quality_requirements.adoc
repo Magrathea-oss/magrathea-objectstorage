@@ -65,14 +65,14 @@ ifndef::imagesdir[:imagesdir: ../images]
 |`REQ-PERF-019` is `implemented-and-validated`: the current static Phase 3 runner passes 11 applicable scenarios (including the separate `REQ-FS-007` gate); orchestrator 14/14, filesystem consistency 7/7, executor 1/1, repository 8/8, response-factory 2/2, Phase 3 WebTestClient 8 applicable, single-node WebTestClient 260, and WebTestClient/AWS CLI filesystem 7/4 applicable all pass. Diagnostic samples no longer contain either complete-block payload allocation site; cluster/range/legacy paths remain separate
 
 |Performance / Reliability / Restart safety
-|Bounded plain overwrite reclamation
-|Reconstruct live-manifest reachability and pending work once at startup, maintain exact reachability with committed reference changes, and reclaim uniquely owned whole-object generations without namespace-wide reference or manifest scans while preserving conservative shared-artifact checks
-|`REQ-GC-005` is `implemented-and-validated`: exact liveness lookup remains available without reference-directory access, a malformed unrelated manifest cannot block unique whole-object cleanup, and dedup cleanup fails closed when cross-manifest reachability is unavailable. ADR 0073 supersedes its foreground-retirement boundary
+|Bounded calendar-owned plain overwrite reclamation
+|Maintain exact live-manifest reachability with committed reference changes and let one request-independent calendar page reclaim uniquely owned whole-object generations without per-request or startup-wide scans while preserving conservative shared-artifact checks
+|`REQ-GC-005` is `implemented-and-validated`: exact liveness lookup remains available without reference-directory access; request paths submit no cleanup; pending markers and unmarked orphans remain restart-discoverable; a malformed unrelated manifest cannot block unique whole-object cleanup; and dedup cleanup fails closed when cross-manifest reachability is unavailable. Current repository module evidence passes 45/45 and EP-4 passes 13/13
 
 |Performance / Reliability / Durability
-|Fenced background local artifact retirement
-|Acknowledge after authoritative reference/capacity commit; retire obsolete physical generations through a finite lifecycle-owned queue without invalidating prepared reads or racing unpublished manifests
-|`REQ-GC-006` is `implemented-and-validated` for its historical fenced-retirement mechanism: repository infrastructure passes 31/31, storage-engine infrastructure 87/87, EP-4 11/11, Phase 3 WebTestClient 8/8 applicable, static Phase 3 13 applicable, filesystem WebTestClient/AWS CLI 7/4 applicable, capacity modes 3/3 each, and EP-2 metadata durability 3/3. Clean revision `ad44f5d` passes 260,478 operations / 254.373 GiB with zero failures and exact physical convergence in 22,166 ms; all PUT observations move +9.7% to +313.5% versus ADR 0072, without a causal magnitude. ADR 0098 supersedes request-fed dispatch and worker/timer ownership while retaining fencing and authoritative reachability semantics
+|Fenced calendar-owned local artifact collection
+|Acknowledge after authoritative reference/capacity commit without maintenance submission; let one bounded calendar task recheck liveness and use non-waiting manifest/read fences before physical deletion
+|`REQ-GC-006` is `implemented-and-validated` for the ADR 0098 mechanism: the four retirement workers, queue, retry timer, request calls, and compatibility property are deleted. Explicit-cycle overwrite/delete convergence, active-read deferral, marked/unmarked restart discovery, and shutdown pass in repository 45/45 and EP-4 13/13 evidence. Historical ADR 0073 performance remains revision-bound
 
 |Performance / Reproducibility / Comparative evidence
 |Pinned matched Magrathea/MinIO curve
@@ -80,9 +80,9 @@ ifndef::imagesdir[:imagesdir: ../images]
 |`REQ-PERF-022` is `implemented-and-validated`: clean revision `f84ffdc` passed the opt-in profile with zero failures/corruptions/OOMs/restarts, exact representation and cleanup, 249,551 Magrathea and 327,003 MinIO operations, phase-specific PUT ratios 1.553–2.999 and GET ratios 0.905–1.807; this is one bounded cache-hot observation, not parity or a general competitive claim
 
 |Performance / Durability / Restart safety
-|Manifest-backed unmarked background retirement
-|Use the obsolete unreferenced manifest as the durable retry record; force payload/checksum deletion before manifest deletion, create no new routine marker, and retain legacy-marker resume
-|`REQ-GC-007` is `implemented-and-validated` for manifest-backed retry and deletion ordering: collector 5/5, retirement service 2/2, EP-4 Cucumber 11 applicable, WebTestClient 234 applicable, AWS CLI 9+4 applicable, and clean matched exact convergence with zero markers pass. ADR 0098 moves discovery/execution to the independent calendar and prohibits request notification as the trigger
+|Manifest-backed unmarked calendar collection
+|Use the obsolete unreferenced manifest as the durable retry record; force payload/checksum deletion before manifest deletion, create no new routine marker, retain bounded legacy-marker discovery, and require no request notification
+|`REQ-GC-007` is `implemented-and-validated`: collector reachability 5/5, repository 45/45, and EP-4 13/13 pass with exact unmarked deletion, interrupted-order recovery, and bounded legacy-marker recovery under the independent calendar task
 
 |Performance / Durability / Concurrency
 |Deferred generation-batched same-directory force
@@ -160,9 +160,9 @@ ifndef::imagesdir[:imagesdir: ../images]
 |`REQ-PERF-036` is `implemented-and-validated`: verifier 4/4, Phase 3 static 23 applicable, EP-1 services 19 applicable, WebTestClient 15/15, real AWS CLI 15/15, and clean matched 2 applicable / 12 filtered pass with zero failures and exact convergence. Profiling-only evidence removes the targeted verifier-site `DirectByteBuffer` owner/deallocator signature; view/digest allocations remain and no causal throughput or allocation-free claim follows
 
 |Performance characterization / Test isolation / Garbage collection
-|Explicit foreground-only diagnostic without runtime retirement
-|Run one fresh-root signed `PLAIN` curve with runtime retirement explicitly disabled; construct no retirement/retry workers, retain complete physical generations until inspection, and remove the root without claiming versioning, Object Lock, convergence, sizing, or fair comparison
-|`REQ-PERF-039` is `implemented-and-validated` only as historical proof that foreground execution can run with zero retirement workers: component 6 applicable, retirement service 3/3, repository 48/48, and retained Magrathea-only 1 applicable / 15 filtered pass. A clean historical create-only one-off additionally records unique keys, zero retirement workers/obsolete generations, 57,951 / 54,956 signed post-phase deletes, zero llama across 90 samples, unrestricted resource observations, integrity, and root cleanup. Its former production-default request-fed retirement decision is superseded by ADR 0098; wide phase variation prohibits general superiority, sizing, or retirement-cost attribution
+|Explicit foreground-only diagnostic without calendar maintenance
+|Disable the one health calendar for a fresh-root signed `PLAIN` curve; construct no maintenance timer/worker, retain complete physical generations until inspection, and remove the root without claiming versioning, Object Lock, convergence, sizing, or fair comparison
+|`REQ-PERF-039` is `partial` pending a current-revision real-process rerun. Component source evidence confirms the request-fed retirement class/properties/counters are absent and disabled calendar start constructs no resources. Historical zero-retirement packets remain valid revision-bound proof and retain their no-superiority/sizing disclaimer
 
 |Performance characterization / Resource bounds / Reactive filesystem / Security
 |Fixed signed `PLAIN` PutObject execution-resource topology
@@ -172,7 +172,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Operability / Performance / Reliability / System health
 |Calendar-owned request-isolated maintenance
 |Allow no S3/Admin/gRPC request or storage-event listener to create, enqueue, signal, wake, or wait for maintenance; discover every obligation from authoritative state through one lifecycle-owned UTC calendar, one finite execution bulkhead, non-overlapping budgeted pages, foreground-pressure deferral, and sanitized Admin status
-|`REQ-HEALTH-001` is `partial`: the former Spring Security/Reactor `parallel` PUT activation remains removed, but local PUT/DELETE still submit retirement and cluster GET still activates repair. `REQ-HEALTH-002..007` are `not-implemented`: independent repair/anti-entropy/EC-healing/EC-cleanup timers, optional `@Scheduled` scrub, and unlimited startup orphan reconciliation remain. ADR 0098 defines the requirement-first migration and authorized-host non-regression gate
+|`REQ-HEALTH-001` remains `partial` pending its complete multi-operation/10,000-request gate, but its production violations are removed: zero request retirement/repair calls, zero task-owned timers, and one coordinator subscription. Coordinator lifecycle/pressure tests pass 3/3; local GC passes repository 45/45 and EP-4 13/13; `REQ-CLUSTER-019/020` pass all four WebTestClient/AWS CLI examples; `REQ-CLUSTER-027/029/035/039` and repair-control regressions pass. `REQ-HEALTH-002..007` stay conservative while bounded scrub, remaining provider catalog, lease/overdue policy, and current ABBA/MinIO evidence remain open
 
 |Performance / Integrity / Streaming / Bounded memory
 |Prepared single-plan local GetObject
@@ -434,28 +434,28 @@ P1 must freeze numeric frame, queue, concurrency, scheduler, and memory-budget v
 - **Response:** For the historical revision, CycloneDX 1.6 application JSON/XML reconcile at 102 components and 103 dependencies; Syft 1.31.0 inspects exact image ID `sha256:e5b5862948853a613f8b92adc8135fa81b84bdd9f36c9ae8d69b9a6bd6dd7966`; license unknown/ambiguous entries stay visible without a compliance conclusion; the runtime uses UID/GID 10001, read-only root, explicit writable mounts, `no-new-privileges`, dropped capabilities, isolated host namespaces, and no engine socket while preserving Admin readiness and exact object bytes across replacement. None of those historical values claims coverage of the five later EP-10 modules.
 - **Metric:** Architecture Cucumber passed 13/13 expanded scenarios and 114 steps; the historical supply-chain Cucumber run passed 9/9 and 103 steps. Historical-only hashes are: application JSON `4025d7206af01683da5cffa84862f20f68c7568dd9338ee9920d55947df545d1`, application XML `b934de56a243cf6b5464566f45635e1f6ac0fc244d2ceb7c1f7418308012952f`, license inventory `0df3a3eac37e554dce6d67f227ffead9b28675f47fca9dab741d6850ac47b214`, and 7,105-component image SBOM `8d13ae409ef7230d52b4d850d0700db69132297910e55cffdbe27c08e28a90ba`. OWASP remains `unknown/error` after NVD HTTP 429 at 190,000/364,891 records (`clean=null`, 8 errors), so no vulnerability or remediation conclusion follows. The dirty-working-tree ordinary root pass is supporting integration evidence only.
 
-==== Scenario 15 — Missing-local Repair Before GET Response (`REQ-CLUSTER-019`)
+==== Scenario 15 — Missing-local GET Isolation and Later Calendar Repair (`REQ-CLUSTER-019`)
 
 - **Status:** `implementation-informed`, `@implemented-and-validated`.
 - **Context:** Fixed A/B/C has a current committed whole-object generation naming target B, but B's exact artifact is absent and another named replica is checksum-valid.
-- **Stimulus:** An S3 client sends GET through B.
-- **Response:** Before emitting response payload, B durably ensures/deduplicates the target-specific job, uses a current fenced claim, transfers and completely verifies a different named replica directly, durably publishes it, and opens the repaired local artifact once for the response. No complete local-payload preflight or second filesystem read occurs.
-- **Metric (2026-07-13):** `REQ-CLUSTER-019` passes in both Java 21 real-process WebTestClient and AWS CLI modes; together with `020`, the focused repair-only gate passes 4 scenarios / 80 steps.
+- **Stimulus:** An S3 client sends GET through B before the next admitted health-calendar cycle.
+- **Response:** B fails before response commitment with typed S3 `ServiceUnavailable` and creates no repair job, claim, transfer, publication, signal, wake-up, or cursor change. A later calendar cycle discovers the committed obligation, repairs it under existing consensus fences, and only a later GET succeeds from B.
+- **Metric (2026-08-29):** `REQ-CLUSTER-019` passes in both Java 21 real-process WebTestClient and actual AWS CLI modes. Together with `020`, all four request-isolated calendar examples pass (4 executed / 2 tag-filtered).
 
 ==== Scenario 16 — Corruption Failure and Later-read Recovery (`REQ-CLUSTER-020`)
 
 - **Status:** `implementation-informed`, `@implemented-and-validated`.
 - **Context:** The current reference names B and B has a present artifact whose corruption becomes visible only while the one-pass GET stream is consumed.
 - **Stimulus:** A client reads through B, then a later client reads after repair completion.
-- **Response:** The first GET fails with an integrity outcome, durably schedules/deduplicates repair, and never transparently retries another replica because bytes may already have been emitted. A fenced worker later verifies and durably replaces the artifact; only the later GET may succeed. Scheduling never converts the failed request into success.
-- **Metric (2026-07-13):** `REQ-CLUSTER-020` passes in both real-process validation modes with client/body integrity assertions and no transparent corrupt-stream retry. The combined `001..005/019/020` gate passes 14 scenarios / 188 steps.
+- **Response:** The first GET fails with an integrity outcome, creates no maintenance work, and never transparently retries another replica because bytes may already have been emitted. A later admitted calendar cycle discovers the corruption; its fenced worker verifies and durably replaces the artifact; only the later GET may succeed.
+- **Metric (2026-08-29):** `REQ-CLUSTER-020` passes in both real-process validation modes with request/job/metric isolation, client/body integrity assertions, no transparent corrupt-stream retry, and later calendar-owned success.
 
 ==== Scenario 17 — Durable-job Authority, Fencing, and Idempotent Recovery (`REQ-CLUSTER-021..025`)
 
 - **Status:** `implementation-informed`; `021/022/023/024/025` are `@implemented-and-validated` within the bounded current-generation repair scope.
 - **Context:** One repair job is deduplicated, transitions through consensus, or is interrupted around claim, transfer, durable publication, completion, snapshot, restart, or leader change.
-- **Stimulus:** A process-local scheduler queries committed work; a new process session claims/reclaims while a stale worker may resume.
-- **Response:** Ratis, not scheduler memory, owns one semantic job and monotonic attempt/claim history. `ClusterNodeRuntime` owns scheduler start/stop; wake signals contain no job state. Reclaim increments `claimGeneration`; already-valid target bytes are idempotent success; stale result commands have no effect; a changed reference makes the job `OBSOLETE`.
+- **Stimulus:** The one process calendar invokes a timer-free repair-dispatch task; a new process session claims/reclaims while a stale worker may resume.
+- **Response:** Ratis, not calendar/task memory, owns one semantic job and monotonic attempt/claim history. Requests emit no wake signal. Reclaim increments `claimGeneration`; already-valid target bytes are idempotent success; stale result commands have no effect; a changed reference makes the job `OBSOLETE`.
 - **Historical metric (2026-07-13):** Repair-control `REQ-CLUSTER-021..026` passed 22 scenarios / 210 steps and the data-plane regression passed. That result is retained as the earlier control/reconciliation evidence and is not relabeled as the later full `024` gate.
 - **Focused metric (2026-07-14):** `ReqCluster024CucumberTest` passed 7 scenarios / 168 steps. B ran as an independently crashable/restarted JVM with distinct PIDs and its original non-empty identity, Ratis, and filesystem roots; A/C voters and source-C real grpc-java remained in the parent Cucumber JVM. The gate exercised actual B-to-C reads with UUID-bound mTLS, token-specific filesystem staging/publication, byte/hash inspection, exact-target no-recopy reconciliation, stale-token fencing, interrupted version-2 snapshot installation with last-valid-snapshot-plus-log recovery, completion committed with reply withheld, and live A-to-C leadership transfer. Repair-control then passed 22 / 294, data-plane 4 / 40, and control/TLS plus compilation/layering/hygiene/diff regressions passed. This does not prove general chaos, broad partitions, rolling upgrades, dynamic membership, anti-entropy, rebalance, cleanup, or production readiness.
 
@@ -467,15 +467,15 @@ P1 must freeze numeric frame, queue, concurrency, scheduler, and memory-budget v
 - **Response:** Version 1 deterministically initializes an empty job map and next writes version 2; version 2 preserves job specification, lifecycle, attempts/dedup history, claim/session/retry fields, terminal reasons, and last-applied metadata; unknown future versions fail closed without discarding work. Payload bytes never enter snapshots.
 - **Metric (2026-07-13):** `REQ-CLUSTER-026` passes in the focused 22-scenario / 210-step repair-control gate, including stale-token rejection after restore.
 
-These request/repair-triggered scenarios deliberately exclude prepared-artifact intents, orphan cleanup, rebalance, periodic discovery, dynamic membership, erasure coding, multipart, and broader partitions. Periodic discovery has the separate bounded quality scenario below; broad `REQ-CLUSTER-017` remains partial, and no production-readiness claim follows.
+These request-isolated repair scenarios deliberately exclude prepared-artifact intents, broad orphan cleanup, rebalance, dynamic membership, multipart, and broader partitions. Calendar discovery has the separate bounded quality scenario below; broad `REQ-CLUSTER-017` remains partial, and no production-readiness claim follows.
 
 ==== Scenario 18a — Bounded Periodic Current-reference Discovery (`REQ-CLUSTER-027`)
 
 - **Status:** `implementation-informed`, `@implemented-and-validated` for exactly two fixed A/B/C scenarios; EP-10 and broad `017` remain partial.
 - **Context:** Ratis contains current whole-object references in canonical namespace order, each naming a subset of stable A/B/C UUIDs; local targets may be exact, missing, or corrupt.
-- **Stimulus:** A process-local scheduler executes bounded periodic cycles, then encounters query/probe/ensure/repair failures, current-reference races, terminal-page reset, shutdown, and scheduler reconstruction.
-- **Response:** Each read-only page is finite and cursor-exclusive; records and named local targets are processed serially; only named obligations are probed on `boundedElastic`; exact targets cause no repair; missing/corrupt targets durably ensure the existing canonical consensus job and use its fenced UUID-bound mTLS repair/publication path. Query/probe/ensure failure leaves the cursor unadvanced; repair failure stays explicit consensus retry state; terminal and reconstructed schedulers restart from the first page; stale generation work cannot publish.
-- **Metric (2026-07-14):** `ReqCluster027CucumberTest` passes **2 scenarios / 36 steps** with real three-voter Ratis, real filesystem targets, actual grpc-java UUID-bound mTLS repair, and page/probe/ensure/repair/overlap/replica-read counters. Existing regressions in the implementation validation set pass: `ReqCluster024CucumberTest` 7 / 168, repair control 22 / 294, and data plane 4 / 40.
+- **Stimulus:** The one process calendar invokes timer-free discovery and repair-dispatch tasks, which encounter query/probe/ensure/repair failures, current-reference races, terminal-page reset, cancellation, and task reconstruction.
+- **Response:** Each read-only page is finite and cursor-exclusive; records and named local targets are processed serially; only named obligations are probed on the coordinator maintenance worker; exact targets cause no repair; missing/corrupt targets durably ensure the existing canonical consensus job and use its fenced UUID-bound mTLS repair/publication path. Query/probe/ensure failure leaves the cursor unadvanced; repair failure stays explicit consensus retry state; terminal and reconstructed tasks restart from the first page; stale generation work cannot publish.
+- **Metric (2026-08-29):** `ReqCluster027CucumberTest` passes **2 selected scenarios** with real three-voter Ratis, real filesystem targets, actual grpc-java UUID-bound mTLS repair, and page/probe/ensure/repair/overlap/replica-read counters. Repair-control passes 22 selected scenarios and request-isolated `REQ-CLUSTER-019/020` pass four external examples.
 - **Limitations:** The cursor is process-local rather than consensus state; pages are not one frozen multi-page snapshot; payload is absent from Ratis; PA-6 planner output is not execution. No rebalance, automated orphan cleanup, wider healing/topologies, production scale/readiness, or ADR 0030 general chaos is claimed.
 
 ==== Scenario 18b — Bounded Local EC Reconstruction (`REQ-PIPELINE-017`)

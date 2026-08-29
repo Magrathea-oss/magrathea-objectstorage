@@ -98,11 +98,8 @@ public class ClusterProfileProperties {
     }
 
     public static class AntiEntropy {
-        private Duration interval = Duration.ofSeconds(30);
         private int pageSize = 16;
 
-        public Duration getInterval() { return interval; }
-        public void setInterval(Duration interval) { this.interval = interval; }
         public int getPageSize() { return pageSize; }
         public void setPageSize(int pageSize) { this.pageSize = pageSize; }
     }

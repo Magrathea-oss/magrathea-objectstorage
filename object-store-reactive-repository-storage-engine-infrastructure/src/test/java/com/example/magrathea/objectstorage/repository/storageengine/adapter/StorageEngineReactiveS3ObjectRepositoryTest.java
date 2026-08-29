@@ -160,7 +160,7 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
     }
 
     @Test
-    void overwriteAndDeleteReclaimObsoleteFilesystemManifestAndWholeObject() throws Exception {
+    void calendarMaintenanceReclaimsOverwriteAndDeleteWithoutRequestSubmission() throws Exception {
         Path storageRoot = tempDir.resolve("gc-storage-engine");
         StorageEngineReactiveS3ObjectRepository repository = realFilesystemRepository(storageRoot);
         ObjectKey key = ObjectKey.of("bucket", "gc/replace-me.txt");
@@ -177,7 +177,10 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
                 object, Flux.just(BUFFER_FACTORY.wrap("second".getBytes(StandardCharsets.UTF_8))), "TEST"))
             .expectNextCount(1)
             .verifyComplete();
-        assertTrue(repository.awaitRetirement(java.time.Duration.ofSeconds(10)));
+        assertTrue(Files.exists(firstManifest));
+        var overwriteMaintenance = repository.runArtifactMaintenance(64).block();
+        assertNotNull(overwriteMaintenance);
+        assertEquals(1, overwriteMaintenance.reclaimedManifests());
         assertFalse(Files.exists(firstManifest));
         assertFalse(Files.exists(firstWholeObject));
         assertEquals(1, regularFileCount(storageRoot.resolve("metadata/manifests")));
@@ -186,14 +189,17 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
         StepVerifier.create(repository.findByBucketAndKey(key).flatMap(repository::delete))
             .expectNextCount(1)
             .verifyComplete();
-        assertTrue(repository.awaitRetirement(java.time.Duration.ofSeconds(10)));
+        assertEquals(1, regularFileCount(storageRoot.resolve("metadata/manifests")));
+        var deleteMaintenance = repository.runArtifactMaintenance(64).block();
+        assertNotNull(deleteMaintenance);
+        assertEquals(1, deleteMaintenance.reclaimedManifests());
         assertEquals(0, regularFileCount(storageRoot.resolve("metadata/manifests")));
         assertEquals(0, regularFileCountWithoutSidecars(storageRoot.resolve("nodes/node-001/whole-objects")));
         assertTrue(Files.exists(storageRoot.resolve("metadata/gc/pending")));
     }
 
     @Test
-    void repositoryStartupResumesPendingReclamationAfterReferenceLoss() throws Exception {
+    void calendarMaintenanceResumesPendingReclamationAfterRestart() throws Exception {
         Path storageRoot = tempDir.resolve("startup-gc-storage-engine");
         StorageEngineReactiveS3ObjectRepository writer = realFilesystemRepository(storageRoot);
         ObjectKey key = ObjectKey.of("bucket", "gc/pending-restart.txt");
@@ -219,15 +225,26 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
             });
         }
 
-        realFilesystemRepository(storageRoot);
+        writer.close();
+        StorageEngineReactiveS3ObjectRepository restarted =
+            realFilesystemRepository(storageRoot);
+        try {
+            assertTrue(Files.exists(manifest));
+            var maintenance = restarted.runArtifactMaintenance(64).block();
+            assertNotNull(maintenance);
+            assertEquals(1, maintenance.reclaimedManifests());
 
-        assertFalse(Files.exists(manifest));
-        assertFalse(Files.exists(artifact));
-        assertFalse(Files.exists(storageRoot.resolve("metadata/gc/pending/" + manifestId + ".pending")));
+            assertFalse(Files.exists(manifest));
+            assertFalse(Files.exists(artifact));
+            assertFalse(Files.exists(storageRoot.resolve(
+                "metadata/gc/pending/" + manifestId + ".pending")));
+        } finally {
+            restarted.close();
+        }
     }
 
     @Test
-    void repositoryStartupReconcilesUnmarkedOrphanAfterReferenceLoss() throws Exception {
+    void calendarMaintenanceReconcilesUnmarkedOrphanAfterRestart() throws Exception {
         Path storageRoot = tempDir.resolve("startup-unmarked-gc-storage-engine");
         StorageEngineReactiveS3ObjectRepository writer = realFilesystemRepository(storageRoot);
         ObjectKey key = ObjectKey.of("bucket", "gc/unmarked-restart.txt");
@@ -253,6 +270,10 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
 
         StorageEngineReactiveS3ObjectRepository restarted = realFilesystemRepository(storageRoot);
         try {
+            assertTrue(Files.exists(manifest));
+            var maintenance = restarted.runArtifactMaintenance(64).block();
+            assertNotNull(maintenance);
+            assertEquals(1, maintenance.reclaimedManifests());
             assertFalse(Files.exists(manifest));
             assertFalse(Files.exists(artifact));
         } finally {
@@ -261,7 +282,7 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
     }
 
     @Test
-    void preparedReadLeaseDefersObsoleteGenerationRetirementUntilBodyTerminates()
+    void preparedReadLeaseDefersCalendarCollectionUntilBodyTerminates()
             throws Exception {
         Path storageRoot = tempDir.resolve("prepared-read-retirement-fence");
         StorageEngineReactiveS3ObjectRepository repository = realFilesystemRepository(storageRoot);
@@ -287,14 +308,18 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
 
         assertTrue(Files.exists(firstManifest));
         assertTrue(Files.exists(firstArtifact));
-        assertFalse(repository.awaitRetirement(java.time.Duration.ofMillis(200)));
+        var deferred = repository.runArtifactMaintenance(64).block();
+        assertNotNull(deferred);
+        assertTrue(deferred.deferred() > 0);
+        assertTrue(Files.exists(firstManifest));
         StepVerifier.create(prepared.reduce(new byte[0], this::append))
             .assertNext(actual -> assertArrayEquals(first, actual))
             .verifyComplete();
-        assertTrue(repository.awaitRetirement(java.time.Duration.ofSeconds(10)));
+        var completed = repository.runArtifactMaintenance(64).block();
+        assertNotNull(completed);
+        assertEquals(1, completed.reclaimedManifests());
         assertFalse(Files.exists(firstManifest));
         assertFalse(Files.exists(firstArtifact));
-        assertTrue(repository.retirementStatus().deferredReaders() > 0);
         repository.close();
     }
 

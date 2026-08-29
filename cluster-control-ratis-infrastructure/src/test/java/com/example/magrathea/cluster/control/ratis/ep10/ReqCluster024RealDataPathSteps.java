@@ -45,7 +45,6 @@ import com.example.magrathea.storageengine.cluster.application.ClusterControlPla
 import com.example.magrathea.storageengine.cluster.application.ClusterMember;
 import com.example.magrathea.storageengine.cluster.application.ClusterObjectMetadata;
 import com.example.magrathea.storageengine.cluster.application.ClusterRepairMetrics;
-import com.example.magrathea.storageengine.cluster.application.ClusterRepairScheduler;
 import com.example.magrathea.storageengine.cluster.application.ClusterRepairWorker;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;

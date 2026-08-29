@@ -5,6 +5,8 @@ import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
 import com.example.magrathea.storageengine.cluster.application.*;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.ParameterizedEcCleanupCodecEvidence;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -284,11 +286,11 @@ final class ReqCluster039Harness implements AutoCloseable {
                     "invalid schema-6 authority did not fail closed");
         } else if (step.startsWith("only shard-0/A and shard-1/B identity-V2 jobs")) {
             base.prepareReq039ReadyJobs();
-        } else if (step.startsWith("each process-local scheduler has query limit 16")) {
+        } else if (step.startsWith("each process-local task has query limit 16")) {
             require(base.cleanupJob(0).state() == EcCleanupState.READY
                             && base.cleanupJob(1).state() == EcCleanupState.READY,
                     "scheduler prerequisites differ");
-        } else if (step.startsWith("concurrent ticks reach A, B, and C")) {
+        } else if (step.startsWith("concurrent admitted calendar cycles reach A, B, and C")) {
             runSchedulers();
         } else if (step.startsWith("overlapping scans are suppressed")) {
             require(schedulerChecked, "bounded scheduler overlap evidence differs");
@@ -296,13 +298,13 @@ final class ReqCluster039Harness implements AutoCloseable {
             require(base.cleanupJob(0).state() == EcCleanupState.SUCCEEDED
                             && base.cleanupJob(1).state() == EcCleanupState.SUCCEEDED,
                     "serial target-local scheduler did not finish exact jobs");
-        } else if (step.startsWith("the scheduler dispatches only committed")) {
-            require(base.payloadAbsentForReq039(), "scheduler became payload authority");
-        } else if (step.startsWith("a scheduler closes or all voters restart")) {
-            require(schedulerChecked, "scheduler close evidence is absent");
-        } else if (step.startsWith("process-local cursors, timers")) {
+        } else if (step.startsWith("the task dispatches only committed")) {
+            require(base.payloadAbsentForReq039(), "calendar task became payload authority");
+        } else if (step.startsWith("a task closes or all voters restart")) {
+            require(schedulerChecked, "task close evidence is absent");
+        } else if (step.startsWith("process-local cursors, task state")) {
             require(base.cleanupJob(0).state() == EcCleanupState.SUCCEEDED,
-                    "scheduler memory changed consensus result");
+                    "task memory changed consensus result");
         } else if (step.startsWith("recovery re-queries committed state")) {
             require(base.cleanupJob(1).state() == EcCleanupState.SUCCEEDED,
                     "scheduler recovery authority differs");
@@ -617,33 +619,43 @@ final class ReqCluster039Harness implements AutoCloseable {
             return Mono.delay(Duration.ofMillis(75)).then()
                     .doFinally(ignored -> active.decrementAndGet());
         });
-        ClusterEcCleanupScheduler a = scheduler(ReqCluster038Harness.nodeA(),
-                "scheduler-a", delayed);
-        ClusterEcCleanupScheduler b = scheduler(ReqCluster038Harness.nodeB(),
-                "scheduler-b", delayed);
-        ClusterEcCleanupScheduler c = scheduler(ReqCluster038Harness.nodeC(),
-                "scheduler-c", delayed);
+        ClusterEcCleanupTask a = cleanupTask(ReqCluster038Harness.nodeA(),
+                "calendar-a", delayed);
+        ClusterEcCleanupTask b = cleanupTask(ReqCluster038Harness.nodeB(),
+                "calendar-b", delayed);
+        ClusterEcCleanupTask c = cleanupTask(ReqCluster038Harness.nodeC(),
+                "calendar-c", delayed);
+        Scheduler calendarWorkers = Schedulers.newBoundedElastic(
+                3, 6, "req039-calendar-worker");
         try {
-            Mono<Void> aFirst = a.scan(); Mono<Void> aOverlap = a.scan();
-            Mono<Void> bFirst = b.scan(); Mono<Void> bOverlap = b.scan();
-            Mono.when(aFirst, aOverlap, bFirst, bOverlap, c.scan())
+            Mono<Void> aFirst = a.runCycle(calendarWorkers).subscribeOn(calendarWorkers);
+            Mono<Void> aOverlap = a.runCycle(calendarWorkers).subscribeOn(calendarWorkers);
+            Mono<Void> bFirst = b.runCycle(calendarWorkers).subscribeOn(calendarWorkers);
+            Mono<Void> bOverlap = b.runCycle(calendarWorkers).subscribeOn(calendarWorkers);
+            Mono<Void> cFirst = c.runCycle(calendarWorkers).subscribeOn(calendarWorkers);
+            Mono.when(aFirst, aOverlap, bFirst, bOverlap, cFirst)
                     .block(Duration.ofSeconds(30));
             schedulerChecked = a.status().overlapSkips() == 1
                     && b.status().overlapSkips() == 1
                     && maximum.get() <= 2
                     && base.cleanupJob(0).state() == EcCleanupState.SUCCEEDED
                     && base.cleanupJob(1).state() == EcCleanupState.SUCCEEDED;
-        } finally { a.close(); b.close(); c.close(); }
+        } finally {
+            a.close();
+            b.close();
+            c.close();
+            calendarWorkers.dispose();
+        }
     }
 
-    private ClusterEcCleanupScheduler scheduler(NodeIdentity node, String process,
-                                                 EcCleanupExecutionGate gate) {
+    private ClusterEcCleanupTask cleanupTask(
+            NodeIdentity node, String process, EcCleanupExecutionGate gate) {
         Clock clock = Clock.fixed(CLAIM_AT, ZoneOffset.UTC);
         ClusterEcCleanupWorker worker = new ClusterEcCleanupWorker(node, process,
                 base.controlPlane(), base.artifactStore(node), gate,
                 new EcCleanupMetrics(), clock, Duration.ofSeconds(30), V2);
-        return new ClusterEcCleanupScheduler(node, base.controlPlane(), worker, clock,
-                Duration.ofSeconds(10), V2);
+        return new ClusterEcCleanupTask(
+                node, base.controlPlane(), worker, clock, V2);
     }
 
     private void executeWorker(EcCleanupJob job) {

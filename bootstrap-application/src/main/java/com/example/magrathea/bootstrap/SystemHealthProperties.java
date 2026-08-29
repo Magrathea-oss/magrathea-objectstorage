@@ -1,0 +1,88 @@
+package com.example.magrathea.bootstrap;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+import java.time.ZoneId;
+
+/** Finite calendar and per-cycle bounds for request-independent system health work. */
+@ConfigurationProperties(prefix = "storage.health")
+public class SystemHealthProperties {
+    private boolean enabled = true;
+    private String cron = "0 */5 * * * *";
+    private String zone = "UTC";
+    private Duration jitter = Duration.ofSeconds(30);
+    private Duration maximumCycleDuration = Duration.ofSeconds(30);
+    private int maximumRecords = 64;
+    private int maximumRepairs = 16;
+    private int maximumDeletions = 64;
+    private long maximumInspectedBytes = 268_435_456L;
+
+    public boolean isEnabled() { return enabled; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    public String getCron() { return cron; }
+    public void setCron(String cron) { this.cron = cron; }
+    public String getZone() { return zone; }
+    public void setZone(String zone) { this.zone = zone; }
+    public Duration getJitter() { return jitter; }
+    public void setJitter(Duration jitter) { this.jitter = jitter; }
+    public Duration getMaximumCycleDuration() { return maximumCycleDuration; }
+    public void setMaximumCycleDuration(Duration maximumCycleDuration) {
+        this.maximumCycleDuration = maximumCycleDuration;
+    }
+    public int getMaximumRecords() { return maximumRecords; }
+    public void setMaximumRecords(int maximumRecords) { this.maximumRecords = maximumRecords; }
+    public int getMaximumRepairs() { return maximumRepairs; }
+    public void setMaximumRepairs(int maximumRepairs) { this.maximumRepairs = maximumRepairs; }
+    public int getMaximumDeletions() { return maximumDeletions; }
+    public void setMaximumDeletions(int maximumDeletions) {
+        this.maximumDeletions = maximumDeletions;
+    }
+    public long getMaximumInspectedBytes() { return maximumInspectedBytes; }
+    public void setMaximumInspectedBytes(long maximumInspectedBytes) {
+        this.maximumInspectedBytes = maximumInspectedBytes;
+    }
+
+    ZoneId zoneId() {
+        return ZoneId.of(requireText(zone, "storage.health.zone"));
+    }
+
+    void validate() {
+        requireText(cron, "storage.health.cron");
+        zoneId();
+        positiveOrZero(jitter, "storage.health.jitter");
+        positive(maximumCycleDuration, "storage.health.maximum-cycle-duration");
+        positive(maximumRecords, "storage.health.maximum-records");
+        positive(maximumRepairs, "storage.health.maximum-repairs");
+        positive(maximumDeletions, "storage.health.maximum-deletions");
+        if (maximumInspectedBytes <= 0) {
+            throw new IllegalArgumentException(
+                    "storage.health.maximum-inspected-bytes must be positive");
+        }
+    }
+
+    private static String requireText(String value, String name) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(name + " must not be blank");
+        }
+        return value.trim();
+    }
+
+    private static void positive(Duration value, String name) {
+        if (value == null || value.isZero() || value.isNegative()) {
+            throw new IllegalArgumentException(name + " must be positive");
+        }
+    }
+
+    private static void positiveOrZero(Duration value, String name) {
+        if (value == null || value.isNegative()) {
+            throw new IllegalArgumentException(name + " must not be negative");
+        }
+    }
+
+    private static void positive(int value, String name) {
+        if (value <= 0) {
+            throw new IllegalArgumentException(name + " must be positive");
+        }
+    }
+}

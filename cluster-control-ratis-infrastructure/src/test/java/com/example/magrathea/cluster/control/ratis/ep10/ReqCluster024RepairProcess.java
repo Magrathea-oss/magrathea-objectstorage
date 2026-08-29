@@ -27,7 +27,7 @@ import com.example.magrathea.storageengine.cluster.application.BucketNamespace;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
 import com.example.magrathea.storageengine.cluster.application.ClusterMember;
 import com.example.magrathea.storageengine.cluster.application.ClusterRepairMetrics;
-import com.example.magrathea.storageengine.cluster.application.ClusterRepairScheduler;
+import com.example.magrathea.storageengine.cluster.application.ClusterRepairDispatchTask;
 import com.example.magrathea.storageengine.cluster.application.ClusterRepairWorker;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
@@ -46,8 +46,10 @@ import com.example.magrathea.storageengine.cluster.application.TransferResult;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.ControlSnapshotCheckpoint;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.SingleNodeRatisVoter;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 /** Independent B JVM used only by the REQ-CLUSTER-024 Cucumber harness. */
@@ -97,7 +99,9 @@ public final class ReqCluster024RepairProcess {
         private final AtomicLong eventSequence = new AtomicLong();
         private SingleNodeRatisVoter voter;
         private GrpcReplicaClient client;
-        private ClusterRepairScheduler scheduler;
+        private ClusterRepairDispatchTask repairTask;
+        private Scheduler maintenanceScheduler;
+        private Disposable activeMaintenance;
         private ClusterRepairMetrics metrics;
 
         private RuntimeState(Arguments args) throws Exception {
@@ -160,13 +164,17 @@ public final class ReqCluster024RepairProcess {
             ClusterRepairWorker worker = new ClusterRepairWorker(
                     B, args.value("session"), control, artifacts, reads, READ_DEADLINE,
                     gate, metrics, Clock.fixed(processTime, ZoneOffset.UTC));
-            scheduler = new ClusterRepairScheduler(
-                    B, control, worker, Clock.fixed(processTime, ZoneOffset.UTC),
-                    Duration.ofMillis(100));
+            repairTask = new ClusterRepairDispatchTask(
+                    B, control, worker, Clock.fixed(processTime, ZoneOffset.UTC));
+            maintenanceScheduler = Schedulers.newSingle(
+                    "req-cluster-024-calendar-worker");
             writeStatus("READY");
-            scheduler.start();
 
             while (!closed.get()) {
+                if (activeMaintenance == null || activeMaintenance.isDisposed()) {
+                    activeMaintenance = repairTask.runCycle(maintenanceScheduler)
+                            .subscribe(ignored -> { }, ignored -> { });
+                }
                 if (Files.exists(snapshotRequest) && !Files.exists(snapshotFailed)) {
                     try {
                         voter.snapshot();
@@ -202,7 +210,9 @@ public final class ReqCluster024RepairProcess {
         @Override
         public void close() {
             if (!closed.compareAndSet(false, true)) return;
-            if (scheduler != null) scheduler.close();
+            if (activeMaintenance != null) activeMaintenance.dispose();
+            if (repairTask != null) repairTask.close();
+            if (maintenanceScheduler != null) maintenanceScheduler.dispose();
             if (client != null) client.close();
             if (voter != null) voter.close();
         }

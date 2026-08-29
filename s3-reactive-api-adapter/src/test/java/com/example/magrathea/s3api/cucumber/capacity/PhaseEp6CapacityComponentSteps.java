@@ -8,7 +8,11 @@ import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.springframework.core.io.buffer.DefaultDataBufferFactory;
+import io.netty.buffer.UnpooledByteBufAllocator;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.core.io.buffer.NettyDataBuffer;
+import org.springframework.core.io.buffer.NettyDataBufferFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
@@ -21,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -35,16 +40,16 @@ public class PhaseEp6CapacityComponentSteps {
     private AtomicBoolean invoked;
     private Disposable holder;
     private long observedChunks;
+    private List<DataBuffer> streamedBuffers = List.of();
     private String objectHandlerSource;
     private String storageRepositorySource;
     private String requirementsAppSource;
     private String requirementsConfigSource;
     private String phase3RecorderSource;
     private String noEcValidationSource;
-    private String retirementConfigurationSource;
-    private String retirementRepositorySource;
-    private String retirementServiceSource;
-    private String retirementServiceTestSource;
+    private String healthConfigurationSource;
+    private String healthRepositorySource;
+    private String healthCoordinatorSource;
     private String pipelineConfigurationSource;
     private String filesystemConfigurationSource;
     private String filesystemStoreSource;
@@ -104,14 +109,23 @@ public class PhaseEp6CapacityComponentSteps {
         assertThat(invoked).isFalse();
     }
 
-    @When("an unknown-length PUT streams chunks of {int} and {int} bytes")
-    public void streamedPut(int first, int second) {
-        var factory = new DefaultDataBufferFactory();
-        var body = Flux.just(factory.wrap(new byte[first]), factory.wrap(new byte[second]));
-        exchange = MockServerWebExchange.from(MockServerHttpRequest.put("/bucket/stream.bin").body(body));
+    @When("an unknown-length PUT streams chunks of {int}, {int}, and {int} bytes")
+    public void streamedPut(int first, int second, int discarded) {
+        var factory = new NettyDataBufferFactory(
+            new UnpooledByteBufAllocator(false));
+        streamedBuffers = List.of(
+            factory.wrap(new byte[first]),
+            factory.wrap(new byte[second]),
+            factory.wrap(new byte[discarded]));
+        var body = Flux.fromIterable(streamedBuffers);
+        exchange = MockServerWebExchange.from(
+            MockServerHttpRequest.put("/bucket/stream.bin").body(body));
         observedChunks = 0;
         WebFilterChain consuming = current -> current.getRequest().getBody()
-            .doOnNext(buffer -> observedChunks++)
+            .doOnNext(buffer -> {
+                observedChunks++;
+                DataBufferUtils.release(buffer);
+            })
             .then();
         filter.filter(exchange, consuming).block(Duration.ofSeconds(1));
     }
@@ -121,6 +135,14 @@ public class PhaseEp6CapacityComponentSteps {
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
         assertThat(exchange.getResponse().getBodyAsString().block()).contains(code);
         assertThat(observedChunks).isEqualTo(1);
+    }
+
+    @Then("every rejected or subsequently discarded pooled body buffer is released exactly once")
+    public void pooledBuffersAreReleased() {
+        assertThat(streamedBuffers).hasSize(3);
+        assertThat(streamedBuffers)
+            .allSatisfy(buffer -> assertThat(
+                ((NettyDataBuffer) buffer).getNativeBuffer().refCnt()).isZero());
     }
 
     @Given("deterministic capacity controls with one concurrency permit, a {int} millisecond timeout, and a two-token burst")
@@ -241,67 +263,62 @@ public class PhaseEp6CapacityComponentSteps {
         assertThat(phase3RecorderSource).doesNotContain("CopyOnWriteArrayList");
     }
 
-    @Given("the production storage-engine retirement configuration and service sources")
-    public void retirementConfigurationAndServiceSources() throws Exception {
-        retirementConfigurationSource = Files.readString(Path.of(
+    @Given("the production storage-engine repository, calendar, and configuration sources")
+    public void healthCalendarSources() throws Exception {
+        healthConfigurationSource = Files.readString(Path.of(
             "../bootstrap-application/src/main/resources/application.properties"));
-        Path adapterRoot = Path.of(
+        healthRepositorySource = Files.readString(Path.of(
             "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
-                + "com/example/magrathea/objectstorage/repository/storageengine/adapter");
-        retirementRepositorySource = Files.readString(
-            adapterRoot.resolve("StorageEngineReactiveS3ObjectRepository.java"));
-        retirementServiceSource = Files.readString(
-            adapterRoot.resolve("FileSystemArtifactRetirementService.java"));
-        retirementServiceTestSource = Files.readString(Path.of(
-            "../object-store-reactive-repository-storage-engine-infrastructure/src/test/java/"
                 + "com/example/magrathea/objectstorage/repository/storageengine/adapter/"
-                + "FileSystemArtifactRetirementServiceTest.java"));
+                + "StorageEngineReactiveS3ObjectRepository.java"));
+        healthCoordinatorSource = Files.readString(Path.of(
+            "../bootstrap-application/src/main/java/com/example/magrathea/bootstrap/"
+                + "SystemHealthMaintenanceCoordinator.java"));
     }
 
-    @When("the maintainer selects diagnostic runtime retirement disabled")
-    public void selectDiagnosticRuntimeRetirementDisabled() {
-        assertThat(retirementConfigurationSource)
-            .contains("storage.engine.filesystem.retirement-enabled=");
-        assertThat(retirementRepositorySource)
-            .contains("boolean retirementEnabled");
+    @When("the maintainer inspects foreground and maintenance execution ownership")
+    public void inspectHealthExecutionOwnership() {
+        assertThat(healthConfigurationSource).contains("storage.health.enabled=");
+        assertThat(healthRepositorySource).contains("runArtifactMaintenance");
+        assertThat(healthCoordinatorSource).contains("implements SmartLifecycle");
     }
 
-    @Then("the production default remains enabled with four workers and queue capacity {int}")
-    public void productionRetirementDefaultRemainsEnabled(int queueCapacity) {
-        assertThat(queueCapacity).isEqualTo(256);
-        assertThat(retirementConfigurationSource)
-            .contains("${STORAGE_ENGINE_FILESYSTEM_RETIREMENT_ENABLED:true}")
-            .contains("${STORAGE_ENGINE_FILESYSTEM_RETIREMENT_THREADS:4}")
-            .contains("${STORAGE_ENGINE_FILESYSTEM_RETIREMENT_QUEUE_CAPACITY:256}");
+    @Then("request-fed retirement classes, properties, executors, queues, and submission calls are absent")
+    public void requestFedRetirementIsAbsent() {
+        assertThat(healthConfigurationSource).doesNotContain(
+            "retirement-enabled", "retirement-threads", "retirement-queue-capacity");
+        assertThat(healthRepositorySource).doesNotContain(
+            "FileSystemArtifactRetirementService", "retirementService", "worker.execute");
+        assertThat(Path.of(
+            "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
+                + "com/example/magrathea/objectstorage/repository/storageengine/adapter/"
+                + "FileSystemArtifactRetirementService.java")).doesNotExist();
     }
 
-    @Then("disabled mode constructs no retirement or retry executor")
-    public void disabledModeConstructsNoExecutor() {
-        assertThat(retirementRepositorySource)
-            .contains("FileSystemArtifactRetirementService.disabled(");
-        assertThat(retirementServiceSource)
-            .contains("static FileSystemArtifactRetirementService disabled(")
-            .contains("if (!enabled)");
-        assertThat(retirementServiceTestSource)
-            .contains("disabledModeRetainsArtifactsWithoutStartingWorkers");
+    @Then("disabling the system-health calendar constructs no maintenance timer or worker")
+    public void disabledCalendarConstructsNoWorkers() {
+        assertThat(healthCoordinatorSource)
+            .contains("if (running || !properties.isEnabled()) return;")
+            .contains("system-health-calendar-", "system-health-worker-");
+        assertThat(healthCoordinatorSource.indexOf(
+            "if (running || !properties.isEnabled()) return;"))
+            .isLessThan(healthCoordinatorSource.indexOf("new ScheduledThreadPoolExecutor("));
     }
 
-    @Then("each submitted obsolete manifest is counted as retained without deleting its payload, checksum, or manifest")
-    public void disabledModeRetainsSubmittedManifest() {
-        assertThat(retirementServiceSource)
-            .contains("retained.incrementAndGet()")
-            .contains("boolean enabled");
-        assertThat(retirementServiceTestSource)
-            .contains("assertEquals(1, service.status().retained())")
-            .contains("assertTrue(Files.exists(manifestPath(fixtureRoot, manifest)))");
+    @Then("obsolete manifests remain authoritative calendar-discovery input without request-side counters")
+    public void obsoleteManifestsRemainCalendarInput() {
+        assertThat(healthRepositorySource)
+            .contains("pendingManifestIds(maximumManifests)")
+            .contains("orphanManifestIds(live, remaining)")
+            .doesNotContain("retained.incrementAndGet()", "submitted.incrementAndGet()");
     }
 
-    @Then("close and status inspection remain safe without a worker lifecycle")
-    public void disabledModeLifecycleIsSafe() {
-        assertThat(retirementServiceTestSource)
-            .contains("assertFalse(service.status().enabled())")
-            .contains("service.close()")
-            .contains("assertEquals(0, service.status().active())");
+    @Then("close and status inspection remain safe without a started maintenance lifecycle")
+    public void disabledCalendarLifecycleIsSafe() {
+        assertThat(healthCoordinatorSource)
+            .contains("if (!running && timer == null && worker == null) return;")
+            .contains("public Map<String, Object> status()")
+            .contains("properties.isEnabled()");
     }
 
     @Given("the production PutObject handler and storage-engine object repository sources")
@@ -352,7 +369,10 @@ public class PhaseEp6CapacityComponentSteps {
             "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
                 + "com/example/magrathea/objectstorage/repository/storageengine/adapter/"
                 + "StorageEngineReactiveS3ObjectRepository.java");
-        retirementRepositorySource = storageRepositorySource;
+        healthRepositorySource = storageRepositorySource;
+        healthCoordinatorSource = readProjectSource(
+            "../bootstrap-application/src/main/java/com/example/magrathea/bootstrap/"
+                + "SystemHealthMaintenanceCoordinator.java");
         pipelineConfigurationSource = readProjectSource(
             "../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/"
                 + "storageengine/infrastructure/filesystem/config/StorageEnginePipelineConfig.java");
@@ -388,22 +408,26 @@ public class PhaseEp6CapacityComponentSteps {
 
     @When("the component runner inspects PLAIN write execution resources")
     public void inspectPlainPutExecutionResources() {
-        assertThat(pipelineConfigurationSource).doesNotContain(
-            "boundedEcReconstructionScheduler", "Schedulers.newBoundedElastic");
+        assertThat(pipelineConfigurationSource)
+            .doesNotContain("boundedEcReconstructionScheduler")
+            .contains("storageEcReconstructionScheduler");
         assertThat(filesystemConfigurationSource).contains(
             "storageEngineAsyncFileExecutor", "new ThreadPoolExecutor(");
     }
 
-    @Then("no EC reconstruction, integrity scrub, cluster healing, or retirement scheduler is constructed for the diagnostic runtime")
-    public void noUnrelatedDiagnosticSchedulerIsConstructed() {
-        assertThat(pipelineConfigurationSource).doesNotContain(
-            "boundedEcReconstructionScheduler", "boundedEcReconstructionPort");
+    @Then("no EC reconstruction, integrity scrub, cluster healing, or maintenance task is activated by the diagnostic requests")
+    public void noUnrelatedDiagnosticMaintenanceIsActivated() {
+        assertThat(pipelineConfigurationSource)
+            .doesNotContain("boundedEcReconstructionScheduler")
+            .contains("storageEcReconstructionScheduler", "boundedEcReconstructionPort");
         assertThat(scrubConditionSource).contains(
             "storage.engine.integrity.scrub.enabled", "Boolean.class, false");
         assertThat(clusterProfileConfigurationSource).contains(
             "@Profile(\"storage-engine & cluster\")");
-        assertThat(retirementRepositorySource).contains(
-            "retirementEnabled", "FileSystemArtifactRetirementService.disabled(");
+        assertThat(healthRepositorySource).doesNotContain(
+            "SystemHealthTask", "SystemHealthMaintenanceCoordinator", "worker.execute");
+        assertThat(healthCoordinatorSource).contains(
+            "scheduleNext(clock.instant())", "system-health-worker-");
     }
 
     @Then("request deadlines use one shared timer rather than the default Reactor parallel scheduler")

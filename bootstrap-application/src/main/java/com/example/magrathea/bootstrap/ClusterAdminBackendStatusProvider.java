@@ -26,12 +26,15 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
     private static final Duration STATUS_DEADLINE = Duration.ofSeconds(2);
     private final ConfiguredAdminBackendStatusProvider configured;
     private final ClusterNodeRuntime runtime;
+    private final SystemHealthMaintenanceCoordinator maintenance;
 
     public ClusterAdminBackendStatusProvider(
             ConfiguredAdminBackendStatusProvider configured,
-            ClusterNodeRuntime runtime) {
+            ClusterNodeRuntime runtime,
+            SystemHealthMaintenanceCoordinator maintenance) {
         this.configured = configured;
         this.runtime = runtime;
+        this.maintenance = maintenance;
     }
 
     @Override
@@ -40,6 +43,7 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
                 .map(values -> {
                     Map<String, Object> response = new LinkedHashMap<>(values.getT1());
                     response.put("cluster", values.getT2());
+                    response.put("maintenance", maintenance.status());
                     return Map.copyOf(response);
                 });
     }
@@ -97,9 +101,9 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
             repairs.put("ensured", metrics.ensures());
             repairs.put("published", metrics.publications());
             repairs.put("integrityFailures", metrics.integrityFailures());
-            var scheduler = runtime.repairSchedulerStatus();
-            repairs.put("scanFailures", scheduler.scanFailures());
-            repairs.put("active", scheduler.active());
+            var dispatch = runtime.repairDispatchStatus();
+            repairs.put("scanFailures", dispatch.scanFailures());
+            repairs.put("active", dispatch.active());
 
             Map<String, Object> convergenceStatus = new LinkedHashMap<>();
             convergenceStatus.put("placementScanComplete", placementScanComplete);

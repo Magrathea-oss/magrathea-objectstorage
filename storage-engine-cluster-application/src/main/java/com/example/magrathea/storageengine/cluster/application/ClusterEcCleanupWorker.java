@@ -1,6 +1,7 @@
 package com.example.magrathea.storageengine.cluster.application;
 
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
@@ -85,7 +86,13 @@ public final class ClusterEcCleanupWorker {
     }
 
     public Mono<EcCleanupJob> execute(EcCleanupJob observed) {
+        return execute(observed, Schedulers.boundedElastic());
+    }
+
+    public Mono<EcCleanupJob> execute(
+            EcCleanupJob observed, Scheduler maintenanceScheduler) {
         Objects.requireNonNull(observed, "observed");
+        Objects.requireNonNull(maintenanceScheduler, "maintenanceScheduler");
         if (!observed.target().equals(localNode)) {
             return Mono.error(new IllegalArgumentException(
                     "cleanup target differs from local node"));
@@ -95,15 +102,19 @@ public final class ClusterEcCleanupWorker {
                     "cleanup job representation differs from worker mode"));
         }
         return switch (observed.state()) {
-            case READY, CLAIMED -> claimAndAuthorize(observed).flatMap(job ->
+            case READY, CLAIMED -> claimAndAuthorize(
+                    observed, maintenanceScheduler).flatMap(job ->
                     job.state() == EcCleanupState.BLOCKED
-                            ? Mono.just(job) : deleteAuthorized(job));
-            case DELETION_AUTHORIZED -> deleteAuthorized(observed);
+                            ? Mono.just(job)
+                            : deleteAuthorized(job, maintenanceScheduler));
+            case DELETION_AUTHORIZED -> deleteAuthorized(
+                    observed, maintenanceScheduler);
             case SUCCEEDED, BLOCKED -> Mono.just(observed);
         };
     }
 
-    private Mono<EcCleanupJob> claimAndAuthorize(EcCleanupJob observed) {
+    private Mono<EcCleanupJob> claimAndAuthorize(
+            EcCleanupJob observed, Scheduler maintenanceScheduler) {
         Instant now = clock.instant();
         EcCleanupCommands.Claim claim = new EcCleanupCommands.Claim(
                 command("claim", observed.jobId(), observed.claimGeneration() + 1),
@@ -113,7 +124,7 @@ public final class ClusterEcCleanupWorker {
         return controlPlane.claimEcCleanup(claim)
                 .doOnNext(ignored -> metrics.claim())
                 .flatMap(claimed -> Mono.fromCallable(() -> probe(claimed))
-                        .subscribeOn(Schedulers.boundedElastic())
+                        .subscribeOn(maintenanceScheduler)
                         .flatMap(probe -> probe.status()
                                 == LocalArtifactPort.ArtifactProbe.Status.INVALID
                                 ? blockClaimedConflict(claimed)
@@ -152,7 +163,8 @@ public final class ClusterEcCleanupWorker {
                 representationVersion));
     }
 
-    private Mono<EcCleanupJob> deleteAuthorized(EcCleanupJob authorized) {
+    private Mono<EcCleanupJob> deleteAuthorized(
+            EcCleanupJob authorized, Scheduler maintenanceScheduler) {
         if (authorized.state() != EcCleanupState.DELETION_AUTHORIZED) {
             return Mono.error(new IllegalStateException(
                     "cleanup deletion is not consensus-authorized"));
@@ -161,7 +173,7 @@ public final class ClusterEcCleanupWorker {
                         EcCleanupExecutionGate.Checkpoint.DELETION_AUTHORIZED_BEFORE_DELETE,
                         authorized)
                 .then(Mono.fromCallable(() -> delete(authorized))
-                        .subscribeOn(Schedulers.boundedElastic()))
+                        .subscribeOn(maintenanceScheduler))
                 .flatMap(result -> executionGate.await(
                                 EcCleanupExecutionGate.Checkpoint.DELETE_DURABLE_BEFORE_COMPLETION,
                                 authorized)

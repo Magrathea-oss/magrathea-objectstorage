@@ -64,23 +64,23 @@ Ability: Reproducible EP-6 resource-bound validation
     convergence, production sizing, or fair comparison with a server that reclaims overwritten data.
 
     @partial @REQ-PERF-039 @non-functional-requirement @performance-characterization @test-isolation @garbage-collection @bounded-memory @component-spec-required
-    Scenario: Legacy runtime retirement can be disabled without constructing retirement workers
-      Given the current legacy storage-engine retirement configuration and service sources
-      When the maintainer selects diagnostic runtime retirement disabled
-      Then the request-fed production default is reported as non-conformant with REQ-HEALTH-001 rather than retained as the target
-      And disabled mode constructs no retirement or retry executor
-      And each submitted obsolete manifest is counted as retained without deleting its payload, checksum, or manifest
-      And close and status inspection remain safe without a worker lifecycle
+    Scenario: Production contains no request-fed retirement worker or compatibility switch
+      Given the production storage-engine repository, calendar, and configuration sources
+      When the maintainer inspects foreground and maintenance execution ownership
+      Then request-fed retirement classes, properties, executors, queues, and submission calls are absent
+      And disabling the system-health calendar constructs no maintenance timer or worker
+      And obsolete manifests remain authoritative calendar-discovery input without request-side counters
+      And close and status inspection remain safe without a started maintenance lifecycle
 
-    @implemented-and-validated @REQ-PERF-039 @non-functional-requirement @performance-characterization @test-isolation @garbage-collection @integrity @real-process @opt-in @single-node-no-retirement-diagnostic-required
+    @partial @REQ-PERF-039 @non-functional-requirement @performance-characterization @test-isolation @garbage-collection @integrity @real-process @opt-in @single-node-no-retirement-diagnostic-required
     Scenario: Signed PLAIN foreground diagnostics retain obsolete generations without a versioning claim
-      Given one fresh-root storage-engine S3 child uses real loopback TCP with runtime retirement disabled
+      Given one fresh-root storage-engine S3 child uses real loopback TCP with the system-health calendar disabled
       And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
       When the diagnostic completes a 10 second warm-up and two 12 second closed-loop PutObject and cache-hot GetObject repetitions at concurrency 1, 4, 8, and 16
       Then every phase remains byte-exact without unexpected response, timeout, admission rejection, or corruption
       And exactly 249 latest references remain while complete manifest and whole-object generations exceed that latest count
-      And no runtime retirement worker, pending marker, chunk payload, EC layout, or temporary file is present
-      And evidence records disabled runtime retirement, retained obsolete generation count, complete root cleanup, and the foreground-only disclaimer
+      And no maintenance timer or worker, pending marker, chunk payload, EC layout, or temporary file is present
+      And evidence records disabled calendar maintenance, retained obsolete generation count, complete root cleanup, and the foreground-only disclaimer
 
   Rule: Signed PLAIN PutObject does not activate unrelated execution resources
     The single-node PLAIN write path MUST NOT eagerly construct maintenance or EC-reconstruction
@@ -89,14 +89,14 @@ Ability: Reproducible EP-6 resource-bound validation
     chain is stateless and MUST NOT create or persist a WebSession-backed security context.
     Filesystem asynchronous channels used by payload, manifest, latest-reference, and security-audit writes
     MUST share one lifecycle-owned bounded executor; opening one channel or accepting one request
-    MUST NOT create an executor. Runtime retirement remains independently selectable and is disabled
-    for this diagnostic. GET reader sizing and cluster healing semantics are outside this requirement.
+    MUST NOT create an executor. Calendar maintenance is disabled outside timed diagnostic phases.
+    GET reader sizing and cluster healing semantics are outside this requirement.
 
     @implemented-and-validated @REQ-PERF-040 @non-functional-requirement @performance @resource-bounds @threading @single-node @no-ec @plain-put @component-spec-required
     Scenario: PLAIN write wiring contains no eager or per-request executor creation
       Given the production non-cluster storage-engine configuration and signed PutObject sources
       When the component runner inspects PLAIN write execution resources
-      Then no EC reconstruction, integrity scrub, cluster healing, or retirement scheduler is constructed for the diagnostic runtime
+      Then no EC reconstruction, integrity scrub, cluster healing, or maintenance task is activated by the diagnostic requests
       And request deadlines use one shared timer rather than the default Reactor parallel scheduler
       And signed SigV4 authentication uses no WebSession-backed security context
       And payload, manifest, latest-reference, and audit asynchronous channels use one shared bounded filesystem executor
@@ -191,8 +191,9 @@ Ability: Reproducible EP-6 resource-bound validation
       Given a component capacity filter with a 4 byte single PUT limit
       When PUT declares a 5 byte Content-Length
       Then the filter rejects it as "EntityTooLarge" without invoking downstream storage
-      When an unknown-length PUT streams chunks of 3 and 2 bytes
+      When an unknown-length PUT streams chunks of 3, 2, and 1 bytes
       Then the filter rejects it incrementally as "EntityTooLarge" after observing the excess chunk
+      And every rejected or subsequently discarded pooled body buffer is released exactly once
 
     @implemented-and-validated @REQ-PERF-COMP-003 @component-spec-required @concurrency @timeout @rate-limiting @metrics @redaction
     Scenario: Admission controls fail fast, recover permits, and emit bounded telemetry

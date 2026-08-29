@@ -1,6 +1,7 @@
 package com.example.magrathea.storageengine.cluster.application;
 
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.Clock;
@@ -33,7 +34,15 @@ public final class ClusterEcShardMonitor {
     }
 
     public Mono<Inspection> inspect(ObjectReferenceGeneration observed, int shardIndex) {
+        return inspect(observed, shardIndex, Schedulers.boundedElastic());
+    }
+
+    public Mono<Inspection> inspect(
+            ObjectReferenceGeneration observed,
+            int shardIndex,
+            Scheduler maintenanceScheduler) {
         Objects.requireNonNull(observed, "observed");
+        Objects.requireNonNull(maintenanceScheduler, "maintenanceScheduler");
         if (!observed.erasureCoded()) {
             return Mono.error(new IllegalArgumentException(
                     "EC shard monitoring requires an authoritative EC reference"));
@@ -49,7 +58,7 @@ public final class ClusterEcShardMonitor {
         return exactCurrent(observed)
                 .then(Mono.fromCallable(() -> localArtifacts.probePublished(
                                 shard.artifactId(), shard.storedLength(), shard.sha256()))
-                        .subscribeOn(Schedulers.boundedElastic()))
+                        .subscribeOn(maintenanceScheduler))
                 .flatMap(probe -> exactCurrent(observed).then(Mono.defer(() -> {
                     if (probe.exact()) {
                         metrics.healthy();

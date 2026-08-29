@@ -1,6 +1,7 @@
 package com.example.magrathea.bootstrap.ep10;
 
 import com.example.magrathea.bootstrap.ClusterNodeRuntime;
+import com.example.magrathea.bootstrap.SystemHealthMaintenanceCoordinator;
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferFaultPlan;
 import com.example.magrathea.storageengine.cluster.application.ClusterObjectMetadata;
 import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
@@ -155,6 +156,7 @@ class Ep10AcceptanceControlConfiguration {
     @Bean
     RouterFunction<ServerResponse> acceptanceControlRoutes(
             ClusterNodeRuntime runtime,
+            SystemHealthMaintenanceCoordinator maintenance,
             MutableReplicaFaultPlan faultPlan,
             AcceptancePublicationBarrier barrier,
             AcceptanceRepairGate repairGate) {
@@ -185,6 +187,14 @@ class Ep10AcceptanceControlConfiguration {
                 })
                 .POST("/__acceptance/repair/release", request -> {
                     repairGate.release();
+                    return status(runtime, faultPlan, barrier, repairGate);
+                })
+                .POST("/__acceptance/maintenance/pause", request -> {
+                    maintenance.stop();
+                    return status(runtime, faultPlan, barrier, repairGate);
+                })
+                .POST("/__acceptance/maintenance/resume", request -> {
+                    maintenance.start();
                     return status(runtime, faultPlan, barrier, repairGate);
                 })
                 .POST("/__acceptance/repair/setup/{generation}/{localState}", request ->
@@ -306,6 +316,6 @@ class Ep10AcceptanceControlConfiguration {
                 "repairPaused", repairGate.paused(),
                 "processSession", runtime.processSession(),
                 "repairMetrics", runtime.repairMetrics().snapshot(),
-                "repairScheduler", runtime.repairSchedulerStatus()));
+                "repairDispatch", runtime.repairDispatchStatus()));
     }
 }

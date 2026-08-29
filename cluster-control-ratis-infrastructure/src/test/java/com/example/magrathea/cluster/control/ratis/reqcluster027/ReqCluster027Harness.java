@@ -35,6 +35,8 @@ import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.ReferencePageCodecEvidence;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 /** Real Ratis, filesystem, and UUID-bound grpc-java mTLS acceptance harness. */
 final class ReqCluster027Harness implements AutoCloseable {
@@ -69,7 +71,7 @@ final class ReqCluster027Harness implements AutoCloseable {
     private final AtomicInteger maximumPageActive = new AtomicInteger();
     private final List<ReferencePage> observedPages = new ArrayList<>();
     private final List<ReferencePageQuery> observedQueries = new ArrayList<>();
-    private final AtomicBoolean probesOnBoundedElastic = new AtomicBoolean(true);
+    private final AtomicBoolean probesOnMaintenanceWorker = new AtomicBoolean(true);
     private final AtomicBoolean failQuery = new AtomicBoolean();
     private final AtomicBoolean failProbe = new AtomicBoolean();
     private final AtomicBoolean failEnsure = new AtomicBoolean();
@@ -87,10 +89,11 @@ final class ReqCluster027Harness implements AutoCloseable {
     private GrpcReplicaClient aClient;
     private GrpcReplicaClient cClient;
     private ClusterRepairMetrics repairMetrics;
-    private ClusterRepairScheduler repairScheduler;
+    private Scheduler maintenanceScheduler;
+    private ClusterRepairDispatchTask repairDispatch;
     private ClusterRepairCoordinator repairCoordinator;
     private ClusterRepairWorker repairWorker;
-    private ClusterAntiEntropyScheduler antiEntropy;
+    private ClusterAntiEntropyTask antiEntropy;
     private byte[] fixture;
 
     Evidence runSuccessfulDiscovery() throws Exception {
@@ -108,19 +111,18 @@ final class ReqCluster027Harness implements AutoCloseable {
 
         boolean fixedNodesInspected = inspectExactNode(A, aStore)
                 && inspectExactNode(C, cStore);
-        repairScheduler.start();
-        antiEntropy.start();
+        runMaintenanceCycles(4);
         await(() -> exact(B, CORRUPT) && exact(B, MISSING)
                         && succeeded(CORRUPT) && succeeded(MISSING),
-                "periodic discovery did not durably repair B");
-        ClusterAntiEntropyScheduler.Status status = antiEntropy.status();
+                "calendar discovery did not durably repair B");
+        ClusterAntiEntropyTask.Status status = antiEntropy.status();
         antiEntropy.close();
-        repairScheduler.close();
+        repairDispatch.close();
         boolean schedulersClosed = antiEntropy.status().closed()
                 && !antiEntropy.status().activePage()
                 && !antiEntropy.status().activeTarget()
-                && repairScheduler.status().closed()
-                && !repairScheduler.status().active();
+                && repairDispatch.status().closed()
+                && !repairDispatch.status().active();
         boolean activeCloseCancelled = verifyActiveCycleCancellation();
 
         List<RepairJob> jobs = baseControl.repairJobs(new RepairJobQuery(Set.of(), null))
@@ -135,7 +137,7 @@ final class ReqCluster027Harness implements AutoCloseable {
                 !probes.containsKey(OTHER), maximumPageActive.get(), fixedNodesInspected,
                 false, false, false, false, false, false, true, false,
                 false, false, ReferencePageCodecEvidence.verify().complete(),
-                probesOnBoundedElastic.get(), schedulersClosed, false,
+                probesOnMaintenanceWorker.get(), schedulersClosed, false,
                 activeCloseCancelled);
     }
 
@@ -193,41 +195,39 @@ final class ReqCluster027Harness implements AutoCloseable {
         failProbe.set(true);
         failEnsure.set(true);
         failRepairReads.set(2);
-        repairScheduler.start();
-        antiEntropy.start();
+        runMaintenanceCycles(12);
         await(() -> exact(B, ENSURE_RACE8) && succeeded(ENSURE_RACE8)
                         && exact(B, PUBLICATION_RACE8) && succeeded(PUBLICATION_RACE8),
                 "failure recovery did not repair both current generation 8 obligations");
-        ClusterAntiEntropyScheduler.Status beforeReconstruction = antiEntropy.status();
+        ClusterAntiEntropyTask.Status beforeReconstruction = antiEntropy.status();
         antiEntropy.close();
-        repairScheduler.close();
+        repairDispatch.close();
 
         Files.deleteIfExists(bStore.publishedPath(PUBLICATION_RACE8));
         repairWorker = worker(false, RepairExecutionGate.open());
-        repairScheduler = new ClusterRepairScheduler(B, observedControl, repairWorker,
-                Clock.systemUTC(), Duration.ofMillis(25));
-        repairCoordinator = new ClusterRepairCoordinator(B, observedControl, observedBStore,
-                repairScheduler, repairMetrics, Clock.systemUTC());
-        antiEntropy = new ClusterAntiEntropyScheduler(B, observedControl, observedBStore,
-                repairCoordinator, repairScheduler, Duration.ofSeconds(30), 2,
-                () -> repairScheduler.status().scanFailures());
+        repairDispatch = new ClusterRepairDispatchTask(
+                B, observedControl, repairWorker, Clock.systemUTC());
+        repairCoordinator = new ClusterRepairCoordinator(
+                B, observedControl, repairMetrics, Clock.systemUTC());
+        antiEntropy = new ClusterAntiEntropyTask(
+                B, observedControl, observedBStore, repairCoordinator, 2,
+                () -> repairDispatch.status().scanFailures(), false);
         long pagesBeforeReconstruction = observedPages.size();
-        antiEntropy.runCycle().block(WAIT);
+        antiEntropy.runCycle(maintenanceScheduler).block(WAIT);
         boolean reconstructionFromFirst = observedPages.size() > pagesBeforeReconstruction
                 && observedPages.get((int) pagesBeforeReconstruction).references().stream()
                 .findFirst().map(reference -> reference.bucket().equals(BUCKET)).orElse(false);
-        ClusterAntiEntropyScheduler.Status afterReconstruction = antiEntropy.status();
-        repairScheduler.start();
-        repairScheduler.signalCommittedWork();
+        ClusterAntiEntropyTask.Status afterReconstruction = antiEntropy.status();
+        repairDispatch.runCycle(maintenanceScheduler).block(WAIT);
         await(() -> exact(B, PUBLICATION_RACE8) && succeeded(PUBLICATION_RACE8),
-                "reconstructed B schedulers did not deduplicate and repair generation 8");
+                "reconstructed calendar tasks did not deduplicate and repair generation 8");
         antiEntropy.close();
-        repairScheduler.close();
+        repairDispatch.close();
         boolean schedulersClosed = antiEntropy.status().closed()
                 && !antiEntropy.status().activePage()
                 && !antiEntropy.status().activeTarget()
-                && repairScheduler.status().closed()
-                && !repairScheduler.status().active();
+                && repairDispatch.status().closed()
+                && !repairDispatch.status().active();
 
         List<RepairJob> jobs = baseControl.repairJobs(new RepairJobQuery(Set.of(), null))
                 .collectList().block(WAIT);
@@ -249,27 +249,40 @@ final class ReqCluster027Harness implements AutoCloseable {
                 beforeReconstruction.repairFailures() > 0, reconstructionFromFirst,
                 afterReconstruction.pages() == 1 && afterReconstruction.deduplications() > 0,
                 publicationBoundaryRejected, oldBytesAbsentAtBoundary,
-                ReferencePageCodecEvidence.verify().complete(), probesOnBoundedElastic.get(),
+                ReferencePageCodecEvidence.verify().complete(), probesOnMaintenanceWorker.get(),
                 schedulersClosed, repeatedQueryAfterFailure(),
                 verifyActiveCycleCancellation());
     }
 
+    private void runMaintenanceCycles(int cycles) {
+        for (int cycle = 0; cycle < cycles; cycle++) {
+            try {
+                antiEntropy.runCycle(maintenanceScheduler).block(WAIT);
+            } catch (RuntimeException expectedRetry) {
+                // A later explicit calendar cycle owns retry.
+            }
+            try {
+                repairDispatch.runCycle(maintenanceScheduler).block(WAIT);
+            } catch (RuntimeException expectedRetry) {
+                // Durable jobs remain discoverable by the next explicit cycle.
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("calendar-cycle test interrupted", interrupted);
+            }
+        }
+    }
+
     private boolean inspectExactNode(NodeIdentity node, LocalArtifactPort artifacts) {
-        ClusterRepairWorkerPort unusedWorker = new ClusterRepairWorkerPort() {
-            @Override public Mono<RepairJob> repairNow(RepairJobId jobId) {
-                return Mono.error(new AssertionError("exact source unexpectedly requested repair"));
-            }
-            @Override public void signalCommittedWork() {
-                throw new AssertionError("exact source unexpectedly signaled repair");
-            }
-        };
-        ClusterRepairCoordinator coordinator = new ClusterRepairCoordinator(node, baseControl,
-                artifacts, unusedWorker, new ClusterRepairMetrics(), Clock.systemUTC());
-        try (ClusterAntiEntropyScheduler scheduler = new ClusterAntiEntropyScheduler(node,
-                baseControl, artifacts, coordinator, unusedWorker, Duration.ofSeconds(30), 2)) {
-            scheduler.runCycle().block(WAIT);
-            scheduler.runCycle().block(WAIT);
-            ClusterAntiEntropyScheduler.Status status = scheduler.status();
+        ClusterRepairCoordinator coordinator = new ClusterRepairCoordinator(
+                node, baseControl, new ClusterRepairMetrics(), Clock.systemUTC());
+        try (ClusterAntiEntropyTask task = new ClusterAntiEntropyTask(
+                node, baseControl, artifacts, coordinator, 2)) {
+            task.runCycle(maintenanceScheduler).block(WAIT);
+            task.runCycle(maintenanceScheduler).block(WAIT);
+            ClusterAntiEntropyTask.Status status = task.status();
             return status.pages() == 2 && status.records() == 4
                     && status.exactTargets() == 4 && status.ensures() == 0;
         }
@@ -313,14 +326,15 @@ final class ReqCluster027Harness implements AutoCloseable {
         cClient = new GrpcReplicaClient(membership.member(C).dataAddress(), bTls, C);
         observedControl = new ObservedControl(baseControl);
         repairMetrics = new ClusterRepairMetrics();
+        maintenanceScheduler = Schedulers.newSingle("system-health-worker-req027");
         repairWorker = worker(failures, executionGate);
-        repairScheduler = new ClusterRepairScheduler(B, observedControl, repairWorker,
-                Clock.systemUTC(), Duration.ofMillis(25));
-        repairCoordinator = new ClusterRepairCoordinator(B, observedControl, observedBStore,
-                repairScheduler, repairMetrics, Clock.systemUTC());
-        antiEntropy = new ClusterAntiEntropyScheduler(B, observedControl, observedBStore,
-                repairCoordinator, repairScheduler, Duration.ofMillis(25), 2,
-                () -> repairScheduler.status().scanFailures());
+        repairDispatch = new ClusterRepairDispatchTask(
+                B, observedControl, repairWorker, Clock.systemUTC());
+        repairCoordinator = new ClusterRepairCoordinator(
+                B, observedControl, repairMetrics, Clock.systemUTC());
+        antiEntropy = new ClusterAntiEntropyTask(
+                B, observedControl, observedBStore, repairCoordinator, 2,
+                () -> repairDispatch.status().scanFailures(), false);
     }
 
     private ClusterRepairWorker worker(
@@ -436,22 +450,13 @@ final class ReqCluster027Harness implements AutoCloseable {
                 }));
             }
         };
-        ClusterRepairWorkerPort noWork = new ClusterRepairWorkerPort() {
-            @Override public Mono<RepairJob> repairNow(RepairJobId jobId) {
-                return Mono.error(new AssertionError("delayed page unexpectedly requested repair"));
-            }
-            @Override public void signalCommittedWork() {
-                throw new AssertionError("delayed page unexpectedly signaled repair");
-            }
-        };
-        ClusterAntiEntropyScheduler closing = new ClusterAntiEntropyScheduler(B,
-                delayedControl, observedBStore, repairCoordinator, noWork,
-                Duration.ofSeconds(30), 2);
-        CompletableFuture<Void> cycle = closing.runCycle().toFuture();
+        ClusterAntiEntropyTask closing = new ClusterAntiEntropyTask(
+                B, delayedControl, observedBStore, repairCoordinator, 2);
+        CompletableFuture<Void> cycle = closing.runCycle(maintenanceScheduler).toFuture();
         await(delayed::get, "active close probe did not reach delayed page response");
         closing.close();
         cycle.get(WAIT.toMillis(), TimeUnit.MILLISECONDS);
-        ClusterAntiEntropyScheduler.Status status = closing.status();
+        ClusterAntiEntropyTask.Status status = closing.status();
         return cancelled.get() && status.closed() && !status.activePage()
                 && !status.activeTarget();
     }
@@ -470,7 +475,8 @@ final class ReqCluster027Harness implements AutoCloseable {
     @Override
     public void close() {
         if (antiEntropy != null) antiEntropy.close();
-        if (repairScheduler != null) repairScheduler.close();
+        if (repairDispatch != null) repairDispatch.close();
+        if (maintenanceScheduler != null) maintenanceScheduler.dispose();
         if (aClient != null) aClient.close();
         if (cClient != null) cClient.close();
         if (aServer != null) aServer.close();
@@ -485,8 +491,8 @@ final class ReqCluster027Harness implements AutoCloseable {
         @Override public boolean publishedExists(String artifactId) { return delegate.publishedExists(artifactId); }
         @Override public ArtifactProbe probePublished(String artifactId, long length, String sha) throws IOException {
             probes.computeIfAbsent(artifactId, ignored -> new AtomicLong()).incrementAndGet();
-            if (!Thread.currentThread().getName().startsWith("boundedElastic-")) {
-                probesOnBoundedElastic.set(false);
+            if (!Thread.currentThread().getName().startsWith("system-health-worker-req027")) {
+                probesOnMaintenanceWorker.set(false);
             }
             if (failProbe.compareAndSet(true, false)) throw new IOException("injected probe failure");
             return delegate.probePublished(artifactId, length, sha);
@@ -539,7 +545,7 @@ final class ReqCluster027Harness implements AutoCloseable {
         @Override public Mono<RepairCommandResult> reevaluateRepair(RepairCommands.Reevaluate command) { return delegate.reevaluateRepair(command); }
     }
 
-    record Evidence(ClusterAntiEntropyScheduler.Status status, List<ReferencePage> pages,
+    record Evidence(ClusterAntiEntropyTask.Status status, List<ReferencePage> pages,
                     Map<String, Long> probes, Map<String, Long> ensures, Map<String, Long> rpcReads,
                     List<RepairJob> jobs, boolean exactTargets, boolean otherUnprobed,
                     int maximumPageActive, boolean fixedNodesInspected,
@@ -547,7 +553,7 @@ final class ReqCluster027Harness implements AutoCloseable {
                     boolean queryFailure, boolean probeFailure, boolean ensureFailure,
                     boolean repairFailure, boolean restartFromFirst, boolean rebuiltOnePage,
                     boolean publicationBoundaryRejected, boolean oldBytesAbsentAtBoundary,
-                    boolean codecFailClosed, boolean probesOnBoundedElastic,
+                    boolean codecFailClosed, boolean probesOnMaintenanceWorker,
                     boolean schedulersClosed, boolean failedCursorRetried,
                     boolean activeCloseCancelled) { }
 

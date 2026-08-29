@@ -12,6 +12,7 @@ import com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor;
 import com.example.magrathea.s3api.adapter.web.headers.S3ResponseBuilder;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
+import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectUnavailableException;
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectStorageCapacityException;
 import com.example.magrathea.objectstore.reactive.repository.application.UnsupportedTransformCompositionException;
 import com.example.magrathea.s3api.dto.command.DeleteObjectsCommand;
@@ -252,6 +253,10 @@ public class S3ObjectOperationsHandler {
             })
             .switchIfEmpty(S3WebSupport.xmlError(
                 HttpStatus.NOT_FOUND, "NoSuchKey", "Key not found"))
+            .onErrorResume(StorageObjectUnavailableException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.SERVICE_UNAVAILABLE,
+                    "ServiceUnavailable",
+                    "Object representation is temporarily unavailable"))
             .onErrorResume(StorageObjectIntegrityException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
                     "XAmzChecksumMismatch",

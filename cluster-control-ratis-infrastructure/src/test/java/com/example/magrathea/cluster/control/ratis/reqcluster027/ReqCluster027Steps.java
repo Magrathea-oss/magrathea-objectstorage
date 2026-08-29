@@ -92,11 +92,11 @@ public final class ReqCluster027Steps {
                             && evidence.status().corruptTargets() > 0,
                     "committed length/SHA-256 probing did not classify every target state");
         } else if (text.startsWith("every local filesystem probe")) {
-            require(evidence.probesOnBoundedElastic(),
-                    "a filesystem probe escaped Reactor boundedElastic");
-        } else if (text.startsWith("closing B's process-local discovery scheduler")) {
+            require(evidence.probesOnMaintenanceWorker(),
+                    "a filesystem probe escaped the coordinator-owned maintenance worker");
+        } else if (text.startsWith("cancelling the coordinator-owned cycle")) {
             require(evidence.activeCloseCancelled(),
-                    "closing discovery did not cancel its active delayed page cycle");
+                    "calendar cancellation did not stop its active delayed page cycle");
         } else if (text.startsWith("the missing and corrupt B obligations")) {
             require(canonicalJobs(Set.of(ReqCluster027Harness.CORRUPT,
                     ReqCluster027Harness.MISSING)) == 2,
@@ -156,9 +156,9 @@ public final class ReqCluster027Steps {
                             .filter(job -> job.state() == RepairState.SUCCEEDED)
                             .count() == 2,
                     "later cycles did not repair both current generation 8 obligations");
-        } else if (text.startsWith("after B's process-local schedulers are closed")) {
+        } else if (text.startsWith("after B's process-local tasks are closed")) {
             require(evidence.schedulersClosed(),
-                    "closed B schedulers retained active process-local work");
+                    "closed B tasks retained active process-local work");
         } else if (text.startsWith("inspection exposes cycle")) {
             require(evidence.status().cycles() > 0 && evidence.status().pages() > 0
                             && evidence.status().records() > 0

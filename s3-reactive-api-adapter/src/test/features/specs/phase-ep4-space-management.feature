@@ -24,34 +24,34 @@ Ability: Type-aware storage reclamation and integrity hygiene
       And no chunk reference count, dedup index entry, multipart part, or EC shard is created or decremented
       And an idempotent second reclamation run reports no additional deletion
 
-  Rule: Obsolete-generation retirement does not rescan the complete namespace per request
+  Rule: Obsolete-generation collection never scans the complete namespace per request
 
     @implemented-and-validated @REQ-GC-005 @non-functional-requirement @performance @garbage-collection @whole-object @restart-safety @component-spec-required
-    Scenario: Startup reachability indexing keeps exact whole-object cleanup bounded per overwrite
-      Given the production S3 reference store, repository reclamation, and artifact collector sources
-      When the maintainer inspects startup recovery and a committed reference replacement
-      Then startup reconstructs live manifest reachability once and resumes pending markers once
-      And each successful reference replacement updates the in-memory live-manifest index
-      And obsolete-manifest retirement reads the live index without walking every S3 reference
+    Scenario: Calendar discovery keeps exact whole-object cleanup bounded and request independent
+      Given the production S3 reference store, repository maintenance task, and artifact collector sources
+      When an overwrite or delete commits before the next system-health calendar tick
+      Then the request updates only authoritative latest-reference liveness and submits no retirement work
+      And the later calendar cycle reads a bounded page from the live-manifest index without walking every S3 reference per candidate
       And a uniquely owned whole-object artifact is reclaimed without scanning unrelated manifests
+      And legacy pending markers and unmarked orphans remain discoverable after restart
       But shared dedup or legacy artifacts retain cross-manifest reachability checks
 
-  Rule: Durable reference authority fences background physical retirement
+  Rule: Durable reference authority fences calendar-owned physical collection
     The latest-reference namespace is authoritative for visibility. An overwrite or delete may
-    acknowledge after that reference and logical capacity are committed, but physical retirement
-    MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or active read.
+    acknowledge after that reference and logical capacity are committed, but physical collection
+    occurs only on an admitted system-health calendar cycle and cannot invalidate a prepared or active read.
 
     @implemented-and-validated @REQ-GC-006 @functional-requirement @non-functional-requirement @performance @garbage-collection @durability @restart-safety @concurrency @bounded-memory @component-spec-required
-    Scenario: A finite lifecycle-owned worker retires obsolete generations after acknowledgement
-      Given the production S3 repository, manifest-access fence, retirement worker, and artifact collector sources
-      When the maintainer inspects overwrite, delete, read, saturation, shutdown, and restart recovery boundaries
-      Then the acknowledgement path neither writes a reclamation marker nor deletes obsolete payload bytes
-      And it offers the obsolete manifest identity to four named finite lifecycle-owned workers sharing one bounded retirement queue
-      And physical retirement rechecks latest-reference liveness under an exclusive manifest fence
+    Scenario: One bounded calendar task collects obsolete generations without request notification
+      Given the production S3 repository, manifest-access fence, timer-free maintenance task, and artifact collector sources
+      When the maintainer inspects overwrite, delete, read, cycle-budget, shutdown, and restart recovery boundaries
+      Then the acknowledgement path neither writes a reclamation marker, deletes obsolete payload bytes, nor submits maintenance
+      And one calendar owner invokes at most one finite page on its dedicated maintenance worker
+      And physical collection rechecks latest-reference liveness under an exclusive manifest fence
       And a prepared or active read lease defers deletion until every reader releases it
-      And queue saturation leaves no unbounded process state because startup and bounded retry scans rediscover every unreferenced manifest only when no publication is active
-      And restart resumes legacy pending markers and reconciles unmarked orphan manifests before serving requests
-      And focused tests prove overwrite acknowledgement, read overlap, saturation recovery, restart recovery, and graceful shutdown convergence
+      And exhausting the page or publication-pressure bound checkpoints incomplete work without an unbounded process queue
+      And restart leaves legacy pending markers and unmarked orphan manifests for a later admitted cycle
+      And focused tests prove dormant requests, explicit-cycle convergence, read overlap, bounded restart recovery, and graceful shutdown
 
   Rule: Reference-discoverable retirement does not publish redundant pending markers
     Every latest-reference replacement leaves the obsolete manifest durable until its payload and
@@ -60,14 +60,14 @@ Ability: Type-aware storage reclamation and integrity hygiene
     transaction for the same generation; legacy markers remain recoverable.
 
     @implemented-and-validated @REQ-GC-007 @functional-requirement @non-functional-requirement @performance @garbage-collection @durability @restart-safety @filesystem @component-spec-required
-    Scenario: Unmarked retirement preserves crash recovery while avoiding two marker directory transactions
+    Scenario: Unmarked calendar collection preserves crash recovery while avoiding two marker directory transactions
       Given the production background artifact collector and restart recovery sources
       When the maintainer inspects one unreferenced whole-object retirement
       Then routine retirement creates no new file under "metadata/gc/pending"
       And it deletes and forces the payload and checksum directory before deleting and forcing the obsolete manifest
-      And a crash before manifest deletion leaves an unreferenced manifest that startup reconciliation can retry idempotently
-      And startup still resumes and removes a legacy pending marker
-      And focused tests prove unmarked exact deletion, interrupted-order recovery, and legacy-marker recovery
+      And a crash before manifest deletion leaves an unreferenced manifest that a later calendar cycle can retry idempotently
+      And a later calendar cycle still resumes and removes a legacy pending marker
+      And focused tests prove unmarked exact deletion, interrupted-order recovery, and bounded legacy-marker recovery
 
   Rule: Dedup chunks remain until their final owner is deleted
     @REQ-GC-002 @functional-requirement @dedup @reference-counting @garbage-collection @implemented-and-validated
@@ -123,9 +123,10 @@ Ability: Type-aware storage reclamation and integrity hygiene
         | multipart-part | CRYPT           |
         | ec-data-shard  | COMPRESS,CRYPT  |
 
-    @REQ-SCRUB-002 @non-functional-requirement @integrity @scrubbing @scheduling @implemented-and-validated
-    Scenario: Periodic scrubbing is opt-in and retains its latest report
-      Given periodic integrity scrubbing is disabled by default
-      When property "storage.engine.integrity.scrub.enabled" is set to true
-      Then the storage-engine scheduler runs the scrub job with configurable initial delay, interval, and repair policy
-      And each completed run atomically replaces the latest operator-readable scrub report
+    @REQ-SCRUB-002 @non-functional-requirement @integrity @scrubbing @scheduling @not-implemented
+    Scenario: The one system-health calendar invokes a timer-free scrub task and retains its latest report
+      Given integrity scrub is registered as a system-health task without its own timer
+      When the configured UTC maintenance calendar admits a bounded scrub page
+      Then no Scheduled annotation, Reactor interval, task-owned executor, listener, or request signal activates scrub
+      And the scrub page respects the shared record, byte, time, and foreground-pressure budgets
+      And each completed page atomically replaces or advances the latest operator-readable scrub report

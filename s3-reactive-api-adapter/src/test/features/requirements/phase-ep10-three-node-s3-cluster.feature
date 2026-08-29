@@ -157,10 +157,10 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
         | validation_mode              |
         | multi-node-aws-cli-restart   |
 
-  Rule: A missing promised local replica is repaired before its bytes become the response
+  Rule: A missing local replica fails the request without activating repair
 
-    @REQ-CLUSTER-019 @functional-requirement @non-functional-requirement @repair @durability @integrity @availability @consistency @single-pass-get @webclient-required @awscli-required @implemented-and-validated
-    Scenario Outline: GET through B durably restores its missing current-generation replica before source C stops
+    @REQ-CLUSTER-019 @functional-requirement @non-functional-requirement @repair @durability @integrity @availability @consistency @request-isolation @calendarization @webclient-required @awscli-required @implemented-and-validated
+    Scenario Outline: GET through B remains side-effect free until calendar maintenance restores its replica
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-019"
       And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
       And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" has length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and MD5/ETag "1ae14a405348c337d00821e272868e71"
@@ -168,13 +168,13 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
       And "target/ep10/three-node/node-c/objects/whole-7f351d76-50d8-4f48-9b86-6f94e777a101.artifact" contains the checksum-valid fixture
       But promised path "target/ep10/three-node/node-b/objects/whole-7f351d76-50d8-4f48-9b86-6f94e777a101.artifact" is missing before response streaming starts
       When the S3 client sends GetObject for that bucket and key to node B
+      Then the request fails with typed S3 "ServiceUnavailable" without a successful response body
+      And the request creates no repair job, claim, transfer, publication, scheduler signal, worker wake-up, or maintenance cursor change
+      When the next admitted system-health calendar cycle discovers B's committed missing obligation
       Then B consensus-commits one deduplicated repair job bound to generation 7, that artifact, and target UUID "22222222-2222-4222-8222-222222222222"
-      And a current fenced claim owns the direct fetch from the different named source C
+      And the calendar-owned current fenced claim fetches from the different named source C
       And B completely verifies length 134 and SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" before atomically publishing the target with file and parent-directory fsync
       And unverified or partially transferred bytes are never published or returned
-      And after durable publication B opens the repaired local artifact once for the response while calculating length and checksum incrementally
-      And B does not completely preflight-read a local payload and then open it a second time for the response
-      And the response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
       And current-token completion is consensus committed as "SUCCEEDED" without changing reference generation 7 or its replica set
       When source node C stops and nodes A and B retain control quorum
       And the S3 client sends a later GetObject for the same bucket and key to node B
@@ -191,10 +191,10 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
         | validation_mode     |
         | multi-node-aws-cli  |
 
-  Rule: Corruption discovered during the one response pass fails now and repairs only a later GET
+  Rule: Corruption discovered during a response pass never schedules maintenance
 
-    @REQ-CLUSTER-020 @functional-requirement @non-functional-requirement @repair @durability @integrity @consistency @single-pass-get @failure-handling @webclient-required @awscli-required @implemented-and-validated
-    Scenario Outline: GET through B reports streamed corruption and succeeds only after durable repair
+    @REQ-CLUSTER-020 @functional-requirement @non-functional-requirement @repair @durability @integrity @consistency @single-pass-get @failure-handling @request-isolation @calendarization @webclient-required @awscli-required @implemented-and-validated
+    Scenario Outline: GET through B reports corruption and a later calendar cycle repairs it
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-020"
       And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
       And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" has length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and MD5/ETag "1ae14a405348c337d00821e272868e71"
@@ -208,9 +208,11 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
       And the checksum mismatch terminates the current GET as an integrity failure even if response bytes or the expected ETag were already emitted
       And neither validation mode reports a successful 134-byte object or retains corrupt output as a successful download
       And B does not transparently retry source C for the already-started response
-      And one repair job for generation 8, that artifact, and target B is durably consensus committed before repair is reported as scheduled
-      And no GET is reported as successful merely because that repair job is "READY"
-      When the repair worker claims that job and durably replaces B's corrupt path from a completely verified named replica on C
+      And the corrupt GET creates no repair job, claim, transfer, publication, scheduler signal, worker wake-up, or maintenance cursor change
+      And no GET is reported as successful merely because repair remains outstanding
+      When the next admitted system-health calendar cycle discovers the corrupt committed obligation
+      Then one repair job for generation 8, that artifact, and target B is durably consensus committed
+      When the calendar-owned repair task claims that job and durably replaces B's corrupt path from a completely verified named replica on C
       And current-token completion is consensus committed as "SUCCEEDED"
       And the S3 client sends a later GetObject for the same bucket and key to node B
       Then the later response, and not the corrupt request, is the first successful GET after detection

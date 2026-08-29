@@ -57,17 +57,20 @@ import java.util.regex.Pattern;
  * persistence and never to an EC or chunk representation.</p>
  */
 final class SingleNodeNoEcPerformanceValidation {
-    private static final boolean RUNTIME_RETIREMENT_ENABLED =
-            !Boolean.getBoolean("noec.runtime-retirement-disabled");
-    static final String DISCLAIMER = RUNTIME_RETIREMENT_ENABLED
-            ? "Loopback closed-loop characterization only; not saturation proof, "
-                + "production sizing guidance, cold-read evidence, or a comparative benchmark"
-            : "Foreground-only diagnostic with runtime retirement disabled; not S3 versioning, "
+    // ADR 0098 forbids maintenance during every measured foreground phase.
+    private static final boolean RUNTIME_RETIREMENT_ENABLED = false;
+    private static final boolean FOREGROUND_ONLY_DIAGNOSTIC =
+            Boolean.getBoolean("noec.runtime-retirement-disabled");
+    static final String DISCLAIMER = FOREGROUND_ONLY_DIAGNOSTIC
+            ? "Foreground-only diagnostic with calendar maintenance disabled; not S3 versioning, "
                 + "Object Lock enforcement, physical convergence, production sizing, or a "
-                + "fair comparative benchmark";
-    static final String MODE = RUNTIME_RETIREMENT_ENABLED
-            ? "single-node-no-ec-performance"
-            : "single-node-no-ec-no-retirement-diagnostic";
+                + "fair comparative benchmark"
+            : "Loopback closed-loop characterization with calendar maintenance disabled during "
+                + "measurement; not saturation proof, production sizing guidance, cold-read "
+                + "evidence, or a comparative benchmark";
+    static final String MODE = FOREGROUND_ONLY_DIAGNOSTIC
+            ? "single-node-no-ec-no-maintenance-diagnostic"
+            : "single-node-no-ec-performance";
     static final String SEED = "ep6-single-node-no-ec-0.1.x";
     static final String BUCKET = "ep6-no-ec-performance";
     static final int OBJECT_BYTES = 1024 * 1024;
@@ -194,7 +197,7 @@ final class SingleNodeNoEcPerformanceValidation {
                 sampleRss(child.pid(), TimeUnit.NANOSECONDS.toSeconds(
                         System.nanoTime() - observationStartedNanos), peakRss, rssSamples);
                 retirementWorkerThreads = threadCount(
-                    child.pid(), "storage-artifact-retirer-");
+                    child.pid(), "system-health-worker-");
                 if (RUNTIME_RETIREMENT_ENABLED) {
                     RetirementConvergence convergence = awaitRetirementConvergence(
                         storageRoot, Duration.ofMinutes(3));
@@ -206,12 +209,12 @@ final class SingleNodeNoEcPerformanceValidation {
                         "foreground diagnostic did not retain exactly 249 latest references");
                     require(representation.manifestCount()
                             > representation.latestReferences(),
-                        "disabled runtime retirement retained no obsolete manifests");
+                        "disabled calendar maintenance retained no obsolete manifests");
                     require(representation.physicalWholeObjectFiles()
                             == representation.manifestCount(),
                         "retained manifest and physical whole-object generations differ");
                     require(retirementWorkerThreads == 0,
-                        "disabled runtime retirement started a retirement worker");
+                        "disabled calendar maintenance started a maintenance worker");
                 }
                 require(representation.manifestCount() > 0, "no committed manifests were inspected");
                 require(representation.wholeObjectReferences() == representation.artifactReferences(),
@@ -288,10 +291,7 @@ final class SingleNodeNoEcPerformanceValidation {
                 "--storage.engine.disksets.dir=" + diskSets,
                 "--storage.engine.filesystem.read-threads=4",
                 "--storage.engine.filesystem.read-queue-capacity=128",
-                "--storage.engine.filesystem.retirement-enabled="
-                    + RUNTIME_RETIREMENT_ENABLED,
-                "--storage.engine.filesystem.retirement-threads=4",
-                "--storage.engine.filesystem.retirement-queue-capacity=256",
+                "--storage.health.enabled=false",
                 "--server.port=" + port,
                 "--spring.main.banner-mode=off",
                 "--test.phase3.storage-event-recorder.enabled=false",

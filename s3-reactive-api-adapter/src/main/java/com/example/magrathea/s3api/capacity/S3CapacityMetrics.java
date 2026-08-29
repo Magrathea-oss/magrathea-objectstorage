@@ -25,6 +25,7 @@ public final class S3CapacityMetrics {
     }
 
     public void completed() { active.decrementAndGet(); }
+    public int activeRequests() { return active.get(); }
     public void concurrencyRejected(String operation) { counter("magrathea.s3.rejections", operation, "concurrency").increment(); }
     public void rateRejected(String operation) { counter("magrathea.s3.rejections", operation, "rate_limit").increment(); }
     public void entityTooLarge(String operation) { counter("magrathea.s3.rejections", operation, "entity_too_large").increment(); }

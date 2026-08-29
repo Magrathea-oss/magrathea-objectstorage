@@ -1,6 +1,7 @@
 package com.example.magrathea.storageengine.cluster.application;
 
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -44,6 +45,12 @@ public final class ClusterEcShardRepairWorker {
     }
 
     public Mono<RepairJob> claimAndRepair(RepairJobId jobId) {
+        return claimAndRepair(jobId, Schedulers.boundedElastic());
+    }
+
+    public Mono<RepairJob> claimAndRepair(
+            RepairJobId jobId, Scheduler maintenanceScheduler) {
+        Objects.requireNonNull(maintenanceScheduler, "maintenanceScheduler");
         return controlPlane.repairJob(jobId).flatMap(job -> {
             RepairSpecification spec = job.specification();
             if (EcShardRepairIdentity.parse(spec.artifactId()).isEmpty()
@@ -67,21 +74,27 @@ public final class ClusterEcShardRepairWorker {
                                             RepairExecutionGate.Checkpoint.CLAIM_COMMITTED_BEFORE_TRANSFER,
                                             new RepairExecutionGate.Observation(
                                                     jobId, result.claimGeneration(), 0))
-                                    .then(controlPlane.repairJob(jobId)).flatMap(this::executeClaim);
+                                    .then(controlPlane.repairJob(jobId))
+                                    .flatMap(claimedJob -> executeClaim(
+                                            claimedJob, maintenanceScheduler));
                         });
             });
         });
     }
 
-    private Mono<RepairJob> executeClaim(RepairJob job) {
+    private Mono<RepairJob> executeClaim(
+            RepairJob job, Scheduler maintenanceScheduler) {
         RepairSpecification spec = job.specification();
-        return exactCurrent(spec).flatMap(current -> probe(current.target()).flatMap(probe -> {
+        return exactCurrent(spec).flatMap(current -> probe(
+                current.target(), maintenanceScheduler).flatMap(probe -> {
                     if (probe.exact()) return succeed(job, "exact durable EC shard already valid");
-                    return collectSurvivors(job, current, 0, new ArrayList<>())
+                    return collectSurvivors(
+                            job, current, 0, new ArrayList<>(), maintenanceScheduler)
                             .flatMap(survivors -> reconstruction.reconstruct(
                                             current.reference(), current.target(), survivors)
                                     .doOnNext(ignored -> metrics.reconstruction()))
-                            .flatMap(bytes -> replace(job, current, bytes));
+                            .flatMap(bytes -> replace(
+                                    job, current, bytes, maintenanceScheduler));
                 }))
                 .onErrorResume(StaleEcReference.class,
                         ignored -> obsolete(job, "bound EC shard reference changed"))
@@ -93,8 +106,11 @@ public final class ClusterEcShardRepairWorker {
     }
 
     private Mono<List<ClusterEcShardReconstructionPort.Survivor>> collectSurvivors(
-            RepairJob job, CurrentShard current, int index,
-            List<ClusterEcShardReconstructionPort.Survivor> accepted) {
+            RepairJob job,
+            CurrentShard current,
+            int index,
+            List<ClusterEcShardReconstructionPort.Survivor> accepted,
+            Scheduler maintenanceScheduler) {
         int required = current.reference().ecGeometry().dataShards();
         if (accepted.size() == required) return Mono.just(List.copyOf(accepted));
         List<EcShardReference> candidates = current.reference().ecShards().stream()
@@ -103,20 +119,25 @@ public final class ClusterEcShardRepairWorker {
                 .sorted().toList();
         if (index >= candidates.size()) return Mono.error(new InsufficientSurvivors(required));
         EcShardReference candidate = candidates.get(index);
-        return readSurvivor(job, current.reference(), candidate)
+        return readSurvivor(
+                job, current.reference(), candidate, maintenanceScheduler)
                 .doOnNext(ignored -> metrics.survivorRead())
                 .map(bytes -> new ClusterEcShardReconstructionPort.Survivor(candidate, bytes))
                 .doOnNext(accepted::add)
                 .onErrorResume(StaleEcReference.class, Mono::error)
                 .onErrorResume(failure -> Mono.empty())
                 .then(Mono.defer(() -> collectSurvivors(
-                        job, current, index + 1, accepted)));
+                        job, current, index + 1, accepted, maintenanceScheduler)));
     }
 
     private Mono<byte[]> readSurvivor(
-            RepairJob job, ObjectReferenceGeneration reference, EcShardReference shard) {
+            RepairJob job,
+            ObjectReferenceGeneration reference,
+            EcShardReference shard,
+            Scheduler maintenanceScheduler) {
         if (shard.location().equals(localNode)) {
-            return Mono.fromCallable(() -> readLocal(shard)).subscribeOn(Schedulers.boundedElastic());
+            return Mono.fromCallable(() -> readLocal(shard))
+                    .subscribeOn(maintenanceScheduler);
         }
         return controlPlane.membership().flatMap(membership -> {
             ClusterMember source = membership.member(shard.location());
@@ -146,7 +167,11 @@ public final class ClusterEcShardRepairWorker {
         return bytes;
     }
 
-    private Mono<RepairCommandResult> replace(RepairJob job, CurrentShard current, byte[] bytes) {
+    private Mono<RepairCommandResult> replace(
+            RepairJob job,
+            CurrentShard current,
+            byte[] bytes,
+            Scheduler maintenanceScheduler) {
         if (bytes.length != current.target().storedLength()
                 || !sha256(bytes).equals(current.target().sha256())) {
             return Mono.error(new IOException("reconstructed shard failed committed checksum"));
@@ -157,14 +182,14 @@ public final class ClusterEcShardRepairWorker {
                 job.jobId(), job.claimGeneration());
         return exactCurrent(spec).then(Mono.usingWhen(
                 Mono.fromCallable(() -> localArtifacts.beginRepair(request, token))
-                        .subscribeOn(Schedulers.boundedElastic()),
+                        .subscribeOn(maintenanceScheduler),
                 sink -> Mono.fromCallable(() -> {
                             for (int offset = 0; offset < bytes.length; offset += 65_536) {
                                 int count = Math.min(65_536, bytes.length - offset);
                                 sink.accept(offset, ByteBuffer.wrap(bytes, offset, count));
                             }
                             return sink.verify();
-                        }).subscribeOn(Schedulers.boundedElastic())
+                        }).subscribeOn(maintenanceScheduler)
                         .flatMap(staged -> executionGate.await(
                                         RepairExecutionGate.Checkpoint.PAYLOAD_BYTES_STAGED,
                                         new RepairExecutionGate.Observation(
@@ -175,7 +200,7 @@ public final class ClusterEcShardRepairWorker {
                                         new RepairExecutionGate.Observation(
                                                 job.jobId(), job.claimGeneration(), staged.durableLength())))
                                 .then(Mono.fromCallable(sink::publishVerified)
-                                        .subscribeOn(Schedulers.boundedElastic()))
+                                        .subscribeOn(maintenanceScheduler))
                                 .doOnNext(ignored -> metrics.replacement())
                                 .flatMap(published -> executionGate.await(
                                                 RepairExecutionGate.Checkpoint.TARGET_DURABLY_PUBLISHED_BEFORE_COMPLETION,
@@ -184,11 +209,12 @@ public final class ClusterEcShardRepairWorker {
                                                         published.durableLength()))
                                         .then(exactCurrent(spec)).then(succeed(job,
                                                 "verified EC shard replacement published")))),
-                sink -> Mono.fromRunnable(() -> close(sink)).subscribeOn(Schedulers.boundedElastic()),
+                sink -> Mono.fromRunnable(() -> close(sink))
+                        .subscribeOn(maintenanceScheduler),
                 (sink, failure) -> Mono.fromRunnable(() -> abortAndClose(sink))
-                        .subscribeOn(Schedulers.boundedElastic()),
+                        .subscribeOn(maintenanceScheduler),
                 sink -> Mono.fromRunnable(() -> abortAndClose(sink))
-                        .subscribeOn(Schedulers.boundedElastic())));
+                        .subscribeOn(maintenanceScheduler)));
     }
 
     private Mono<CurrentShard> exactCurrent(RepairSpecification spec) {
@@ -213,10 +239,12 @@ public final class ClusterEcShardRepairWorker {
         }).switchIfEmpty(Mono.error(new StaleEcReference()));
     }
 
-    private Mono<LocalArtifactPort.ArtifactProbe> probe(EcShardReference target) {
+    private Mono<LocalArtifactPort.ArtifactProbe> probe(
+            EcShardReference target,
+            Scheduler maintenanceScheduler) {
         return Mono.fromCallable(() -> localArtifacts.probePublished(
                         target.artifactId(), target.storedLength(), target.sha256()))
-                .subscribeOn(Schedulers.boundedElastic());
+                .subscribeOn(maintenanceScheduler);
     }
 
     private Mono<RepairCommandResult> succeed(RepairJob job, String reason) {

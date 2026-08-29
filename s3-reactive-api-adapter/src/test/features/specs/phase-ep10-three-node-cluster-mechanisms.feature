@@ -420,8 +420,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And periodic cycles on fixed nodes A, B, and C inspect only current references whose named replica UUID set contains that local node
       And B never probes or repairs "whole-ae-other-7f351d76-50d8-4f48-9b86-004.artifact" because its current reference does not name B
       And each local named target is probed for existence and, when present, verified against the committed length 134 and committed SHA-256 before repair is considered
-      And every local filesystem probe executes on Reactor boundedElastic rather than a caller or event-loop thread
-      And closing B's process-local discovery scheduler while a bounded page response is delayed cancels that active cycle and leaves no active page or target probe
+      And every local filesystem probe executes on the one coordinator-owned maintenance worker rather than boundedElastic, a caller, or an event-loop thread
+      And cancelling the coordinator-owned cycle while a bounded page response is delayed leaves no active page or target probe
       And the missing and corrupt B obligations each durably ensure exactly one existing canonical consensus-owned repair job bound to bucket, key, generation, artifact, and B UUID "22222222-2222-4222-8222-222222222222"
       And duplicate observations do not create another job, transition, claim, or publication
       And existing exact-current claim and publication fences execute each required repair from a different verified named replica over an actual grpc-java RPC with UUID-bound mutual TLS
@@ -438,11 +438,11 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And a query, probe, or ensure failure leaves that page cursor unadvanced, increments a labeled failure counter without logging object bytes or credentials, and is retried by a later periodic cycle
       And a fenced repair execution failure remains explicit committed retryable repair state and is retried by existing repair execution rather than counted as discovery success
       And after a terminal page the next periodic cycle resets to the first page instead of polling forever after the terminal cursor
-      And after B's process-local discovery and repair schedulers are closed and reconstructed in the same JVM, B begins discovery at the first page without persisting or trusting its prior process-local cursor
-      And repeated first-page discovery after B scheduler reconstruction deduplicates through the canonical consensus-owned repair identity and command results
+      And after B's process-local discovery and repair tasks are closed and reconstructed in the same JVM, B begins discovery at the first page without persisting or trusting its prior process-local cursor
+      And repeated first-page discovery after B task reconstruction deduplicates through the canonical consensus-owned repair identity and command results
       And the distinct generation 7 work changed before ensure or at "BEFORE_TARGET_PUBLICATION" is rejected or made "OBSOLETE", and the publication-race target remains absent until current work repairs it
       And a later cycle discovers both generation 8 references and ensures their distinct canonical obligations without rewriting either current reference
-      And after B's process-local schedulers are closed their inspection reports no active discovery page, target probe, or repair scan
+      And after B's process-local tasks are closed their inspection reports no active discovery page, target probe, or repair scan
       And inspection exposes cycle, page, record, exact-target, missing-target, corrupt-target, query-failure, probe-failure, ensure-failure, repair-failure, retry, cursor-reset, stale-reference, deduplication, overlap, and grpc replica-read counters
       And PA-6 AntiEntropyPlanner findings or plans remain planner output and are never treated as an ensure, claim, transfer, publication, repair success, or execution counter
       But this bounded gate excludes rebalance, orphan cleanup, dynamic membership, broad partitions, erasure coding, chunks, multipart, versioning, production scale or readiness, and ADR 0030 general chaos
@@ -1072,17 +1072,17 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And schemas 1 through 4 remain readable, while all fixed identity-V1 command, query, job, token, and snapshot fixture bytes and SHA-256 manifests remain byte-for-byte unchanged
       But unknown snapshot schema 7, unknown embedded retirement or command-result versions, duplicate IDs with conflicting facts, invalid lifecycle-token combinations, non-monotonic generations, and trailing snapshot data fail closed without partial restored authority
 
-    @REQ-CLUSTER-039 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @orphan-cleanup @scheduler @backpressure @durability @restart-safety @implemented-and-validated
-    Scenario: The bounded target-local scheduler suppresses overlap and never becomes cleanup authority
-      Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded scheduler counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
+    @REQ-CLUSTER-039 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @erasure-coding @parameterized-geometry @orphan-cleanup @calendarization @backpressure @durability @restart-safety @implemented-and-validated
+    Scenario: The bounded target-local calendar task suppresses overlap and never becomes cleanup authority
+      Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded calendar-task counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
       And only shard-0/A and shard-1/B identity-V2 jobs from REQ-CLUSTER-038 exist, each with its exact retired target UUID, immutable 1048576-byte SHA-256 fact, and permanent publication fence
-      And each process-local scheduler has query limit 16, serial concat-style job execution, and at most one active scan and one active target-local cleanup
-      When concurrent ticks reach A, B, and C while one version-2 query or worker action is delayed
+      And each process-local task has query limit 16, serial concat-style job execution, and at most one active scan and one active target-local cleanup
+      When concurrent admitted calendar cycles reach A, B, and C while one version-2 query or worker action is delayed
       Then overlapping scans are suppressed, A can dispatch only shard-0/A, B can dispatch only shard-1/B, and C dispatches no cleanup
-      And every accepted page is in canonical retirement-ID order, contains at most 16 target-local READY, expired CLAIMED, or DELETION_AUTHORIZED jobs, and is processed serially with active scan and worker counts never above one per scheduler
-      And the scheduler dispatches only committed query results and performs no retirement inference, claim generation, deletion authorization, token derivation, Ratis mutation, or filesystem I/O itself
-      When a scheduler closes or all voters restart while work is pending
-      Then process-local cursors, timers, queues, overlap guards, and counters disappear without changing consensus state or granting another worker authority
+      And every accepted page is in canonical retirement-ID order, contains at most 16 target-local READY, expired CLAIMED, or DELETION_AUTHORIZED jobs, and is processed serially with active scan and worker counts never above one per task
+      And the task dispatches only committed query results and performs no retirement inference, claim generation, deletion authorization, token derivation, Ratis mutation, or filesystem I/O itself
+      When a task closes or all voters restart while work is pending
+      Then process-local cursors, task state, overlap guards, and counters disappear without changing consensus state or granting another worker authority
       And recovery re-queries committed state, resumes only the exact target-local current claim or authorization under its consensus fence, and never trusts remembered work
       But this exact two-job slice performs no broad discovery or garbage collection, other geometry, stripe, object, or pair cleanup, dynamic membership, capacity-driven policy, scale, readiness, broad REQ-CLUSTER-017 completion, generalized chaos, EP-10 completion, or production-readiness claim
 

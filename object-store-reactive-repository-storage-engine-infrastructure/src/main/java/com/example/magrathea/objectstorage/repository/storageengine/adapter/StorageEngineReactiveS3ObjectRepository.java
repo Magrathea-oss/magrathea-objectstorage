@@ -47,7 +47,6 @@ import reactor.core.publisher.Mono;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Map;
@@ -56,7 +55,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.springframework.context.annotation.Profile;
 
@@ -78,7 +76,6 @@ public class StorageEngineReactiveS3ObjectRepository
     private final S3ObjectManifestReferenceStore referenceStore;
     private final FileSystemArtifactGarbageCollector garbageCollector;
     private final ManifestAccessFence manifestAccessFence;
-    private final FileSystemArtifactRetirementService retirementService;
     private final BucketCapacityPort bucketCapacity;
     private final Map<String, S3Object> storeByKey = new ConcurrentHashMap<>();
     private final Map<String, ManifestId> manifestByKey = new ConcurrentHashMap<>();
@@ -103,9 +100,7 @@ public class StorageEngineReactiveS3ObjectRepository
             ReactiveStorageOrchestrator orchestrator,
             String storageRoot) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
-            DEFAULT_RESPONSE_BUFFER_FACTORY, true,
-            FileSystemArtifactRetirementService.DEFAULT_THREADS,
-            FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY, null);
+            DEFAULT_RESPONSE_BUFFER_FACTORY, null);
     }
 
     StorageEngineReactiveS3ObjectRepository(
@@ -114,9 +109,7 @@ public class StorageEngineReactiveS3ObjectRepository
             String storageRoot,
             DataBufferFactory responseBufferFactory) {
         this(translator, orchestrator, storageRoot, new UnboundedBucketCapacity(),
-            responseBufferFactory, true,
-            FileSystemArtifactRetirementService.DEFAULT_THREADS,
-            FileSystemArtifactRetirementService.DEFAULT_QUEUE_CAPACITY, null);
+            responseBufferFactory, null);
     }
 
     @Autowired
@@ -128,16 +121,9 @@ public class StorageEngineReactiveS3ObjectRepository
             @Qualifier("storageEngineAsyncFileExecutor")
             ExecutorService asyncFileExecutor,
             @Qualifier(RESPONSE_BUFFER_FACTORY)
-            ObjectProvider<DataBufferFactory> responseBufferFactories,
-            @Value("${storage.engine.filesystem.retirement-enabled:true}")
-            boolean retirementEnabled,
-            @Value("${storage.engine.filesystem.retirement-threads:4}")
-            int retirementThreads,
-            @Value("${storage.engine.filesystem.retirement-queue-capacity:256}")
-            int retirementQueueCapacity) {
+            ObjectProvider<DataBufferFactory> responseBufferFactories) {
         this(translator, orchestrator, storageRoot, bucketCapacity,
             responseBufferFactories.getIfAvailable(() -> DEFAULT_RESPONSE_BUFFER_FACTORY),
-            retirementEnabled, retirementThreads, retirementQueueCapacity,
             asyncFileExecutor);
     }
 
@@ -147,9 +133,6 @@ public class StorageEngineReactiveS3ObjectRepository
             String storageRoot,
             BucketCapacityPort bucketCapacity,
             DataBufferFactory responseBufferFactory,
-            boolean retirementEnabled,
-            int retirementThreads,
-            int retirementQueueCapacity,
             ExecutorService asyncFileExecutor) {
         this.translator = translator;
         this.orchestrator = orchestrator;
@@ -164,19 +147,7 @@ public class StorageEngineReactiveS3ObjectRepository
             : new S3ObjectManifestReferenceStore(
                 referencesRoot, asyncFileExecutor);
         this.garbageCollector = new FileSystemArtifactGarbageCollector(resolvedStorageRoot);
-        var liveAtStartup = referenceStore.liveManifestIdsSnapshot();
-        this.garbageCollector.resume(liveAtStartup);
-        this.garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE);
         this.manifestAccessFence = new ManifestAccessFence();
-        BooleanSupplier orphanScanAllowed =
-            () -> activeManifestPublications.get() == 0;
-        this.retirementService = retirementEnabled
-            ? new FileSystemArtifactRetirementService(
-                referenceStore, garbageCollector, manifestAccessFence,
-                retirementThreads, retirementQueueCapacity, orphanScanAllowed)
-            : FileSystemArtifactRetirementService.disabled(
-                referenceStore, garbageCollector, manifestAccessFence,
-                orphanScanAllowed);
         this.objectConfigStore = new ObjectConfigMetadataStore(
             metadataRoot.resolve("object-config"));
     }
@@ -276,11 +247,6 @@ public class StorageEngineReactiveS3ObjectRepository
                     .then(Mono.fromRunnable(() -> objectConfigStore.delete(bucket, key))
                         .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic()))
                     .then(bucketCapacity.commit(reservation, 0))
-                    .then(Mono.fromRunnable(() -> {
-                        if (obsoleteManifest != null) {
-                            retirementService.retire(obsoleteManifest);
-                        }
-                    }))
                     .thenReturn((CommandResult<S3Object>) new CommandResult.Deleted<>(
                         removed, object.domainEvents(), version)),
                 ignored -> Mono.empty(),
@@ -338,7 +304,6 @@ public class StorageEngineReactiveS3ObjectRepository
                 object.key().bucket(), object.key().key(), object.size(),
                 reservation -> Mono.defer(() -> {
             UploadMeasurement measurement = new UploadMeasurement();
-            AtomicReference<ManifestId> obsoleteManifest = new AtomicReference<>();
             return orchestrator.store(command, content.doOnNext(measurement::update))
                 .flatMap(storedObject -> {
                     var storeKey = storeKey(object.key().bucket(), object.key().key());
@@ -351,9 +316,6 @@ public class StorageEngineReactiveS3ObjectRepository
                         .flatMap(adjusted -> referenceStore.commitLatest(
                             object.key().bucket(), object.key().key(),
                             current -> {
-                                current.map(S3ObjectManifestReferenceStore.Reference::manifestId)
-                                    .filter(previous -> !previous.equals(storedObject.manifestId()))
-                                    .ifPresent(obsoleteManifest::set);
                                 storeByKey.put(storeKey, committed);
                                 manifestByKey.put(storeKey, storedObject.manifestId());
                                 return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
@@ -371,16 +333,11 @@ public class StorageEngineReactiveS3ObjectRepository
                                             .then(Mono.<Void>error(error))
                                         : Mono.error(error);
                                 }
-                                retirementService.retire(storedObject.manifestId());
+                                // A durably published but unreachable manifest remains authoritative
+                                // maintenance input. The request never submits cleanup work.
                                 return Mono.error(error);
                             })
                             .then(bucketCapacity.commit(adjusted, measurement.size())))
-                        .then(Mono.fromRunnable(() -> {
-                            ManifestId previous = obsoleteManifest.get();
-                            if (previous != null) {
-                                retirementService.retire(previous);
-                            }
-                        }))
                         .thenReturn(result);
                 });
         }))).onErrorMap(BucketQuotaExceededException.class,
@@ -410,7 +367,6 @@ public class StorageEngineReactiveS3ObjectRepository
                 objectKey.bucket(), objectKey.key(), 0,
                 reservation -> Mono.defer(() -> {
             UploadMeasurement measurement = new UploadMeasurement();
-            AtomicReference<ManifestId> obsoleteManifest = new AtomicReference<>();
             return orchestrator.store(command, content.doOnNext(measurement::update))
                 .flatMap(storedObject -> {
                     // Create an ActiveS3Object from the stored result, completed with
@@ -436,9 +392,6 @@ public class StorageEngineReactiveS3ObjectRepository
                         .flatMap(adjusted -> referenceStore.commitLatest(
                             committed.key().bucket(), committed.key().key(),
                             current -> {
-                                current.map(S3ObjectManifestReferenceStore.Reference::manifestId)
-                                    .filter(previous -> !previous.equals(storedObject.manifestId()))
-                                    .ifPresent(obsoleteManifest::set);
                                 storeByKey.put(storeKey, committed);
                                 manifestByKey.put(storeKey, storedObject.manifestId());
                                 return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
@@ -453,16 +406,10 @@ public class StorageEngineReactiveS3ObjectRepository
                                             .then(Mono.<Void>error(error))
                                         : Mono.error(error);
                                 }
-                                retirementService.retire(storedObject.manifestId());
+                                // Calendar discovery owns unreachable manifest cleanup.
                                 return Mono.error(error);
                             })
                             .then(bucketCapacity.commit(adjusted, measurement.size())))
-                        .then(Mono.fromRunnable(() -> {
-                            ManifestId previous = obsoleteManifest.get();
-                            if (previous != null) {
-                                retirementService.retire(previous);
-                            }
-                        }))
                         .thenReturn(result);
                 });
         }))).onErrorMap(BucketQuotaExceededException.class,
@@ -754,17 +701,91 @@ public class StorageEngineReactiveS3ObjectRepository
                 bucketCapacity::release));
     }
 
-    boolean awaitRetirement(Duration timeout) throws InterruptedException {
-        return retirementService.awaitQuiescence(timeout);
+    /**
+     * Executes one request-independent, bounded obsolete-generation collection page.
+     * The caller owns scheduling and blocking isolation; this method creates no thread,
+     * timer, subscription, or request-path notification.
+     */
+    public Mono<ArtifactMaintenanceReport> runArtifactMaintenance(int maximumManifests) {
+        return runArtifactMaintenance(maximumManifests, () -> false);
     }
 
-    FileSystemArtifactRetirementService.RetirementStatus retirementStatus() {
-        return retirementService.status();
+    public Mono<ArtifactMaintenanceReport> runArtifactMaintenance(
+            int maximumManifests, BooleanSupplier foregroundPressure) {
+        if (maximumManifests <= 0) {
+            return Mono.error(new IllegalArgumentException(
+                "maximum manifests must be positive"));
+        }
+        java.util.Objects.requireNonNull(foregroundPressure, "foregroundPressure");
+        return Mono.fromCallable(() -> runArtifactMaintenanceNow(
+                maximumManifests, foregroundPressure));
+    }
+
+    private ArtifactMaintenanceReport runArtifactMaintenanceNow(
+            int maximumManifests, BooleanSupplier foregroundPressure) {
+        if (foregroundPressure.getAsBoolean()
+                || activeManifestPublications.get() != 0) {
+            return new ArtifactMaintenanceReport(0, 0, 0, 1, 0, true);
+        }
+        var live = referenceStore.liveManifestIdsSnapshot();
+        var candidates = new java.util.LinkedHashSet<java.util.UUID>();
+        candidates.addAll(garbageCollector.pendingManifestIds(maximumManifests));
+        int remaining = maximumManifests - candidates.size();
+        if (remaining > 0) {
+            candidates.addAll(garbageCollector.orphanManifestIds(live, remaining));
+        }
+
+        long reclaimed = 0;
+        long deleted = 0;
+        long deferred = 0;
+        long failures = 0;
+        int scanned = 0;
+        for (java.util.UUID candidate : candidates) {
+            if (scanned >= maximumManifests
+                    || foregroundPressure.getAsBoolean()
+                    || activeManifestPublications.get() != 0) {
+                break;
+            }
+            scanned++;
+            if (referenceStore.isManifestLive(candidate)
+                    || !manifestAccessFence.beginRetirement(candidate)) {
+                deferred++;
+                continue;
+            }
+            try {
+                if (referenceStore.isManifestLive(candidate)) {
+                    deferred++;
+                    continue;
+                }
+                var report = garbageCollector.reclaim(candidate, live);
+                if (report.totalDeleted() > 0) {
+                    reclaimed++;
+                    deleted += report.totalDeleted();
+                }
+            } catch (RuntimeException failure) {
+                failures++;
+            } finally {
+                manifestAccessFence.finishRetirement(candidate);
+            }
+        }
+        boolean incomplete = candidates.size() >= maximumManifests
+            || foregroundPressure.getAsBoolean()
+            || activeManifestPublications.get() != 0;
+        return new ArtifactMaintenanceReport(
+            scanned, reclaimed, deleted, deferred, failures, incomplete);
+    }
+
+    public record ArtifactMaintenanceReport(
+            long scanned,
+            long reclaimedManifests,
+            long deletedArtifacts,
+            long deferred,
+            long failures,
+            boolean incomplete) {
     }
 
     @Override
     public void close() {
-        retirementService.close();
         referenceStore.close();
     }
 

@@ -4,7 +4,7 @@ import com.example.magrathea.storageengine.domain.valueobject.StepId;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKind;
 import com.example.magrathea.s3api.adapter.web.S3MultipartPartStore;
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.FileSystemArtifactGarbageCollector;
-import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubJob;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
 import io.cucumber.java.Before;
@@ -49,7 +49,8 @@ public class PhaseEp4SpaceManagementSteps {
     private FileSystemIntegrityScrubber scrubber;
     private FileSystemIntegrityScrubber.ScrubReport firstReport;
     private FileSystemIntegrityScrubber.ScrubReport secondReport;
-    private boolean schedulingEnabled;
+    private String scrubTaskSource;
+    private String healthCoordinatorSource;
     private FileSystemArtifactGarbageCollector garbageCollector;
     private final List<UUID> gcManifests = new java.util.ArrayList<>();
     private final List<Path> gcArtifacts = new java.util.ArrayList<>();
@@ -63,9 +64,7 @@ public class PhaseEp4SpaceManagementSteps {
     private String repositorySource;
     private String garbageCollectorSource;
     private String accessFenceSource;
-    private String retirementServiceSource;
     private String repositoryTestSource;
-    private String retirementServiceTestSource;
 
     @Before
     public void reset() {
@@ -78,35 +77,47 @@ public class PhaseEp4SpaceManagementSteps {
         reclamationReport = null;
     }
 
-    @Given("periodic integrity scrubbing is disabled by default")
-    public void periodicScrubbingDisabledByDefault() throws IOException {
-        String condition = Files.readString(Path.of("../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/config/StorageEngineIntegrityScrubEnabledCondition.java"));
-        assertTrue(condition.contains("Boolean.class, false"));
+    @Given("integrity scrub is registered as a system-health task without its own timer")
+    public void integrityScrubIsTimerFree() throws IOException {
+        scrubTaskSource = Files.readString(Path.of(
+            "../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/"
+                + "storageengine/infrastructure/filesystem/FileSystemIntegrityScrubTask.java"));
+        healthCoordinatorSource = Files.readString(Path.of(
+            "../bootstrap-application/src/main/java/com/example/magrathea/bootstrap/"
+                + "SystemHealthMaintenanceCoordinator.java"));
+        assertFalse(scrubTaskSource.contains("@Scheduled"));
+        assertFalse(scrubTaskSource.contains("Flux.interval"));
+        assertFalse(scrubTaskSource.contains("ScheduledExecutorService"));
     }
 
-    @When("property {string} is set to true")
-    public void scrubPropertyEnabled(String property) {
-        assertEquals("storage.engine.integrity.scrub.enabled", property);
-        schedulingEnabled = true;
+    @When("the configured UTC maintenance calendar admits a bounded scrub page")
+    public void calendarAdmitsBoundedScrubPage() {
+        assertTrue(healthCoordinatorSource.contains("CronExpression"));
+        assertTrue(healthCoordinatorSource.contains("properties.zoneId()"));
     }
 
-    @Then("the storage-engine scheduler runs the scrub job with configurable initial delay, interval, and repair policy")
-    public void schedulerConfigurationIsExplicit() throws IOException {
-        assertTrue(schedulingEnabled);
-        String jobSource = Files.readString(Path.of("../storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemIntegrityScrubJob.java"));
-        assertTrue(jobSource.contains("@Scheduled"));
-        assertTrue(jobSource.contains("storage.engine.integrity.scrub.initial-delay-ms"));
-        assertTrue(jobSource.contains("storage.engine.integrity.scrub.interval-ms"));
-        assertTrue(jobSource.contains("storage.engine.integrity.scrub.repair-policy"));
+    @Then("no Scheduled annotation, Reactor interval, task-owned executor, listener, or request signal activates scrub")
+    public void noIndependentScrubActivationExists() {
+        assertFalse(scrubTaskSource.contains("@Scheduled"));
+        assertFalse(scrubTaskSource.contains("subscribe()"));
+        assertFalse(scrubTaskSource.contains("ExecutorService"));
+        assertFalse(scrubTaskSource.contains("ApplicationListener"));
     }
 
-    @Then("each completed run atomically replaces the latest operator-readable scrub report")
+    @Then("the scrub page respects the shared record, byte, time, and foreground-pressure budgets")
+    public void scrubUsesSharedBudgets() {
+        assertTrue(healthCoordinatorSource.contains("getMaximumRecords()"));
+        assertTrue(healthCoordinatorSource.contains("getMaximumInspectedBytes()"));
+        assertTrue(healthCoordinatorSource.contains("getMaximumCycleDuration()"));
+    }
+
+    @Then("each completed page atomically replaces or advances the latest operator-readable scrub report")
     public void latestReportIsReplaced() {
-        FileSystemIntegrityScrubJob job = new FileSystemIntegrityScrubJob(
+        FileSystemIntegrityScrubTask task = new FileSystemIntegrityScrubTask(
                 new FileSystemStorageCluster(storageRoot, 1), scrubber, "REPORT_ONLY");
-        FileSystemIntegrityScrubber.ScrubReport first = job.runOnce();
-        FileSystemIntegrityScrubber.ScrubReport second = job.runOnce();
-        assertEquals(second, job.lastReport().orElseThrow());
+        FileSystemIntegrityScrubber.ScrubReport first = task.runOnce();
+        FileSystemIntegrityScrubber.ScrubReport second = task.runOnce();
+        assertEquals(second, task.lastReport().orElseThrow());
         assertFalse(first == second);
     }
 
@@ -158,7 +169,7 @@ public class PhaseEp4SpaceManagementSteps {
         assertEquals(0, garbageCollector.reclaim(gcManifests.getFirst(), java.util.Set.of()).totalDeleted());
     }
 
-    @Given("the production S3 reference store, repository reclamation, and artifact collector sources")
+    @Given("the production S3 reference store, repository maintenance task, and artifact collector sources")
     public void productionReclamationSources() throws Exception {
         Path adapterRoot = Path.of(
             "../object-store-reactive-repository-storage-engine-infrastructure/src/main/java/"
@@ -170,39 +181,32 @@ public class PhaseEp4SpaceManagementSteps {
         garbageCollectorSource = Files.readString(
             adapterRoot.resolve("FileSystemArtifactGarbageCollector.java"));
         accessFenceSource = Files.readString(adapterRoot.resolve("ManifestAccessFence.java"));
-        retirementServiceSource = Files.readString(
-            adapterRoot.resolve("FileSystemArtifactRetirementService.java"));
+        healthCoordinatorSource = Files.readString(Path.of(
+            "../bootstrap-application/src/main/java/com/example/magrathea/bootstrap/"
+                + "SystemHealthMaintenanceCoordinator.java"));
     }
 
-    @When("the maintainer inspects startup recovery and a committed reference replacement")
+    @When("an overwrite or delete commits before the next system-health calendar tick")
     public void inspectIndexedReclamationLifecycle() {
         assertTrue(referenceStoreSource.contains("rebuildLiveManifestIndex()"));
         assertTrue(referenceStoreSource.contains("updateLiveManifestIndex(current, next)"));
     }
 
-    @Then("startup reconstructs live manifest reachability once and resumes pending markers once")
-    public void startupBuildsIndexAndResumesOnce() {
-        assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.putAll("));
-        assertTrue(repositorySource.contains("garbageCollector.resume(liveAtStartup)"));
-        assertTrue(repositorySource.contains(
-            "garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE)"));
-        assertEquals(1, occurrences(repositorySource, "garbageCollector.resume("));
-    }
-
-    @Then("each successful reference replacement updates the in-memory live-manifest index")
-    public void committedReplacementUpdatesIndex() {
+    @Then("the request updates only authoritative latest-reference liveness and submits no retirement work")
+    public void requestUpdatesOnlyAuthoritativeLiveness() {
         assertTrue(referenceStoreSource.contains("updateLiveManifestIndex(current, next)"));
-        assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.computeIfPresent"));
-        assertTrue(referenceStoreSource.contains("liveManifestReferenceCounts.merge"));
+        assertFalse(repositorySource.contains("retirementService"));
+        assertFalse(repositorySource.contains("worker.execute"));
+        assertFalse(repositorySource.contains("ScheduledExecutorService"));
     }
 
-    @Then("obsolete-manifest retirement reads the live index without walking every S3 reference")
-    public void retirementUsesLiveIndex() {
+    @Then("the later calendar cycle reads a bounded page from the live-manifest index without walking every S3 reference per candidate")
+    public void calendarCollectionUsesLiveIndex() {
         assertTrue(referenceStoreSource.contains(
             "boolean isManifestLive(UUID manifestId)"));
-        assertTrue(retirementServiceSource.contains(
-            "references.isManifestLive(manifestId)"));
-        assertFalse(retirementServiceSource.contains("liveManifestIdsBlocking()"));
+        assertTrue(repositorySource.contains("runArtifactMaintenance(int maximumManifests)"));
+        assertTrue(repositorySource.contains("orphanManifestIds(live, remaining)"));
+        assertFalse(repositorySource.contains("Integer.MAX_VALUE"));
     }
 
     @Then("a uniquely owned whole-object artifact is reclaimed without scanning unrelated manifests")
@@ -213,58 +217,56 @@ public class PhaseEp4SpaceManagementSteps {
         assertTrue(garbageCollectorSource.contains("? Set.of()"));
     }
 
+    @Then("legacy pending markers and unmarked orphans remain discoverable after restart")
+    public void restartLeavesDurableDiscoveryInputs() {
+        assertTrue(garbageCollectorSource.contains("pendingManifestIds(int limit)"));
+        assertTrue(garbageCollectorSource.contains("orphanManifestIds(Set<UUID> liveManifestIds, int limit)"));
+        assertFalse(repositorySource.contains("garbageCollector.resume(liveAtStartup)"));
+    }
+
     @Then("shared dedup or legacy artifacts retain cross-manifest reachability checks")
     public void sharedArtifactsRetainReachabilityScan() {
         assertTrue(garbageCollectorSource.contains("referencedArtifactsExcept(manifestId)"));
     }
 
-    @Given("the production S3 repository, manifest-access fence, retirement worker, and artifact collector sources")
-    public void backgroundRetirementSources() throws Exception {
+    @Given("the production S3 repository, manifest-access fence, timer-free maintenance task, and artifact collector sources")
+    public void calendarCollectionSources() throws Exception {
         productionReclamationSources();
         Path testRoot = Path.of(
             "../object-store-reactive-repository-storage-engine-infrastructure/src/test/java/"
                 + "com/example/magrathea/objectstorage/repository/storageengine/adapter");
         repositoryTestSource = Files.readString(
             testRoot.resolve("StorageEngineReactiveS3ObjectRepositoryTest.java"));
-        retirementServiceTestSource = Files.readString(
-            testRoot.resolve("FileSystemArtifactRetirementServiceTest.java"));
     }
 
-    @When("the maintainer inspects overwrite, delete, read, saturation, shutdown, and restart recovery boundaries")
-    public void inspectBackgroundRetirementBoundaries() {
+    @When("the maintainer inspects overwrite, delete, read, cycle-budget, shutdown, and restart recovery boundaries")
+    public void inspectCalendarCollectionBoundaries() {
         assertTrue(repositorySource != null && accessFenceSource != null
-            && retirementServiceSource != null && garbageCollectorSource != null
-            && repositoryTestSource != null && retirementServiceTestSource != null);
+            && garbageCollectorSource != null && repositoryTestSource != null
+            && healthCoordinatorSource != null);
     }
 
-    @Then("the acknowledgement path neither writes a reclamation marker nor deletes obsolete payload bytes")
-    public void acknowledgementDoesNotPerformPhysicalRetirement() {
+    @Then("the acknowledgement path neither writes a reclamation marker, deletes obsolete payload bytes, nor submits maintenance")
+    public void acknowledgementDoesNotDispatchMaintenance() {
         assertFalse(repositorySource.contains("garbageCollector.prepare("));
-        assertFalse(repositorySource.contains("garbageCollector.reclaim("));
-        assertTrue(repositorySource.contains("retirementService.retire(previous)"));
-        assertTrue(repositorySource.contains("retirementService.retire(obsoleteManifest)"));
+        assertFalse(repositorySource.contains("retirementService"));
+        assertFalse(repositorySource.contains("worker.execute"));
+        assertFalse(repositorySource.contains("schedule("));
     }
 
-    @Then("it offers the obsolete manifest identity to four named finite lifecycle-owned workers sharing one bounded retirement queue")
-    public void retirementQueueIsFiniteAndLifecycleOwned() {
-        assertTrue(retirementServiceSource.contains("new ThreadPoolExecutor("));
-        assertTrue(retirementServiceSource.contains("new ArrayBlockingQueue<>(queueCapacity)"));
-        assertTrue(retirementServiceSource.contains(
-            "retirementThreads, retirementThreads, 30, TimeUnit.SECONDS"));
-        assertTrue(retirementServiceSource.contains("static final int DEFAULT_THREADS = 4"));
-        assertTrue(retirementServiceSource.contains("storage-artifact-retirer-"));
-        assertTrue(garbageCollectorSource.contains("manifestLifecycle.readLock()"));
-        assertTrue(garbageCollectorSource.contains("manifestLifecycle.writeLock()"));
-        assertTrue(garbageCollectorSource.contains("manifestLocks["));
-        assertTrue(repositorySource.contains("implements S3ObjectCommandRepository, S3ObjectQueryRepository, DisposableBean, AutoCloseable"));
-        assertTrue(repositorySource.contains("retirementService.close()"));
+    @Then("one calendar owner invokes at most one finite page on its dedicated maintenance worker")
+    public void oneCalendarOwnerUsesFiniteBulkhead() {
+        assertTrue(healthCoordinatorSource.contains("new ArrayBlockingQueue<>(1)"));
+        assertTrue(healthCoordinatorSource.contains("system-health-worker-"));
+        assertTrue(healthCoordinatorSource.contains("cycleActive.compareAndSet(false, true)"));
+        assertTrue(repositorySource.contains("maximumManifests"));
     }
 
-    @Then("physical retirement rechecks latest-reference liveness under an exclusive manifest fence")
-    public void retirementRechecksLivenessUnderFence() {
-        assertTrue(retirementServiceSource.contains("accessFence.beginRetirement(manifestId)"));
-        assertTrue(retirementServiceSource.contains("references.isManifestLive(manifestId)"));
-        assertTrue(retirementServiceSource.contains("accessFence.finishRetirement(manifestId)"));
+    @Then("physical collection rechecks latest-reference liveness under an exclusive manifest fence")
+    public void collectionRechecksLivenessUnderFence() {
+        assertTrue(repositorySource.contains("manifestAccessFence.beginRetirement(candidate)"));
+        assertTrue(repositorySource.contains("referenceStore.isManifestLive(candidate)"));
+        assertTrue(repositorySource.contains("manifestAccessFence.finishRetirement(candidate)"));
     }
 
     @Then("a prepared or active read lease defers deletion until every reader releases it")
@@ -274,49 +276,40 @@ public class PhaseEp4SpaceManagementSteps {
         assertTrue(repositorySource.contains("acquireCurrentManifest(key)"));
         assertTrue(repositorySource.contains("doFinally(ignored -> lease.close())"));
         assertTrue(repositoryTestSource.contains(
-            "preparedReadLeaseDefersObsoleteGenerationRetirementUntilBodyTerminates"));
+            "preparedReadLeaseDefersCalendarCollectionUntilBodyTerminates"));
     }
 
-    @Then("queue saturation leaves no unbounded process state because startup and bounded retry scans rediscover every unreferenced manifest only when no publication is active")
-    public void saturationFallsBackToBoundedOrphanDiscovery() {
-        assertTrue(retirementServiceSource.contains("new ArrayBlockingQueue<>(queueCapacity)"));
-        assertTrue(retirementServiceSource.contains("collector.orphanManifestIds(live, reconcileBatch)"));
-        assertTrue(retirementServiceSource.contains("!orphanScanAllowed.getAsBoolean()"));
+    @Then("exhausting the page or publication-pressure bound checkpoints incomplete work without an unbounded process queue")
+    public void cycleBoundsRemainFinite() {
         assertTrue(repositorySource.contains("activeManifestPublications.incrementAndGet()"));
         assertTrue(repositorySource.contains("activeManifestPublications.decrementAndGet()"));
-        assertTrue(retirementServiceSource.contains("rejected.incrementAndGet()"));
-        assertTrue(retirementServiceTestSource.contains(
-            "saturatedQueueFallsBackToBoundedOrphanReconciliation"));
+        assertTrue(repositorySource.contains("scanned >= maximumManifests"));
+        assertTrue(repositorySource.contains("boolean incomplete"));
+        assertFalse(repositorySource.contains("Integer.MAX_VALUE"));
     }
 
-    @Then("restart resumes legacy pending markers and reconciles unmarked orphan manifests before serving requests")
-    public void restartRecoversMarkedAndUnmarkedRetirement() {
-        assertTrue(repositorySource.indexOf("garbageCollector.resume(liveAtStartup)")
-            < repositorySource.indexOf("new FileSystemArtifactRetirementService("));
-        assertTrue(repositorySource.indexOf(
-            "garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE)")
-            < repositorySource.indexOf("new FileSystemArtifactRetirementService("));
+    @Then("restart leaves legacy pending markers and unmarked orphan manifests for a later admitted cycle")
+    public void restartLeavesWorkForCalendarDiscovery() {
+        assertFalse(repositorySource.contains("garbageCollector.resume(liveAtStartup)"));
+        assertFalse(repositorySource.contains("reconcileOrphans(liveAtStartup"));
         assertTrue(repositoryTestSource.contains(
-            "repositoryStartupResumesPendingReclamationAfterReferenceLoss"));
+            "calendarMaintenanceResumesPendingReclamationAfterRestart"));
         assertTrue(repositoryTestSource.contains(
-            "repositoryStartupReconcilesUnmarkedOrphanAfterReferenceLoss"));
+            "calendarMaintenanceReconcilesUnmarkedOrphanAfterRestart"));
     }
 
-    @Then("focused tests prove overwrite acknowledgement, read overlap, saturation recovery, restart recovery, and graceful shutdown convergence")
-    public void focusedRetirementTestsCoverLifecycle() {
+    @Then("focused tests prove dormant requests, explicit-cycle convergence, read overlap, bounded restart recovery, and graceful shutdown")
+    public void focusedCalendarTestsCoverLifecycle() {
         assertTrue(repositoryTestSource.contains(
-            "overwriteAndDeleteReclaimObsoleteFilesystemManifestAndWholeObject"));
+            "calendarMaintenanceReclaimsOverwriteAndDeleteWithoutRequestSubmission"));
         assertTrue(repositoryTestSource.contains(
-            "preparedReadLeaseDefersObsoleteGenerationRetirementUntilBodyTerminates"));
-        assertTrue(retirementServiceTestSource.contains(
-            "saturatedQueueFallsBackToBoundedOrphanReconciliation"));
-        assertTrue(retirementServiceTestSource.contains(
-            "gracefulCloseDrainsAcceptedRetirements"));
+            "preparedReadLeaseDefersCalendarCollectionUntilBodyTerminates"));
+        assertTrue(repositoryTestSource.contains("runArtifactMaintenance(64)"));
     }
 
     @Given("the production background artifact collector and restart recovery sources")
     public void unmarkedRetirementSources() throws Exception {
-        backgroundRetirementSources();
+        calendarCollectionSources();
     }
 
     @When("the maintainer inspects one unreferenced whole-object retirement")
@@ -344,22 +337,21 @@ public class PhaseEp4SpaceManagementSteps {
             "int manifestsDeleted = deleteManifestFiles(manifestId)"));
     }
 
-    @Then("a crash before manifest deletion leaves an unreferenced manifest that startup reconciliation can retry idempotently")
+    @Then("a crash before manifest deletion leaves an unreferenced manifest that a later calendar cycle can retry idempotently")
     public void crashLeavesDiscoverableManifest() {
-        assertTrue(repositorySource.contains(
-            "garbageCollector.reconcileOrphans(liveAtStartup, Integer.MAX_VALUE)"));
+        assertTrue(repositorySource.contains("runArtifactMaintenanceNow"));
         assertTrue(repositoryTestSource.contains(
-            "repositoryStartupReconcilesUnmarkedOrphanAfterReferenceLoss"));
+            "calendarMaintenanceReconcilesUnmarkedOrphanAfterRestart"));
     }
 
-    @Then("startup still resumes and removes a legacy pending marker")
+    @Then("a later calendar cycle still resumes and removes a legacy pending marker")
     public void legacyMarkersRemainRecoverable() {
-        assertTrue(repositorySource.contains("garbageCollector.resume(liveAtStartup)"));
-        assertTrue(garbageCollectorSource.contains("public ReclamationReport resume("));
+        assertTrue(repositorySource.contains("pendingManifestIds(maximumManifests)"));
+        assertTrue(garbageCollectorSource.contains("pendingManifestIds(int limit)"));
         assertTrue(garbageCollectorSource.contains("deleteMarker(manifestId)"));
     }
 
-    @Then("focused tests prove unmarked exact deletion, interrupted-order recovery, and legacy-marker recovery")
+    @Then("focused tests prove unmarked exact deletion, interrupted-order recovery, and bounded legacy-marker recovery")
     public void focusedUnmarkedRetirementTests() throws Exception {
         Path test = Path.of(
             "../object-store-reactive-repository-storage-engine-infrastructure/src/test/java/"
@@ -532,10 +524,10 @@ public class PhaseEp4SpaceManagementSteps {
 
     @When("the periodic scrub job inspects the configured storage root with repair policy {string}")
     public void periodicScrubRuns(String repairPolicy) {
-        FileSystemIntegrityScrubJob job = new FileSystemIntegrityScrubJob(
+        FileSystemIntegrityScrubTask task = new FileSystemIntegrityScrubTask(
                 new FileSystemStorageCluster(storageRoot, 1), scrubber, repairPolicy);
-        firstReport = job.runOnce();
-        assertEquals(firstReport, job.lastReport().orElseThrow());
+        firstReport = task.runOnce();
+        assertEquals(firstReport, task.lastReport().orElseThrow());
     }
 
     @Then("one integrity finding identifies artifact type, identifier, owning manifest, checksum failure, and transformations {string}")

@@ -1,17 +1,14 @@
 package com.example.magrathea.storageengine.cluster.application;
 
 import reactor.core.publisher.Mono;
-import reactor.core.scheduler.Schedulers;
-
-import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Request-facing use case for the missing and corrupt GET paths in REQ-CLUSTER-019/020.
- * It durably ensures consensus-owned work before delegating execution.
+ * Timer-free maintenance use case that durably ensures consensus-owned repair work.
+ * S3 requests must not invoke this coordinator.
  */
 public final class ClusterRepairCoordinator {
     private static final RepairRetryPolicy RETRY_POLICY = new RepairRetryPolicy(
@@ -19,47 +16,15 @@ public final class ClusterRepairCoordinator {
 
     private final NodeIdentity localNode;
     private final ClusterControlPlanePort controlPlane;
-    private final LocalArtifactPort localArtifacts;
-    private final ClusterRepairWorkerPort worker;
     private final ClusterRepairMetrics metrics;
     private final Clock clock;
 
     public ClusterRepairCoordinator(NodeIdentity localNode, ClusterControlPlanePort controlPlane,
-            LocalArtifactPort localArtifacts, ClusterRepairWorkerPort worker,
             ClusterRepairMetrics metrics, Clock clock) {
         this.localNode = Objects.requireNonNull(localNode, "localNode");
         this.controlPlane = Objects.requireNonNull(controlPlane, "controlPlane");
-        this.localArtifacts = Objects.requireNonNull(localArtifacts, "localArtifacts");
-        this.worker = Objects.requireNonNull(worker, "worker");
         this.metrics = Objects.requireNonNull(metrics, "metrics");
         this.clock = Objects.requireNonNull(clock, "clock");
-    }
-
-    public Mono<Boolean> localArtifactExists(ObjectReferenceGeneration reference) {
-        if (reference.erasureCoded()) {
-            return Mono.error(new UnsupportedOperationException(
-                    "distributed EC S3 reads and shard repair are not implemented by REQ-CLUSTER-015"));
-        }
-        return Mono.fromCallable(() -> localArtifacts.publishedExists(reference.artifactId()))
-                .subscribeOn(Schedulers.boundedElastic());
-    }
-
-    /** Missing bytes are repaired to durable success before the caller opens the response stream. */
-    public Mono<Void> repairMissingBeforeResponse(ObjectReferenceGeneration reference) {
-        return ensure(reference, "missing local current-generation artifact")
-                .flatMap(worker::repairNow)
-                .flatMap(job -> job.state() == RepairState.SUCCEEDED
-                        ? Mono.empty()
-                        : Mono.error(new IOException("repair did not reach durable success: "
-                                + job.state() + " " + job.reason())));
-    }
-
-    /** A streamed integrity failure is durably recorded before the original failure propagates. */
-    public Mono<Void> scheduleAfterIntegrityFailure(ObjectReferenceGeneration reference) {
-        metrics.integrityFailure();
-        return ensure(reference, "streamed local artifact failed committed integrity facts")
-                .doOnSuccess(ignored -> worker.signalCommittedWork())
-                .then();
     }
 
     public Mono<RepairJobId> ensure(ObjectReferenceGeneration reference, String reason) {

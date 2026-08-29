@@ -898,12 +898,12 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-The child receives `storage.engine.filesystem.retirement-enabled=false`; production and the ordinary
-no-EC/matched profiles keep the default `true`. Disabled mode constructs no retirement or retry
-executor. It retains complete obsolete manifest/payload generations until evidence inspection and
-then removes the entire root. Startup orphan reconciliation remains enabled, so this is neither
-persistent S3 versioning nor Object Lock enforcement. Do not compare it fairly with a non-versioned
-server that reclaims overwritten data.
+This section records the historical ADR 0093 invocation. ADR 0098 removes the retirement property,
+service, workers, retry timer, and request submissions. Current foreground performance children use
+`storage.health.enabled=false`, which constructs no health timer/worker and retains complete obsolete
+manifest/payload generations until evidence inspection and root removal. Production instead uses one
+calendar-owned bounded GC task. Neither mode is persistent S3 versioning or Object Lock enforcement;
+a current-revision comparative run remains pending.
 
 Candidate tree `209774442f29bd50d19267d0c6da52d3c2c6e15f` passed the dedicated scenario on `.161`:
 16 discovered / 1 executed / 15 filtered, zero request/integrity failures, zero retirement workers,

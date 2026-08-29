@@ -113,16 +113,28 @@ public final class FileSystemArtifactGarbageCollector {
     /** Completes every durable pending reclamation marker after a process restart. */
     public ReclamationReport resume(Set<UUID> liveManifestIds) {
         ReclamationReport total = ReclamationReport.empty();
+        for (UUID manifestId : pendingManifestIds(Integer.MAX_VALUE)) {
+            total = total.plus(reclaim(manifestId, liveManifestIds));
+        }
+        return total;
+    }
+
+    /** Returns at most one bounded canonical page of legacy pending-marker identities. */
+    List<UUID> pendingManifestIds(int limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("pending manifest limit must be positive");
+        }
         try (var paths = Files.list(pendingRoot)) {
-            for (Path marker : paths.filter(Files::isRegularFile).toList()) {
-                String name = marker.getFileName().toString();
-                if (name.endsWith(".pending")) {
-                    total = total.plus(reclaim(UUID.fromString(name.substring(0, name.length() - 8)), liveManifestIds));
-                }
-            }
-            return total;
+            return paths.filter(Files::isRegularFile)
+                    .map(path -> path.getFileName().toString())
+                    .filter(name -> name.endsWith(".pending"))
+                    .map(name -> UUID.fromString(name.substring(0, name.length() - 8)))
+                    .distinct()
+                    .sorted()
+                    .limit(limit)
+                    .toList();
         } catch (IOException error) {
-            throw new UncheckedIOException("Failed to resume pending reclamation", error);
+            throw new UncheckedIOException("Failed to discover pending reclamation", error);
         }
     }
 

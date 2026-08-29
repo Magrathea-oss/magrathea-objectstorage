@@ -99,6 +99,21 @@ resource efficiency, statistical superiority, saturation, production sizing, or 
 current HEAD. ADR 0098 therefore requires a fresh current-HEAD baseline and candidate-versus-baseline
 ABBA gate before accepting the maintenance migration.
 
+== Implementation follow-up
+
+The baseline findings above remain exact for revision `3d46cd0a`. The subsequent ADR 0098
+implementation removes the five request-fed retirement calls and both cluster-GET repair triggers.
+It deletes the retirement service and four independent cluster scheduler classes, removes Spring
+scheduled scrub activation, and composes timer-free GC/repair/healing/cleanup tasks through one
+lifecycle-owned calendar. Missing local cluster bytes now return typed S3 `ServiceUnavailable`
+without creating repair work; an admitted later calendar cycle repairs from authoritative state.
+
+Authorized-host validation passes repository 45/45, coordinator 3/3, EP-4 13/13, EP-6 capacity
+18/18, focused `REQ-CLUSTER-027/029/035/039`, repair-control 22 selected scenarios, and all four
+WebTestClient/AWS CLI `REQ-CLUSTER-019/020` examples. The over-limit pooled-buffer risk is also
+closed by exact release evidence. The current-revision ABBA/MinIO performance gate and wider health
+task catalog remain pending, so full `REQ-HEALTH` completion is not claimed.
+
 == Required correction
 
 The accepted target is defined by

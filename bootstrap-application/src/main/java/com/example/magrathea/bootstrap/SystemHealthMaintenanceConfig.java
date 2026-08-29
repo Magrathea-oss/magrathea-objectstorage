@@ -1,0 +1,166 @@
+package com.example.magrathea.bootstrap;
+
+import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveS3ObjectRepository;
+import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
+
+import java.util.List;
+
+/** Composes the one system-health calendar without exposing it to request adapters. */
+@Configuration(proxyBeanMethods = false)
+@Profile("storage-engine")
+@EnableConfigurationProperties(SystemHealthProperties.class)
+public class SystemHealthMaintenanceConfig {
+
+    @Bean
+    @Profile("!cluster")
+    SystemHealthTask localArtifactGarbageCollectionTask(
+            StorageEngineReactiveS3ObjectRepository repository) {
+        return new SystemHealthTask() {
+            @Override public String id() { return "local-artifact-garbage-collection"; }
+            @Override public int order() { return 50; }
+
+            @Override
+            public reactor.core.publisher.Mono<Result> run(Context context) {
+                return repository.runArtifactMaintenance(
+                                context.maximumRecords(), context::foregroundBusy)
+                        .map(report -> new Result(
+                                id(),
+                                report.failures() == 0 ? "COMPLETED" : "COMPLETED_WITH_FAILURES",
+                                report.scanned(),
+                                0,
+                                report.deletedArtifacts(),
+                                report.deferred(),
+                                0,
+                                report.failures(),
+                                report.incomplete(),
+                                report.failures() == 0 ? "NONE" : "ArtifactReclamationFailure"));
+            }
+        };
+    }
+
+    @Bean
+    @Profile("cluster")
+    SystemHealthTask clusterWholeReplicaDiscoveryTask(ClusterNodeRuntime runtime) {
+        return new SystemHealthTask() {
+            @Override public String id() { return "cluster-whole-replica-discovery"; }
+            @Override public int order() { return 20; }
+
+            @Override
+            public reactor.core.publisher.Mono<Result> run(Context context) {
+                var before = runtime.antiEntropyStatus();
+                return runtime.antiEntropyTask()
+                        .runCycle(context.maintenanceScheduler())
+                        .thenReturn(runtime.antiEntropyStatus())
+                        .map(after -> new Result(
+                                id(), "COMPLETED",
+                                Math.max(0, after.records() - before.records()),
+                                0, 0,
+                                Math.max(0, after.overlaps() - before.overlaps()),
+                                0,
+                                Math.max(0, after.queryFailures() + after.probeFailures()
+                                        + after.ensureFailures()
+                                        - before.queryFailures() - before.probeFailures()
+                                        - before.ensureFailures()),
+                                after.activePage() || after.activeTarget(),
+                                "NONE"));
+            }
+        };
+    }
+
+    @Bean
+    @Profile("cluster")
+    SystemHealthTask clusterWholeReplicaRepairTask(ClusterNodeRuntime runtime) {
+        return new SystemHealthTask() {
+            @Override public String id() { return "cluster-whole-replica-repair"; }
+            @Override public int order() { return 30; }
+
+            @Override
+            public reactor.core.publisher.Mono<Result> run(Context context) {
+                var before = runtime.repairMetrics().snapshot();
+                return runtime.repairDispatchTask()
+                        .runCycle(context.maintenanceScheduler())
+                        .thenReturn(runtime.repairMetrics().snapshot())
+                        .map(after -> new Result(
+                                id(), "COMPLETED",
+                                Math.max(0, after.claims() - before.claims()),
+                                Math.max(0, after.publications() - before.publications()),
+                                0, 0, 0, 0, false, "NONE"));
+            }
+        };
+    }
+
+    @Bean
+    @Profile("cluster")
+    SystemHealthTask clusterEcShardHealingTask(ClusterNodeRuntime runtime) {
+        return new SystemHealthTask() {
+            @Override public String id() { return "cluster-ec-shard-healing"; }
+            @Override public int order() { return 40; }
+
+            @Override
+            public reactor.core.publisher.Mono<Result> run(Context context) {
+                var before = runtime.ecShardHealingStatus();
+                return runtime.ecShardHealingTask()
+                        .runCycle(context.maintenanceScheduler())
+                        .thenReturn(runtime.ecShardHealingStatus())
+                        .map(after -> new Result(
+                                id(), "COMPLETED",
+                                Math.max(0, after.scans() - before.scans()),
+                                Math.max(0, after.succeeded() - before.succeeded()),
+                                0,
+                                Math.max(0, after.deduplications()
+                                        - before.deduplications()),
+                                Math.max(0, after.blocked() - before.blocked()),
+                                Math.max(0, after.retries() - before.retries()),
+                                false, "NONE"));
+            }
+        };
+    }
+
+    @Bean
+    @Profile("cluster")
+    SystemHealthTask clusterEcCleanupTask(ClusterNodeRuntime runtime) {
+        return new SystemHealthTask() {
+            @Override public String id() { return "cluster-ec-cleanup"; }
+            @Override public int order() { return 60; }
+
+            @Override
+            public reactor.core.publisher.Mono<Result> run(Context context) {
+                var before = runtime.ecCleanupStatus();
+                return runtime.ecCleanupTask()
+                        .runCycle(context.maintenanceScheduler())
+                        .thenReturn(runtime.ecCleanupStatus())
+                        .map(after -> new Result(
+                                id(), "COMPLETED",
+                                Math.max(0, after.claims() - before.claims()),
+                                0,
+                                Math.max(0, after.deletes() - before.deletes()),
+                                Math.max(0, after.alreadyMissing()
+                                        - before.alreadyMissing()),
+                                Math.max(0, after.blocked() - before.blocked()),
+                                Math.max(0, after.failures() - before.failures()),
+                                false, "NONE"));
+            }
+        };
+    }
+
+    @Bean(destroyMethod = "close")
+    SystemHealthMaintenanceCoordinator systemHealthMaintenanceCoordinator(
+            SystemHealthProperties properties,
+            ObjectProvider<SystemHealthTask> taskProvider,
+            ObjectProvider<S3CapacityMetrics> capacityMetrics,
+            Environment environment) {
+        List<SystemHealthTask> tasks = taskProvider.orderedStream().toList();
+        String identity = environment.getProperty(
+                "magrathea.cluster.node-id", "single-node");
+        S3CapacityMetrics foreground = capacityMetrics.getIfAvailable();
+        return new SystemHealthMaintenanceCoordinator(
+                properties, tasks, identity,
+                () -> foreground != null && foreground.activeRequests() > 0);
+    }
+}

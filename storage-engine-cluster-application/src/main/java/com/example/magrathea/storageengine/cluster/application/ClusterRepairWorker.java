@@ -1,6 +1,7 @@
 package com.example.magrathea.storageengine.cluster.application;
 
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
@@ -43,6 +44,12 @@ public final class ClusterRepairWorker {
     }
 
     public Mono<RepairJob> claimAndRepair(RepairJobId jobId) {
+        return claimAndRepair(jobId, Schedulers.boundedElastic());
+    }
+
+    public Mono<RepairJob> claimAndRepair(
+            RepairJobId jobId, Scheduler maintenanceScheduler) {
+        Objects.requireNonNull(maintenanceScheduler, "maintenanceScheduler");
         return controlPlane.repairJob(jobId).flatMap(job -> {
             if (!job.specification().target().equals(localNode)
                     || terminal(job.state())) return Mono.just(job);
@@ -61,7 +68,7 @@ public final class ClusterRepairWorker {
                         .then(controlPlane.claimRepair(claim))
                         .flatMap(result -> {
                             if (!result.accepted() || result.state() != RepairState.CLAIMED) {
-                                return awaitResult(jobId, 0);
+                                return controlPlane.repairJob(jobId);
                             }
                             metrics.claimed();
                             RepairExecutionGate.Observation claimed =
@@ -72,22 +79,24 @@ public final class ClusterRepairWorker {
                                                     .CLAIM_COMMITTED_BEFORE_TRANSFER,
                                             claimed)
                                     .then(controlPlane.repairJob(jobId))
-                                    .flatMap(this::executeClaim);
+                                    .flatMap(claimedJob -> executeClaim(
+                                            claimedJob, maintenanceScheduler));
                         });
             });
         });
     }
 
-    private Mono<RepairJob> executeClaim(RepairJob job) {
+    private Mono<RepairJob> executeClaim(
+            RepairJob job, Scheduler maintenanceScheduler) {
         RepairSpecification specification = job.specification();
         RepairClaim claim = Objects.requireNonNull(job.claim(), "claimed repair must carry a claim");
         return exactCurrent(specification)
-                .flatMap(current -> probe(specification).flatMap(probe -> {
+                .flatMap(current -> probe(specification, maintenanceScheduler).flatMap(probe -> {
                     if (probe.exact()) {
                         metrics.alreadyValid();
                         return exactCurrent(specification).then(succeed(job, "exact durable target already valid"));
                     }
-                    return tryNamedSources(job, current);
+                    return tryNamedSources(job, current, maintenanceScheduler);
                 }))
                 .onErrorResume(ReferenceChanged.class,
                         ignored -> obsolete(job, "bound reference changed during repair execution"))
@@ -101,7 +110,9 @@ public final class ClusterRepairWorker {
     }
 
     private Mono<RepairJob> tryNamedSources(
-            RepairJob job, ObjectReferenceGeneration current) {
+            RepairJob job,
+            ObjectReferenceGeneration current,
+            Scheduler maintenanceScheduler) {
         RepairSpecification specification = job.specification();
         return controlPlane.membership().flatMap(snapshot -> {
             List<ClusterMember> candidates = current.replicas().stream()
@@ -109,25 +120,34 @@ public final class ClusterRepairWorker {
                     .map(snapshot::member)
                     .toList();
             if (candidates.isEmpty()) return Mono.error(new NoSource());
-            return tryNamedSource(job, candidates, 0, new CandidateFailures(0, false));
+            return tryNamedSource(job, candidates, 0,
+                    new CandidateFailures(0, false), maintenanceScheduler);
         });
     }
 
     private Mono<RepairJob> tryNamedSource(
-            RepairJob job, List<ClusterMember> candidates, int index,
-            CandidateFailures failures) {
+            RepairJob job,
+            List<ClusterMember> candidates,
+            int index,
+            CandidateFailures failures,
+            Scheduler maintenanceScheduler) {
         if (index == candidates.size()) {
             return Mono.error(new CandidatesExhausted(failures.attempts(),
                     failures.retryableSeen()));
         }
         return exactCurrent(job.specification())
-                .then(transferAndPublish(job, candidates.get(index)))
+                .then(transferAndPublish(
+                        job, candidates.get(index), maintenanceScheduler))
                 .onErrorResume(ReferenceChanged.class, Mono::error)
-                .onErrorResume(failure -> tryNamedSource(job, candidates, index + 1,
-                        failures.append(failure)));
+                .onErrorResume(failure -> tryNamedSource(
+                        job, candidates, index + 1, failures.append(failure),
+                        maintenanceScheduler));
     }
 
-    private Mono<RepairJob> transferAndPublish(RepairJob job, ClusterMember source) {
+    private Mono<RepairJob> transferAndPublish(
+            RepairJob job,
+            ClusterMember source,
+            Scheduler maintenanceScheduler) {
         RepairSpecification specification = job.specification();
         RepairClaim claim = job.claim();
         TransferRequest request = new TransferRequest(
@@ -140,7 +160,7 @@ public final class ClusterRepairWorker {
         return Mono.usingWhen(
                 Mono.fromCallable(() -> checkpointingSink(
                                 localArtifacts.beginRepair(request, token), specification, claim))
-                        .subscribeOn(Schedulers.boundedElastic()),
+                        .subscribeOn(maintenanceScheduler),
                 sink -> {
                     metrics.fetched();
                     RepairExecutionGate.Observation beforePublication =
@@ -152,7 +172,7 @@ public final class ClusterRepairWorker {
                                     beforePublication))
                             .then(exactCurrent(specification))
                             .then(Mono.fromCallable(sink::publishVerified)
-                                    .subscribeOn(Schedulers.boundedElastic()))
+                                    .subscribeOn(maintenanceScheduler))
                             .doOnNext(ignored -> metrics.published())
                             .flatMap(result -> executionGate.await(
                                             RepairExecutionGate.Checkpoint
@@ -165,9 +185,9 @@ public final class ClusterRepairWorker {
                             .then(exactCurrent(specification))
                             .then(succeed(job, "exact durable publication"));
                 },
-                sink -> close(sink, false),
-                (sink, failure) -> close(sink, true),
-                sink -> close(sink, true));
+                sink -> close(sink, false, maintenanceScheduler),
+                (sink, failure) -> close(sink, true, maintenanceScheduler),
+                sink -> close(sink, true, maintenanceScheduler));
     }
 
     private Mono<RepairJob> succeed(RepairJob job, String reason) {
@@ -211,23 +231,18 @@ public final class ClusterRepairWorker {
                 .switchIfEmpty(Mono.error(new ReferenceChanged()));
     }
 
-    private Mono<LocalArtifactPort.ArtifactProbe> probe(RepairSpecification specification) {
+    private Mono<LocalArtifactPort.ArtifactProbe> probe(
+            RepairSpecification specification,
+            Scheduler maintenanceScheduler) {
         return Mono.fromCallable(() -> localArtifacts.probePublished(specification.artifactId(),
                         specification.length(), specification.sha256()))
-                .subscribeOn(Schedulers.boundedElastic());
+                .subscribeOn(maintenanceScheduler);
     }
 
-    private Mono<RepairJob> awaitResult(RepairJobId jobId, int poll) {
-        return controlPlane.repairJob(jobId).flatMap(job -> {
-            if (terminal(job.state()) || poll >= 100) return Mono.just(job);
-            if (job.state() == RepairState.READY || job.state() == RepairState.RETRY_WAIT) {
-                return Mono.just(job);
-            }
-            return Mono.delay(Duration.ofMillis(50)).then(awaitResult(jobId, poll + 1));
-        });
-    }
-
-    private static Mono<Void> close(LocalArtifactPort.RepairSink sink, boolean abort) {
+    private static Mono<Void> close(
+            LocalArtifactPort.RepairSink sink,
+            boolean abort,
+            Scheduler maintenanceScheduler) {
         return Mono.fromRunnable(() -> {
             if (abort) sink.abort();
             try {
@@ -235,7 +250,7 @@ public final class ClusterRepairWorker {
             } catch (IOException ignored) {
                 // The primary terminal signal owns the outcome.
             }
-        }).subscribeOn(Schedulers.boundedElastic()).then();
+        }).subscribeOn(maintenanceScheduler).then();
     }
 
     private static boolean exact(ObjectReferenceGeneration reference,

@@ -73,13 +73,13 @@ public final class ReqCluster039ParameterizedEcCleanupSteps {
             "\\Qschemas 1 through 4 remain readable\\E.+|" +
             "\\Qunknown snapshot schema 7\\E.+|" +
             "\\Qonly shard-0/A and shard-1/B identity-V2 jobs\\E.+|" +
-            "\\Qeach process-local scheduler has query limit 16\\E.+|" +
-            "\\Qconcurrent ticks reach A, B, and C\\E.+|" +
+            "\\Qeach process-local task has query limit 16\\E.+|" +
+            "\\Qconcurrent admitted calendar cycles reach A, B, and C\\E.+|" +
             "\\Qoverlapping scans are suppressed\\E.+|" +
             "\\Qevery accepted page is in canonical\\E.+|" +
-            "\\Qthe scheduler dispatches only committed\\E.+|" +
-            "\\Qa scheduler closes or all voters restart\\E.+|" +
-            "\\Qprocess-local cursors, timers\\E.+|" +
+            "\\Qthe task dispatches only committed\\E.+|" +
+            "\\Qa task closes or all voters restart\\E.+|" +
+            "\\Qprocess-local cursors, task state\\E.+|" +
             "\\Qrecovery re-queries committed state\\E.+|" +
             "\\Qthis exact two-job slice performs no broad\\E.+|" +
             "\\Q\"target/\\E.+|" +

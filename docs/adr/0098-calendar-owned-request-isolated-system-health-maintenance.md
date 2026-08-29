@@ -1,6 +1,6 @@
 # ADR 0098: Calendar-owned request-isolated system health maintenance
 
-- Status: Accepted target architecture; implementation pending
+- Status: Accepted; core request isolation and one calendar implemented and validated, wider task catalog partial
 - Date: 2026-08-29
 - Requirements: `REQ-HEALTH-001..007`
 - Supersedes for production dispatch: request-triggered local retirement in ADR 0073/0093, request-facing repair activation in ADR 0029, and the independent timer ownership in ADR 0031/0035/0038/0046
@@ -53,6 +53,47 @@ measured one-MiB PUTs. Magrathea led all twelve phases by 1.360–5.480x (median
 used more CPU, RSS, and operating-system tasks. This is directional historical evidence, not a
 resource-efficiency, statistical-superiority, saturation, or production-sizing claim. It does make
 the foreground topology and non-regression gate mandatory for this migration.
+
+## Implementation update (2026-08-29)
+
+The core migration is implemented:
+
+- single-node PUT, failed publication, overwrite, and DELETE contain no retirement submission;
+- `FileSystemArtifactRetirementService`, its four workers, retry timer, queue, compatibility switch,
+  and focused worker tests were removed;
+- local obsolete manifests and legacy pending markers remain durable discovery input for one bounded
+  `runArtifactMaintenance` page invoked only by the calendar;
+- cluster GET no longer ensures, executes, or signals repair. Missing local bytes fail before response
+  commitment as S3 `ServiceUnavailable`; streamed corruption remains a failed integrity response;
+- `ClusterRepairScheduler`, `ClusterAntiEntropyScheduler`, `ClusterEcShardHealingScheduler`, and
+  `ClusterEcCleanupScheduler` were replaced by timer-free dispatch/discovery/healing/cleanup tasks;
+- one `SystemHealthMaintenanceCoordinator` owns the UTC cron timer, deterministic jitter, one-worker/
+  one-slot bulkhead, serial task order, overlap/misfire suppression, timeout, lifecycle shutdown,
+  foreground-request pressure deferral, and sanitized status;
+- the optional Spring `@Scheduled` scrub configuration was removed. The scrub mechanism is timer-free
+  but remains unavailable to automatic production cadence until it supports bounded pages;
+- over-limit S3 request-body handling now releases the rejected pooled buffer and all later discarded
+  buffers exactly once.
+
+Observed authorized-host evidence at the implementation checkpoint:
+
+- complete Java test compilation through `bootstrap-application`: PASS;
+- repository module: 45/45 PASS, including 10/10 repository tests;
+- coordinator lifecycle/pressure tests: 3/3 PASS;
+- EP-4 reclamation/scrub specs: 13/13 PASS;
+- EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
+- `REQ-CLUSTER-027`: 2/2 selected scenarios PASS;
+- `REQ-CLUSTER-029`: 4/4 selected scenarios PASS;
+- `REQ-CLUSTER-035`: 5/5 selected scenarios PASS;
+- `REQ-CLUSTER-039`: 18/18 selected scenarios PASS;
+- repair-control regression: 22/22 selected scenarios PASS;
+- request-isolated `REQ-CLUSTER-019/020`: WebTestClient and AWS CLI examples PASS (4 executed,
+  2 tag-filtered).
+
+`REQ-HEALTH-001` remains `@partial` because its complete multi-operation/10,000-request evidence is
+not yet run. `REQ-HEALTH-002..007` remain conservative: device/certificate health, bounded scrub,
+multipart expiry, capacity correction, audit rotation, observability retention, cluster-wide lease,
+complete overdue/readiness policy, and the current-revision ABBA/MinIO performance gate remain open.
 
 ## Decision
 

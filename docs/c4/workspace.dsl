@@ -12,7 +12,8 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
         adminServerConfig = component "AdminServerConfig" "Starts the second reactive HTTP server on admin.server.port (default 8081), combines AdminRouter routes with classpath static resource routes for /, /assets/**, /docs/**, favicon.svg, icons.svg, and SPA fallback." "Spring @Configuration, Reactor Netty, RouterFunction"
         staticResources = component "Bootstrap static resources" "Bundled UI and documentation resources under bootstrap-application classpath static locations: magrathea-ui dist assets, generated documentation JSON, C4 images, arc42 images, and report assets. This is the target of the staged static asset handoff; admin-api-adapter does not own or serve these files directly." "Static HTML/CSS/JS/JSON/images"
         backendSelection = component "ObjectStoreBackendStatusConfig" "Validates and logs the selected object-store backend. The single-node profile uses in-memory repositories; the storage-engine profile/property selects the Storage Engine-backed repositories." "Spring @Configuration"
-        clusterNodeRuntimeLifecycle = component "ClusterNodeRuntime lifecycle" "SmartLifecycle composition authority for one fixed-node JVM. It creates one process-session UUID; assembles the voter, replica server and clients, repair coordinator, worker, scheduler, and process-local metrics; starts repair scheduling only after the voter and replica server; and closes scheduling before transport shutdown. Lifecycle and wake signals carry no durable repair ownership: committed Ratis state does." "Spring SmartLifecycle, Java 21"
+        clusterNodeRuntimeLifecycle = component "ClusterNodeRuntime lifecycle" "SmartLifecycle composition authority for one fixed-node JVM. It creates one process-session UUID and assembles the voter, replica server/clients, timer-free maintenance tasks, fenced workers, and process-local metrics. It starts control/data services before the independent health calendar and closes after that calendar stops. Committed Ratis state, never lifecycle memory, owns repair/cleanup authority." "Spring SmartLifecycle, Java 21"
+        systemHealthCoordinator = component "SystemHealthMaintenanceCoordinator" "Sole process maintenance calendar: UTC cron plus deterministic jitter, one worker and one pending slot, serial task order, overlap/misfire suppression, cycle timeout, foreground-S3-pressure deferral, lifecycle shutdown, and sanitized Admin status. S3/Admin/gRPC requests cannot submit or wake its work." "Spring SmartLifecycle, Reactor, Java 21"
       }
 
       browserFrontend = container "Object Storage Admin Browser Application" "Browser runtime for the independently built Object Storage product composition. The deployed static distribution composes the product-neutral Product Shell with the Object Storage Product Extension and application-owned browser adapters. It calls the Admin Control Plane and, only when a separate endpoint and in-memory signer are configured, the S3 Data Plane for HeadObject diagnostics." "Vue 3, TypeScript, JavaScript, Vue Router, Vite" {
@@ -80,16 +81,16 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
         storageEngineRepositoryAdapter = component "object-store-reactive-repository-storage-engine-infrastructure" "Anti-Corruption Layer + adapter: implements Object Store repository interfaces using the Storage Engine backend. Contains ObjectStoreToStorageEngineTranslator, StorageEngineReactiveS3ObjectRepository, StorageEngineReactiveBucketRepository, StorageEngineReactiveMultipartUploadRepository." "Spring @Repository, Reactor"
       }
 
-      clusterNode = container "Cluster Node Runtime" "Fixed A/B/C voter/storage runtime for unconditional CreateBucket, single-part whole-object PUT/GET, and bounded repair of a missing or corrupt replica named by the current committed generation. Each JVM co-locates one Ratis voter, one replica data server, a request-facing repair coordinator, a process-local scheduler, and a fenced worker. Ratis owns durable repair identity, lifecycle, claims, results, and snapshot recovery; verified whole-object bytes remain on the direct replica path. It exposes no separate object API and excludes dynamic membership, clustered multipart/versioning, erasure coding, rebalance, broad or periodic anti-entropy discovery, and automated orphan cleanup." "Java 21, Apache Ratis 3.2.2, grpc-java 1.82.2, protobuf 3.25.8, mTLS" {
+      clusterNode = container "Cluster Node Runtime" "Fixed A/B/C voter/storage runtime for authoritative whole-object and bounded EC behavior. Each JVM co-locates one Ratis voter, one replica data server, timer-free discovery/repair/healing/cleanup tasks, and fenced workers. One bootstrap-owned health calendar supplies cadence and one maintenance bulkhead; S3 requests never signal maintenance. Ratis owns durable repair/cleanup identity, lifecycle, claims, results, and snapshot recovery; payload remains on direct replica/filesystem paths. It exposes no separate object API and still excludes dynamic membership and broad production-scale healing/cleanup." "Java 21, Apache Ratis 3.2.2, grpc-java 1.82.2, protobuf 3.25.8, mTLS" {
         tags "FixedClusterRuntime"
         storageEngineClusterApplication = component "storage-engine-cluster-application" "Transport-neutral CreateBucket and whole-object write/read coordination, pure storage placement, authoritative metadata and local-artifact ports, acknowledgement fencing, replica-transfer/read ports, and bounded repair use cases. Reactor-facing where needed; contains no Ratis, protobuf, generated-stub, or gRPC types." "Java 21 application module"
         clusterProtocol = component "cluster-protocol" "Versioned internal protobuf contracts and generated messages/stubs for health plus immutable-artifact stage and repair-read transfer. It contains no S3 facade, Spring application behavior, storage-policy decisions, or domain logic." "protobuf/protoc 3.25.8 module"
         clusterControlRatisInfrastructure = component "cluster-control-ratis-infrastructure" "Deterministic Ratis state machine and adapter for bucket/object references plus canonical repair jobs, lifecycle transitions, command deduplication, process-session and claim-generation fences, and generation obsolescence. It uses a fixed A/B/C bootstrap manifest, stable UUID identity recovery, persisted log/snapshots, and identity-bound control mTLS. Snapshot version 2 persists repair state and migrates version 1 with an empty job map. The state machine performs no filesystem or replica-network side effects; dynamic membership is outside its fixed-node control scope." "Apache Ratis 3.2.2, ratis-grpc"
         clusterDataGrpcInfrastructure = component "cluster-data-grpc-infrastructure" "Independent replica gRPC server/clients and filesystem artifact adapter: peer identity checks, bounded 64 KiB manual-flow-control reads, deadlines/cancellation, token-specific repair staging, incremental length/SHA-256 verification, file fsync, atomic replacement, and strict parent-directory fsync." "grpc-java 1.82.2, grpc-netty-shaded"
-        repairCoordinator = component "ClusterRepairCoordinator" "Request-facing repair use case. Known local absence durably ensures the canonical current-generation job and invokes inline repair before response streaming. A single-pass integrity failure increments process-local metrics, durably ensures or re-evaluates the same job, and emits a message-free scheduler wake without converting the failed GET into success." "Java 21, Reactor" {
+        repairCoordinator = component "ClusterRepairCoordinator" "Timer-free maintenance use case. A calendar discovery task uses it to ensure or re-evaluate canonical current-generation repair authority. S3 GET never invokes it: missing bytes return ServiceUnavailable and corruption remains a failed response until a later cycle." "Java 21, Reactor" {
           tags "FixedClusterRuntime"
         }
-        repairScheduler = component "ClusterRepairScheduler" "Bounded process-local dispatcher. It periodically and on message-free wake queries committed READY, due RETRY_WAIT, and expired CLAIMED jobs targeted at the local UUID, processes at most 16 sequentially, and owns no durable queue or repair truth. ClusterNodeRuntime starts and stops it; restart and leader changes are reconciled through later committed-state scans, not leader-owned callbacks or state-machine side effects." "Java 21 ScheduledExecutorService, Reactor" {
+        repairDispatchTask = component "ClusterRepairDispatchTask" "Timer-free bounded target-local dispatcher. When invoked by the one health calendar, it queries committed READY, due RETRY_WAIT, and expired CLAIMED jobs, processes at most 16 sequentially on the calendar-owned maintenance scheduler, and owns no durable queue, timer, subscription, or repair truth." "Java 21, Reactor" {
           tags "FixedClusterRuntime"
         }
         repairWorker = component "ClusterRepairWorker" "Fenced executor. It claims with the stable node UUID and one process-session UUID, rechecks the exact committed generation, probes the target, tries different named replicas, receives bounded direct gRPC frames into claim-token staging, verifies and durably publishes exact bytes, then proposes idempotent success, retry, blocked, or obsolete state. A later claim treats an already-valid target as success; stale tokens cannot change consensus state." "Java 21, Reactor" {
@@ -105,7 +106,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
         futureMembershipLifecycle = component "Excluded dynamic membership lifecycle" "Outside static A/B/C bootstrap: consensus-controlled admission, catch-up, promotion, demotion, replacement, removal, fencing, certificate lifecycle, and rolling compatibility. The fixed manifest has no membership-mutation operation." "Excluded control-plane scope" {
           tags "ExcludedScope"
         }
-        deferredRepairAdjacentOperations = component "Excluded repair-adjacent operations" "Outside bounded current-generation repair: prepared-artifact intents, automated orphan cleanup, rebalance execution, and broad or periodic anti-entropy discovery. The scheduler reconciles only committed local-target repair jobs and does not discover unrelated placement drift." "Excluded cluster operations scope" {
+        deferredRepairAdjacentOperations = component "Excluded repair-adjacent operations" "Outside bounded current-generation repair: prepared-artifact intents, broad orphan cleanup, general rebalance execution, and production-scale anti-entropy. The calendar tasks reconcile only their declared committed local-target obligations." "Excluded cluster operations scope" {
           tags "ExcludedScope"
         }
         futurePartitionResilience = component "Excluded broader partition handling" "Outside the one-node-stop flow: asymmetric partitions, delayed or reordered messages, split control/data paths, stale leaders, duplicate identities, and repeated coordinator changes. The runtime flow assumes the surviving peers remain mutually reachable." "Excluded cluster resilience scope" {
@@ -115,7 +116,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     }
 
     deploymentEnvironment "Fixed Three-Node Runtime" {
-      deploymentNode "Independent failure domains" "Nodes A, B, and C occupy independent failure domains. Bounded current-generation repair adds no process or infrastructure node: each JVM co-locates its SmartLifecycle composition, process-local repair scheduler, and fenced worker with its Ratis voter and replica data server. Consensus owns durable job state; direct mTLS gRPC and token-specific filesystem staging own whole-object side effects. The topology excludes dynamic membership and production certificate lifecycle." "Deployment infrastructure" {
+      deploymentNode "Independent failure domains" "Nodes A, B, and C occupy independent failure domains. Each JVM co-locates its SmartLifecycle runtime and timer-free health tasks with its Ratis voter and replica data server; one process calendar invokes them through one maintenance worker. Consensus owns durable job state; direct mTLS gRPC and token-specific filesystem staging own payload side effects. The topology excludes dynamic membership and production certificate lifecycle." "Deployment infrastructure" {
         tags "FixedClusterRuntime"
         deploymentNode "Node A JVM" "One fixed JVM hosts the S3 composition, ClusterNodeRuntime lifecycle, one Ratis voter, one replica server/client set, and one local-target repair scheduler/worker. The scheduler starts after control and data services and stops before them; no process-local queue survives restart or overrides committed repair state." "Java 21 JVM" {
           tags "FixedClusterRuntime"
@@ -124,14 +125,14 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
           containerInstance magrathea.storageEngine
           containerInstance magrathea.clusterNode
         }
-        deploymentNode "Node B JVM" "One fixed JVM and the missing/corrupt repair target in the repair runtime flows. Its scheduler/worker use committed claims and a process-session UUID; a different named replica transfers directly into token-specific staging, and verified publication remains separate from Ratis job completion." "Java 21 JVM" {
+        deploymentNode "Node B JVM" "One fixed JVM and a missing/corrupt repair target. Its one process calendar invokes timer-free target-local tasks; fenced workers use committed claims and a process-session UUID, while a different named replica transfers directly into token-specific staging." "Java 21 JVM" {
           tags "FixedClusterRuntime"
           containerInstance magrathea.bootstrapApplication
           containerInstance magrathea.s3ReactiveApiAdapter
           containerInstance magrathea.storageEngine
           containerInstance magrathea.clusterNode
         }
-        deploymentNode "Node C JVM" "One fixed JVM and the repair source for node B in the repair runtime flows. Its replica server streams current-reference bytes over the direct mTLS data path; its co-located scheduler only claims jobs targeted at C, preserving local lifecycle ownership and consensus authority." "Java 21 JVM" {
+        deploymentNode "Node C JVM" "One fixed JVM and a repair source for B. Its replica server streams current-reference bytes over the direct mTLS data path; its co-located timer-free tasks execute only authority targeted at C." "Java 21 JVM" {
           tags "FixedClusterRuntime"
           containerInstance magrathea.bootstrapApplication
           containerInstance magrathea.s3ReactiveApiAdapter
@@ -176,9 +177,12 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     magrathea.bootstrapApplication.magratheaApplication -> magrathea.s3ReactiveApiAdapter.s3ProxyRouter "Bootstraps S3 API routes on the main WebFlux server" "Spring Boot auto-configuration"
     magrathea.bootstrapApplication.magratheaApplication -> magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle "Creates the fixed-node SmartLifecycle composition only for the storage-engine plus cluster profiles" "Spring bean lifecycle"
     magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.clusterControlRatisInfrastructure "Starts and stops one embedded voter and its persisted control state" "SmartLifecycle"
-    magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.clusterDataGrpcInfrastructure "Starts the replica server, owns peer clients, and closes data transport after repair scheduling stops" "SmartLifecycle"
-    magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.repairCoordinator "Assembles the request-facing repair use case with one process-session context and process-local metrics" "In-process composition"
-    magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.repairScheduler "Starts scheduling after voter and data server readiness and closes it before transport shutdown" "SmartLifecycle"
+    magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.clusterDataGrpcInfrastructure "Starts the replica server, owns peer clients, and closes data transport after the health calendar stops" "SmartLifecycle"
+    magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.repairCoordinator "Assembles the maintenance-only repair authority use case with process-local metrics" "In-process composition"
+    magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.repairDispatchTask "Assembles a timer-free bounded dispatch task" "In-process composition"
+    magrathea.bootstrapApplication.magratheaApplication -> magrathea.bootstrapApplication.systemHealthCoordinator "Creates the sole process calendar after storage and cluster runtime composition" "Spring SmartLifecycle"
+    magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairCoordinator "Invokes discovery-owned canonical repair ensure; requests have no relationship" "In-process Reactor calls"
+    magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairDispatchTask "Invokes one bounded target-local repair page on the maintenance worker" "In-process Reactor calls"
     magrathea.bootstrapApplication.magratheaApplication -> magrathea.reactiveObjectStore.reactiveObjectService "Component-scans object-store services" "Spring component scan"
     magrathea.bootstrapApplication.magratheaApplication -> magrathea.reactiveBucketManagement.reactiveBucketService "Component-scans bucket-management services" "Spring component scan"
     magrathea.bootstrapApplication.adminServerConfig -> magrathea.adminApiAdapter.adminRouter "Mounts admin API routes on the admin server" "RouterFunction"
@@ -271,11 +275,10 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     magrathea.clusterNode.clusterControlRatisInfrastructure -> magrathea.clusterNode.clusterControlRatisInfrastructure "A/B/C voters commit bucket and object-reference generations; peers require stable-UUID-bound mTLS" "Ratis gRPC/HTTP2 with mTLS"
     magrathea.clusterNode.clusterDataGrpcInfrastructure -> magrathea.clusterNode.clusterDataGrpcInfrastructure "Selected A/B/C storage roles transfer whole-object replicas directly and return durable checksum-valid acknowledgements; peers require stable-UUID-bound mTLS" "Application gRPC/HTTP2 streaming with mTLS"
 
-    magrathea.storageEngine.storageEngineRepositoryAdapter -> magrathea.clusterNode.repairCoordinator "For a cluster-profile GET, maps known local absence or single-pass integrity failure to bounded current-generation repair without exposing another object API" "In-process Java calls"
-    magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.clusterControlRatisInfrastructure "Ensures or re-evaluates one canonical consensus-owned job for the exact current reference target" "Transport-neutral repair control port"
-    magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.repairScheduler "Invokes exact missing-local work inline before response, or emits a message-free wake after corrupt-stream failure" "In-process Reactor calls"
-    magrathea.clusterNode.repairScheduler -> magrathea.clusterNode.clusterControlRatisInfrastructure "Queries committed locally targeted READY, due RETRY_WAIT, and expired CLAIMED work; carries no durable queue" "Transport-neutral repair query port"
-    magrathea.clusterNode.repairScheduler -> magrathea.clusterNode.repairWorker "Dispatches one exact committed job at a time, bounded to 16 jobs per scan" "In-process Reactor calls"
+    magrathea.storageEngine.storageEngineRepositoryAdapter -> magrathea.bootstrapApplication.systemHealthCoordinator "Exposes timer-free local GC work to bootstrap composition; S3 repository methods never call the coordinator" "Spring composition only"
+    magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.clusterControlRatisInfrastructure "Ensures or re-evaluates one canonical consensus-owned job only during calendar discovery" "Transport-neutral repair control port"
+    magrathea.clusterNode.repairDispatchTask -> magrathea.clusterNode.clusterControlRatisInfrastructure "Queries committed locally targeted READY, due RETRY_WAIT, and expired CLAIMED work; carries no durable queue" "Transport-neutral repair query port"
+    magrathea.clusterNode.repairDispatchTask -> magrathea.clusterNode.repairWorker "Dispatches one exact committed job at a time, bounded to 16 jobs per scan" "In-process Reactor calls"
     magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterControlRatisInfrastructure "Claims with process-session and claim-generation fencing, rechecks current references, and proposes idempotent success, retry, blocked, or obsolete results" "Transport-neutral control ports"
     magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterDataGrpcInfrastructure "Probes, directly fetches, incrementally verifies, fsyncs, atomically replaces, and strictly fsyncs the target directory under claim-token staging" "Transport-neutral replica and local-artifact ports"
 
@@ -418,7 +421,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     component magrathea.storageEngine "StorageEngineComponents" {
       title "C3 Component: storage-engine"
-      description "Storage Engine bounded context: domain model, reactive repository/application ports, reactive orchestration, filesystem/YAML adapters, and the Anti-Corruption Layer that remains the only S3 integration boundary. Under the cluster profile, its repository adapter invokes bounded current-generation repair through transport-neutral cluster application ports. Pure placement planning does not become a durable scheduler, broad anti-entropy executor, rebalance engine, or orphan cleaner."
+      description "Storage Engine bounded context: domain model, reactive repository/application ports, reactive orchestration, filesystem/YAML adapters, and the Anti-Corruption Layer that remains the only S3 integration boundary. Request adapters never invoke maintenance. Bootstrap composes timer-free bounded local-GC and cluster repair/healing/cleanup tasks behind the one process calendar; pure planning remains distinct from executed work."
       include *
       include magrathea.clusterNode
       autolayout lr
@@ -426,8 +429,9 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     component magrathea.clusterNode "ClusterNodeComponents" {
       title "C3 Component: Bounded Fixed-Cluster Node Runtime"
-      description "The fixed A/B/C runtime coordinates unconditional CreateBucket, single-part whole-object PUT/GET, and consensus-owned current-generation repair. ClusterNodeRuntime owns process lifecycle; Ratis owns durable work and fencing; the scheduler only rediscovers committed local-target jobs; and the worker owns verified direct side effects. Dynamic membership, clustered multipart/versioning, erasure coding, rebalance, broad or periodic anti-entropy discovery, and automated orphan cleanup are outside this component scope."
+      description "The fixed A/B/C runtime coordinates authoritative object and bounded EC behavior. ClusterNodeRuntime owns control/data lifecycle; the bootstrap health coordinator owns the sole timer and maintenance worker; Ratis owns durable work/fencing; timer-free tasks discover/dispatch target-local obligations; workers own verified direct side effects. Dynamic membership and broad production-scale lifecycle remain outside scope."
       include magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle
+      include magrathea.bootstrapApplication.systemHealthCoordinator
       include magrathea.storageEngine.storageEngineRepositoryAdapter
       include magrathea.storageEngine.storageEngineDomain
       include magrathea.clusterNode.storageEngineClusterApplication
@@ -435,18 +439,19 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
       include magrathea.clusterNode.clusterControlRatisInfrastructure
       include magrathea.clusterNode.clusterDataGrpcInfrastructure
       include magrathea.clusterNode.repairCoordinator
-      include magrathea.clusterNode.repairScheduler
+      include magrathea.clusterNode.repairDispatchTask
       include magrathea.clusterNode.repairWorker
       autolayout lr
     }
 
     component magrathea.clusterNode "RepairComponents" {
       title "C3 Component: Bounded Consensus-Owned Current-Generation Repair"
-      description "The Storage Engine ACL distinguishes known local absence before response streaming from corruption detected during the single local response pass. ClusterRepairCoordinator commits canonical current-generation work; ClusterRepairScheduler is a lifecycle-owned bounded dispatcher with no durable queue; and ClusterRepairWorker executes fenced claims through Ratis control and direct replica/filesystem ports. ClusterNodeRuntime starts scheduling after control and data services and stops it before transport shutdown. The repair scope excludes broad or periodic anti-entropy discovery, rebalance execution, and automated orphan cleanup."
+      description "The Storage Engine ACL fails missing local bytes as ServiceUnavailable and streamed corruption as integrity failure without maintenance side effects. A later calendar discovery invokes ClusterRepairCoordinator; ClusterRepairDispatchTask is timer-free and has no durable queue; ClusterRepairWorker executes fenced claims through Ratis control and direct replica/filesystem ports. The repair scope excludes broad production-scale anti-entropy and general rebalance."
       include magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle
+      include magrathea.bootstrapApplication.systemHealthCoordinator
       include magrathea.storageEngine.storageEngineRepositoryAdapter
       include magrathea.clusterNode.repairCoordinator
-      include magrathea.clusterNode.repairScheduler
+      include magrathea.clusterNode.repairDispatchTask
       include magrathea.clusterNode.repairWorker
       include magrathea.clusterNode.clusterControlRatisInfrastructure
       include magrathea.clusterNode.clusterDataGrpcInfrastructure
@@ -543,68 +548,57 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     }
 
     dynamic magrathea.s3ReactiveApiAdapter "MissingReplicaRepairRuntime" {
-      title "Runtime: Bounded Missing-Local Repair Before GET Response"
-      description "Known local absence is established before response payload starts. The request path commits or deduplicates the exact current-generation repair job, invokes a fenced claim inline, completely verifies a direct named-replica transfer, and durably publishes it before opening the repaired local file once for the response. There is no complete local-payload preflight followed by a second filesystem read."
+      title "Runtime: Missing-local GET Isolation and Later Calendar Repair"
+      description "Known local absence is checked before response commitment. The S3 request returns ServiceUnavailable and creates no repair job, transfer, signal, or task wake-up. At a later admitted calendar instant, bounded discovery and dispatch tasks derive the obligation from the current committed reference, repair under existing fences, and allow a later GET to read B locally."
       user -> magrathea.s3ReactiveApiAdapter.objectOperationsHandler "1. Submit S3 GetObject to fixed target node B" "HTTP"
       magrathea.s3ReactiveApiAdapter.objectOperationsHandler -> magrathea.reactiveObjectStore.reactiveObjectService "2. Invoke the existing object read use case" "Java service calls"
-      magrathea.reactiveObjectStore.reactiveObjectService -> magrathea.reactiveObjectStore.s3ObjectRepositoryPort "3. Read through the existing repository boundary" "Repository interfaces"
-      magrathea.reactiveObjectStore.s3ObjectRepositoryPort -> magrathea.reactiveRepositoryApplication.s3ObjectQueryRepository "4. Select the cluster-profile repository" "Implemented by"
-      magrathea.reactiveRepositoryApplication.s3ObjectQueryRepository -> magrathea.storageEngine.storageEngineRepositoryAdapter "5. Enter the existing Storage Engine ACL" "Implements"
-      magrathea.storageEngine.storageEngineRepositoryAdapter -> magrathea.clusterNode.storageEngineClusterApplication "6. Resolve the current committed whole-object reference and exact artifact facts" "In-process Java calls"
-      magrathea.clusterNode.storageEngineClusterApplication -> magrathea.clusterNode.clusterControlRatisInfrastructure "7. Read generation, artifact, target, length, SHA-256, topology, policy, and named replicas" "Transport-neutral control ports"
-      magrathea.clusterNode.storageEngineClusterApplication -> magrathea.clusterNode.clusterDataGrpcInfrastructure "8. Establish that B's promised local artifact is absent before response streaming" "Transport-neutral replica ports"
-      magrathea.storageEngine.storageEngineRepositoryAdapter -> magrathea.clusterNode.repairCoordinator "9. Ensure the canonical repair identity and require inline durable repair" "In-process Java calls"
-      magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.clusterControlRatisInfrastructure "10. Commit or deduplicate READY work for the exact current reference target" "Transport-neutral repair control port"
-      magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.repairScheduler "11. Invoke repairNow for that exact committed job; do not wait for a background scan" "In-process Reactor calls"
-      magrathea.clusterNode.repairScheduler -> magrathea.clusterNode.repairWorker "12. Delegate the exact job to the fenced worker" "In-process Reactor calls"
-      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterControlRatisInfrastructure "13. Commit a process-session and claim-generation fence, then recheck currentness" "Transport-neutral control ports"
-      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterDataGrpcInfrastructure "14. Receive C's bounded frames into claim-token staging, verify all bytes, fsync, atomically replace, and fsync B's directory" "Transport-neutral replica and local-artifact ports"
-      magrathea.clusterNode.clusterDataGrpcInfrastructure -> magrathea.clusterNode.clusterDataGrpcInfrastructure "15. Stream from different named source C directly to target B; payload bytes never enter Ratis" "Application gRPC/HTTP2 streaming with mTLS"
-      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterControlRatisInfrastructure "16. Recheck currentness and commit SUCCEEDED only after exact durable publication" "Transport-neutral control ports"
-      magrathea.clusterNode.storageEngineClusterApplication -> magrathea.clusterNode.clusterDataGrpcInfrastructure "17. Open B's repaired artifact once and stream it while calculating length and SHA-256" "Transport-neutral replica ports"
+      magrathea.reactiveObjectStore.reactiveObjectService -> magrathea.reactiveObjectStore.s3ObjectRepositoryPort "3. Read through the object repository port" "Repository interfaces"
+      magrathea.reactiveObjectStore.s3ObjectRepositoryPort -> magrathea.reactiveRepositoryApplication.s3ObjectQueryRepository "4. Select the cluster-profile query repository" "Implemented by"
+      magrathea.reactiveRepositoryApplication.s3ObjectQueryRepository -> magrathea.storageEngine.storageEngineRepositoryAdapter "5. Resolve current reference and observe missing B bytes" "Implements"
+      user -> magrathea.s3ReactiveApiAdapter.objectOperationsHandler "6. Observe typed ServiceUnavailable with no maintenance side effect" "HTTP"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairCoordinator "7. On a later calendar cycle, discover and ensure the canonical B obligation" "In-process Reactor calls"
+      magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.clusterControlRatisInfrastructure "8. Commit or deduplicate READY work" "Transport-neutral repair control port"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairDispatchTask "9. Invoke one bounded target-local dispatch page" "In-process Reactor calls"
+      magrathea.clusterNode.repairDispatchTask -> magrathea.clusterNode.repairWorker "10. Delegate the exact committed job" "In-process Reactor calls"
+      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterDataGrpcInfrastructure "11. Fetch C through bounded mTLS frames, verify, fsync, atomically publish, and fsync B's directory" "Transport-neutral replica and local-artifact ports"
+      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterControlRatisInfrastructure "12. Commit SUCCEEDED only after exact durable publication" "Transport-neutral control ports"
+      user -> magrathea.s3ReactiveApiAdapter.objectOperationsHandler "13. Submit a later GET; B now serves its verified local artifact" "HTTP"
       autolayout lr
     }
 
     dynamic magrathea.s3ReactiveApiAdapter "CorruptReplicaRepairRuntime" {
-      title "Runtime: Single-Pass Corruption Fails Now and Repairs a Later GET"
-      description "A present local artifact is opened once and streamed while length and SHA-256 are calculated incrementally; the reader retains at most the pending final frame, not a complete preflight copy. Corruption discovered in that pass fails the current GET and is never transparently retried from another replica because response bytes may already be committed. Durable ensure completes before repair is reported as scheduled; a message-free wake lets the lifecycle-owned scheduler rediscover committed work, and only a later GET may benefit."
+      title "Runtime: Single-Pass Corruption Fails Without Scheduling and a Later Cycle Repairs"
+      description "A present local artifact is opened once and streamed while length and SHA-256 are calculated incrementally. Corruption fails the current GET and is never transparently retried; that request creates no repair authority or wake-up. A later calendar cycle independently discovers, fences, and repairs the committed obligation; only a later GET may benefit."
       user -> magrathea.s3ReactiveApiAdapter.objectOperationsHandler "1. Submit S3 GetObject to fixed target node B" "HTTP"
       magrathea.s3ReactiveApiAdapter.objectOperationsHandler -> magrathea.reactiveObjectStore.reactiveObjectService "2. Invoke the existing object read use case" "Java service calls"
-      magrathea.reactiveObjectStore.reactiveObjectService -> magrathea.reactiveObjectStore.s3ObjectRepositoryPort "3. Read through the existing repository boundary" "Repository interfaces"
-      magrathea.reactiveObjectStore.s3ObjectRepositoryPort -> magrathea.reactiveRepositoryApplication.s3ObjectQueryRepository "4. Select the cluster-profile repository" "Implemented by"
-      magrathea.reactiveRepositoryApplication.s3ObjectQueryRepository -> magrathea.storageEngine.storageEngineRepositoryAdapter "5. Enter the existing Storage Engine ACL" "Implements"
-      magrathea.storageEngine.storageEngineRepositoryAdapter -> magrathea.clusterNode.storageEngineClusterApplication "6. Resolve the current committed whole-object reference and exact artifact facts" "In-process Java calls"
-      magrathea.clusterNode.storageEngineClusterApplication -> magrathea.clusterNode.clusterControlRatisInfrastructure "7. Read generation, artifact, target, length, SHA-256, topology, policy, and named replicas" "Transport-neutral control ports"
-      magrathea.clusterNode.storageEngineClusterApplication -> magrathea.clusterNode.clusterDataGrpcInfrastructure "8. Open B's present file once; emit bounded prior frames while retaining only the pending final frame and checking all bytes" "Transport-neutral replica ports"
-      magrathea.storageEngine.storageEngineRepositoryAdapter -> magrathea.clusterNode.repairCoordinator "9. On length or SHA-256 mismatch, preserve the integrity failure and ensure durable repair work" "In-process Java calls"
-      magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.clusterControlRatisInfrastructure "10. Commit or deduplicate the canonical current-generation job before reporting it scheduled" "Transport-neutral repair control port"
-      user -> magrathea.s3ReactiveApiAdapter.objectOperationsHandler "11. Observe this GET as failed; do not transparently retry source C after the response pass began" "HTTP"
-      magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.repairScheduler "12. Emit a message-free wake; committed Ratis work, not the wake, remains authoritative" "In-process Reactor calls"
-      magrathea.clusterNode.repairScheduler -> magrathea.clusterNode.clusterControlRatisInfrastructure "13. Query committed locally targeted READY work during a bounded scan" "Transport-neutral repair query port"
-      magrathea.clusterNode.repairScheduler -> magrathea.clusterNode.repairWorker "14. Dispatch the exact committed job sequentially" "In-process Reactor calls"
-      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterControlRatisInfrastructure "15. Commit a current claim and recheck the exact reference obligation" "Transport-neutral control ports"
-      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterDataGrpcInfrastructure "16. Probe corruption, fetch C into token staging, verify completely, fsync, atomically replace, and fsync B's directory" "Transport-neutral replica and local-artifact ports"
-      magrathea.clusterNode.clusterDataGrpcInfrastructure -> magrathea.clusterNode.clusterDataGrpcInfrastructure "17. Stream exact bytes from different named source C directly to B; payload bytes never enter Ratis" "Application gRPC/HTTP2 streaming with mTLS"
-      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterControlRatisInfrastructure "18. Commit SUCCEEDED only for the current token after durable exact publication" "Transport-neutral control ports"
-      user -> magrathea.s3ReactiveApiAdapter.objectOperationsHandler "19. Submit a later GET after repair has committed" "HTTP"
-      magrathea.clusterNode.storageEngineClusterApplication -> magrathea.clusterNode.clusterDataGrpcInfrastructure "20. Open the repaired local artifact once; this later GET may now succeed" "Transport-neutral replica ports"
+      magrathea.reactiveObjectStore.reactiveObjectService -> magrathea.reactiveObjectStore.s3ObjectRepositoryPort "3. Read through the object repository port" "Repository interfaces"
+      magrathea.reactiveObjectStore.s3ObjectRepositoryPort -> magrathea.reactiveRepositoryApplication.s3ObjectQueryRepository "4. Select the cluster-profile query repository" "Implemented by"
+      magrathea.reactiveRepositoryApplication.s3ObjectQueryRepository -> magrathea.storageEngine.storageEngineRepositoryAdapter "5. Stream B once and detect the committed checksum mismatch" "Implements"
+      user -> magrathea.s3ReactiveApiAdapter.objectOperationsHandler "6. Observe integrity failure with no repair job, signal, or transparent retry" "HTTP"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairCoordinator "7. At a later admitted cycle, inspect current B and ensure canonical repair authority" "In-process Reactor calls"
+      magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.clusterControlRatisInfrastructure "8. Commit or deduplicate the target-local job" "Transport-neutral repair control port"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairDispatchTask "9. Invoke one bounded target-local dispatch page" "In-process Reactor calls"
+      magrathea.clusterNode.repairDispatchTask -> magrathea.clusterNode.repairWorker "10. Dispatch the exact committed job sequentially" "In-process Reactor calls"
+      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterDataGrpcInfrastructure "11. Fetch C into token staging, verify completely, fsync, atomically replace, and fsync B's directory" "Transport-neutral replica and local-artifact ports"
+      magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterControlRatisInfrastructure "12. Commit SUCCEEDED only after durable exact publication" "Transport-neutral control ports"
+      user -> magrathea.s3ReactiveApiAdapter.objectOperationsHandler "13. Submit a later GET; this is the first successful response after detection" "HTTP"
       autolayout lr
     }
 
     dynamic magrathea.clusterNode "RepairRestartRetryRuntime" {
       title "Runtime: Bounded Repair Reconciliation Across Restart or Leader Change"
-      description "Snapshot version 2 and log replay preserve canonical jobs, attempt history, process sessions, claim generations, retry state, and deduplicated results; version 1 loads with no invented jobs. ClusterNodeRuntime creates a new process session and restarts the bounded scheduler after voter/data startup. A leader change has no job-bearing callback: the running 250 ms committed-state scan retries queries through the leader-mediated adapter. Expired reclaim uses a newer generation that fences the old token, and an already-valid target completes idempotently."
-      magrathea.storageEngine.storageEngineRepositoryAdapter -> magrathea.clusterNode.repairCoordinator "1. Ensure one canonical job for the exact current-generation obligation" "In-process Java calls"
+      description "Snapshot version 2 and log replay preserve canonical jobs, attempt history, process sessions, claim generations, retry state, and deduplicated results; version 1 loads with no invented jobs. ClusterNodeRuntime creates a new process session and timer-free tasks; the bootstrap calendar resumes bounded committed-state queries after voter/data startup. Leader change has no job-bearing callback. Expired reclaim uses a newer generation that fences the old token, and an already-valid target completes idempotently."
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairCoordinator "1. Discover and ensure one canonical current-generation obligation" "In-process Reactor calls"
       magrathea.clusterNode.repairCoordinator -> magrathea.clusterNode.clusterControlRatisInfrastructure "2. Commit or deduplicate durable work" "Transport-neutral repair control port"
-      magrathea.clusterNode.repairScheduler -> magrathea.clusterNode.repairWorker "3. Dispatch a committed job for claim generation g1" "In-process Reactor calls"
+      magrathea.clusterNode.repairDispatchTask -> magrathea.clusterNode.repairWorker "3. Dispatch a committed job for claim generation g1" "In-process Reactor calls"
       magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterControlRatisInfrastructure "4. Commit the g1 process-session claim and recheck currentness" "Transport-neutral control ports"
       magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterDataGrpcInfrastructure "5. Perform a bounded side effect, potentially publishing exact bytes before completion is acknowledged" "Transport-neutral replica and local-artifact ports"
       magrathea.clusterNode.clusterDataGrpcInfrastructure -> magrathea.clusterNode.clusterDataGrpcInfrastructure "6. Keep payload bytes and token staging outside Ratis snapshots and logs" "Application gRPC/HTTP2 streaming with mTLS"
-      magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.repairScheduler "7. On process stop, cancel the process-local scan; committed jobs remain authoritative" "SmartLifecycle"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairDispatchTask "7. On process stop, cancel the active calendar-owned page; committed jobs remain authoritative" "In-process Reactor calls"
       magrathea.clusterNode.clusterControlRatisInfrastructure -> magrathea.clusterNode.clusterControlRatisInfrastructure "8. Restore snapshot v2 plus log, or elect another leader, while preserving monotonic fences" "Ratis gRPC/HTTP2 with mTLS"
-      magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.repairScheduler "9. After voter and data startup, create a new process session and restart the bounded periodic scan" "SmartLifecycle"
-      magrathea.clusterNode.repairScheduler -> magrathea.clusterNode.clusterControlRatisInfrastructure "10. Query READY, due RETRY_WAIT, and expired CLAIMED work; reclaim only through generation g2" "Transport-neutral repair query port"
-      magrathea.clusterNode.repairScheduler -> magrathea.clusterNode.repairWorker "11. Dispatch the current g2 claim" "In-process Reactor calls"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairDispatchTask "9. After voter and data startup, invoke a later bounded calendar page under the new process session" "In-process Reactor calls"
+      magrathea.clusterNode.repairDispatchTask -> magrathea.clusterNode.clusterControlRatisInfrastructure "10. Query READY, due RETRY_WAIT, and expired CLAIMED work; reclaim only through generation g2" "Transport-neutral repair query port"
+      magrathea.clusterNode.repairDispatchTask -> magrathea.clusterNode.repairWorker "11. Dispatch the current g2 claim" "In-process Reactor calls"
       magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterDataGrpcInfrastructure "12. Probe the target and treat an already-valid exact artifact as idempotent success" "Transport-neutral replica and local-artifact ports"
       magrathea.clusterNode.repairWorker -> magrathea.clusterNode.clusterControlRatisInfrastructure "13. Commit SUCCEEDED for g2; reject any late g1 completion as stale with no state effect" "Transport-neutral control ports"
       autolayout lr
@@ -708,7 +702,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     deployment magrathea "Fixed Three-Node Runtime" "FixedThreeNodeRuntimeDeployment" {
       title "Deployment: Fixed A/B/C Runtime with Bounded Repair"
-      description "Each JVM co-locates ClusterNodeRuntime SmartLifecycle composition, one Ratis voter, one replica server/client set, one request-facing repair coordinator, one process-local bounded scheduler, and one fenced worker. The lifecycle starts scheduling after control and data services and stops it before transport shutdown. Ratis replicates repair metadata and state only; direct mTLS gRPC and token-specific filesystem staging carry verified whole-object bytes. The topology excludes broad anti-entropy, rebalance, automated orphan cleanup, dynamic membership, erasure coding, clustered multipart/versioning, and broader partition handling."
+      description "Each JVM co-locates ClusterNodeRuntime, one Ratis voter, one replica server/client set, timer-free health tasks, and fenced workers. Bootstrap owns the sole process UTC calendar and one maintenance bulkhead, starts it after control/data services, and stops it first. Ratis replicates authority metadata only; direct mTLS gRPC and token-specific filesystem staging carry payload. The topology excludes dynamic membership and broad production-scale lifecycle claims."
       include *
       autolayout tb
     }

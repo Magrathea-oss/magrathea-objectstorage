@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |437
+|`@implemented-and-validated` |435
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |31
-|`@partial` |10
+|`@not-implemented` |32
+|`@partial` |11
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -2394,20 +2394,20 @@ and degraded writes are disabled.
 
 ===== REQ-CLUSTER-019
 
-====== Scenario Outline: GET through B durably restores its missing current-generation replica before source C stops
+====== Scenario Outline: GET through B remains side-effect free until calendar maintenance restores its replica
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:163`
-|Rule |A missing promised local replica is repaired before its bytes become the response
+|Rule |A missing local replica fails the request without activating repair
 |Requirement ID(s) |`REQ-CLUSTER-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
-|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@repair`, `@durability`, `@integrity`, `@availability`, `@consistency`, `@single-pass-get`
+|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@repair`, `@durability`, `@integrity`, `@availability`, `@consistency`, `@request-isolation`, `@calendarization`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-019`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@durability`, `@integrity`, `@availability`, `@consistency`, `@single-pass-get`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-019`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@durability`, `@integrity`, `@availability`, `@consistency`, `@request-isolation`, `@calendarization`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -2420,13 +2420,13 @@ and degraded writes are disabled.
   And "target/ep10/three-node/node-c/objects/whole-7f351d76-50d8-4f48-9b86-6f94e777a101.artifact" contains the checksum-valid fixture
   But promised path "target/ep10/three-node/node-b/objects/whole-7f351d76-50d8-4f48-9b86-6f94e777a101.artifact" is missing before response streaming starts
   When the S3 client sends GetObject for that bucket and key to node B
+  Then the request fails with typed S3 "ServiceUnavailable" without a successful response body
+  And the request creates no repair job, claim, transfer, publication, scheduler signal, worker wake-up, or maintenance cursor change
+  When the next admitted system-health calendar cycle discovers B's committed missing obligation
   Then B consensus-commits one deduplicated repair job bound to generation 7, that artifact, and target UUID "22222222-2222-4222-8222-222222222222"
-  And a current fenced claim owns the direct fetch from the different named source C
+  And the calendar-owned current fenced claim fetches from the different named source C
   And B completely verifies length 134 and SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800" before atomically publishing the target with file and parent-directory fsync
   And unverified or partially transferred bytes are never published or returned
-  And after durable publication B opens the repaired local artifact once for the response while calculating length and checksum incrementally
-  And B does not completely preflight-read a local payload and then open it a second time for the response
-  And the response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
   And current-token completion is consensus committed as "SUCCEEDED" without changing reference generation 7 or its replica set
   When source node C stops and nodes A and B retain control quorum
   And the S3 client sends a later GetObject for the same bucket and key to node B
@@ -2450,20 +2450,20 @@ and degraded writes are disabled.
 
 ===== REQ-CLUSTER-020
 
-====== Scenario Outline: GET through B reports streamed corruption and succeeds only after durable repair
+====== Scenario Outline: GET through B reports corruption and a later calendar cycle repairs it
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:197`
-|Rule |Corruption discovered during the one response pass fails now and repairs only a later GET
+|Rule |Corruption discovered during a response pass never schedules maintenance
 |Requirement ID(s) |`REQ-CLUSTER-020`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
-|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@repair`, `@durability`, `@integrity`, `@consistency`, `@single-pass-get`, `@failure-handling`
+|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@repair`, `@durability`, `@integrity`, `@consistency`, `@single-pass-get`, `@failure-handling`, `@request-isolation`, `@calendarization`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-020`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@durability`, `@integrity`, `@consistency`, `@single-pass-get`, `@failure-handling`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-CLUSTER-020`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@durability`, `@integrity`, `@consistency`, `@single-pass-get`, `@failure-handling`, `@request-isolation`, `@calendarization`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -2482,9 +2482,11 @@ and degraded writes are disabled.
   And the checksum mismatch terminates the current GET as an integrity failure even if response bytes or the expected ETag were already emitted
   And neither validation mode reports a successful 134-byte object or retains corrupt output as a successful download
   And B does not transparently retry source C for the already-started response
-  And one repair job for generation 8, that artifact, and target B is durably consensus committed before repair is reported as scheduled
-  And no GET is reported as successful merely because that repair job is "READY"
-  When the repair worker claims that job and durably replaces B's corrupt path from a completely verified named replica on C
+  And the corrupt GET creates no repair job, claim, transfer, publication, scheduler signal, worker wake-up, or maintenance cursor change
+  And no GET is reported as successful merely because repair remains outstanding
+  When the next admitted system-health calendar cycle discovers the corrupt committed obligation
+  Then one repair job for generation 8, that artifact, and target B is durably consensus committed
+  When the calendar-owned repair task claims that job and durably replaces B's corrupt path from a completely verified named replica on C
   And current-token completion is consensus committed as "SUCCEEDED"
   And the S3 client sends a later GetObject for the same bucket and key to node B
   Then the later response, and not the corrupt request, is the first successful GET after detection
@@ -2513,7 +2515,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:233`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:235`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2560,7 +2562,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:258`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:260`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2607,7 +2609,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:283`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:285`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2661,7 +2663,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:315`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:317`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2710,7 +2712,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:342`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:344`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2756,7 +2758,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:371`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:373`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2808,7 +2810,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:401`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:403`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-006`
 |Classification |`@functional-requirement`
@@ -2835,7 +2837,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:408`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:410`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-007`
 |Classification |`@functional-requirement`
@@ -18955,8 +18957,8 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
   And periodic cycles on fixed nodes A, B, and C inspect only current references whose named replica UUID set contains that local node
   And B never probes or repairs "whole-ae-other-7f351d76-50d8-4f48-9b86-004.artifact" because its current reference does not name B
   And each local named target is probed for existence and, when present, verified against the committed length 134 and committed SHA-256 before repair is considered
-  And every local filesystem probe executes on Reactor boundedElastic rather than a caller or event-loop thread
-  And closing B's process-local discovery scheduler while a bounded page response is delayed cancels that active cycle and leaves no active page or target probe
+  And every local filesystem probe executes on the one coordinator-owned maintenance worker rather than boundedElastic, a caller, or an event-loop thread
+  And cancelling the coordinator-owned cycle while a bounded page response is delayed leaves no active page or target probe
   And the missing and corrupt B obligations each durably ensure exactly one existing canonical consensus-owned repair job bound to bucket, key, generation, artifact, and B UUID "22222222-2222-4222-8222-222222222222"
   And duplicate observations do not create another job, transition, claim, or publication
   And existing exact-current claim and publication fences execute each required repair from a different verified named replica over an actual grpc-java RPC with UUID-bound mutual TLS
@@ -18991,11 +18993,11 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
   And a query, probe, or ensure failure leaves that page cursor unadvanced, increments a labeled failure counter without logging object bytes or credentials, and is retried by a later periodic cycle
   And a fenced repair execution failure remains explicit committed retryable repair state and is retried by existing repair execution rather than counted as discovery success
   And after a terminal page the next periodic cycle resets to the first page instead of polling forever after the terminal cursor
-  And after B's process-local discovery and repair schedulers are closed and reconstructed in the same JVM, B begins discovery at the first page without persisting or trusting its prior process-local cursor
-  And repeated first-page discovery after B scheduler reconstruction deduplicates through the canonical consensus-owned repair identity and command results
+  And after B's process-local discovery and repair tasks are closed and reconstructed in the same JVM, B begins discovery at the first page without persisting or trusting its prior process-local cursor
+  And repeated first-page discovery after B task reconstruction deduplicates through the canonical consensus-owned repair identity and command results
   And the distinct generation 7 work changed before ensure or at "BEFORE_TARGET_PUBLICATION" is rejected or made "OBSOLETE", and the publication-race target remains absent until current work repairs it
   And a later cycle discovers both generation 8 references and ensures their distinct canonical obligations without rewriting either current reference
-  And after B's process-local schedulers are closed their inspection reports no active discovery page, target probe, or repair scan
+  And after B's process-local tasks are closed their inspection reports no active discovery page, target probe, or repair scan
   And inspection exposes cycle, page, record, exact-target, missing-target, corrupt-target, query-failure, probe-failure, ensure-failure, repair-failure, retry, cursor-reset, stale-reference, deduplication, overlap, and grpc replica-read counters
   And PA-6 AntiEntropyPlanner findings or plans remain planner output and are never treated as an ensure, claim, transfer, publication, repair success, or execution counter
   But this bounded gate excludes rebalance, orphan cleanup, dynamic membership, broad partitions, erasure coding, chunks, multipart, versioning, production scale or readiness, and ADR 0030 general chaos
@@ -20498,7 +20500,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
   But unknown snapshot schema 7, unknown embedded retirement or command-result versions, duplicate IDs with conflicting facts, invalid lifecycle-token combinations, non-monotonic generations, and trailing snapshot data fail closed without partial restored authority
 ----
 
-====== Scenario: The bounded target-local scheduler suppresses overlap and never becomes cleanup authority
+====== Scenario: The bounded target-local calendar task suppresses overlap and never becomes cleanup authority
 
 [cols="1h,3",options="header"]
 |===
@@ -20507,25 +20509,25 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 |Rule |Only the two retired EC 3+4 source pairs may enter version-isolated target-local cleanup
 |Requirement ID(s) |`REQ-CLUSTER-039`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
-|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@parameterized-geometry`, `@orphan-cleanup`, `@scheduler`, `@backpressure`, `@durability`, `@restart-safety`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@erasure-coding`, `@parameterized-geometry`, `@orphan-cleanup`, `@calendarization`, `@backpressure`, `@durability`, `@restart-safety`
 |Validation mode tags |unknown/not-tagged
 |Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-039`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@parameterized-geometry`, `@orphan-cleanup`, `@scheduler`, `@backpressure`, `@durability`, `@restart-safety`, `@implemented-and-validated`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-CLUSTER-039`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@parameterized-geometry`, `@orphan-cleanup`, `@calendarization`, `@backpressure`, `@durability`, `@restart-safety`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
 [source,gherkin]
 ----
-  Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded scheduler counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
+  Given validation mode "exact two-pair parameterized EC 3+4 cleanup with real three-voter Ratis, target-local real filesystem, codec compatibility, all-voter snapshot/restart, bounded calendar-task counters, and filesystem inspection" is selected for requirement "REQ-CLUSTER-039"
   And only shard-0/A and shard-1/B identity-V2 jobs from REQ-CLUSTER-038 exist, each with its exact retired target UUID, immutable 1048576-byte SHA-256 fact, and permanent publication fence
-  And each process-local scheduler has query limit 16, serial concat-style job execution, and at most one active scan and one active target-local cleanup
-  When concurrent ticks reach A, B, and C while one version-2 query or worker action is delayed
+  And each process-local task has query limit 16, serial concat-style job execution, and at most one active scan and one active target-local cleanup
+  When concurrent admitted calendar cycles reach A, B, and C while one version-2 query or worker action is delayed
   Then overlapping scans are suppressed, A can dispatch only shard-0/A, B can dispatch only shard-1/B, and C dispatches no cleanup
-  And every accepted page is in canonical retirement-ID order, contains at most 16 target-local READY, expired CLAIMED, or DELETION_AUTHORIZED jobs, and is processed serially with active scan and worker counts never above one per scheduler
-  And the scheduler dispatches only committed query results and performs no retirement inference, claim generation, deletion authorization, token derivation, Ratis mutation, or filesystem I/O itself
-  When a scheduler closes or all voters restart while work is pending
-  Then process-local cursors, timers, queues, overlap guards, and counters disappear without changing consensus state or granting another worker authority
+  And every accepted page is in canonical retirement-ID order, contains at most 16 target-local READY, expired CLAIMED, or DELETION_AUTHORIZED jobs, and is processed serially with active scan and worker counts never above one per task
+  And the task dispatches only committed query results and performs no retirement inference, claim generation, deletion authorization, token derivation, Ratis mutation, or filesystem I/O itself
+  When a task closes or all voters restart while work is pending
+  Then process-local cursors, task state, overlap guards, and counters disappear without changing consensus state or granting another worker authority
   And recovery re-queries committed state, resumes only the exact target-local current claim or authorization under its consensus fence, and never trusts remembered work
   But this exact two-job slice performs no broad discovery or garbage collection, other geometry, stripe, object, or pair cleanup, dynamic membership, capacity-driven policy, scale, readiness, broad REQ-CLUSTER-017 completion, generalized chaos, EP-10 completion, or production-readiness claim
 ----
@@ -23850,13 +23852,13 @@ And the scenario starts with no pending reclamation or scrub findings
 
 ===== REQ-GC-005
 
-====== Scenario: Startup reachability indexing keeps exact whole-object cleanup bounded per overwrite
+====== Scenario: Calendar discovery keeps exact whole-object cleanup bounded and request independent
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
 |Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:30`
-|Rule |Obsolete-generation retirement does not rescan the complete namespace per request
+|Rule |Obsolete-generation collection never scans the complete namespace per request
 |Requirement ID(s) |`REQ-GC-005`
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@performance`, `@garbage-collection`, `@whole-object`, `@restart-safety`
@@ -23869,24 +23871,24 @@ And the scenario starts with no pending reclamation or scrub findings
 .Gherkin steps
 [source,gherkin]
 ----
-  Given the production S3 reference store, repository reclamation, and artifact collector sources
-  When the maintainer inspects startup recovery and a committed reference replacement
-  Then startup reconstructs live manifest reachability once and resumes pending markers once
-  And each successful reference replacement updates the in-memory live-manifest index
-  And obsolete-manifest retirement reads the live index without walking every S3 reference
+  Given the production S3 reference store, repository maintenance task, and artifact collector sources
+  When an overwrite or delete commits before the next system-health calendar tick
+  Then the request updates only authoritative latest-reference liveness and submits no retirement work
+  And the later calendar cycle reads a bounded page from the live-manifest index without walking every S3 reference per candidate
   And a uniquely owned whole-object artifact is reclaimed without scanning unrelated manifests
+  And legacy pending markers and unmarked orphans remain discoverable after restart
   But shared dedup or legacy artifacts retain cross-manifest reachability checks
 ----
 
 ===== REQ-GC-006
 
-====== Scenario: A finite lifecycle-owned worker retires obsolete generations after acknowledgement
+====== Scenario: One bounded calendar task collects obsolete generations without request notification
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
 |Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:45`
-|Rule |Durable reference authority fences background physical retirement
+|Rule |Durable reference authority fences calendar-owned physical collection
 |Requirement ID(s) |`REQ-GC-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@performance`, `@garbage-collection`, `@durability`, `@restart-safety`, `@concurrency`, `@bounded-memory`
@@ -23899,27 +23901,27 @@ And the scenario starts with no pending reclamation or scrub findings
 .Rule description
 ----
 The latest-reference namespace is authoritative for visibility. An overwrite or delete may
-acknowledge after that reference and logical capacity are committed, but physical retirement
-MUST remain restart-recoverable, bounded, and unable to invalidate a prepared or active read.
+acknowledge after that reference and logical capacity are committed, but physical collection
+occurs only on an admitted system-health calendar cycle and cannot invalidate a prepared or active read.
 ----
 
 .Gherkin steps
 [source,gherkin]
 ----
-  Given the production S3 repository, manifest-access fence, retirement worker, and artifact collector sources
-  When the maintainer inspects overwrite, delete, read, saturation, shutdown, and restart recovery boundaries
-  Then the acknowledgement path neither writes a reclamation marker nor deletes obsolete payload bytes
-  And it offers the obsolete manifest identity to four named finite lifecycle-owned workers sharing one bounded retirement queue
-  And physical retirement rechecks latest-reference liveness under an exclusive manifest fence
+  Given the production S3 repository, manifest-access fence, timer-free maintenance task, and artifact collector sources
+  When the maintainer inspects overwrite, delete, read, cycle-budget, shutdown, and restart recovery boundaries
+  Then the acknowledgement path neither writes a reclamation marker, deletes obsolete payload bytes, nor submits maintenance
+  And one calendar owner invokes at most one finite page on its dedicated maintenance worker
+  And physical collection rechecks latest-reference liveness under an exclusive manifest fence
   And a prepared or active read lease defers deletion until every reader releases it
-  And queue saturation leaves no unbounded process state because startup and bounded retry scans rediscover every unreferenced manifest only when no publication is active
-  And restart resumes legacy pending markers and reconciles unmarked orphan manifests before serving requests
-  And focused tests prove overwrite acknowledgement, read overlap, saturation recovery, restart recovery, and graceful shutdown convergence
+  And exhausting the page or publication-pressure bound checkpoints incomplete work without an unbounded process queue
+  And restart leaves legacy pending markers and unmarked orphan manifests for a later admitted cycle
+  And focused tests prove dormant requests, explicit-cycle convergence, read overlap, bounded restart recovery, and graceful shutdown
 ----
 
 ===== REQ-GC-007
 
-====== Scenario: Unmarked retirement preserves crash recovery while avoiding two marker directory transactions
+====== Scenario: Unmarked calendar collection preserves crash recovery while avoiding two marker directory transactions
 
 [cols="1h,3",options="header"]
 |===
@@ -23950,9 +23952,9 @@ transaction for the same generation; legacy markers remain recoverable.
   When the maintainer inspects one unreferenced whole-object retirement
   Then routine retirement creates no new file under "metadata/gc/pending"
   And it deletes and forces the payload and checksum directory before deleting and forcing the obsolete manifest
-  And a crash before manifest deletion leaves an unreferenced manifest that startup reconciliation can retry idempotently
-  And startup still resumes and removes a legacy pending marker
-  And focused tests prove unmarked exact deletion, interrupted-order recovery, and legacy-marker recovery
+  And a crash before manifest deletion leaves an unreferenced manifest that a later calendar cycle can retry idempotently
+  And a later calendar cycle still resumes and removes a legacy pending marker
+  And focused tests prove unmarked exact deletion, interrupted-order recovery, and bounded legacy-marker recovery
 ----
 
 ===== REQ-GC-002
@@ -24097,7 +24099,7 @@ without requiring plaintext or encryption keys in the background job.
 
 ===== REQ-SCRUB-002
 
-====== Scenario: Periodic scrubbing is opt-in and retains its latest report
+====== Scenario: The one system-health calendar invokes a timer-free scrub task and retains its latest report
 
 [cols="1h,3",options="header"]
 |===
@@ -24108,9 +24110,9 @@ without requiring plaintext or encryption keys in the background job.
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@integrity`, `@scrubbing`, `@scheduling`
 |Validation mode tags |unknown/not-tagged
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@not-implemented`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@REQ-SCRUB-002`, `@non-functional-requirement`, `@integrity`, `@scrubbing`, `@scheduling`, `@implemented-and-validated`
+|All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@REQ-SCRUB-002`, `@non-functional-requirement`, `@integrity`, `@scrubbing`, `@scheduling`, `@not-implemented`
 |===
 
 .Rule description
@@ -24124,10 +24126,11 @@ without requiring plaintext or encryption keys in the background job.
 .Gherkin steps
 [source,gherkin]
 ----
-  Given periodic integrity scrubbing is disabled by default
-  When property "storage.engine.integrity.scrub.enabled" is set to true
-  Then the storage-engine scheduler runs the scrub job with configurable initial delay, interval, and repair policy
-  And each completed run atomically replaces the latest operator-readable scrub report
+  Given integrity scrub is registered as a system-health task without its own timer
+  When the configured UTC maintenance calendar admits a bounded scrub page
+  Then no Scheduled annotation, Reactor interval, task-owned executor, listener, or request signal activates scrub
+  And the scrub page respects the shared record, byte, time, and foreground-pressure budgets
+  And each completed page atomically replaces or advances the latest operator-readable scrub report
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/specs/phase-ep5-delivery.feature
@@ -24541,7 +24544,7 @@ Connection-limit behavior is owned by the separate real-socket connection valida
 
 ===== REQ-PERF-039
 
-====== Scenario: Legacy runtime retirement can be disabled without constructing retirement workers
+====== Scenario: Production contains no request-fed retirement worker or compatibility switch
 
 [cols="1h,3",options="header"]
 |===
@@ -24570,12 +24573,12 @@ convergence, production sizing, or fair comparison with a server that reclaims o
 .Gherkin steps
 [source,gherkin]
 ----
-  Given the current legacy storage-engine retirement configuration and service sources
-  When the maintainer selects diagnostic runtime retirement disabled
-  Then the request-fed production default is reported as non-conformant with REQ-HEALTH-001 rather than retained as the target
-  And disabled mode constructs no retirement or retry executor
-  And each submitted obsolete manifest is counted as retained without deleting its payload, checksum, or manifest
-  And close and status inspection remain safe without a worker lifecycle
+  Given the production storage-engine repository, calendar, and configuration sources
+  When the maintainer inspects foreground and maintenance execution ownership
+  Then request-fed retirement classes, properties, executors, queues, and submission calls are absent
+  And disabling the system-health calendar constructs no maintenance timer or worker
+  And obsolete manifests remain authoritative calendar-discovery input without request-side counters
+  And close and status inspection remain safe without a started maintenance lifecycle
 ----
 
 ====== Scenario: Signed PLAIN foreground diagnostics retain obsolete generations without a versioning claim
@@ -24589,9 +24592,9 @@ convergence, production sizing, or fair comparison with a server that reclaims o
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@integrity`, `@real-process`, `@opt-in`
 |Validation mode tags |`@single-node-no-retirement-diagnostic-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@partial`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-039`, `@non-functional-requirement`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@integrity`, `@real-process`, `@opt-in`, `@single-node-no-retirement-diagnostic-required`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@partial`, `@REQ-PERF-039`, `@non-functional-requirement`, `@performance-characterization`, `@test-isolation`, `@garbage-collection`, `@integrity`, `@real-process`, `@opt-in`, `@single-node-no-retirement-diagnostic-required`
 |===
 
 .Rule description
@@ -24607,13 +24610,13 @@ convergence, production sizing, or fair comparison with a server that reclaims o
 .Gherkin steps
 [source,gherkin]
 ----
-  Given one fresh-root storage-engine S3 child uses real loopback TCP with runtime retirement disabled
+  Given one fresh-root storage-engine S3 child uses real loopback TCP with the system-health calendar disabled
   And storage class "PLAIN" uses replication factor 1 with deduplication, compression, encryption, and erasure coding disabled
   When the diagnostic completes a 10 second warm-up and two 12 second closed-loop PutObject and cache-hot GetObject repetitions at concurrency 1, 4, 8, and 16
   Then every phase remains byte-exact without unexpected response, timeout, admission rejection, or corruption
   And exactly 249 latest references remain while complete manifest and whole-object generations exceed that latest count
-  And no runtime retirement worker, pending marker, chunk payload, EC layout, or temporary file is present
-  And evidence records disabled runtime retirement, retained obsolete generation count, complete root cleanup, and the foreground-only disclaimer
+  And no maintenance timer or worker, pending marker, chunk payload, EC layout, or temporary file is present
+  And evidence records disabled calendar maintenance, retained obsolete generation count, complete root cleanup, and the foreground-only disclaimer
 ----
 
 ===== REQ-PERF-040
@@ -24642,8 +24645,8 @@ timer, but MUST NOT initialize Reactor's processor-sized parallel scheduler. The
 chain is stateless and MUST NOT create or persist a WebSession-backed security context.
 Filesystem asynchronous channels used by payload, manifest, latest-reference, and security-audit writes
 MUST share one lifecycle-owned bounded executor; opening one channel or accepting one request
-MUST NOT create an executor. Runtime retirement remains independently selectable and is disabled
-for this diagnostic. GET reader sizing and cluster healing semantics are outside this requirement.
+MUST NOT create an executor. Calendar maintenance is disabled outside timed diagnostic phases.
+GET reader sizing and cluster healing semantics are outside this requirement.
 ----
 
 .Gherkin steps
@@ -24651,7 +24654,7 @@ for this diagnostic. GET reader sizing and cluster healing semantics are outside
 ----
   Given the production non-cluster storage-engine configuration and signed PutObject sources
   When the component runner inspects PLAIN write execution resources
-  Then no EC reconstruction, integrity scrub, cluster healing, or retirement scheduler is constructed for the diagnostic runtime
+  Then no EC reconstruction, integrity scrub, cluster healing, or maintenance task is activated by the diagnostic requests
   And request deadlines use one shared timer rather than the default Reactor parallel scheduler
   And signed SigV4 authentication uses no WebSession-backed security context
   And payload, manifest, latest-reference, and audit asynchronous channels use one shared bounded filesystem executor
@@ -24683,8 +24686,8 @@ timer, but MUST NOT initialize Reactor's processor-sized parallel scheduler. The
 chain is stateless and MUST NOT create or persist a WebSession-backed security context.
 Filesystem asynchronous channels used by payload, manifest, latest-reference, and security-audit writes
 MUST share one lifecycle-owned bounded executor; opening one channel or accepting one request
-MUST NOT create an executor. Runtime retirement remains independently selectable and is disabled
-for this diagnostic. GET reader sizing and cluster healing semantics are outside this requirement.
+MUST NOT create an executor. Calendar maintenance is disabled outside timed diagnostic phases.
+GET reader sizing and cluster healing semantics are outside this requirement.
 ----
 
 .Gherkin steps
@@ -24917,8 +24920,9 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
   Given a component capacity filter with a 4 byte single PUT limit
   When PUT declares a 5 byte Content-Length
   Then the filter rejects it as "EntityTooLarge" without invoking downstream storage
-  When an unknown-length PUT streams chunks of 3 and 2 bytes
+  When an unknown-length PUT streams chunks of 3, 2, and 1 bytes
   Then the filter rejects it incrementally as "EntityTooLarge" after observing the excess chunk
+  And every rejected or subsequently discarded pooled body buffer is released exactly once
 ----
 
 ===== REQ-PERF-COMP-003
@@ -24928,7 +24932,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:198`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:199`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -24960,7 +24964,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:212`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:213`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -25003,7 +25007,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:231`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:232`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`

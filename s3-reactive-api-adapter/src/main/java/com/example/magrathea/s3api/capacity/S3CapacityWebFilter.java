@@ -2,6 +2,7 @@ package com.example.magrathea.s3api.capacity;
 
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -106,13 +107,15 @@ public final class S3CapacityWebFilter implements WebFilter, Ordered {
             public Flux<DataBuffer> getBody() {
                 var received = new AtomicLong();
                 return super.getBody()
-                    .handle((buffer, sink) -> {
+                    .<DataBuffer>handle((buffer, sink) -> {
                         if (received.addAndGet(buffer.readableByteCount()) > maximumBytes) {
+                            DataBufferUtils.release(buffer);
                             sink.error(new S3EntityTooLargeException(maximumBytes));
                         } else {
                             sink.next(buffer);
                         }
-                    });
+                    })
+                    .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
             }
         };
         return exchange.mutate().request(request).build();

@@ -22,6 +22,7 @@ import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
+import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
 
 /** Real three-voter acceptance glue for transport-neutral repair control; it performs no repair transfer. */
@@ -470,26 +471,27 @@ public final class PhaseEp10RepairControlSteps {
         ClusterRepairWorker blockedWorker = new ClusterRepairWorker(B, "scheduler-session", port,
                 artifacts, reads, Duration.ofSeconds(2), () -> Mono.fromFuture(permission),
                 metrics, Clock.fixed(BASE.plusSeconds(25), ZoneOffset.UTC));
-        ClusterRepairScheduler scheduler = new ClusterRepairScheduler(B, port, blockedWorker,
-                Clock.fixed(BASE.plusSeconds(25), ZoneOffset.UTC), Duration.ofDays(1));
-        scheduler.start();
+        ClusterRepairDispatchTask task = new ClusterRepairDispatchTask(
+                B, port, blockedWorker,
+                Clock.fixed(BASE.plusSeconds(25), ZoneOffset.UTC));
+        Disposable activeCycle = task.runCycle().subscribe();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
-        while (!scheduler.status().active() && System.nanoTime() < deadline) Thread.sleep(10);
-        ClusterRepairScheduler.Status active = scheduler.status();
+        while (!task.status().active() && System.nanoTime() < deadline) Thread.sleep(10);
+        ClusterRepairDispatchTask.Status active = task.status();
         require(active.active() && active.scansStarted() == 1,
-                "scheduler did not expose its active committed-state scan");
-        scheduler.close();
-        ClusterRepairScheduler.Status closed = scheduler.status();
+                "calendar task did not expose its active committed-state scan");
+        activeCycle.dispose();
+        task.close();
+        ClusterRepairDispatchTask.Status closed = task.status();
         require(closed.closed() && !closed.active() && closed.scansCancelled() == 1,
-                "scheduler close did not cancel the active Reactor scan");
+                "calendar owner cancellation did not stop the active Reactor scan");
         long scansAtClose = closed.scansStarted();
-        scheduler.signalCommittedWork();
-        Thread.sleep(100);
-        require(scheduler.status().scansStarted() == scansAtClose,
-                "scheduler executed or resubscribed after close");
+        task.runCycle().onErrorResume(ignored -> Mono.empty()).block();
+        require(task.status().scansStarted() == scansAtClose,
+                "closed task executed or resubscribed without a calendar owner");
         System.out.println("EP10_REPAIR_HARDENING firstSource=A:checksum-mismatch"
-                + " secondSource=C:verified schedulerCancelled=true postCloseScans="
-                + scheduler.status().scansStarted());
+                + " secondSource=C:verified calendarTaskCancelled=true postCloseScans="
+                + task.status().scansStarted());
     }
 
     private void prepareCurrentJob(String key, String artifact, RepairRetryPolicy retryPolicy) {

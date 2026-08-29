@@ -90,6 +90,11 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     private String repairArtifact;
     private boolean semanticGetFailure;
     private int successfulRepairGets;
+    private String repairJobsBeforeRequest;
+    private String lastAwsOutput;
+    private long repairEnsuresBeforeRequest;
+    private long repairFetchesBeforeRequest;
+    private long repairPublicationsBeforeRequest;
     private boolean pausedCorruptPathRemained;
     private int ecGeneration;
     private String ecReferenceEvidence;
@@ -125,6 +130,11 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         repairArtifact = null;
         semanticGetFailure = false;
         successfulRepairGets = 0;
+        repairJobsBeforeRequest = "";
+        lastAwsOutput = "";
+        repairEnsuresBeforeRequest = 0;
+        repairFetchesBeforeRequest = 0;
+        repairPublicationsBeforeRequest = 0;
         pausedCorruptPathRemained = false;
         ecGeneration = 0;
         ecReferenceEvidence = null;
@@ -290,11 +300,13 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         try {
             applyGet(getObjectThroughSelectedClient("B", bucket, key));
             if (getStatus == 200) successfulRepairGets++;
-            if ("REQ-CLUSTER-020".equals(requirement) && getStatus != 200) {
+            if (Set.of("REQ-CLUSTER-019", "REQ-CLUSTER-020")
+                    .contains(requirement) && getStatus != 200) {
                 semanticGetFailure = true;
             }
         } catch (Exception failure) {
-            if (!"REQ-CLUSTER-020".equals(requirement)) throw failure;
+            if (!Set.of("REQ-CLUSTER-019", "REQ-CLUSTER-020")
+                    .contains(requirement)) throw failure;
             semanticGetFailure = true;
             getStatus = 0;
             downloaded = null;
@@ -578,6 +590,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         repairArtifact = artifact;
         currentBucket = bucket;
         currentKey = key;
+        acceptancePost("B", "/__acceptance/maintenance/pause");
         String setup = acceptancePost("C", "/__acceptance/repair/setup/" + generation + "/valid");
         require(setup.contains("processSession"), "acceptance reference setup did not complete");
     }
@@ -620,7 +633,56 @@ public class PhaseEp10CreateBucketRealProcessSteps {
 
     @When("the S3 client sends GetObject for that bucket and key to node B")
     public void getCurrentRepairObjectFromB() throws Exception {
+        repairJobsBeforeRequest = repairJobs("B");
+        String status = acceptanceStatus("B");
+        repairEnsuresBeforeRequest = numberField(status, "ensures");
+        repairFetchesBeforeRequest = numberField(status, "fetches");
+        repairPublicationsBeforeRequest = numberField(status, "publications");
         getFromB(currentBucket, currentKey);
+    }
+
+    @Then("the request fails with typed S3 {string} without a successful response body")
+    public void missingReplicaRequestFailsTyped(String code) {
+        boolean typedStatus = getStatus == 503
+                || (awsMode() && lastAwsOutput.contains("ServiceUnavailable"));
+        require(code.equals("ServiceUnavailable") && semanticGetFailure
+                        && typedStatus && !Arrays.equals(downloaded, fixture),
+                "missing local replica was not a typed unsuccessful request");
+    }
+
+    @Then("the request creates no repair job, claim, transfer, publication, scheduler signal, worker wake-up, or maintenance cursor change")
+    public void missingRequestDoesNotActivateMaintenance() throws Exception {
+        assertRequestDidNotActivateMaintenance();
+    }
+
+    @Then("the corrupt GET creates no repair job, claim, transfer, publication, scheduler signal, worker wake-up, or maintenance cursor change")
+    public void corruptRequestDoesNotActivateMaintenance() throws Exception {
+        assertRequestDidNotActivateMaintenance();
+    }
+
+    private void assertRequestDidNotActivateMaintenance() throws Exception {
+        String status = acceptanceStatus("B");
+        require(repairJobs("B").equals(repairJobsBeforeRequest),
+                "request changed consensus repair jobs");
+        require(numberField(status, "ensures") == repairEnsuresBeforeRequest
+                        && numberField(status, "fetches") == repairFetchesBeforeRequest
+                        && numberField(status, "publications")
+                                == repairPublicationsBeforeRequest,
+                "request activated repair metrics");
+    }
+
+    @When("the next admitted system-health calendar cycle discovers B's committed missing obligation")
+    public void calendarDiscoversMissingObligation() throws Exception {
+        acceptancePost("B", "/__acceptance/maintenance/resume");
+        waitFor(() -> repairJobs("B").contains("state=SUCCEEDED"),
+                Duration.ofSeconds(30), "calendar did not repair missing B replica");
+    }
+
+    @When("the next admitted system-health calendar cycle discovers the corrupt committed obligation")
+    public void calendarDiscoversCorruptObligation() throws Exception {
+        acceptancePost("B", "/__acceptance/maintenance/resume");
+        waitFor(() -> repairJobs("B").contains("state=READY"),
+                Duration.ofSeconds(30), "calendar did not ensure corrupt B repair");
     }
 
     @Then("B consensus-commits one deduplicated repair job bound to generation {int}, that artifact, and target UUID {string}")
@@ -631,7 +693,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 "exact deduplicated repair job is absent: " + jobs);
     }
 
-    @Then("a current fenced claim owns the direct fetch from the different named source C")
+    @Then("the calendar-owned current fenced claim fetches from the different named source C")
     public void currentClaimFetchedFromC() throws Exception {
         String jobs = repairJobs("B");
         require(jobs.contains(IDS[2]) && jobs.contains("SUCCEEDED"),
@@ -650,8 +712,8 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     @Then("unverified or partially transferred bytes are never published or returned")
     public void noPartialRepairPublication() throws Exception {
         repairPublishedExact(134, 256, FIXTURE_SHA);
-        require(downloaded != null && Arrays.equals(downloaded, fixture),
-                "partial or unverified bytes were returned");
+        require(semanticGetFailure && !Arrays.equals(downloaded, fixture),
+                "failed request retained partial or unverified bytes as a successful response");
     }
 
     @Then("after durable publication B opens the repaired local artifact once for the response while calculating length and checksum incrementally")
@@ -702,7 +764,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
 
     @Then("no remote replica read or unavailable source C is needed for the later response")
     public void noLaterRemoteRead() throws Exception {
-        require(!processes.containsKey("C") && openCount("B") == 2,
+        require(!processes.containsKey("C") && openCount("B") == 1,
                 "later GET did not use only B's durable repaired path");
         String status = acceptanceStatus("B");
         require(numberField(status, "fetches") == 1,
@@ -744,21 +806,21 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 "corrupt response transparently fetched source C");
     }
 
-    @Then("one repair job for generation {int}, that artifact, and target B is durably consensus committed before repair is reported as scheduled")
-    public void corruptionJobReady(int generation) throws Exception {
+    @Then("no GET is reported as successful merely because repair remains outstanding")
+    public void outstandingRepairIsNotGetSuccess() {
+        require(semanticGetFailure && successfulRepairGets == 0,
+                "outstanding repair was incorrectly reported as a successful GET");
+    }
+
+    @Then("one repair job for generation {int}, that artifact, and target B is durably consensus committed")
+    public void corruptionJobCommitted(int generation) throws Exception {
         String jobs = repairJobs("B");
         require(occurrences(jobs, "generation=" + generation) == 1
                         && jobs.contains("state=READY"),
-                "paused corrupt repair job is not durably READY: " + jobs);
+                "calendar repair job is not durably READY: " + jobs);
     }
 
-    @Then("no GET is reported as successful merely because that repair job is {string}")
-    public void readyIsNotGetSuccess(String state) {
-        require(state.equals("READY") && semanticGetFailure && successfulRepairGets == 0,
-                "READY repair was incorrectly reported as a successful GET");
-    }
-
-    @When("the repair worker claims that job and durably replaces B's corrupt path from a completely verified named replica on C")
+    @When("the calendar-owned repair task claims that job and durably replaces B's corrupt path from a completely verified named replica on C")
     public void releaseAndRepairCorruption() throws Exception {
         Path corruptPath = nodeRoot("B").resolve("objects")
                 .resolve(repairArtifact + ".artifact");
@@ -1042,7 +1104,13 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         command.add("--magrathea.acceptance.enabled=true");
         command.add("--magrathea.acceptance.seed-order=" + seedOrder);
         command.add("--magrathea.cluster.deadlines.transfer=750ms");
-        command.add("--magrathea.cluster.anti-entropy.interval=10m");
+        if (Set.of("REQ-CLUSTER-019", "REQ-CLUSTER-020")
+                .contains(requirement)) {
+            command.add("--storage.health.cron=*/1 * * * * *");
+            command.add("--storage.health.jitter=0s");
+        } else {
+            command.add("--storage.health.enabled=false");
+        }
         command.add("--server.port=" + S3_PORTS[index]);
         command.add("--server.ssl.enabled=true");
         command.add("--server.ssl.certificate=" + certificate);
@@ -1061,6 +1129,14 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         command.add("--magrathea.cluster.tls.data.private-key=" + key);
         command.add("--magrathea.cluster.tls.data.trust-certificate=" + ca);
         command.add("--storage.engine.filesystem.root=" + nodeRoot.resolve("storage-engine"));
+        Path catalogRoot = Path.of("..", "storage-engine-reactive-infrastructure",
+                "src", "main", "resources").toAbsolutePath().normalize();
+        command.add("--storage.engine.policies.dir="
+                + catalogRoot.resolve("storage-policies"));
+        command.add("--storage.engine.devices.dir="
+                + catalogRoot.resolve("storage-devices"));
+        command.add("--storage.engine.disksets.dir="
+                + catalogRoot.resolve("disk-sets"));
         return new ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(ROOT.resolve(name + ".log").toFile()))
@@ -1183,6 +1259,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
             Files.createDirectories(output.getParent());
             AwsResult result = runAws(node, "get-object", "--bucket", bucket, "--key", key,
                     output.toString());
+            lastAwsOutput = result.output();
             byte[] body = result.exitCode() == 0 && Files.isRegularFile(output)
                     ? Files.readAllBytes(output) : new byte[0];
             Files.deleteIfExists(output);
@@ -1264,7 +1341,8 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 .exchange().expectBody().returnResult();
         require(response.getStatus().value() == 200,
                 "acceptance GET failed on " + node + path);
-        return new String(response.getResponseBody(), StandardCharsets.UTF_8);
+        byte[] body = response.getResponseBody();
+        return body == null ? "" : new String(body, StandardCharsets.UTF_8);
     }
 
     private void loadFixture() throws Exception {

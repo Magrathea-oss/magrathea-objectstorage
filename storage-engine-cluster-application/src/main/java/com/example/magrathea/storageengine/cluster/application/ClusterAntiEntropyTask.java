@@ -4,33 +4,27 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.SignalType;
 import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
-import java.time.Duration;
 import java.util.Objects;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
 /**
- * REQ-CLUSTER-027 process-local periodic discovery of damaged current replica obligations.
- * One read-only page and one named local target are processed serially per cycle.
+ * Timer-free bounded discovery of damaged current replica obligations.
+ * The system-health coordinator owns cadence, subscription, blocking isolation, and cancellation.
  */
-public final class ClusterAntiEntropyScheduler implements AutoCloseable {
+public final class ClusterAntiEntropyTask implements AutoCloseable {
     private final NodeIdentity localNode;
     private final ClusterControlPlanePort controlPlane;
     private final LocalArtifactPort localArtifacts;
     private final ClusterRepairCoordinator repairCoordinator;
-    private final ClusterRepairWorkerPort repairWorker;
-    private final Duration interval;
     private final int pageSize;
     private final LongSupplier repairFailures;
     private final boolean fixedN3Obligations;
-    private final ScheduledExecutorService scheduler;
     private final AtomicReference<ReferencePageQuery.Cursor> cursor = new AtomicReference<>();
     private final AtomicBoolean active = new AtomicBoolean();
     private final AtomicBoolean targetActive = new AtomicBoolean();
@@ -54,62 +48,51 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
     private final AtomicReference<FailureStage> lastFailure =
             new AtomicReference<>(FailureStage.NONE);
     private final Sinks.Empty<Void> shutdown = Sinks.empty();
-    private volatile boolean started;
     private volatile boolean closed;
 
-    public ClusterAntiEntropyScheduler(NodeIdentity localNode,
-            ClusterControlPlanePort controlPlane, LocalArtifactPort localArtifacts,
-            ClusterRepairCoordinator repairCoordinator, ClusterRepairWorkerPort repairWorker,
-            Duration interval, int pageSize) {
-        this(localNode, controlPlane, localArtifacts, repairCoordinator, repairWorker, interval,
+    public ClusterAntiEntropyTask(
+            NodeIdentity localNode,
+            ClusterControlPlanePort controlPlane,
+            LocalArtifactPort localArtifacts,
+            ClusterRepairCoordinator repairCoordinator,
+            int pageSize) {
+        this(localNode, controlPlane, localArtifacts, repairCoordinator,
                 pageSize, () -> 0, false);
     }
 
-    public ClusterAntiEntropyScheduler(NodeIdentity localNode,
-            ClusterControlPlanePort controlPlane, LocalArtifactPort localArtifacts,
-            ClusterRepairCoordinator repairCoordinator, ClusterRepairWorkerPort repairWorker,
-            Duration interval, int pageSize, LongSupplier repairFailures) {
-        this(localNode, controlPlane, localArtifacts, repairCoordinator, repairWorker, interval,
-                pageSize, repairFailures, false);
-    }
-
-    public ClusterAntiEntropyScheduler(NodeIdentity localNode,
-            ClusterControlPlanePort controlPlane, LocalArtifactPort localArtifacts,
-            ClusterRepairCoordinator repairCoordinator, ClusterRepairWorkerPort repairWorker,
-            Duration interval, int pageSize, LongSupplier repairFailures,
+    public ClusterAntiEntropyTask(
+            NodeIdentity localNode,
+            ClusterControlPlanePort controlPlane,
+            LocalArtifactPort localArtifacts,
+            ClusterRepairCoordinator repairCoordinator,
+            int pageSize,
+            LongSupplier repairFailures,
             boolean fixedN3Obligations) {
         this.localNode = Objects.requireNonNull(localNode, "localNode");
         this.controlPlane = Objects.requireNonNull(controlPlane, "controlPlane");
         this.localArtifacts = Objects.requireNonNull(localArtifacts, "localArtifacts");
-        this.repairCoordinator = Objects.requireNonNull(repairCoordinator, "repairCoordinator");
-        this.repairWorker = Objects.requireNonNull(repairWorker, "repairWorker");
-        if (interval == null || interval.isZero() || interval.isNegative()
-                || interval.toMillis() < 1) {
-            throw new IllegalArgumentException(
-                    "anti-entropy interval must be at least one millisecond");
-        }
+        this.repairCoordinator = Objects.requireNonNull(
+                repairCoordinator, "repairCoordinator");
         new ReferencePageQuery(null, pageSize);
-        this.interval = interval;
         this.pageSize = pageSize;
         this.repairFailures = Objects.requireNonNull(repairFailures, "repairFailures");
         this.fixedN3Obligations = fixedN3Obligations;
-        this.scheduler = Executors.newSingleThreadScheduledExecutor(
-                Thread.ofPlatform().name("cluster-anti-entropy-", 0).factory());
     }
 
-    public synchronized void start() {
-        if (started || closed) return;
-        started = true;
-        scheduler.scheduleWithFixedDelay(this::scheduledCycle, 0, interval.toMillis(),
-                TimeUnit.MILLISECONDS);
-    }
-
-    /** Executes one bounded page cycle; exposed for deterministic lifecycle validation. */
+    /** Test convenience; production supplies the coordinator-owned maintenance scheduler. */
     public Mono<Void> runCycle() {
+        return runCycle(Schedulers.immediate());
+    }
+
+    /** Executes one bounded reference page without creating a timer or subscription. */
+    public Mono<Void> runCycle(Scheduler maintenanceScheduler) {
+        Objects.requireNonNull(maintenanceScheduler, "maintenanceScheduler");
         return Mono.<Void>defer(() -> {
-            if (closed) return Mono.error(new IllegalStateException(
-                    "anti-entropy scheduler is closed"));
+            if (closed) {
+                return Mono.error(new IllegalStateException("anti-entropy task is closed"));
+            }
             if (!active.compareAndSet(false, true)) {
+                overlaps.incrementAndGet();
                 return Mono.empty();
             }
             cycles.incrementAndGet();
@@ -120,7 +103,8 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
                     .flatMap(page -> {
                         pages.incrementAndGet();
                         return Flux.fromIterable(page.references())
-                                .concatMap(this::inspectIfNamed, 1)
+                                .concatMap(reference -> inspectIfNamed(
+                                        reference, maintenanceScheduler), 1)
                                 .then(Mono.fromRunnable(() -> completePage(page)))
                                 .then();
                     })
@@ -131,10 +115,9 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
         });
     }
 
-    private Mono<Void> inspectIfNamed(ObjectReferenceGeneration reference) {
-        // Every whole-object reference has a fixed N=3 obligation, including a node
-        // that was unavailable and therefore absent from the original W=2 evidence.
-        // EC shard monitoring and repair have their own geometry-aware path.
+    private Mono<Void> inspectIfNamed(
+            ObjectReferenceGeneration reference,
+            Scheduler maintenanceScheduler) {
         if (reference.erasureCoded()
                 || (!fixedN3Obligations && !reference.replicas().contains(localNode))) {
             return Mono.empty();
@@ -148,7 +131,7 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
             records.incrementAndGet();
             return Mono.fromCallable(() -> localArtifacts.probePublished(
                             reference.artifactId(), reference.length(), reference.sha256()))
-                    .subscribeOn(Schedulers.boundedElastic())
+                    .subscribeOn(maintenanceScheduler)
                     .doOnError(failure -> recordFailure(FailureStage.PROBE))
                     .flatMap(probe -> switch (probe.status()) {
                         case EXACT -> {
@@ -157,11 +140,13 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
                         }
                         case MISSING -> {
                             missingTargets.incrementAndGet();
-                            yield ensure(reference, "periodic discovery found missing local target");
+                            yield ensure(reference,
+                                    "calendar discovery found missing local target");
                         }
                         case INVALID -> {
                             corruptTargets.incrementAndGet();
-                            yield ensure(reference, "periodic discovery found invalid local target");
+                            yield ensure(reference,
+                                    "calendar discovery found invalid local target");
                         }
                     })
                     .doOnEach(signal -> {
@@ -178,7 +163,6 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
         return repairCoordinator.ensureDetailed(reference, reason)
                 .doOnNext(outcome -> {
                     if (outcome.deduplicated()) deduplications.incrementAndGet();
-                    repairWorker.signalCommittedWork();
                 })
                 .doOnError(failure -> {
                     recordFailure(FailureStage.ENSURE);
@@ -209,17 +193,11 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
         lastFailure.set(stage);
     }
 
-    private void scheduledCycle() {
-        if (!started || closed) return;
-        runCycle().subscribe(ignored -> { }, ignored -> { });
-    }
-
     private synchronized void finishCycle(SignalType signal) {
         targetActive.set(false);
         active.set(false);
     }
 
-    /** Bounded message-free counters; references, payloads, cursors, and credentials are absent. */
     public Status status() {
         return new Status(cycles.get(), completedCycles.get(), pages.get(), records.get(),
                 exactTargets.get(), missingTargets.get(), corruptTargets.get(), ensures.get(),
@@ -232,9 +210,7 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
     @Override
     public synchronized void close() {
         if (closed) return;
-        started = false;
         closed = true;
-        scheduler.shutdownNow();
         shutdown.tryEmitEmpty();
         active.set(false);
         targetActive.set(false);
@@ -243,11 +219,27 @@ public final class ClusterAntiEntropyScheduler implements AutoCloseable {
 
     public enum FailureStage { NONE, QUERY, PROBE, ENSURE }
 
-    public record Status(long cycles, long completedCycles, long pages, long records,
-                         long exactTargets, long missingTargets, long corruptTargets,
-                         long ensures, long queryFailures, long probeFailures,
-                         long ensureFailures, long repairFailures, long retries,
-                         long cursorResets, long staleReferences, long deduplications,
-                         long overlaps, boolean activePage, boolean activeTarget,
-                         boolean closed, FailureStage lastFailure) { }
+    public record Status(
+            long cycles,
+            long completedCycles,
+            long pages,
+            long records,
+            long exactTargets,
+            long missingTargets,
+            long corruptTargets,
+            long ensures,
+            long queryFailures,
+            long probeFailures,
+            long ensureFailures,
+            long repairFailures,
+            long retries,
+            long cursorResets,
+            long staleReferences,
+            long deduplications,
+            long overlaps,
+            boolean activePage,
+            boolean activeTarget,
+            boolean closed,
+            FailureStage lastFailure) {
+    }
 }

@@ -16,10 +16,10 @@ import com.example.magrathea.objectstore.reactive.repository.application.Command
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
+import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectUnavailableException;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcObjectReader;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcReadException;
-import com.example.magrathea.storageengine.cluster.application.ClusterRepairCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ClusterObjectMetadata;
 import com.example.magrathea.storageengine.cluster.application.ClusterWriteCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
@@ -63,7 +63,6 @@ public final class ClusterReactiveS3ObjectRepository
     private final ClusterControlPlanePort controlPlane;
     private final LocalArtifactPort localArtifacts;
     private final ClusterWriteCoordinator writeCoordinator;
-    private final ClusterRepairCoordinator repairCoordinator;
     private final ClusterEcObjectReader ecObjectReader;
     private final AtomicLong versions = new AtomicLong(1);
 
@@ -71,12 +70,10 @@ public final class ClusterReactiveS3ObjectRepository
             ClusterControlPlanePort controlPlane,
             LocalArtifactPort localArtifacts,
             ClusterWriteCoordinator writeCoordinator,
-            ClusterRepairCoordinator repairCoordinator,
             ClusterEcObjectReader ecObjectReader) {
         this.controlPlane = controlPlane;
         this.localArtifacts = localArtifacts;
         this.writeCoordinator = writeCoordinator;
-        this.repairCoordinator = repairCoordinator;
         this.ecObjectReader = ecObjectReader;
     }
 
@@ -163,15 +160,16 @@ public final class ClusterReactiveS3ObjectRepository
         return controlPlane.objectReference(key.bucket(), key.key())
                 .flatMapMany(reference -> reference.erasureCoded()
                         ? reconstructedEcStream(reference)
-                        : repairCoordinator.localArtifactExists(reference)
-                                .flatMap(exists -> exists ? Mono.just(reference)
-                                        : repairCoordinator.repairMissingBeforeResponse(reference)
-                                                .thenReturn(reference))
-                                .flatMapMany(current -> verifiedLocalStream(current)
-                                        .onErrorResume(StorageObjectIntegrityException.class,
-                                                failure -> repairCoordinator
-                                                        .scheduleAfterIntegrityFailure(current)
-                                                        .thenMany(Flux.error(failure)))));
+                        : verifiedLocalStream(reference)
+                                .onErrorMap(failure ->
+                                        failure instanceof StorageObjectIntegrityException
+                                                ? failure
+                                                : new StorageObjectUnavailableException(
+                                                        "current local replica is unavailable; "
+                                                            + "calendar maintenance owns repair",
+                                                        failure)));
+        // Missing or corrupt local bytes never create or signal repair from this request.
+        // The next admitted system-health cycle discovers the committed obligation.
     }
 
     @Override
@@ -182,6 +180,25 @@ public final class ClusterReactiveS3ObjectRepository
     @Override
     public boolean requiresPreResponseIntegrityValidation() {
         return false;
+    }
+
+    @Override
+    public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(ObjectKey key) {
+        return controlPlane.objectReference(key.bucket(), key.key())
+                .flatMap(reference -> {
+                    if (reference.erasureCoded()) {
+                        return Mono.just(reconstructedEcStream(reference));
+                    }
+                    return Mono.fromCallable(() -> localArtifacts.publishedExists(
+                                    reference.artifactId()))
+                            .subscribeOn(Schedulers.boundedElastic())
+                            .flatMap(exists -> exists
+                                    ? Mono.just(verifiedLocalStream(reference))
+                                    : Mono.error(new StorageObjectUnavailableException(
+                                            "current local replica is unavailable; "
+                                                + "calendar maintenance owns repair",
+                                            null)));
+                });
     }
 
     @Override
