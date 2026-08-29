@@ -202,18 +202,20 @@ function selectAppearance(event: Event): void {
 .product-shell__mark, .product-shell__logo { width: 2rem; height: 2rem; flex: none; display: grid; place-items: center; border: 1px solid rgb(255 255 255 / 18%); border-radius: 0.6rem; color: var(--shell-on-brand); background: linear-gradient(145deg, var(--shell-accent-violet), var(--shell-accent-teal)); font-weight: 850; box-shadow: inset 0 1px rgb(255 255 255 / 22%); }
 .product-shell__logo { object-fit: contain; background: #fff; }
 
-/* Horizontal global navigation (replaces the sidebar/drawer). Takes a full-width header row and wraps
-   gracefully so every link stays inside the navigation bounding box at 360/768/1440 — no overflow/clipping. */
-.product-shell__navigation { align-self: stretch; min-width: 0; flex: 1 1 100%; order: 3; flex-wrap: wrap; align-items: center; gap: var(--shell-space-3); }
-.product-shell__nav-section { min-width: 0; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: var(--shell-space-2); }
+/* Horizontal global navigation (replaces the sidebar/drawer). The nav is a flex row of sections;
+   each section is a horizontal row of compact links (inline icon + label, no wide description) so
+   links flow in horizontal rows, never one-per-row in narrow columns. Sections sit side by side on
+   wide viewports and wrap to full-width rows on narrow viewports (no vertical column stack). */
+.product-shell__navigation { align-self: stretch; min-width: 0; display: flex; flex-wrap: wrap; flex: 1 1 100%; order: 3; align-items: center; gap: var(--shell-space-3); }
+.product-shell__nav-section { min-width: 0; display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: var(--shell-space-2); }
 .product-shell__nav-section-heading { min-width: 0; display: flex; align-items: center; gap: var(--shell-space-2); color: var(--shell-inverse-muted); }
 .product-shell__nav-section-heading > .shell-icon { width: 1rem; flex: none; color: var(--shell-inverse-muted); }
 .product-shell__nav-section-heading > .shell-glossy-icon { width: 1rem; height: 1rem; flex: none; }
 .product-shell__nav-section-heading h2 { margin: 0; color: var(--shell-inverse-muted); font-size: var(--shell-text-xs); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
-.product-shell__nav-section-heading p { margin: 0; font-size: 0.7rem; line-height: 1.35; }
-.product-shell__navigation ul { min-width: 0; flex: 1 1 0; flex-wrap: wrap; align-items: flex-start; gap: var(--shell-space-1); padding: 0; margin: 0; list-style: none; }
-.product-shell__navigation li { min-width: 0; flex: 1 1 auto; }
-.product-shell__navigation a { min-width: 0; min-height: 2.75rem; display: inline-flex; align-items: center; gap: var(--shell-space-2); padding: 0.3rem 0.58rem; white-space: normal; overflow-wrap: normal; color: var(--shell-inverse-text); border-bottom: 2px solid transparent; font-size: var(--shell-text-sm); font-weight: 700; text-decoration: none; }
+.product-shell__nav-section-heading p { display: none; margin: 0; }
+.product-shell__navigation ul { min-width: 0; display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--shell-space-1); padding: 0; margin: 0; list-style: none; }
+.product-shell__navigation li { min-width: 0; flex: 0 1 auto; }
+.product-shell__navigation a { min-width: 0; min-height: 2.75rem; display: inline-flex; align-items: center; gap: var(--shell-space-2); padding: 0.3rem 0.58rem; white-space: nowrap; color: var(--shell-inverse-text); border-bottom: 2px solid transparent; font-size: var(--shell-text-sm); font-weight: 700; text-decoration: none; }
 .product-shell__navigation a:hover { color: var(--shell-night-ink); background: var(--shell-night-raised); border-bottom-color: transparent; }
 .product-shell__navigation a[aria-current='page'] { color: var(--shell-night-ink); background: color-mix(in srgb, var(--shell-accent-violet) 18%, transparent); border-bottom-color: var(--shell-accent-teal); }
 .product-shell__nav-icon { width: 1.125rem; height: 1.125rem; display: grid; place-items: center; flex: none; color: var(--shell-inverse-muted); }
@@ -222,7 +224,7 @@ function selectAppearance(event: Event): void {
 .product-shell__navigation a[aria-current='page'] .product-shell__nav-icon { color: var(--shell-night-ink); }
 .product-shell__nav-copy { min-width: 0; display: inline-flex; align-items: baseline; gap: var(--shell-space-2); }
 .product-shell__nav-label { font-size: var(--shell-text-sm); font-weight: 700; }
-.product-shell__nav-description { color: var(--shell-inverse-muted); font-size: 0.7rem; line-height: 1.3; }
+.product-shell__nav-description { display: none; color: var(--shell-inverse-muted); font-size: 0.7rem; line-height: 1.3; }
 .product-shell__nav-status { flex: none; color: var(--shell-inverse-muted); font-size: 0.67rem; font-weight: 800; }
 .product-shell__nav-status::before { content: ''; width: 0.42rem; height: 0.42rem; display: inline-block; margin-right: var(--shell-space-1); background: currentColor; border-radius: 50%; }
 .product-shell__nav-status--positive { color: color-mix(in srgb, var(--shell-positive) 65%, var(--shell-night-ink)); }.product-shell__nav-status--warning { color: color-mix(in srgb, var(--shell-warning) 70%, var(--shell-night-ink)); }.product-shell__nav-status--critical { color: color-mix(in srgb, var(--shell-danger) 65%, var(--shell-night-ink)); }.product-shell__nav-status--info { color: color-mix(in srgb, var(--shell-info) 65%, var(--shell-night-ink)); }.product-shell__nav-status--unavailable { color: color-mix(in srgb, var(--shell-inverse-muted) 60%, var(--shell-night-ink)); }
@@ -254,16 +256,14 @@ function selectAppearance(event: Event): void {
   .product-shell__name { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .product-shell__header-inner { gap: var(--shell-space-2); padding-inline: var(--shell-space-3); }
   .product-shell__navigation a, .product-shell__identity { min-height: 2.75rem; }
-  .product-shell__nav-description { display: none; }
+  .product-shell__nav-section { flex: 1 1 100%; }
   .product-shell__control select { width: 4.6rem; padding-left: 0.55rem; }
   .product-shell__control > .shell-icon { display: none; }
   .product-shell__extension-error { grid-template-columns: auto minmax(0, 1fr); }
   .product-shell__extension-error .shell-button { grid-column: 1 / -1; width: 100%; }
 }
 
-@media (min-width: 48rem) {
-  .product-shell__nav-description { display: inline-flex; }
-}
+
 
 @media (min-width: 75rem) {
   .product-shell__nav-section-heading-copy { display: contents; }

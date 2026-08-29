@@ -47,7 +47,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |User-made glossy SVG icon expressing a domain concept in the forge-icons-v3 style; the catalog holds the semantic set (`repository`, `codebase`, `cli`, `users`, `settings`) and 10 NEW glossy icons created in the same style (`health`, `storage`, `object`, `backend`, `operations`, `storage-policy`, `device`, `disk-set`, `bucket`, `docs`). After the 2026-08-28 correction these glossy 64x64 tiles are no longer used in nav (they clash with the template); nav uses the custom small inline icons instead
 
 |Global-bar header
-|The Magrathea template layout adopted for the Product Shell: a single header bar (brand logo/identity + horizontal primary navigation links with per-entry `aria-current`, plus appearance/locale controls) with a breadcrumbs context-bar below it; no sidebar, drawer toggle, or backdrop (EP-7 graphics correction `BJL-FE-ADMIN-PANEL-GRAPHICS-001`, 2026-08-28; spec `REQ-ADMIN-021`)
+|The Magrathea template layout adopted for the Product Shell: a single header bar (brand logo/identity + compact horizontal primary-navigation links with per-entry `aria-current`, long descriptions hidden in nav, grouped sections wrapping to rows, plus appearance/locale controls) with a breadcrumbs context-bar below it; no sidebar, drawer toggle, or backdrop (EP-7 graphics correction `BJL-FE-ADMIN-PANEL-GRAPHICS-001`, 2026-08-28; spec `REQ-ADMIN-021`)
 
 |magrathea-orbit.svg
 |The Magrathea logo artwork wired as `identity.logoUrl` in `App.vue` so the brand mark renders in the global-bar header identity instead of a fallback letter mark (EP-7 graphics correction `BJL-FE-ADMIN-PANEL-GRAPHICS-001`, 2026-08-28)

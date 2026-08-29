@@ -65,12 +65,15 @@ describe('default shell visual contract', () => {
     expect(productShell).not.toContain('#7357d9')
   })
 
-  it('defines a global-bar header layout with compact, 768px, and wide navigation without horizontal page overflow', () => {
+  it('defines a global-bar header layout with compact horizontal nav links and no horizontal page overflow', () => {
     expect(productShell).toContain('overflow-x: clip')
     expect(productShell).toContain('.product-shell__header')
     expect(productShell).toContain('.product-shell__navigation')
-    expect(productShell).toContain('@media (min-width: 48rem)')
     expect(productShell).toContain('@media (min-width: 75rem)')
+    // Compact horizontal nav: link descriptions are always hidden so links flow in rows, and links
+    // are single-line (nowrap) inline items that never stack one-per-row in narrow columns.
+    expect(productShell).toMatch(/\.product-shell__nav-description \{[^}]*\bdisplay: none\b/)
+    expect(productShell).toMatch(/\.product-shell__navigation a \{[^}]*\bwhite-space: nowrap\b/)
     // The Magrathea layout has no sidebar/drawer: no off-canvas panel width or visibility toggling.
     expect(productShell).not.toContain('width: min(20rem, 88vw)')
     expect(productShell).not.toContain('visibility: hidden')

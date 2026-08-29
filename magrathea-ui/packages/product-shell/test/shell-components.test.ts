@@ -131,6 +131,17 @@ describe('product-neutral shell components', () => {
     expect(links.filter((link) => link.attributes('aria-current') === 'page')).toHaveLength(1)
   })
 
+  it.each([360, 768, 1440] as const)('keeps the primary navigation inside the compact global-bar header at %spx (no sidebar/drawer)', (width) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+    const wrapper = mountShowcase()
+    // The nav is a header child (global-bar), not a tall standalone sidebar; no drawer toggle appears.
+    const header = wrapper.get('.product-shell__header')
+    expect(header.element.contains(wrapper.get('#primary-navigation').element)).toBe(true)
+    expect(wrapper.find('.product-shell__navigation--open').exists()).toBe(false)
+    expect(wrapper.findAll('#primary-navigation a')).toHaveLength(12)
+  })
+
   it('renders task-grouped navigation with semantic SVG icons and named status text while retaining legacy entries', () => {
     const wrapper = mount(ProductShell, {
       props: {

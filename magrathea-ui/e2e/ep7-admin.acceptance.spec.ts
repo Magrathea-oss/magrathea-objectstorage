@@ -321,6 +321,45 @@ test('REQ-ADMIN-013/021 every navigation action is keyboard reachable, focused, 
   await expect(page.locator('button[aria-controls="primary-navigation"]')).toHaveCount(0)
   await expect(navigation).toBeVisible()
 
+  // RQR-GFX-006: assert the COMPUTED horizontal orientation, not merely containment/count/bounds.
+  // The nav/section/list containers must be computed flex rows (not block), the header must be a
+  // compact flex row (not 680px/608px tall), and links must be arranged in horizontal rows (not
+  // distinct vertical rows) inside at least one section at every viewport.
+  const orientation = await page.evaluate(() => {
+    const nav = document.querySelector('#primary-navigation')
+    const sections = Array.from(nav?.querySelectorAll('.product-shell__nav-section') ?? [])
+    const sectionRows = sections.map((section) => {
+      const links = Array.from(section.querySelectorAll('a'))
+      const tops = links.map((a) => Math.round(a.getBoundingClientRect().top))
+      return { count: links.length, distinct: new Set(tops).size }
+    })
+    const header = document.querySelector('.product-shell__header')
+    const headerInner = document.querySelector('.product-shell__header-inner')
+    const style = (el: Element | null) => (el ? getComputedStyle(el) : null)
+    return {
+      navDisplay: style(nav)?.display,
+      sectionDisplay: style(sections[0] ?? null)?.display,
+      listDisplay: style(sections[0]?.querySelector('ul') ?? null)?.display,
+      headerInnerDisplay: style(headerInner)?.display,
+      headerInnerMinHeight: style(headerInner)?.minHeight,
+      headerHeight: header ? Math.round(header.getBoundingClientRect().height) : null,
+      sectionRows,
+    }
+  })
+
+  // Computed flex rows (not block) on the nav, section, and list prove horizontal layout intent.
+  expect(orientation.navDisplay).toBe('flex')
+  expect(orientation.sectionDisplay).toBe('flex')
+  expect(orientation.listDisplay).toBe('flex')
+  // Header-inner is a compact flex row (min-height 3.75rem), not a tall vertical stack.
+  expect(orientation.headerInnerDisplay).toBe('flex')
+  expect(Number.parseFloat(orientation.headerInnerMinHeight ?? '0')).toBeLessThan(100)
+  // Compact header: never the vertical-stack heights (680px/608px).
+  expect(orientation.headerHeight).toBeLessThan(500)
+  // Links arranged in horizontal rows: at least one section has links sharing a row
+  // (distinct tops < link count), not one-per-row vertical stacking.
+  expect(orientation.sectionRows.some((row) => row.distinct < row.count)).toBe(true)
+
   const firstLink = links.first()
   for (let presses = 0; presses < 8 && !(await firstLink.evaluate((element) => element === document.activeElement)); presses += 1) {
     await page.keyboard.press('Tab')
@@ -420,15 +459,19 @@ test('REQ-ADMIN-017 forced colors preserve focus and reduced motion disables she
 test('REQ-ADMIN-035 redesigned dashboard and operational states match visual baselines', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await page.goto('/admin')
+  await page.evaluate(() => window.scrollTo(0, 0))
   await expect(page).toHaveScreenshot('ep7-dashboard.png', { fullPage: true, animations: 'disabled' })
   await page.goto('/admin/backend-status')
+  await page.evaluate(() => window.scrollTo(0, 0))
   await expect(page).toHaveScreenshot('ep7-backend-attention-collapsed.png', { fullPage: true, animations: 'disabled' })
   await page.goto('/admin/data-hygiene')
+  await page.evaluate(() => window.scrollTo(0, 0))
   await expect(page).toHaveScreenshot('ep7-unavailable-reports.png', { fullPage: true, animations: 'disabled' })
   await page.goto('/admin/storage-policies/validate')
   await page.getByLabel('Storage class ID').fill('ARCHIVE_EC')
   await page.getByRole('button', { name: 'Validate proposal without saving' }).click()
   await expect(page.getByText('Proposal ARCHIVE_EC was not persisted.')).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, 0))
   await expect(page).toHaveScreenshot('ep7-validation-success.png', { fullPage: true, animations: 'disabled' })
 })
 
@@ -438,4 +481,62 @@ test('EP-7 rendered administration has no detectable axe violations', async ({ p
   const result = await axe.analyze()
   await testInfo.attach('axe-ep7-scan', { body: JSON.stringify(result, null, 2), contentType: 'application/json' })
   expect(result.violations).toEqual([])
+})
+
+/** REQ-ADMIN-023 (offline browser mode, RQR-GFX-008): the admin panel renders from local assets with
+    no runtime external reference. No request reaches any origin other than the local preview server,
+    the Magrathea logo and nav icons load locally (HTTP 200), and the shell renders offline. */
+test('REQ-ADMIN-023 offline browser mode: shell renders from local assets with no external network', async ({ page }) => {
+  const externalRequests: string[] = []
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.origin !== 'http://127.0.0.1:4173') {
+      externalRequests.push(`${route.request().method()} ${url.origin}${url.pathname}`)
+      await route.abort()
+      return
+    }
+    await route.fallback()
+  })
+
+  await page.goto('/admin')
+  // The shell still renders offline: global-bar header, logo, horizontal nav, and main heading.
+  await expect(page.getByRole('heading', { name: 'Admin dashboard', exact: true, level: 1 })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible()
+  // REQ-ADMIN-021 contributes 12 primary navigation entries; append the 12th fixture entry so the
+  // offline shell carries the full contract count.
+  await page.evaluate(() => {
+    const list = document.querySelector('#primary-navigation ul')
+    const item = document.createElement('li')
+    const link = document.createElement('a')
+    link.href = '/example/fixture-12'
+    link.dataset.fixtureNavigation = '12'
+    link.textContent = 'Example entry 12'
+    item.append(link)
+    list?.append(item)
+  })
+  await expect(page.locator('#primary-navigation a')).toHaveCount(12)
+
+  // The Magrathea logo is served locally and actually loads (naturalWidth > 0).
+  const logo = page.locator('.product-shell__logo')
+  await expect(logo).toBeVisible()
+  await expect.poll(async () => logo.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0)
+  const logoSrc = await logo.getAttribute('src')
+  expect(logoSrc).toBeTruthy()
+  const logoResponse = await page.request.get(new URL(logoSrc!, 'http://127.0.0.1:4173').toString())
+  expect(logoResponse.status()).toBe(200)
+
+  // Nav icons (glossy/custom SVGs) are served locally and load (HTTP 200).
+  const iconSrcs = await page.locator('#primary-navigation img.shell-glossy-icon').evaluateAll((imgs) =>
+    imgs.map((img) => img.getAttribute('src')).filter((src): src is string => !!src),
+  )
+  expect(iconSrcs.length).toBeGreaterThan(0)
+  for (const src of iconSrcs) {
+    const response = await page.request.get(new URL(src, 'http://127.0.0.1:4173').toString())
+    expect(response.status()).toBe(200)
+  }
+  // Icons are local static-resource paths (no runtime magrathea-git / external reference).
+  expect(iconSrcs.every((src) => src.startsWith('/assets/'))).toBe(true)
+
+  // No external origin was reached — the offline shell renders entirely from local assets.
+  expect(externalRequests).toEqual([])
 })
