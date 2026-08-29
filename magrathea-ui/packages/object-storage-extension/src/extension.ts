@@ -12,6 +12,7 @@ const pages = [
   ['policy-validation', '/admin/storage-policies/validate', 'objectStorage.nav.validatePolicy', 'policy-validation', 'configuration', 'checklist', 'storage-policy'],
   ['capacity', '/admin/capacity', 'objectStorage.nav.capacity', 'capacity', 'configuration', 'settings', 'bucket'],
   ['diagnostics', '/admin/s3-diagnostics', 'objectStorage.nav.diagnostics', 'diagnostics', 'configuration', 'operations', 'operations'],
+  ['key-management', '/admin/security/s3-keys', 'objectStorage.nav.keyManagement', 'key-management', 'configuration', 'settings', 'refresh'],
 ] as const
 
 const messages = {
@@ -19,13 +20,13 @@ const messages = {
     dashboard: 'Dashboard', backend: 'Backend status', policies: 'Storage policies',
     validatePolicy: 'Validate policy', devices: 'Storage devices', diskSets: 'Disk-set topology',
     capacity: 'Bucket capacity', dataHygiene: 'Data hygiene', observability: 'Observability',
-    diagnostics: 'S3 diagnostics', documentation: 'Documentation',
+    diagnostics: 'S3 diagnostics', keyManagement: 'Local S3 keys', documentation: 'Documentation',
     primary: { objectStorage: 'Object Storage' },
     groups: { health: 'Assess service health', storage: 'Inspect storage', configuration: 'Administer configuration' },
     groupDescriptions: {
       health: 'Prioritize readiness and provider-backed operational evidence.',
       storage: 'Review read-only catalogs, devices, and failure domains.',
-      configuration: 'Validate policy, manage quota, and run bounded diagnostics.',
+      configuration: 'Validate policy, manage quota, inspect local key status, and run bounded diagnostics.',
     },
     descriptions: {
       dashboard: 'Readiness, selected backend, and tasks requiring attention.', backend: 'Runtime selection and supporting technical evidence.',
@@ -35,6 +36,7 @@ const messages = {
       capacity: 'Admin Control Plane quota accounting.', dataHygiene: 'Recovery, garbage-collection, and scrub evidence.',
       'data-hygiene': 'Recovery, garbage-collection, and scrub evidence.',
       observability: 'Audit, metrics, and trace provider evidence.', diagnostics: 'A bounded S3 HeadObject diagnostic.',
+      'key-management': 'Metadata-only local S3 key status and additive rotation.',
       documentation: 'Product, operations, and API guidance.',
     },
   },

@@ -308,7 +308,8 @@
       "licenseStatus": "authorized for Magrathea production use under BL-REQWEB-FORGE-UX-V3-APPROVAL-v1; exact public-package SPDX identifier remains needs-review",
       "modifications": "canonical proposal source; no downstream modifications",
       "intendedUiRoles": [
-        "refresh repository action at 18px"
+        "refresh repository action at 18px",
+        "confirmed local S3 key rotation navigation at 18px"
       ]
     },
     {

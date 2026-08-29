@@ -21,6 +21,7 @@ function client(): AdminApiClient {
     getDiskSet: vi.fn(async () => ({ name: 'rack-a', failureDomain: 'RACK', devices: ['node-1-disk-0', 'node-2-disk-0'] })),
     getBucketCapacity: vi.fn(),
     configureBucketQuota: vi.fn(), getOperationalReport: vi.fn(),
+    getS3KeyStatus: vi.fn(), rotateS3Key: vi.fn(),
     getPolicy: vi.fn(async () => ({
       storageClassId: 'MINIO_STANDARD',
       erasureCoding: { dataBlocks: 4, parityBlocks: 2 },

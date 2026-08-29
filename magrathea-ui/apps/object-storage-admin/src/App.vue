@@ -36,6 +36,7 @@ const glossyIconCatalog = Object.freeze({
   storage: '/assets/forge-icons-v3/icons/custom/storage.svg',
   settings: '/assets/forge-icons-v3/icons/custom/check-status.svg',
   docs: '/assets/forge-icons-v3/icons/custom/docs.svg',
+  refresh: '/assets/forge-icons-v3/icons/custom/refresh.svg',
 })
 const allNavigation = computed(() => [
   ...(extensionReady.value ? (extension.navigation || []) : composition.value.navigation),
@@ -48,7 +49,7 @@ const primaryNavigation = Object.freeze([
 const contextualGroups = Object.freeze([
   { id: 'runtime', label: 'Runtime evidence navigation', entryIds: ['backend', 'data-hygiene', 'observability'] },
   { id: 'storage', label: 'Storage configuration navigation', entryIds: ['policies', 'devices', 'disk-sets', 'capacity'] },
-  { id: 'tools', label: 'Admin tools navigation', entryIds: ['policy-validation', 'diagnostics'] },
+  { id: 'tools', label: 'Admin tools navigation', entryIds: ['policy-validation', 'key-management', 'diagnostics'] },
 ])
 const descriptions = {
   dashboard: 'Liveness, readiness, and component status from the Admin Control Plane.',
@@ -59,6 +60,7 @@ const descriptions = {
   'data-hygiene': 'Provider-backed recovery, garbage-collection, and scrub reports.',
   observability: 'Provider-backed audit, metrics, and traces.',
   diagnostics: 'Signed HeadObject through a separately configured S3 Data Plane client.',
+  'key-management': 'Metadata-only local S3 encryption-key status and additive rotation.',
   documentation: 'Generated product, architecture, test, and API documentation.',
 }
 const kind = computed(() => String(route.meta.kind || 'dashboard'))
@@ -69,7 +71,7 @@ const pageTitle = computed(() => ({
   'disk-sets': 'Disk-set topology', 'disk-set-detail': String(route.params.id || 'Disk set'),
   capacity: 'Bucket capacity lookup', 'capacity-detail': `Capacity: ${String(route.params.bucket || '')}`,
   'data-hygiene': 'Data hygiene', observability: 'Observability', diagnostics: 'S3 HeadObject diagnostic',
-  documentation: 'Documentation',
+  'key-management': 'Local S3 key management', documentation: 'Documentation',
 }[kind.value] || 'Object Storage administration'))
 const pageDescription = computed(() => descriptions[kind.value] || 'Admin Control Plane evidence.')
 const documentPageTitle = computed(() => adminDocumentTitleForRoute(route))

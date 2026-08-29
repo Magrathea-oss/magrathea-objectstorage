@@ -226,6 +226,7 @@ export function adminDocumentTitleForRoute(route: Router['currentRoute']['value'
     'data-hygiene': 'Data hygiene',
     observability: 'Observability',
     diagnostics: 'S3 HeadObject diagnostic',
+    'key-management': 'Local S3 key management',
     documentation: 'Documentation',
   } as Readonly<Record<string, string>>)[kind] || 'Object Storage administration'
 }

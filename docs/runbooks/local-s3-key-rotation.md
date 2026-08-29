@@ -1,7 +1,7 @@
 # Local S3 encryption key rotation
 
 Status: validated procedure for the built-in **single-node** secured profile under
-`REQ-SEC-019` and `REQ-ADMIN-045/046`. This is not an external KMS procedure. The
+`REQ-SEC-019` and `REQ-ADMIN-045/046/048`. This is not an external KMS procedure. The
 `cluster` profile deliberately does not register the node-local rotation provider; fixed
 HA3 returns HTTP 503 until key-ring authority is consensus-coordinated.
 
@@ -28,6 +28,8 @@ curl --fail --silent --show-error \
   --header "Authorization: Bearer ${ADMIN_READER_TOKEN}" \
   "https://${ADMIN_HOST}:9101/admin/security/s3-keys" | jq .
 ```
+
+For an interactive check, open `/admin/security/s3-keys` in the Object Storage Admin application. The page uses the same GET endpoint and renders only the allowlisted status fields; it must show the `Local S3 keys` Admin-tools context.
 
 Record only `provider`, `algorithm`, `envelopeVersion`, `currentKeyId`,
 `decryptKeyCount`, and `rotationGeneration`. A fresh compatible raw key reports generation
@@ -62,8 +64,10 @@ Require all of the following:
 - `envelopeVersion` is `MAGSSE2`;
 - no response contains a filesystem path or key material.
 
+For an interactive rotation, use `/admin/security/s3-keys`, review the additive-retention and backup warning, select the explicit confirmation, and activate **Rotate local S3 key**. The action sends the same bodyless POST, disables duplicate submission while pending, and replaces the displayed metadata only with the authoritative response.
+
 Do not retry blindly after a timeout. Re-read status first; the atomic ring may already be
-committed.
+committed. A 403 means the session lacks `magrathea.admin.write`; the UI preserves the last authorized status and does not imply that rotation occurred.
 
 ## 4. Validate old and new data
 

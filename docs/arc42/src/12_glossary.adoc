@@ -64,6 +64,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Admin Control Plane
 |Operator-facing `/admin/**` management, configuration, status, security, capacity, and reporting surface for capabilities without S3 equivalents. It must not implement object/bucket semantics
 
+|Local S3 key status
+|Metadata-only Admin Control Plane view of the built-in encryption provider, algorithm, envelope version, non-secret current key ID, decrypt-key count, rotation generation, and rotation support. It never exposes raw keys, key-ring paths, credentials, authorization headers, or signed values (`REQ-ADMIN-045/046/048`)
+
+|Additive local key rotation
+|Write-scoped Admin operation that durably creates a new current local S3 encryption key while retaining existing decrypt keys. The UI requires explicit consequence/backup confirmation and sends exactly one bodyless `POST /admin/security/s3-keys/rotate`; it is not key retirement, re-encryption, external KMS/HSM management, or cluster-wide key authority
+
 |S3 Data Plane
 |The exclusive S3-compatible path for object and bucket semantics. Admin-side S3 diagnostics use this plane as an S3 client and receive no storage-engine bypass
 

@@ -24,6 +24,7 @@ export type {
   PolicyValidationError,
   PolicyValidationResult,
   ReadinessComponent,
+  S3KeyStatus,
   StorageDevice,
   StorageDeviceCollection,
   StoragePolicy,

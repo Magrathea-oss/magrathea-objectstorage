@@ -153,6 +153,17 @@ export type OperationalReportType =
 
 export type OperationalReport = Readonly<Record<string, unknown>>
 
+export interface S3KeyStatus {
+  readonly provider: string
+  readonly algorithm: string
+  readonly envelopeVersion: string
+  readonly currentKeyId: string
+  readonly decryptKeyCount: number
+  readonly rotationGeneration: number
+  readonly rotationSupported: boolean
+  readonly _links: AdminLinks
+}
+
 export interface AdminErrorDocument {
   readonly error: {
     readonly code: string
@@ -199,6 +210,8 @@ export interface AdminApiClient {
   getBucketCapacity(bucket: string): Promise<BucketCapacity>
   configureBucketQuota(bucket: string, quotaBytes: number): Promise<BucketCapacity>
   getOperationalReport(report: OperationalReportType): Promise<OperationalReport>
+  getS3KeyStatus(): Promise<S3KeyStatus>
+  rotateS3Key(): Promise<S3KeyStatus>
 }
 
 export interface AdminApiClientOptions {
@@ -342,6 +355,8 @@ export function createAdminApiClient(options: AdminApiClientOptions): AdminApiCl
       return request<BucketCapacity>('PUT', `/admin/buckets/${encodePathSegment(bucket, 'Bucket')}/quota`, { quotaBytes })
     },
     getOperationalReport: (report) => request<OperationalReport>('GET', `/admin/reports/${report}`),
+    getS3KeyStatus: () => request<S3KeyStatus>('GET', '/admin/security/s3-keys'),
+    rotateS3Key: () => request<S3KeyStatus>('POST', '/admin/security/s3-keys/rotate'),
   }
   return Object.freeze(client)
 }

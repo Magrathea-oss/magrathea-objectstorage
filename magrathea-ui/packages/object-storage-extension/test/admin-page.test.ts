@@ -33,7 +33,7 @@ function adminClient(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
     getDiskSet: vi.fn(),
     getBucketCapacity: vi.fn(),
     configureBucketQuota: vi.fn(),
-    getOperationalReport: vi.fn(),
+    getOperationalReport: vi.fn(), getS3KeyStatus: vi.fn(), rotateS3Key: vi.fn(),
     ...overrides,
   } as AdminApiClient
 }
@@ -84,7 +84,7 @@ describe('EP-7 Object Storage administration pages', () => {
       ['Backend status', '/admin/backend-status'], ['Data hygiene', '/admin/data-hygiene'],
       ['Storage policies', '/admin/storage-policies'], ['Storage devices', '/admin/storage-devices'],
       ['Bucket capacity', '/admin/capacity'], ['Validate policy', '/admin/storage-policies/validate'],
-      ['S3 diagnostics', '/admin/s3-diagnostics'], ['Documentation', '/admin/docs'],
+      ['Local S3 keys', '/admin/security/s3-keys'], ['S3 diagnostics', '/admin/s3-diagnostics'], ['Documentation', '/admin/docs'],
     ]) expect(wrapper.get(`a[href="${href}"]`).text()).toContain(label)
     expect(wrapper.text()).not.toContain('All dependencies are ready')
   })

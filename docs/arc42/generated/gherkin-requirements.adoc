@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 38
-* Scenarios discovered: 743
+* Scenarios discovered: 747
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |436
+|`@implemented-and-validated` |440
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |25
 |`@partial` |6
@@ -42,7 +42,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@admin-api-contract-required` |17
+|`@admin-api-contract-required` |21
 |`@admin-server-contract-required` |8
 |`@awscli-required` |84
 |`@bootstrap-contract-required` |1
@@ -57,7 +57,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@fault-codec-required` |4
 |`@filesystem-inspection-required` |11
 |`@frontend-contract-required` |5
-|`@frontend-e2e-required` |21
+|`@frontend-e2e-required` |25
 |`@full-process-restart-required` |1
 |`@live-monitoring-required` |1
 |`@log-inspection-required` |3
@@ -86,8 +86,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |470
-|`@non-functional-requirement` |396
+|`@functional-requirement` |474
+|`@non-functional-requirement` |399
 |`unknown/not-tagged` |205
 |===
 
@@ -5891,6 +5891,116 @@ authentication framework.
   And no successful quota update is announced
 ----
 
+===== REQ-ADMIN-048
+
+====== Scenario: Administrator inspects metadata-only local S3 key status
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:519`
+|Rule |The administration experience is task-oriented, polished, and truthful
+|Requirement ID(s) |`REQ-ADMIN-048`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-ui`, `@security`, `@key-management`, `@key-rotation`
+|Validation mode tags |`@frontend-e2e-required`, `@admin-api-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-048`, `@functional-requirement`, `@non-functional-requirement`, `@admin-ui`, `@security`, `@key-management`, `@key-rotation`, `@frontend-e2e-required`, `@admin-api-contract-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the local key-management provider reports algorithm "AES-256-GCM", envelope version "MAGSSE1", rotation generation 0, one decrypt-capable key, and a non-secret current key id
+  When the administrator opens route "/admin/security/s3-keys"
+  Then the page displays the provider, algorithm, envelope version, generation, decrypt-key count, rotation support, and non-secret current key id
+  And the page explains that rotation is additive and requires Admin write authorization
+  And no raw key material, key-ring path, credential, authorization header, or signed value is displayed
+----
+
+====== Scenario: Confirmed local S3 key rotation adopts authoritative metadata
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:527`
+|Rule |The administration experience is task-oriented, polished, and truthful
+|Requirement ID(s) |`REQ-ADMIN-048`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-ui`, `@security`, `@key-management`, `@key-rotation`, `@operation-feedback`
+|Validation mode tags |`@frontend-e2e-required`, `@admin-api-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-048`, `@functional-requirement`, `@non-functional-requirement`, `@admin-ui`, `@security`, `@key-management`, `@key-rotation`, `@operation-feedback`, `@frontend-e2e-required`, `@admin-api-contract-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the current key status has generation 0, one decrypt-capable key, and current key id "11111111111111111111111111111111"
+  And the administrator confirms the additive rotation consequence
+  When the administrator submits local S3 key rotation
+  Then the application identifies the rotation as an Admin Control Plane operation in progress
+  And an accidental duplicate submission is prevented
+  And exactly one POST request is sent to "/admin/security/s3-keys/rotate" without a request body
+  And the successful response replaces the displayed status with generation 1, two decrypt-capable keys, and current key id "22222222222222222222222222222222"
+  And completion is announced without exposing raw key material or the key-ring path
+----
+
+====== Scenario: Rejected key rotation preserves the last authorized status
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:538`
+|Rule |The administration experience is task-oriented, polished, and truthful
+|Requirement ID(s) |`REQ-ADMIN-048`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-ui`, `@security`, `@authorization`, `@key-management`, `@key-rotation`, `@operation-feedback`
+|Validation mode tags |`@frontend-e2e-required`, `@admin-api-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-048`, `@functional-requirement`, `@non-functional-requirement`, `@admin-ui`, `@security`, `@authorization`, `@key-management`, `@key-rotation`, `@operation-feedback`, `@frontend-e2e-required`, `@admin-api-contract-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the administrator can read local S3 key status but lacks scope "magrathea.admin.write"
+  And the current status has rotation generation 0 and current key id "11111111111111111111111111111111"
+  When the administrator confirms and submits local S3 key rotation
+  Then the Admin API rejects the rotation
+  And the last authorized status remains visible
+  And the failure explains that rotation did not occur and requires Admin write authorization or retry
+  And no successful rotation is announced
+----
+
+====== Scenario: Key-management page is honestly unavailable without a provider
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:548`
+|Rule |The administration experience is task-oriented, polished, and truthful
+|Requirement ID(s) |`REQ-ADMIN-048`
+|Classification |`@functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-ui`, `@security`, `@key-management`, `@fail-closed`, `@unavailable-state`
+|Validation mode tags |`@frontend-e2e-required`, `@admin-api-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-048`, `@functional-requirement`, `@admin-ui`, `@security`, `@key-management`, `@fail-closed`, `@unavailable-state`, `@frontend-e2e-required`, `@admin-api-contract-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given no local S3 key-management provider is configured
+  When the administrator opens route "/admin/security/s3-keys"
+  Then the page reports key management unavailable
+  And no key identifier, generation, decrypt-key count, rotate action, sample status, or healthy default is displayed
+----
+
 ===== REQ-ADMIN-037
 
 ====== Scenario: Unavailable capabilities explain impact and valid next steps without false promise
@@ -5898,7 +6008,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:519`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:555`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

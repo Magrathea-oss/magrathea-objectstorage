@@ -515,6 +515,42 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       And the failure explains that the quota was not changed and can be corrected or retried
       And no successful quota update is announced
 
+    @REQ-ADMIN-048 @functional-requirement @non-functional-requirement @admin-ui @security @key-management @key-rotation @frontend-e2e-required @admin-api-contract-required @implemented-and-validated
+    Scenario: Administrator inspects metadata-only local S3 key status
+      Given the local key-management provider reports algorithm "AES-256-GCM", envelope version "MAGSSE1", rotation generation 0, one decrypt-capable key, and a non-secret current key id
+      When the administrator opens route "/admin/security/s3-keys"
+      Then the page displays the provider, algorithm, envelope version, generation, decrypt-key count, rotation support, and non-secret current key id
+      And the page explains that rotation is additive and requires Admin write authorization
+      And no raw key material, key-ring path, credential, authorization header, or signed value is displayed
+
+    @REQ-ADMIN-048 @functional-requirement @non-functional-requirement @admin-ui @security @key-management @key-rotation @operation-feedback @frontend-e2e-required @admin-api-contract-required @implemented-and-validated
+    Scenario: Confirmed local S3 key rotation adopts authoritative metadata
+      Given the current key status has generation 0, one decrypt-capable key, and current key id "11111111111111111111111111111111"
+      And the administrator confirms the additive rotation consequence
+      When the administrator submits local S3 key rotation
+      Then the application identifies the rotation as an Admin Control Plane operation in progress
+      And an accidental duplicate submission is prevented
+      And exactly one POST request is sent to "/admin/security/s3-keys/rotate" without a request body
+      And the successful response replaces the displayed status with generation 1, two decrypt-capable keys, and current key id "22222222222222222222222222222222"
+      And completion is announced without exposing raw key material or the key-ring path
+
+    @REQ-ADMIN-048 @functional-requirement @non-functional-requirement @admin-ui @security @authorization @key-management @key-rotation @operation-feedback @frontend-e2e-required @admin-api-contract-required @implemented-and-validated
+    Scenario: Rejected key rotation preserves the last authorized status
+      Given the administrator can read local S3 key status but lacks scope "magrathea.admin.write"
+      And the current status has rotation generation 0 and current key id "11111111111111111111111111111111"
+      When the administrator confirms and submits local S3 key rotation
+      Then the Admin API rejects the rotation
+      And the last authorized status remains visible
+      And the failure explains that rotation did not occur and requires Admin write authorization or retry
+      And no successful rotation is announced
+
+    @REQ-ADMIN-048 @functional-requirement @admin-ui @security @key-management @fail-closed @unavailable-state @frontend-e2e-required @admin-api-contract-required @implemented-and-validated
+    Scenario: Key-management page is honestly unavailable without a provider
+      Given no local S3 key-management provider is configured
+      When the administrator opens route "/admin/security/s3-keys"
+      Then the page reports key management unavailable
+      And no key identifier, generation, decrypt-key count, rotate action, sample status, or healthy default is displayed
+
     @REQ-ADMIN-037 @functional-requirement @non-functional-requirement @admin-ui @unavailable-state @truthful-ui @usability @frontend-e2e-required @admin-api-contract-required @implemented-and-validated
     Scenario: Unavailable capabilities explain impact and valid next steps without false promise
       Given recovery, scrub, and metrics report providers return availability "not-configured"

@@ -48,6 +48,11 @@ const responses: Readonly<Record<string, FixtureResponse>> = Object.freeze({
   'GET /admin/disk-sets': { json: { count: 1, diskSets: [{ name: 'rack-a', failureDomain: 'RACK', devices: ['node-1-disk-0', 'node-2-disk-0'], size: 2, _links: links }], _links: links } },
   'GET /admin/disk-sets/rack-a': { json: { name: 'rack-a', failureDomain: 'RACK', devices: ['node-1-disk-0', 'node-2-disk-0'], size: 2, _links: links } },
   'GET /admin/buckets/archive-2026/capacity': { json: { bucket: 'archive-2026', usedBytes: 7340032, reservedBytes: 1048576, quotaBytes: 10737418240, rejectedReservations: 2, lastRejectedBytes: 2097152 } },
+  'GET /admin/security/s3-keys': { json: {
+    provider: 'local-keyring', algorithm: 'AES-256-GCM', envelopeVersion: 'MAGSSE1',
+    currentKeyId: '11111111111111111111111111111111', decryptKeyCount: 1,
+    rotationGeneration: 0, rotationSupported: true, _links: links,
+  } },
 })
 
 function keyFor(route: Route): string {

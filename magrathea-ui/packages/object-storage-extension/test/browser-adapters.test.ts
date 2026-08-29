@@ -39,6 +39,24 @@ describe('Admin API browser adapter', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('GET')
   })
 
+  it('uses metadata-only key-management routes and rotates without sending a request body', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      provider: 'local-keyring', algorithm: 'AES-256-GCM', envelopeVersion: 'MAGSSE2',
+      currentKeyId: '22222222222222222222222222222222', decryptKeyCount: 2,
+      rotationGeneration: 1, rotationSupported: true, _links: {},
+    }))
+    const client = createAdminApiClient({ baseUrl: 'https://admin.example.test', fetch: fetchMock })
+
+    await client.getS3KeyStatus()
+    await client.rotateS3Key()
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('https://admin.example.test/admin/security/s3-keys')
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: 'GET', body: undefined })
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe('https://admin.example.test/admin/security/s3-keys/rotate')
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: 'POST', body: undefined })
+  })
+
   it('returns a not-ready document from the readiness probe instead of treating it as an error', async () => {
     const client = createAdminApiClient({
       baseUrl: 'https://admin.example.test',

@@ -3,6 +3,16 @@ import { test, expect } from './fixtures/test'
 import { S3_FIXTURE_BASE_URL } from './fixtures/s3'
 
 const mainHeading = (page: Page) => page.locator('main h1')
+const initialKeyStatus = Object.freeze({
+  provider: 'local-keyring', algorithm: 'AES-256-GCM', envelopeVersion: 'MAGSSE1',
+  currentKeyId: '11111111111111111111111111111111', decryptKeyCount: 1,
+  rotationGeneration: 0, rotationSupported: true, _links: {},
+})
+const rotatedKeyStatus = Object.freeze({
+  provider: 'local-keyring', algorithm: 'AES-256-GCM', envelopeVersion: 'MAGSSE2',
+  currentKeyId: '22222222222222222222222222222222', decryptKeyCount: 2,
+  rotationGeneration: 1, rotationSupported: true, _links: {},
+})
 
 /** REQ-ADMIN-001, REQ-ADMIN-002: browser-visible health and backend evidence. */
 test('REQ-ADMIN-001/002 dashboard and backend status remain truthful', async ({ page }) => {
@@ -42,7 +52,7 @@ test('REQ-ADMIN-032..035 dashboard prioritizes attention and legitimate Admin Co
   for (const group of ['Runtime evidence', 'Storage configuration', 'Admin tools']) {
     await expect(page.getByRole('heading', { name: group })).toBeVisible()
   }
-  for (const destination of ['Backend status', 'Data hygiene', 'Observability', 'Storage policies', 'Storage devices', 'Disk-set topology', 'Bucket capacity', 'Validate policy', 'S3 diagnostics', 'Documentation']) {
+  for (const destination of ['Backend status', 'Data hygiene', 'Observability', 'Storage policies', 'Storage devices', 'Disk-set topology', 'Bucket capacity', 'Validate policy', 'Local S3 keys', 'S3 diagnostics', 'Documentation']) {
     await expect(page.getByRole('link', { name: new RegExp(`^${destination}`) })).toBeVisible()
   }
   await expect(page.getByRole('link', { name: /browse (buckets|objects)|upload object|create bucket/i })).toHaveCount(0)
@@ -269,6 +279,124 @@ test('REQ-ADMIN-047 rejected quota update preserves capacity evidence and entere
   await expect(page.getByText('10,737,418,240 bytes')).toBeVisible()
   await expect(page.getByLabel('New quota in bytes')).toHaveValue('21474836480')
   await expect(page.getByRole('button', { name: 'Update quota' })).toBeEnabled()
+})
+
+/** REQ-ADMIN-048: status is a strict metadata allowlist, not a secret-inspection surface. */
+test('REQ-ADMIN-048 local key status displays operational metadata without secret material', async ({ page, axe }) => {
+  await page.route('**/admin/security/s3-keys', async (route) => {
+    if (route.request().resourceType() === 'document') return route.fallback()
+    await route.fulfill({ status: 200, contentType: 'application/json', json: {
+      ...initialKeyStatus,
+      rawKeyMaterial: 'MUST-NOT-RENDER',
+      keyRingPath: '/run/magrathea/security/s3-keyring.key',
+      authorization: 'Bearer MUST-NOT-RENDER',
+    } })
+  })
+
+  await page.goto('/admin/security/s3-keys')
+  await expect(mainHeading(page)).toHaveText('Local S3 key management')
+  for (const value of ['local-keyring', 'AES-256-GCM', 'MAGSSE1', initialKeyStatus.currentKeyId]) {
+    await expect(page.getByText(value, { exact: true })).toBeVisible()
+  }
+  await expect(page.getByText(/Rotation generation/)).toBeVisible()
+  await expect(page.getByText(/Decrypt-capable keys/)).toBeVisible()
+  await expect(page.getByText(/requires.*magrathea\.admin\.write/i)).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Admin tools navigation' }).getByRole('link')).toHaveText([
+    'Validate policy', 'Local S3 keys', 'S3 diagnostics',
+  ])
+  await expect(page.getByRole('navigation', { name: 'Admin tools navigation' }).locator('[aria-current="page"]')).toHaveText('Local S3 keys')
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current="page"]')).toHaveText('Local S3 key management')
+  await expect(page.getByRole('button', { name: 'Rotate local S3 key' })).toBeDisabled()
+  await expect(page.getByText(/MUST-NOT-RENDER|s3-keyring\.key|Bearer/)).toHaveCount(0)
+  expect((await axe.analyze()).violations).toEqual([])
+})
+
+test('REQ-ADMIN-048 confirmed key rotation prevents duplicates and adopts authoritative metadata', async ({ page }) => {
+  let release!: () => void
+  let rotationRequests = 0
+  let requestBody: string | null = 'not-observed'
+  const rotationGate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/admin/security/s3-keys/rotate', async (route) => {
+    if (route.request().resourceType() === 'document') return route.fallback()
+    rotationRequests += 1
+    requestBody = route.request().postData()
+    await rotationGate
+    await route.fulfill({ status: 200, contentType: 'application/json', json: rotatedKeyStatus })
+  })
+  await page.route('**/admin/security/s3-keys', async (route) => {
+    if (route.request().resourceType() === 'document') return route.fallback()
+    await route.fulfill({ status: 200, contentType: 'application/json', json: initialKeyStatus })
+  })
+
+  await page.goto('/admin/security/s3-keys')
+  const confirmation = page.getByRole('checkbox', { name: /I understand that rotation retains existing decrypt keys/ })
+  await confirmation.check()
+  await page.getByRole('button', { name: 'Rotate local S3 key' }).click()
+  const pending = page.getByRole('button', { name: 'Rotating local S3 key…' })
+  await expect(pending).toBeDisabled()
+  await expect(confirmation).toBeDisabled()
+  await expect(page.getByRole('status')).toContainText('Admin Control Plane key rotation is in progress')
+  await pending.click({ force: true })
+  expect(rotationRequests).toBe(1)
+  expect(requestBody).toBeNull()
+
+  release()
+  await expect(page.getByText('Local S3 key rotated', { exact: true })).toBeVisible()
+  await expect(page.getByText(rotatedKeyStatus.currentKeyId, { exact: true })).toBeVisible()
+  await expect(page.getByText(initialKeyStatus.currentKeyId, { exact: true })).toHaveCount(0)
+  await expect(page.getByText('MAGSSE2', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Rotation generation/).locator('..')).toContainText('1')
+  await expect(page.getByText(/Decrypt-capable keys/).locator('..')).toContainText('2')
+  await expect(confirmation).not.toBeChecked()
+})
+
+test('REQ-ADMIN-048 rejected key rotation preserves authorized status and confirmation', async ({ page }) => {
+  await page.route('**/admin/security/s3-keys/rotate', async (route) => {
+    if (route.request().resourceType() === 'document') return route.fallback()
+    await route.fulfill({ status: 403, contentType: 'application/json', json: {
+      error: {
+        code: 'access-denied',
+        message: 'Scope magrathea.admin.write is required',
+        path: '/admin/security/s3-keys/rotate',
+      },
+    } })
+  })
+  await page.route('**/admin/security/s3-keys', async (route) => {
+    if (route.request().resourceType() === 'document') return route.fallback()
+    await route.fulfill({ status: 200, contentType: 'application/json', json: initialKeyStatus })
+  })
+
+  await page.goto('/admin/security/s3-keys')
+  const confirmation = page.getByRole('checkbox', { name: /I understand that rotation retains existing decrypt keys/ })
+  await confirmation.check()
+  await page.getByRole('button', { name: 'Rotate local S3 key' }).click()
+
+  await expect(page.getByText('Key rotation could not be completed', { exact: true })).toBeVisible()
+  await expect(page.getByText('Scope magrathea.admin.write is required')).toBeVisible()
+  await expect(page.getByText(/The local S3 key was not rotated.*write authorization or retry/)).toBeVisible()
+  await expect(page.getByText(initialKeyStatus.currentKeyId, { exact: true })).toBeVisible()
+  await expect(confirmation).toBeChecked()
+  await expect(page.getByRole('button', { name: 'Rotate local S3 key' })).toBeEnabled()
+  await expect(page.getByText('Local S3 key rotated', { exact: true })).toHaveCount(0)
+})
+
+test('REQ-ADMIN-048 absent key-management provider fails closed without rotate action', async ({ page }) => {
+  await page.route('**/admin/security/s3-keys', async (route) => {
+    if (route.request().resourceType() === 'document') return route.fallback()
+    await route.fulfill({ status: 503, contentType: 'application/json', json: {
+      error: {
+        code: 's3-key-management-provider-not-configured',
+        message: 'Local S3 key-management provider is not configured',
+        path: '/admin/security/s3-keys',
+      },
+    } })
+  })
+
+  await page.goto('/admin/security/s3-keys')
+  await expect(page.getByText('Local S3 key-management provider is not configured')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Rotate local S3 key/ })).toHaveCount(0)
+  await expect(page.getByText(/Current key ID|Rotation generation|Decrypt-capable keys/)).toHaveCount(0)
+  await expect(page.getByText(/1111111111111111|sample|healthy default/i)).toHaveCount(0)
 })
 
 /** REQ-ADMIN-009, REQ-ADMIN-010: unavailable provider panels never display fixture evidence. */
@@ -546,10 +674,10 @@ test('REQ-ADMIN-023 offline browser mode: shell renders from local assets with n
   const logoResponse = await page.request.get(new URL(logoSrc!, 'http://127.0.0.1:4173').toString())
   expect(logoResponse.status()).toBe(200)
 
-  // The minimal global destination plus factual sibling routes use only the eight icon assets that
-  // clarify those destinations; the remaining provenanced catalog assets are not added for volume.
+  // The minimal global destination plus factual sibling routes use only the nine icon assets that
+  // clarify real destinations; the remaining provenanced catalog assets are not added for volume.
   const uniqueIconSrcs = [...iconSrcs]
-  expect(uniqueIconSrcs).toHaveLength(8)
+  expect(uniqueIconSrcs).toHaveLength(9)
   expect(uniqueIconSrcs.every((src) => src.startsWith('/assets/forge-icons-v3/icons/custom/'))).toBe(true)
   expect(uniqueIconSrcs.every((src) => !/glossy|repository|codebase|\bcli\b|\busers\b|\bsettings\b/i.test(src))).toBe(true)
   for (const src of uniqueIconSrcs) {

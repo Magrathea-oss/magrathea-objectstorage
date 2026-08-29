@@ -23,6 +23,8 @@ const reports = ref<Record<string, { state: 'ready' | 'unavailable' | 'error'; v
 const bucket = ref(String(route.params.bucket || ''))
 const quotaBytes = ref<number | undefined>()
 const quotaUpdateSucceeded = ref(false)
+const rotationConfirmed = ref(false)
+const keyRotationSucceeded = ref(false)
 const proposal = ref({ storageClassId: '', dataBlocks: 8, parityBlocks: 4, replicationFactor: 1 })
 const policyCatalogEvidence = ref<{ before: readonly string[]; after: readonly string[]; unchanged: boolean }>()
 const diagnostic = ref({ credentialProfile: '', bucket: '', key: '' })
@@ -34,6 +36,7 @@ const title = computed(() => ({
   'disk-sets': 'Disk-set topology', 'disk-set-detail': data.value?.name || String(route.params.id),
   capacity: 'Bucket capacity lookup', 'capacity-detail': `Capacity: ${String(route.params.bucket)}`,
   'data-hygiene': 'Data hygiene', observability: 'Observability', diagnostics: 'S3 HeadObject diagnostic',
+  'key-management': 'Local S3 key management',
 }[kind.value] || 'Object Storage administration'))
 
 const description = computed(() => ({
@@ -46,6 +49,7 @@ const description = computed(() => ({
   'data-hygiene': 'Recovery, garbage-collection, and scrub evidence from configured providers only.',
   observability: 'Authorized audit, metric, and trace evidence from configured providers only.',
   diagnostics: 'An ordinary signed request to the separately configured S3 Data Plane.',
+  'key-management': 'Metadata-only local S3 encryption-key status and additive rotation.',
 }[kind.value] || 'Truthful Admin Control Plane evidence.'))
 
 defineExpose({ title, description })
@@ -73,8 +77,10 @@ const catalogLabels: Readonly<Record<string, string>> = Object.freeze({
 
 async function load(): Promise<void> {
   loading.value = true; error.value = undefined; data.value = undefined; reports.value = {}
-  operationLoading.value = false; operationError.value = undefined; quotaUpdateSucceeded.value = false
+  operationLoading.value = false; operationError.value = undefined
+  quotaUpdateSucceeded.value = false; keyRotationSucceeded.value = false
   if (kind.value === 'capacity-detail') quotaBytes.value = undefined
+  if (kind.value === 'key-management') rotationConfirmed.value = false
   try {
     const id = String(route.params.id || '')
     if (kind.value === 'dashboard') {
@@ -93,6 +99,7 @@ async function load(): Promise<void> {
     else if (kind.value === 'capacity-detail') data.value = await client.getBucketCapacity(String(route.params.bucket))
     else if (kind.value === 'data-hygiene') await loadReports(['recovery', 'garbage-collection', 'scrub'])
     else if (kind.value === 'observability') await loadReports(['audit', 'metrics', 'traces'])
+    else if (kind.value === 'key-management') data.value = await client.getS3KeyStatus()
   } catch (caught) { error.value = caught }
   finally { loading.value = false }
 }
@@ -135,6 +142,24 @@ async function updateQuota(): Promise<void> {
     data.value = updated
     quotaBytes.value = updated.quotaBytes
     quotaUpdateSucceeded.value = true
+  } catch (caught) {
+    if (route.fullPath === operationRoute) operationError.value = caught
+  } finally {
+    if (route.fullPath === operationRoute) operationLoading.value = false
+  }
+}
+async function rotateS3Key(): Promise<void> {
+  if (operationLoading.value || !rotationConfirmed.value || !data.value?.rotationSupported) return
+  const operationRoute = route.fullPath
+  operationLoading.value = true
+  operationError.value = undefined
+  keyRotationSucceeded.value = false
+  try {
+    const updated = await client.rotateS3Key()
+    if (route.fullPath !== operationRoute) return
+    data.value = updated
+    rotationConfirmed.value = false
+    keyRotationSucceeded.value = true
   } catch (caught) {
     if (route.fullPath === operationRoute) operationError.value = caught
   } finally {
@@ -219,6 +244,7 @@ watch(() => route.fullPath, load)
             <p>Run bounded validation and diagnostics without exposing an alternate object API.</p>
             <ul>
               <li><RouterLink to="/admin/storage-policies/validate"><strong>Validate policy</strong><span>Check a proposal without persisting it.</span></RouterLink></li>
+              <li><RouterLink to="/admin/security/s3-keys"><strong>Local S3 keys</strong><span>Inspect metadata and perform additive rotation.</span></RouterLink></li>
               <li><RouterLink to="/admin/s3-diagnostics"><strong>S3 diagnostics</strong><span>Run a signed HeadObject against the S3 Data Plane.</span></RouterLink></li>
               <li><RouterLink to="/admin/docs"><strong>Documentation</strong><span>Product, operations, and API guidance.</span></RouterLink></li>
             </ul>
@@ -278,6 +304,21 @@ watch(() => route.fullPath, load)
 
     <div v-else-if="kind === 'data-hygiene' || kind === 'observability'" class="card-grid"><ShellCard v-for="(report, name) in reports" :key="name" :title="String(name)" eyebrow="Provider evidence"><template v-if="report.state !== 'ready'"><ShellBadge tone="warning" label="Not configured" /><h2 class="report-state-heading">Provider not configured</h2><h3>{{ String(name) }} evidence unavailable</h3><p>{{ report.message }}</p><p><strong>Operational impact:</strong> {{ reportImpact(String(name)) }}</p><div class="context-actions"><button class="shell-button shell-button--secondary" type="button" @click="load">Retry evidence</button><RouterLink class="text-link" to="/admin/docs">Open configuration documentation</RouterLink></div><p class="unsupported-note">The {{ String(name) }} operation is not available from this page.</p></template><pre v-else>{{ JSON.stringify(report.value, null, 2) }}</pre></ShellCard></div>
 
+    <template v-else-if="kind === 'key-management' && data">
+      <ShellBanner tone="warning" title="Additive local rotation">Rotation creates a new current key and retains existing decrypt keys. Back up the durable key ring before rotating. Status requires Admin read authorization; rotation requires scope magrathea.admin.write.</ShellBanner>
+      <ShellCard title="Local S3 encryption key" eyebrow="Metadata-only status">
+        <dl class="facts"><dt>Provider</dt><dd>{{ data.provider }}</dd><dt>Algorithm</dt><dd>{{ data.algorithm }}</dd><dt>Envelope version</dt><dd>{{ data.envelopeVersion }}</dd><dt>Current key ID</dt><dd>{{ data.currentKeyId }}</dd><dt>Decrypt-capable keys</dt><dd>{{ data.decryptKeyCount }}</dd><dt>Rotation generation</dt><dd>{{ data.rotationGeneration }}</dd><dt>Rotation support</dt><dd>{{ data.rotationSupported ? 'Supported' : 'Not supported' }}</dd></dl>
+        <form class="rotation-form" @submit.prevent="rotateS3Key">
+          <label class="confirmation-control"><input v-model="rotationConfirmed" type="checkbox" :disabled="operationLoading || !data.rotationSupported">I understand that rotation retains existing decrypt keys and requires a durable key-ring backup.</label>
+          <button class="shell-button" type="submit" :disabled="operationLoading || !rotationConfirmed || !data.rotationSupported">{{ operationLoading ? 'Rotating local S3 key…' : 'Rotate local S3 key' }}</button>
+        </form>
+        <p v-if="operationLoading" class="operation-progress" role="status">Admin Control Plane key rotation is in progress. Duplicate submission is disabled.</p>
+        <ShellBanner v-else-if="operationError" tone="danger" title="Key rotation could not be completed" aria-live="assertive">{{ operationError instanceof Error ? operationError.message : 'The Admin API rejected key rotation.' }} The local S3 key was not rotated. Admin write authorization or retry is required.</ShellBanner>
+        <ShellBanner v-else-if="keyRotationSucceeded" tone="positive" title="Local S3 key rotated" aria-live="polite">The displayed metadata is the authoritative Admin API response. Existing decrypt keys remain retained.</ShellBanner>
+        <p class="unsupported-note">Raw key material, the key-ring path, credentials, authorization headers, and signed values are never displayed.</p>
+      </ShellCard>
+    </template>
+
     <ShellCard v-else-if="kind === 'diagnostics'" title="Signed HeadObject" eyebrow="S3 Data Plane"><ShellBanner tone="info" title="Separate S3 client">This diagnostic never calls Admin or private storage-engine object endpoints and grants only the selected credential profile's privileges. Credentials and signed headers are never displayed.</ShellBanner><form class="form-grid" @submit.prevent="runDiagnostic"><label>Credential profile<input v-model="diagnostic.credentialProfile" required autocomplete="off"></label><label>Bucket<input v-model="diagnostic.bucket" required></label><label>Object key<input v-model="diagnostic.key" required></label><button class="shell-button" type="submit">Run HeadObject</button></form><dl v-if="data" class="facts" aria-live="polite"><dt>Request method</dt><dd>{{ data.request?.method || 'HEAD' }}</dd><dt>Safe S3 target</dt><dd>{{ data.request?.target || 'Not returned by client' }}</dd><dt>Outcome</dt><dd>{{ data.ok ? 'S3 accepted the request' : 'S3 rejected the request' }}</dd><dt>Status</dt><dd>{{ data.status }} {{ data.statusText }}</dd><dt>S3 request ID</dt><dd>{{ data.requestId || 'Not returned' }}</dd><dt>ETag</dt><dd>{{ data.eTag || 'Not returned' }}</dd><dt>Content length</dt><dd>{{ data.contentLength ?? 'Not returned' }}</dd><dt>S3 error code</dt><dd>{{ data.errorCode || 'Not returned' }}</dd></dl></ShellCard>
   </section>
 </template>
@@ -306,6 +347,9 @@ watch(() => route.fullPath, load)
 .facts dt { font-weight: 700; }.facts dd { margin: 0; overflow-wrap: anywhere; }
 .form-grid, .inline-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--shell-space-4); margin-block: var(--shell-space-5); }
 .form-grid label, .inline-form label { display: grid; flex: 1 1 12rem; gap: var(--shell-space-2); font-weight: 700; }
+.rotation-form { display: grid; justify-items: start; gap: var(--shell-space-4); margin-block: var(--shell-space-5); }
+.confirmation-control { display: flex; align-items: flex-start; gap: var(--shell-space-3); font-weight: 700; }
+.confirmation-control input { flex: 0 0 auto; min-height: auto; width: auto; margin-top: .2rem; }
 input { min-height: 2.75rem; width: 100%; padding: var(--shell-space-3); border: 1px solid var(--shell-border); border-radius: var(--shell-radius-sm); }
 pre { max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 30rem) { .facts { grid-template-columns: 1fr; }.facts dd { margin-bottom: var(--shell-space-3); } }
