@@ -25090,7 +25090,7 @@ accessible presentation and lifecycle contracts.
 
 ===== REQ-ADMIN-021
 
-====== Scenario Outline: Compact global navigation and contextual destinations remain keyboard accessible
+====== Scenario Outline: Template global destination and truthful contextual actions remain accessible
 
 [cols="1h,3",options="header"]
 |===
@@ -25109,29 +25109,29 @@ accessible presentation and lifecycle contracts.
 .Gherkin steps
 [source,gherkin]
 ----
-  Given extensions contribute 12 navigation destinations
+  Given the Object Storage workspace contributes 11 implemented administration destinations
   And the shell viewport is <width> pixels wide
-  When a keyboard user traverses the global header and the active section navigation
-  Then the global header exposes no more than five high-level destination links
-  And its rendered height is no greater than <max-header-height> pixels
-  And the header exposes the brand identity with an accessible name and an unframed logo or mark
-  And every destination remains reachable in logical order through the global or contextual navigation
-  And the current global destination and contextual destination are identified by aria-current page attributes
-  And contextual destinations are presented in a labeled horizontal navigation outside the global header
-  And a breadcrumbs context-bar is rendered only when breadcrumb items exist
+  When a keyboard user traverses the Magrathea header and the current workspace context
+  Then the global header exposes the single product destination "Object Storage"
+  And its rendered height is no greater than 64 pixels
+  And the header exposes the "Magrathea" brand with an accessible name and an unframed orbit logo
+  And the context bar identifies "Location" and the current Object Storage breadcrumb
+  And the dashboard groups every implemented destination under "Runtime evidence", "Storage configuration", or "Admin tools"
+  And each dashboard link names its actual destination instead of an abstract filler category
+  And an active detail area presents only its relevant sibling destinations in a labeled horizontal navigation outside the global header
+  And the current product destination, breadcrumb, and sibling destination expose their programmatic current state
   And keyboard focus is visible on navigation links, identity, and appearance/locale controls
   And appearance and locale controls expose their accessible labels and remain keyboard operable
-  And no sidebar or drawer is present
-  And no navigation entry is clipped or requires horizontal page scrolling
+  And no sidebar, drawer, clipped entry, or horizontal page scrolling is present
 ----
 
 .Examples
-[cols="1,1",options="header"]
+[cols="1",options="header"]
 |===
-| width | max-header-height
-| 360 | 112
-| 768 | 112
-| 1440 | 64
+| width
+| 360
+| 768
+| 1440
 |===
 
 ===== REQ-ADMIN-022

@@ -79,7 +79,13 @@ describe('EP-7 Object Storage administration pages', () => {
     expect(wrapper.text()).toContain('not-configured')
     expect(wrapper.text()).toContain('Selected backend: storage-engine')
     expect(wrapper.get('a[href="/admin/storage-devices/node-1-disk-0"]').text()).toContain('Inspect degraded device')
-    for (const task of ['Inspect storage', 'Validate a policy', 'Manage bucket quota', 'Open documentation']) expect(wrapper.text()).toContain(task)
+    for (const group of ['Runtime evidence', 'Storage configuration', 'Admin tools']) expect(wrapper.text()).toContain(group)
+    for (const [label, href] of [
+      ['Backend status', '/admin/backend-status'], ['Data hygiene', '/admin/data-hygiene'],
+      ['Storage policies', '/admin/storage-policies'], ['Storage devices', '/admin/storage-devices'],
+      ['Bucket capacity', '/admin/capacity'], ['Validate policy', '/admin/storage-policies/validate'],
+      ['S3 diagnostics', '/admin/s3-diagnostics'], ['Documentation', '/admin/docs'],
+    ]) expect(wrapper.get(`a[href="${href}"]`).text()).toContain(label)
     expect(wrapper.text()).not.toContain('All dependencies are ready')
   })
 

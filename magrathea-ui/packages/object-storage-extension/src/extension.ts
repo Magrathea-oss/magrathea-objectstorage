@@ -20,7 +20,7 @@ const messages = {
     validatePolicy: 'Validate policy', devices: 'Storage devices', diskSets: 'Disk-set topology',
     capacity: 'Bucket capacity', dataHygiene: 'Data hygiene', observability: 'Observability',
     diagnostics: 'S3 diagnostics', documentation: 'Documentation',
-    primary: { dashboard: 'Dashboard', operations: 'Operations', storage: 'Storage', administration: 'Administration', documentation: 'Documentation' },
+    primary: { objectStorage: 'Object Storage' },
     groups: { health: 'Assess service health', storage: 'Inspect storage', configuration: 'Administer configuration' },
     groupDescriptions: {
       health: 'Prioritize readiness and provider-backed operational evidence.',

@@ -22,6 +22,7 @@ const defaultLabels: ProductShellLabels = Object.freeze({
   menu: 'Menu',
   explore: 'Explore',
   workspace: 'Workspace',
+  location: 'Location',
   locale: 'Language',
   appearance: 'Appearance',
   systemAppearance: 'System',
@@ -145,6 +146,8 @@ function selectAppearance(event: Event): void {
     <main id="main-content" class="product-shell__main" tabindex="-1">
       <!-- The context bar exists only when it carries breadcrumb context. -->
       <div v-if="breadcrumbs.length" class="product-shell__context-bar">
+        <span class="product-shell__context-mark" aria-hidden="true"></span>
+        <span class="product-shell__context-label">{{ labels.location }}</span>
         <nav class="product-shell__breadcrumbs" aria-label="Breadcrumb">
           <ol>
             <li v-for="(item, index) in breadcrumbs" :key="`${item.label}-${index}`">
@@ -220,8 +223,13 @@ function selectAppearance(event: Event): void {
 .product-shell__control select { width: auto; max-width: 9rem; min-height: 2.75rem; padding: 0.45rem 1.8rem 0.45rem 2.1rem; color: var(--shell-inverse-text); background: var(--shell-night-raised); border: 1px solid var(--shell-inverse-border); border-radius: var(--shell-radius-sm); }
 .product-shell__locale:not(:has(.shell-icon)) select { padding-left: 0.7rem; }
 
-.product-shell__main { width: min(100%, var(--shell-content-max)); min-width: 0; margin-inline: auto; padding: clamp(1.25rem, 4vw, 3rem); }
-.product-shell__context-bar { min-width: 0; min-height: 2.5rem; margin-bottom: var(--shell-space-3); padding: 0.22rem 0; display: flex; align-items: center; border-bottom: 1px solid var(--shell-border-strong); }
+.product-shell__main { width: min(100%, var(--shell-content-max)); min-width: 0; margin-inline: auto; padding: 0.75rem clamp(1.25rem, 4vw, 3rem) 3rem; }
+.product-shell__context-bar { min-width: 0; min-height: 2.5rem; margin-bottom: var(--shell-space-3); padding: 0.22rem 0; display: flex; align-items: center; gap: 0.55rem; border-bottom: 1px solid var(--shell-border-strong); }
+.product-shell__context-mark { position: relative; width: 1.35rem; height: 1.35rem; flex: none; border: 1px solid var(--shell-border-strong); border-radius: var(--shell-radius-sm); background: var(--shell-brand-soft); }
+.product-shell__context-mark::before, .product-shell__context-mark::after { position: absolute; border-radius: 999px; background: var(--shell-brand); content: ''; }
+.product-shell__context-mark::before { width: 0.48rem; height: 0.14rem; top: 0.41rem; left: 0.38rem; }
+.product-shell__context-mark::after { width: 0.14rem; height: 0.48rem; top: 0.38rem; left: 0.55rem; }
+.product-shell__context-label { color: var(--shell-text-muted); font-size: var(--shell-text-xs); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 .product-shell__breadcrumbs ol { display: flex; flex-wrap: wrap; gap: var(--shell-space-2); padding: 0; margin: 0; color: var(--shell-text-muted); list-style: none; font-size: var(--shell-text-sm); }
 .product-shell__breadcrumbs li + li::before { content: '/'; margin-right: var(--shell-space-2); color: var(--shell-border-strong); }
 .product-shell__breadcrumbs a { color: var(--shell-brand); font-weight: 700; }
@@ -245,12 +253,6 @@ function selectAppearance(event: Event): void {
 
 .product-shell__navigation a:focus-visible, .product-shell__identity:focus-visible, .product-shell__control select:focus-visible { outline: 3px solid var(--shell-focus-on-dark); outline-offset: 3px; box-shadow: 0 0 0 1px var(--shell-night-deep); }
 .product-shell__section-navigation a:focus-visible { outline: 3px solid var(--shell-focus); outline-offset: -3px; }
-
-@media (max-width: 64rem) {
-  .product-shell__header-inner { max-height: 7rem; flex-wrap: wrap; row-gap: 0; }
-  .product-shell__navigation { width: 100%; min-height: 2.75rem; flex: 1 1 100%; order: 3; }
-  .product-shell__header-actions { order: 2; }
-}
 
 @media (max-width: 30rem) {
   .product-shell__name { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

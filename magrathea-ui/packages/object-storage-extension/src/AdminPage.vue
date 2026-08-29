@@ -173,14 +173,40 @@ watch(() => route.fullPath, load)
         <ShellCard title="Admin API" eyebrow="Control Plane"><ShellBadge tone="positive" :label="data.health.status" /><p>{{ data.health.message }}</p></ShellCard>
         <ShellCard title="Process" eyebrow="Liveness"><ShellBadge tone="positive" :label="data.liveness.status" /><p>{{ data.liveness.message }}</p></ShellCard>
       </div>
-      <section aria-labelledby="quick-tasks">
-<p class="section-kicker">Admin Control Plane</p><h3 id="quick-tasks">Quick tasks</h3><div class="task-grid">
-        <RouterLink class="task-link" to="/admin/storage-devices"><strong>Inspect storage</strong><span>Review read-only device and topology evidence.</span></RouterLink>
-        <RouterLink class="task-link" to="/admin/storage-policies/validate"><strong>Validate a policy</strong><span>Check a proposal without persisting it.</span></RouterLink>
-        <RouterLink class="task-link" to="/admin/capacity"><strong>Manage bucket quota</strong><span>Update capacity limits; no object access.</span></RouterLink>
-        <RouterLink class="task-link" to="/admin/docs"><strong>Open documentation</strong><span>Read product and operations guidance.</span></RouterLink>
-      </div>
-</section>
+      <section aria-labelledby="capability-catalog">
+        <p class="section-kicker">Object Storage administration</p>
+        <h3 id="capability-catalog">Available capabilities</h3>
+        <div class="capability-catalog">
+          <article aria-labelledby="runtime-evidence">
+            <h4 id="runtime-evidence">Runtime evidence</h4>
+            <p>Inspect current runtime selection and provider-backed operational evidence.</p>
+            <ul>
+              <li><RouterLink to="/admin/backend-status"><strong>Backend status</strong><span>Selected backend, catalogs, and storage roots.</span></RouterLink></li>
+              <li><RouterLink to="/admin/data-hygiene"><strong>Data hygiene</strong><span>Recovery, garbage-collection, and scrub evidence.</span></RouterLink></li>
+              <li><RouterLink to="/admin/observability"><strong>Observability</strong><span>Audit, metrics, and trace provider evidence.</span></RouterLink></li>
+            </ul>
+          </article>
+          <article aria-labelledby="storage-configuration">
+            <h4 id="storage-configuration">Storage configuration</h4>
+            <p>Read the configured storage catalogs and capacity state.</p>
+            <ul>
+              <li><RouterLink to="/admin/storage-policies"><strong>Storage policies</strong><span>Read-only storage-class catalog.</span></RouterLink></li>
+              <li><RouterLink to="/admin/storage-devices"><strong>Storage devices</strong><span>Device health, capacity, and eligibility.</span></RouterLink></li>
+              <li><RouterLink to="/admin/disk-sets"><strong>Disk-set topology</strong><span>Failure domains and device membership.</span></RouterLink></li>
+              <li><RouterLink to="/admin/capacity"><strong>Bucket capacity</strong><span>Capacity accounting and quota status.</span></RouterLink></li>
+            </ul>
+          </article>
+          <article aria-labelledby="admin-tools">
+            <h4 id="admin-tools">Admin tools</h4>
+            <p>Run bounded validation and diagnostics without exposing an alternate object API.</p>
+            <ul>
+              <li><RouterLink to="/admin/storage-policies/validate"><strong>Validate policy</strong><span>Check a proposal without persisting it.</span></RouterLink></li>
+              <li><RouterLink to="/admin/s3-diagnostics"><strong>S3 diagnostics</strong><span>Run a signed HeadObject against the S3 Data Plane.</span></RouterLink></li>
+              <li><RouterLink to="/admin/docs"><strong>Documentation</strong><span>Product, operations, and API guidance.</span></RouterLink></li>
+            </ul>
+          </article>
+        </div>
+      </section>
     </template>
 
     <template v-else-if="kind === 'backend' && data">
@@ -234,13 +260,18 @@ watch(() => route.fullPath, load)
 <style scoped>
 .object-storage-page { display: grid; gap: var(--shell-space-5); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
-.card-grid, .list-grid, .pipeline, .task-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--shell-space-4); }
+.card-grid, .list-grid, .pipeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--shell-space-4); }
+.capability-catalog { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: var(--shell-space-5); margin-top: var(--shell-space-4); }
+.capability-catalog article { min-width: 0; padding-top: var(--shell-space-3); border-top: 3px solid var(--shell-brand); }
+.capability-catalog h4 { margin: 0; font-size: var(--shell-text-md); }.capability-catalog article > p { min-height: 3em; color: var(--shell-text-muted); }
+.capability-catalog ul { display: grid; gap: 0; padding: 0; margin: 0; border-bottom: 1px solid var(--shell-border); list-style: none; }
+.capability-catalog a { min-height: 2.75rem; padding: 0.55rem 0; display: flex; align-items: center; color: var(--shell-text); border-top: 1px solid var(--shell-border); text-decoration: none; }
+.capability-catalog a:hover, .capability-catalog a:focus-visible { color: var(--shell-brand-strong); background: var(--shell-brand-soft); outline-offset: 2px; }.capability-catalog a span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .priority-summary { display: flex; align-items: center; justify-content: space-between; gap: var(--shell-space-4); padding: clamp(var(--shell-space-4), 4vw, var(--shell-space-6)); background: var(--shell-surface-raised); border: 1px solid var(--shell-border); border-left: 0.35rem solid var(--shell-positive); border-radius: var(--shell-radius-md); }
 .priority-summary--attention { border-left-color: var(--shell-danger); }
 .priority-summary h3, #quick-tasks { margin: 0; font-size: clamp(1.25rem, 3vw, 1.75rem); }.priority-summary p { margin-bottom: 0; }
 .section-kicker { margin: 0 0 var(--shell-space-1); color: var(--shell-text-muted); font-size: var(--shell-text-xs); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .attention-list { display: grid; gap: var(--shell-space-3); padding: 0; list-style: none; }.attention-list li { display: grid; gap: var(--shell-space-1); padding-left: var(--shell-space-3); border-left: 3px solid var(--shell-danger); }
-.task-link { display: grid; gap: var(--shell-space-2); min-height: 7rem; padding: var(--shell-space-4); color: var(--shell-text); background: var(--shell-surface-raised); border: 1px solid var(--shell-border); border-radius: var(--shell-radius-md); text-decoration: none; }.task-link:hover, .task-link:focus-visible { border-color: var(--shell-brand); box-shadow: var(--shell-shadow-sm); }.task-link span { color: var(--shell-text-muted); }
 .context-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--shell-space-3); margin-top: var(--shell-space-4); }.text-link { color: var(--shell-link, var(--shell-brand)); font-weight: 700; text-underline-offset: .2em; }.unsupported-note { color: var(--shell-text-muted); font-size: var(--shell-text-sm); }.operation-progress { padding: var(--shell-space-3); border-left: 3px solid var(--shell-info); }
 .card-grid.compact article { padding: var(--shell-space-4); background: var(--shell-surface-canvas); border-radius: var(--shell-radius-sm); overflow-wrap: anywhere; }
 .resource-link { display: grid; gap: var(--shell-space-2); min-height: 5rem; padding: var(--shell-space-4); color: var(--shell-text); background: var(--shell-surface-raised); border: 1px solid var(--shell-border); border-radius: var(--shell-radius-md); text-decoration: none; }

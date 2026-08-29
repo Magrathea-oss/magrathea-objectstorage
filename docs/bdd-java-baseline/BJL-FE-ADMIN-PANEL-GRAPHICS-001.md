@@ -117,3 +117,22 @@ APPROVED USABILITY CORRECTIONS (user: "sistemala"):
    horizontal scrolling.
 6. Refresh existing Ability spec REQ-ADMIN-021 before implementation; this is not a new API or Gherkin
    requirement. No admin API/backend behavior changes.
+
+## Template-fidelity and information-architecture correction (2026-08-29)
+
+The user reviewed the compact five-destination version and found that it still diverged from
+`magrathea-git`; the labels `Operations`, `Storage`, and `Administration` were ambiguous and appeared
+invented to add visual volume rather than to represent the implemented Admin capabilities.
+
+APPROVED CORRECTIONS (user feedback: "diverge ancora ... opzioni ... messe a caso per fare volume"):
+1. Match the template's minimal global landmark: visible brand `Magrathea` plus a single global product
+   destination `Object Storage`, analogous to the template's single `Catalog` destination.
+2. Render a meaningful template context bar (`Location` + Object Storage breadcrumbs) including on the
+   dashboard; never render an empty placeholder bar.
+3. Remove synthetic global categories. The dashboard becomes the explicit capability catalog and links
+   only to implemented routes, grouped by factual purpose: `Runtime evidence`, `Storage configuration`,
+   and `Admin tools`.
+4. Detail pages show only relevant sibling routes in contextual horizontal navigation: backend/data
+   hygiene/observability; policies/devices/disk sets/capacity; validation/S3 diagnostics.
+5. Keep the header <=64px at every supported width, the orbit unframed, no sidebar/drawer, and all
+   keyboard/offline/direct-navigation/accessibility guarantees. No Admin API/backend behavior change.

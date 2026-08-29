@@ -20,6 +20,7 @@ export interface ProductShellLabels {
   readonly menu: string
   readonly explore: string
   readonly workspace: string
+  readonly location: string
   readonly locale: string
   readonly appearance: string
   readonly systemAppearance: string

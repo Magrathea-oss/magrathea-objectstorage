@@ -73,11 +73,11 @@ describe('deployable Object Storage Admin application', () => {
     expect(wrapper.get('main h1').text()).toBe(resource)
     expect(wrapper.text()).toContain(fixture)
     expect(wrapper.get('a[href="#main-content"]').text()).toContain('Skip')
-    expect(wrapper.get('nav[aria-label="Primary navigation"] a[aria-current="page"] .product-shell__nav-label').text()).toBe('Storage')
+    expect(wrapper.get('nav[aria-label="Primary navigation"] a[aria-current="page"] .product-shell__nav-label').text()).toBe('Object Storage')
     expect(wrapper.get('.product-shell__section-navigation a[aria-current="page"]').text()).toBe(current)
 
     const breadcrumb = wrapper.get('nav[aria-label="Breadcrumb"]')
-    expect(breadcrumb.get('a[href="/admin"]').text()).toBe('Dashboard')
+    expect(breadcrumb.get('a[href="/admin"]').text()).toBe('Object Storage')
     expect(breadcrumb.get(`a[href="${collectionPath}"]`).text()).toBe(collection)
     expect(breadcrumb.get('[aria-current="page"]').text()).toBe(resource)
   })
@@ -88,14 +88,12 @@ describe('deployable Object Storage Admin application', () => {
       initialAppearance: 'system', appearancePreference: { save: saveAppearance },
     })
 
-    expect(wrapper.findAll('#primary-navigation a').map((link) => link.text())).toEqual([
-      'Dashboard', 'Operations', 'Storage', 'Administration', 'Documentation',
-    ])
+    expect(wrapper.findAll('#primary-navigation a').map((link) => link.text())).toEqual(['Object Storage'])
     expect(wrapper.findAll('.product-shell__section-navigation a').map((link) => link.text())).toEqual([
-      'Storage policies', 'Storage devices', 'Disk-set topology',
+      'Storage policies', 'Storage devices', 'Disk-set topology', 'Bucket capacity',
     ])
     expect(wrapper.find('.product-shell__nav-section-heading').exists()).toBe(false)
-    expect(wrapper.get('#primary-navigation a[aria-current="page"]').text()).toBe('Storage')
+    expect(wrapper.get('#primary-navigation a[aria-current="page"]').text()).toBe('Object Storage')
     expect(wrapper.get('.product-shell__section-navigation a[aria-current="page"]').text()).toBe('Storage policies')
 
     await wrapper.get('select[aria-label="Appearance"]').setValue('dark')
@@ -138,7 +136,7 @@ describe('deployable Object Storage Admin application', () => {
       expect(svg).not.toMatch(/linearGradient|feDropShadow/)
       expect(svg).not.toMatch(/<rect[^>]*fill="url\(#tile\)/)
     }
-    expect(wrapper.get('#primary-navigation').text()).toContain('Administration')
+    expect(wrapper.get('#primary-navigation').text()).toBe('Object Storage')
   })
 
   it('persists a locale change without losing the copied deep link and reports English page-title fallback', async () => {
@@ -174,7 +172,7 @@ describe('deployable Object Storage Admin application', () => {
     await router.push('/admin/storage-devices/node-1-disk-0')
     await flushPromises()
     expect(document.title).toBe('Storage device: node-1-disk-0 — Magrathea Object Storage')
-    expect(wrapper.get('nav[aria-label="Primary navigation"] a[aria-current="page"] .product-shell__nav-label').text()).toBe('Storage')
+    expect(wrapper.get('nav[aria-label="Primary navigation"] a[aria-current="page"] .product-shell__nav-label').text()).toBe('Object Storage')
     expect(wrapper.get('.product-shell__section-navigation a[aria-current="page"]').text()).toBe('Storage devices')
     const deviceBreadcrumb = wrapper.get('nav[aria-label="Breadcrumb"]')
     expect(deviceBreadcrumb.get('a[href="/admin/storage-devices"]').text()).toBe('Storage devices')
@@ -183,7 +181,7 @@ describe('deployable Object Storage Admin application', () => {
     await router.push('/admin/disk-sets/rack-a')
     await flushPromises()
     expect(document.title).toBe('Disk set: rack-a — Magrathea Object Storage')
-    expect(wrapper.get('nav[aria-label="Primary navigation"] a[aria-current="page"] .product-shell__nav-label').text()).toBe('Storage')
+    expect(wrapper.get('nav[aria-label="Primary navigation"] a[aria-current="page"] .product-shell__nav-label').text()).toBe('Object Storage')
     expect(wrapper.get('.product-shell__section-navigation a[aria-current="page"]').text()).toBe('Disk-set topology')
 
     router.back()
@@ -231,11 +229,11 @@ describe('deployable Object Storage Admin application', () => {
     expect(wrapper.get('main h1').text()).toBe('minio-standard')
     expect(wrapper.text()).toContain('MINIO_STANDARD')
     expect(wrapper.get('a[href="#main-content"]').text()).toContain('Skip')
-    expect(wrapper.get('nav[aria-label="Primary navigation"] a[aria-current="page"] .product-shell__nav-label').text()).toBe('Storage')
+    expect(wrapper.get('nav[aria-label="Primary navigation"] a[aria-current="page"] .product-shell__nav-label').text()).toBe('Object Storage')
     expect(wrapper.get('.product-shell__section-navigation a[aria-current="page"]').text()).toBe('Storage policies')
 
     const breadcrumb = wrapper.get('nav[aria-label="Breadcrumb"]')
-    expect(breadcrumb.get('a[href="/admin"]').text()).toBe('Dashboard')
+    expect(breadcrumb.get('a[href="/admin"]').text()).toBe('Object Storage')
     expect(breadcrumb.get('a[href="/admin/storage-policies"]').text()).toBe('Storage policies')
     expect(breadcrumb.text()).toContain('minio-standard')
 

@@ -24,7 +24,6 @@ const composition = ref(composer.snapshot())
 const selectedLocale = ref(supportedLocales.some(({ locale }) => locale === props.initialLocale) ? props.initialLocale : 'en')
 const selectedAppearance = ref(['system', 'light', 'dark'].includes(props.initialAppearance) ? props.initialAppearance : 'system')
 const extensionReady = computed(() => composition.value.extensionLoadStates.length === 0)
-const navigationGroups = computed(() => extensionReady.value ? (extension.navigationGroups || []) : (composition.value.navigationGroups || []))
 const glossyIconCatalog = Object.freeze({
   object: '/assets/forge-icons-v3/icons/custom/object.svg',
   backend: '/assets/forge-icons-v3/icons/custom/backend.svg',
@@ -44,11 +43,12 @@ const allNavigation = computed(() => [
     descriptionKey: 'objectStorage.nav.descriptions.documentation', groupId: 'configuration', icon: 'documentation', glossyIcon: 'docs', order: 100 },
 ])
 const primaryNavigation = Object.freeze([
-  { id: 'global-dashboard', route: '/admin', labelKey: 'objectStorage.nav.primary.dashboard', icon: 'overview', glossyIcon: 'object', order: 10 },
-  { id: 'global-operations', route: '/admin/backend-status', labelKey: 'objectStorage.nav.primary.operations', icon: 'activity', glossyIcon: 'health', order: 20 },
-  { id: 'global-storage', route: '/admin/storage-policies', labelKey: 'objectStorage.nav.primary.storage', icon: 'layers', glossyIcon: 'storage', order: 30 },
-  { id: 'global-administration', route: '/admin/storage-policies/validate', labelKey: 'objectStorage.nav.primary.administration', icon: 'settings', glossyIcon: 'settings', order: 40 },
-  { id: 'global-documentation', route: '/admin/docs', labelKey: 'objectStorage.nav.primary.documentation', icon: 'documentation', glossyIcon: 'docs', order: 50 },
+  { id: 'global-object-storage', route: '/admin', labelKey: 'objectStorage.nav.primary.objectStorage', icon: 'overview', glossyIcon: 'object', order: 10 },
+])
+const contextualGroups = Object.freeze([
+  { id: 'runtime', label: 'Runtime evidence navigation', entryIds: ['backend', 'data-hygiene', 'observability'] },
+  { id: 'storage', label: 'Storage configuration navigation', entryIds: ['policies', 'devices', 'disk-sets', 'capacity'] },
+  { id: 'tools', label: 'Admin tools navigation', entryIds: ['policy-validation', 'diagnostics'] },
 ])
 const descriptions = {
   dashboard: 'Liveness, readiness, and component status from the Admin Control Plane.',
@@ -77,23 +77,18 @@ const activeNavigationEntry = computed(() => [...allNavigation.value]
   .sort((left, right) => right.route.length - left.route.length)
   .find((item) => route.path === item.route || (item.route !== '/admin' && route.path.startsWith(`${item.route}/`))))
 const activeRoute = computed(() => activeNavigationEntry.value?.route)
-const activePrimaryRoute = computed(() => {
-  if (activeNavigationEntry.value?.id === 'dashboard') return '/admin'
-  if (activeNavigationEntry.value?.id === 'documentation') return '/admin/docs'
-  return ({ health: '/admin/backend-status', storage: '/admin/storage-policies', configuration: '/admin/storage-policies/validate' })[activeNavigationEntry.value?.groupId]
-})
-const secondaryNavigation = computed(() => {
-  const entry = activeNavigationEntry.value
-  if (!entry?.groupId || entry.id === 'dashboard' || entry.id === 'documentation') return []
-  return allNavigation.value.filter((candidate) => candidate.groupId === entry.groupId && !['dashboard', 'documentation'].includes(candidate.id))
-})
-const secondaryNavigationLabel = computed(() => {
-  const group = navigationGroups.value.find((candidate) => candidate.id === activeNavigationEntry.value?.groupId)
-  return group ? `${navigationLabel(group.labelKey)} navigation` : 'Section navigation'
-})
+const activePrimaryRoute = computed(() => activeNavigationEntry.value ? '/admin' : undefined)
+const activeContext = computed(() => contextualGroups.find((group) => group.entryIds.includes(activeNavigationEntry.value?.id)))
+const secondaryNavigation = computed(() => activeContext.value
+  ? activeContext.value.entryIds.flatMap((id) => {
+      const entry = allNavigation.value.find((candidate) => candidate.id === id)
+      return entry ? [entry] : []
+    })
+  : [])
+const secondaryNavigationLabel = computed(() => activeContext.value?.label || 'Object Storage navigation')
 const breadcrumbs = computed(() => {
-  const crumbs = [{ label: 'Dashboard', href: '/admin' }]
-  if (route.path === '/admin') return []
+  const crumbs = [{ label: 'Object Storage', href: '/admin' }]
+  if (route.path === '/admin') return [{ label: 'Object Storage' }]
   if (kind.value === 'policy-detail') crumbs.push({ label: 'Storage policies', href: '/admin/storage-policies' })
   if (kind.value === 'device-detail') crumbs.push({ label: 'Storage devices', href: '/admin/storage-devices' })
   if (kind.value === 'disk-set-detail') crumbs.push({ label: 'Disk-set topology', href: '/admin/disk-sets' })
@@ -135,7 +130,7 @@ onMounted(async () => { composition.value = await composer.start() })
 
 <template>
   <ProductShell
-    :identity="{ ...defaultProductIdentity, name: 'Magrathea Object Storage', accessibleName: 'Magrathea Object Storage administration', mark: 'OS', logoUrl: '/assets/magrathea-orbit.svg' }"
+    :identity="{ ...defaultProductIdentity, name: 'Magrathea', accessibleName: 'Magrathea Object Storage administration', mark: 'M', logoUrl: '/assets/magrathea-orbit.svg' }"
     :navigation="primaryNavigation" :active-route="activePrimaryRoute"
     :secondary-navigation="secondaryNavigation" :secondary-active-route="activeRoute" :secondary-navigation-label="secondaryNavigationLabel"
     :breadcrumbs="breadcrumbs" :page-title="pageTitle" :page-description="pageDescription" :locales="supportedLocales"

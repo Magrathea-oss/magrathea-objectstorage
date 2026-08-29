@@ -33,13 +33,17 @@ test('REQ-ADMIN-032..035 dashboard prioritizes attention and legitimate Admin Co
   await expect(page.getByRole('heading', { name: 'Service requires attention' })).toBeVisible()
   await expect(page.getByText('Selected backend: storage-engine')).toBeVisible()
   await expect(page.getByRole('link', { name: /Inspect degraded device node-1-disk-0/ })).toHaveAttribute('href', '/admin/storage-devices/node-1-disk-0')
-  // The global bar contains only high-level destinations; the dashboard has no empty contextual bars.
-  await expect(page.locator('#primary-navigation a')).toHaveText(['Dashboard', 'Operations', 'Storage', 'Administration', 'Documentation'])
+  // Template fidelity: one global product destination and a meaningful Location context.
+  await expect(page.locator('#primary-navigation a')).toHaveText(['Object Storage'])
   await expect(page.locator('.product-shell__nav-section-heading')).toHaveCount(0)
   await expect(page.locator('.product-shell__section-navigation')).toHaveCount(0)
-  await expect(page.locator('.product-shell__context-bar')).toHaveCount(0)
-  for (const task of ['Inspect storage', 'Validate a policy', 'Manage bucket quota', 'Open documentation']) {
-    await expect(page.getByRole('link', { name: new RegExp(task) })).toBeVisible()
+  await expect(page.locator('.product-shell__context-label')).toHaveText('Location')
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current="page"]')).toHaveText('Object Storage')
+  for (const group of ['Runtime evidence', 'Storage configuration', 'Admin tools']) {
+    await expect(page.getByRole('heading', { name: group })).toBeVisible()
+  }
+  for (const destination of ['Backend status', 'Data hygiene', 'Observability', 'Storage policies', 'Storage devices', 'Disk-set topology', 'Bucket capacity', 'Validate policy', 'S3 diagnostics', 'Documentation']) {
+    await expect(page.getByRole('link', { name: new RegExp(`^${destination}`) })).toBeVisible()
   }
   await expect(page.getByRole('link', { name: /browse (buckets|objects)|upload object|create bucket/i })).toHaveCount(0)
 
@@ -202,7 +206,7 @@ test('REQ-ADMIN-008 bucket capacity lookup exposes accounting without object bro
   }
   await expect(page.getByText('2', { exact: true })).toBeVisible()
   await expect(page.getByText('No bucket or object browsing is available.')).toBeVisible()
-  await expect(page.locator('main').getByRole('link', { name: /object/i })).toHaveCount(0)
+  await expect(page.locator('.object-storage-page').getByRole('link', { name: /browse object|object key|upload object/i })).toHaveCount(0)
 })
 
 /** REQ-ADMIN-009, REQ-ADMIN-010: unavailable provider panels never display fixture evidence. */
@@ -260,7 +264,7 @@ test('REQ-ADMIN-012/020 deep links survive locale reload and browser history', a
   await page.goto('/admin/storage-policies/minio-standard')
   await expect(page.locator('main h2:not(.visually-hidden)').filter({ hasText: 'MINIO_STANDARD' })).toBeVisible()
   const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' })
-  await expect(breadcrumb.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/admin')
+  await expect(breadcrumb.getByRole('link', { name: 'Object Storage' })).toHaveAttribute('href', '/admin')
   await expect(breadcrumb.getByRole('link', { name: 'Storage policies' })).toHaveAttribute('href', '/admin/storage-policies')
 
   const focusOrder = () => page.locator('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])').evaluateAll((elements) =>
@@ -278,7 +282,7 @@ test('REQ-ADMIN-012/020 deep links survive locale reload and browser history', a
   await expect(page).toHaveURL(/\/admin\/storage-policies\/minio-standard$/)
   await expect(page.getByRole('combobox', { name: 'Sprache' })).toHaveValue('de')
   await expect(page.locator('html')).toHaveAttribute('lang', 'de')
-  await expect(page.locator('#primary-navigation a[aria-current="page"]')).toHaveText('Storage')
+  await expect(page.locator('#primary-navigation a[aria-current="page"]')).toHaveText('Object Storage')
   await expect(page.locator('.product-shell__section-navigation a[aria-current="page"]')).toHaveText('Storage policies')
 
   await breadcrumb.getByRole('link', { name: 'Storage policies' }).click()
@@ -304,11 +308,11 @@ test('REQ-ADMIN-013/021 compact global and contextual navigation is keyboard rea
   const primaryLinks = primary.locator('a')
   const secondaryLinks = secondary.locator('a')
   await expect(primary).toHaveAttribute('aria-label', 'Primary navigation')
-  await expect(primaryLinks).toHaveCount(5)
-  await expect(primaryLinks).toHaveText(['Dashboard', 'Operations', 'Storage', 'Administration', 'Documentation'])
-  await expect(secondary).toHaveAttribute('aria-label', 'Inspect storage navigation')
-  await expect(secondaryLinks).toHaveCount(3)
-  await expect(secondaryLinks).toHaveText(['Storage policies', 'Storage devices', 'Disk-set topology'])
+  await expect(primaryLinks).toHaveCount(1)
+  await expect(primaryLinks).toHaveText(['Object Storage'])
+  await expect(secondary).toHaveAttribute('aria-label', 'Storage configuration navigation')
+  await expect(secondaryLinks).toHaveCount(4)
+  await expect(secondaryLinks).toHaveText(['Storage policies', 'Storage devices', 'Disk-set topology', 'Bucket capacity'])
   await expect(page.locator('button[aria-controls="primary-navigation"]')).toHaveCount(0)
   await expect(page.locator('.product-shell__sidebar, .product-shell__backdrop')).toHaveCount(0)
   await expect(page.locator('.product-shell__header .product-shell__section-navigation')).toHaveCount(0)
@@ -336,14 +340,15 @@ test('REQ-ADMIN-013/021 compact global and contextual navigation is keyboard rea
   expect(layout.navDisplay).toBe('flex')
   expect(['auto', 'scroll']).toContain(layout.navOverflow)
   expect(layout.secondaryDisplay).toBe('block')
-  expect(layout.headerHeight).toBeLessThanOrEqual(layout.width >= 1200 ? 64 : 112)
+  expect(layout.headerHeight).toBeLessThanOrEqual(64)
   expect(layout.logoBackground).toBe('none')
   expect(layout.logoBorder).toBe('none')
   expect(layout.logoRadius).toBe('0px')
   expect(layout.logoShadow).toBe('none')
 
-  await expect(primary.locator('[aria-current="page"]')).toHaveText('Storage')
+  await expect(primary.locator('[aria-current="page"]')).toHaveText('Object Storage')
   await expect(secondary.locator('[aria-current="page"]')).toHaveText('Storage policies')
+  await expect(page.locator('.product-shell__context-label')).toHaveText('Location')
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
 
   const focusInOrder = async (link: Locator) => {
@@ -355,8 +360,8 @@ test('REQ-ADMIN-013/021 compact global and contextual navigation is keyboard rea
     })
     expect(focus.boxShadow !== 'none' || (focus.outlineStyle !== 'none' && focus.outlineWidth !== '0px')).toBe(true)
   }
-  for (let index = 0; index < 5; index += 1) await focusInOrder(primaryLinks.nth(index))
-  for (let index = 0; index < 3; index += 1) await focusInOrder(secondaryLinks.nth(index))
+  await focusInOrder(primaryLinks.first())
+  for (let index = 0; index < 4; index += 1) await focusInOrder(secondaryLinks.nth(index))
 
   const overflow = await page.evaluate(() => ({ viewport: window.innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth }))
   expect(overflow.document).toBeLessThanOrEqual(overflow.viewport)
@@ -464,7 +469,7 @@ test('REQ-ADMIN-023 offline browser mode: shell renders from local assets with n
   for (const route of ['/admin', '/admin/backend-status', '/admin/storage-policies', '/admin/storage-policies/validate']) {
     await page.goto(route)
     await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible()
-    await expect(page.locator('#primary-navigation a')).toHaveCount(5)
+    await expect(page.locator('#primary-navigation a')).toHaveCount(1)
     for (const src of await page.locator('#primary-navigation img.shell-glossy-icon, .product-shell__section-navigation img.shell-glossy-icon').evaluateAll((imgs) =>
       imgs.map((img) => img.getAttribute('src')).filter((src): src is string => !!src),
     )) iconSrcs.add(src)
@@ -479,10 +484,10 @@ test('REQ-ADMIN-023 offline browser mode: shell renders from local assets with n
   const logoResponse = await page.request.get(new URL(logoSrc!, 'http://127.0.0.1:4173').toString())
   expect(logoResponse.status()).toBe(200)
 
-  // The five global destinations plus each contextual section collectively expose all eleven local
-  // custom icon assets without expanding them into the global bar.
+  // The minimal global destination plus factual sibling routes use only the eight icon assets that
+  // clarify those destinations; the remaining provenanced catalog assets are not added for volume.
   const uniqueIconSrcs = [...iconSrcs]
-  expect(uniqueIconSrcs).toHaveLength(11)
+  expect(uniqueIconSrcs).toHaveLength(8)
   expect(uniqueIconSrcs.every((src) => src.startsWith('/assets/forge-icons-v3/icons/custom/'))).toBe(true)
   expect(uniqueIconSrcs.every((src) => !/glossy|repository|codebase|\bcli\b|\busers\b|\bsettings\b/i.test(src))).toBe(true)
   for (const src of uniqueIconSrcs) {
