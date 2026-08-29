@@ -209,6 +209,68 @@ test('REQ-ADMIN-008 bucket capacity lookup exposes accounting without object bro
   await expect(page.locator('.object-storage-page').getByRole('link', { name: /browse object|object key|upload object/i })).toHaveCount(0)
 })
 
+/** REQ-ADMIN-047: quota mutation uses the Admin Control Plane once and renders its authoritative response. */
+test('REQ-ADMIN-047 quota update prevents duplicates and replaces accounting with the authoritative response', async ({ page }) => {
+  let release!: () => void
+  let quotaRequests = 0
+  let requestBody: unknown
+  const quotaGate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/admin/buckets/archive-2026/quota', async (route) => {
+    if (route.request().resourceType() === 'document') return route.fallback()
+    quotaRequests += 1
+    requestBody = route.request().postDataJSON()
+    await quotaGate
+    await route.fulfill({ status: 200, contentType: 'application/json', json: {
+      bucket: 'archive-2026', usedBytes: 8388608, reservedBytes: 2097152,
+      quotaBytes: 21474836480, rejectedReservations: 3, lastRejectedBytes: 4194304,
+    } })
+  })
+
+  await page.goto('/admin/capacity/archive-2026')
+  await page.getByLabel('New quota in bytes').fill('21474836480')
+  await page.getByRole('button', { name: 'Update quota' }).click()
+  const pending = page.getByRole('button', { name: 'Updating quota…' })
+  await expect(pending).toBeDisabled()
+  await expect(page.getByRole('status')).toContainText('Admin Control Plane quota update is in progress')
+  await pending.click({ force: true })
+  expect(quotaRequests).toBe(1)
+  expect(requestBody).toEqual({ quotaBytes: 21474836480 })
+
+  release()
+  await expect(page.getByText('Quota updated', { exact: true })).toBeVisible()
+  await expect(page.getByText('The displayed accounting is the authoritative Admin API response.')).toBeVisible()
+  for (const value of ['8,388,608 bytes', '2,097,152 bytes', '21,474,836,480 bytes', '4,194,304 bytes']) {
+    await expect(page.getByText(value)).toBeVisible()
+  }
+  await expect(page.getByText('3', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('New quota in bytes')).toHaveValue('21474836480')
+  await expect(page.getByText('No bucket or object browsing is available.')).toBeVisible()
+})
+
+test('REQ-ADMIN-047 rejected quota update preserves capacity evidence and entered value', async ({ page }) => {
+  await page.route('**/admin/buckets/archive-2026/quota', async (route) => {
+    if (route.request().resourceType() === 'document') return route.fallback()
+    await route.fulfill({ status: 403, contentType: 'application/json', json: {
+      error: {
+        code: 'access-denied',
+        message: 'Scope magrathea.admin.write is required',
+        path: '/admin/buckets/archive-2026/quota',
+      },
+    } })
+  })
+
+  await page.goto('/admin/capacity/archive-2026')
+  await page.getByLabel('New quota in bytes').fill('21474836480')
+  await page.getByRole('button', { name: 'Update quota' }).click()
+
+  await expect(page.getByText('Quota update could not be completed', { exact: true })).toBeVisible()
+  await expect(page.getByText('Scope magrathea.admin.write is required')).toBeVisible()
+  await expect(page.getByText(/The quota was not changed.*entered value is preserved.*Correct it or retry/)).toBeVisible()
+  await expect(page.getByText('10,737,418,240 bytes')).toBeVisible()
+  await expect(page.getByLabel('New quota in bytes')).toHaveValue('21474836480')
+  await expect(page.getByRole('button', { name: 'Update quota' })).toBeEnabled()
+})
+
 /** REQ-ADMIN-009, REQ-ADMIN-010: unavailable provider panels never display fixture evidence. */
 test('REQ-ADMIN-009/010/037 report panels honestly identify unavailable providers', async ({ page }) => {
   for (const route of ['/admin/data-hygiene', '/admin/observability']) {

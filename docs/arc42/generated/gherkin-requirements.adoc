@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 38
-* Scenarios discovered: 741
+* Scenarios discovered: 743
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |434
+|`@implemented-and-validated` |436
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |25
 |`@partial` |6
@@ -42,7 +42,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@admin-api-contract-required` |15
+|`@admin-api-contract-required` |17
 |`@admin-server-contract-required` |8
 |`@awscli-required` |84
 |`@bootstrap-contract-required` |1
@@ -57,7 +57,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@fault-codec-required` |4
 |`@filesystem-inspection-required` |11
 |`@frontend-contract-required` |5
-|`@frontend-e2e-required` |19
+|`@frontend-e2e-required` |21
 |`@full-process-restart-required` |1
 |`@live-monitoring-required` |1
 |`@log-inspection-required` |3
@@ -86,8 +86,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |468
-|`@non-functional-requirement` |394
+|`@functional-requirement` |470
+|`@non-functional-requirement` |396
 |`unknown/not-tagged` |205
 |===
 
@@ -5832,6 +5832,65 @@ authentication framework.
   And failure feedback preserves the proposal, explains what can be corrected or retried, and does not imply that the catalog changed
 ----
 
+===== REQ-ADMIN-047
+
+====== Scenario: Quota administration adopts the authoritative accounting response
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:498`
+|Rule |The administration experience is task-oriented, polished, and truthful
+|Requirement ID(s) |`REQ-ADMIN-047`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-ui`, `@capacity`, `@quota`, `@authorization`, `@operation-feedback`
+|Validation mode tags |`@frontend-e2e-required`, `@admin-api-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-047`, `@functional-requirement`, `@non-functional-requirement`, `@admin-ui`, `@capacity`, `@quota`, `@authorization`, `@operation-feedback`, `@frontend-e2e-required`, `@admin-api-contract-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given bucket "archive-2026" reports used bytes 7340032, reserved bytes 1048576, quota bytes 10737418240, 2 rejected reservations, and last rejected bytes 2097152
+  And the administrator enters a new quota of 21474836480 bytes
+  When the administrator submits the quota change from route "/admin/capacity/archive-2026"
+  Then the application identifies the quota update as an Admin Control Plane operation in progress
+  And an accidental duplicate submission is prevented
+  And exactly one PUT request is sent to "/admin/buckets/archive-2026/quota" with quota bytes 21474836480
+  And the successful response replaces the displayed quota and accounting values with the authoritative response
+  And the completed update is announced without exposing bucket contents or object operations
+----
+
+====== Scenario: A rejected quota update preserves evidence and operator input
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:509`
+|Rule |The administration experience is task-oriented, polished, and truthful
+|Requirement ID(s) |`REQ-ADMIN-047`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-ui`, `@capacity`, `@quota`, `@authorization`, `@operation-feedback`
+|Validation mode tags |`@frontend-e2e-required`, `@admin-api-contract-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-047`, `@functional-requirement`, `@non-functional-requirement`, `@admin-ui`, `@capacity`, `@quota`, `@authorization`, `@operation-feedback`, `@frontend-e2e-required`, `@admin-api-contract-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given bucket "archive-2026" reports quota bytes 10737418240
+  And the administrator enters a new quota of 21474836480 bytes
+  And the Admin API will reject quota administration because scope "magrathea.admin.write" is required
+  When the administrator submits the quota change from route "/admin/capacity/archive-2026"
+  Then the current capacity evidence and entered quota remain visible
+  And the failure explains that the quota was not changed and can be corrected or retried
+  And no successful quota update is announced
+----
+
 ===== REQ-ADMIN-037
 
 ====== Scenario: Unavailable capabilities explain impact and valid next steps without false promise
@@ -5839,7 +5898,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:498`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:519`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

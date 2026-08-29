@@ -494,6 +494,27 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       And successful feedback reiterates that "ARCHIVE_EC" was not persisted
       And failure feedback preserves the proposal, explains what can be corrected or retried, and does not imply that the catalog changed
 
+    @REQ-ADMIN-047 @functional-requirement @non-functional-requirement @admin-ui @capacity @quota @authorization @operation-feedback @frontend-e2e-required @admin-api-contract-required @implemented-and-validated
+    Scenario: Quota administration adopts the authoritative accounting response
+      Given bucket "archive-2026" reports used bytes 7340032, reserved bytes 1048576, quota bytes 10737418240, 2 rejected reservations, and last rejected bytes 2097152
+      And the administrator enters a new quota of 21474836480 bytes
+      When the administrator submits the quota change from route "/admin/capacity/archive-2026"
+      Then the application identifies the quota update as an Admin Control Plane operation in progress
+      And an accidental duplicate submission is prevented
+      And exactly one PUT request is sent to "/admin/buckets/archive-2026/quota" with quota bytes 21474836480
+      And the successful response replaces the displayed quota and accounting values with the authoritative response
+      And the completed update is announced without exposing bucket contents or object operations
+
+    @REQ-ADMIN-047 @functional-requirement @non-functional-requirement @admin-ui @capacity @quota @authorization @operation-feedback @frontend-e2e-required @admin-api-contract-required @implemented-and-validated
+    Scenario: A rejected quota update preserves evidence and operator input
+      Given bucket "archive-2026" reports quota bytes 10737418240
+      And the administrator enters a new quota of 21474836480 bytes
+      And the Admin API will reject quota administration because scope "magrathea.admin.write" is required
+      When the administrator submits the quota change from route "/admin/capacity/archive-2026"
+      Then the current capacity evidence and entered quota remain visible
+      And the failure explains that the quota was not changed and can be corrected or retried
+      And no successful quota update is announced
+
     @REQ-ADMIN-037 @functional-requirement @non-functional-requirement @admin-ui @unavailable-state @truthful-ui @usability @frontend-e2e-required @admin-api-contract-required @implemented-and-validated
     Scenario: Unavailable capabilities explain impact and valid next steps without false promise
       Given recovery, scrub, and metrics report providers return availability "not-configured"

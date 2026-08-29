@@ -22,6 +22,7 @@ const data = ref<any>()
 const reports = ref<Record<string, { state: 'ready' | 'unavailable' | 'error'; value?: unknown; message?: string }>>({})
 const bucket = ref(String(route.params.bucket || ''))
 const quotaBytes = ref<number | undefined>()
+const quotaUpdateSucceeded = ref(false)
 const proposal = ref({ storageClassId: '', dataBlocks: 8, parityBlocks: 4, replicationFactor: 1 })
 const policyCatalogEvidence = ref<{ before: readonly string[]; after: readonly string[]; unchanged: boolean }>()
 const diagnostic = ref({ credentialProfile: '', bucket: '', key: '' })
@@ -72,6 +73,8 @@ const catalogLabels: Readonly<Record<string, string>> = Object.freeze({
 
 async function load(): Promise<void> {
   loading.value = true; error.value = undefined; data.value = undefined; reports.value = {}
+  operationLoading.value = false; operationError.value = undefined; quotaUpdateSucceeded.value = false
+  if (kind.value === 'capacity-detail') quotaBytes.value = undefined
   try {
     const id = String(route.params.id || '')
     if (kind.value === 'dashboard') {
@@ -119,9 +122,24 @@ async function policyIds(): Promise<readonly string[]> {
 }
 async function lookupCapacity(): Promise<void> { if (bucket.value.trim()) await router.push(`/admin/capacity/${encodeURIComponent(bucket.value.trim())}`) }
 async function updateQuota(): Promise<void> {
-  if (quotaBytes.value === undefined) return
-  loading.value = true
-  try { data.value = await client.configureBucketQuota(String(route.params.bucket), quotaBytes.value) } catch (caught) { error.value = caught } finally { loading.value = false }
+  if (operationLoading.value || quotaBytes.value === undefined) return
+  const operationRoute = route.fullPath
+  const selectedBucket = String(route.params.bucket)
+  const submittedQuota = quotaBytes.value
+  operationLoading.value = true
+  operationError.value = undefined
+  quotaUpdateSucceeded.value = false
+  try {
+    const updated = await client.configureBucketQuota(selectedBucket, submittedQuota)
+    if (route.fullPath !== operationRoute) return
+    data.value = updated
+    quotaBytes.value = updated.quotaBytes
+    quotaUpdateSucceeded.value = true
+  } catch (caught) {
+    if (route.fullPath === operationRoute) operationError.value = caught
+  } finally {
+    if (route.fullPath === operationRoute) operationLoading.value = false
+  }
 }
 function reportImpact(type: string): string {
   if (type === 'metrics') return 'Current runtime trends and alert evidence cannot be assessed on this page.'
@@ -249,7 +267,14 @@ watch(() => route.fullPath, load)
     <ShellCard v-else-if="kind === 'disk-set-detail' && data" :title="data.name" eyebrow="Read-only topology"><p>Failure domain: <strong>{{ data.failureDomain }}</strong></p><h3>Members</h3><ul><li v-for="device in data.devices" :key="device"><RouterLink :to="`/admin/storage-devices/${encodeURIComponent(device)}`">{{ device }}</RouterLink></li></ul><p>No disk-set or membership mutation action is available.</p></ShellCard>
 
     <ShellCard v-else-if="kind === 'capacity'" title="Find bucket capacity" eyebrow="Accounting only"><p>This lookup does not list buckets, objects, or object keys.</p><form class="inline-form" @submit.prevent="lookupCapacity"><label>Bucket name<input v-model="bucket" required></label><button class="shell-button" type="submit">Look up capacity</button></form></ShellCard>
-    <ShellCard v-else-if="kind === 'capacity-detail' && data" :title="data.bucket" eyebrow="Capacity and quota status"><dl class="facts"><dt>Used</dt><dd>{{ bytes(data.usedBytes) }}</dd><dt>Reserved</dt><dd>{{ bytes(data.reservedBytes) }}</dd><dt>Quota</dt><dd>{{ bytes(data.quotaBytes) }}</dd><dt>Rejected reservations</dt><dd>{{ data.rejectedReservations }}</dd><dt>Last rejected</dt><dd>{{ bytes(data.lastRejectedBytes) }}</dd></dl><form class="inline-form" @submit.prevent="updateQuota"><label>New quota in bytes<input v-model.number="quotaBytes" type="number" min="0" required></label><button class="shell-button" type="submit">Update quota</button></form><p>No bucket or object browsing is available.</p></ShellCard>
+    <ShellCard v-else-if="kind === 'capacity-detail' && data" :title="data.bucket" eyebrow="Capacity and quota status">
+      <dl class="facts"><dt>Used</dt><dd>{{ bytes(data.usedBytes) }}</dd><dt>Reserved</dt><dd>{{ bytes(data.reservedBytes) }}</dd><dt>Quota</dt><dd>{{ bytes(data.quotaBytes) }}</dd><dt>Rejected reservations</dt><dd>{{ data.rejectedReservations }}</dd><dt>Last rejected</dt><dd>{{ bytes(data.lastRejectedBytes) }}</dd></dl>
+      <form class="inline-form" @submit.prevent="updateQuota"><label>New quota in bytes<input v-model.number="quotaBytes" type="number" min="0" step="1" required :disabled="operationLoading"></label><button class="shell-button" type="submit" :disabled="operationLoading">{{ operationLoading ? 'Updating quota…' : 'Update quota' }}</button></form>
+      <p v-if="operationLoading" class="operation-progress" role="status">Admin Control Plane quota update is in progress. Duplicate submission is disabled.</p>
+      <ShellBanner v-else-if="operationError" tone="danger" title="Quota update could not be completed" aria-live="assertive">{{ operationError instanceof Error ? operationError.message : 'The Admin API rejected the quota update.' }} The quota was not changed. Your entered value is preserved. Correct it or retry.</ShellBanner>
+      <ShellBanner v-else-if="quotaUpdateSucceeded" tone="positive" title="Quota updated" aria-live="polite">The displayed accounting is the authoritative Admin API response.</ShellBanner>
+      <p>No bucket or object browsing is available.</p>
+    </ShellCard>
 
     <div v-else-if="kind === 'data-hygiene' || kind === 'observability'" class="card-grid"><ShellCard v-for="(report, name) in reports" :key="name" :title="String(name)" eyebrow="Provider evidence"><template v-if="report.state !== 'ready'"><ShellBadge tone="warning" label="Not configured" /><h2 class="report-state-heading">Provider not configured</h2><h3>{{ String(name) }} evidence unavailable</h3><p>{{ report.message }}</p><p><strong>Operational impact:</strong> {{ reportImpact(String(name)) }}</p><div class="context-actions"><button class="shell-button shell-button--secondary" type="button" @click="load">Retry evidence</button><RouterLink class="text-link" to="/admin/docs">Open configuration documentation</RouterLink></div><p class="unsupported-note">The {{ String(name) }} operation is not available from this page.</p></template><pre v-else>{{ JSON.stringify(report.value, null, 2) }}</pre></ShellCard></div>
 
