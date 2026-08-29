@@ -93,3 +93,27 @@ APPROVED CORRECTIONS (user: "procedi"):
 This is a structural layout correction (frontend-core-coder for layout, frontend-ui-coder for logo +
 iconography), still grounded in phase-ep7-admin-panel.feature (REQ-ADMIN-023), no admin API/backend
 logic change, no new Gherkin requirement.
+
+## Usability correction (2026-08-29, user: "sistemala")
+
+A post-delivery usability review found that the first global-bar correction passed containment,
+orientation, axe, and overflow checks but remained ergonomically unusable: its sticky 11-link,
+three-group mega-menu measured 444px in a 360x800 viewport (55.5%), 279px in a 768x1024 viewport
+(27.2%), and 229px in a 1440x900 viewport (25.4%). The actual magrathea-git template uses a
+non-sticky approximately 48px global bar with only high-level destinations. The previous
+`header < 500px` test threshold documented mechanics, not usability.
+
+APPROVED USABILITY CORRECTIONS (user: "sistemala"):
+1. Keep the no-sidebar template boundary, but reduce the global bar to at most five high-level
+   destinations and move secondary destinations into a labeled contextual horizontal navigation
+   outside the global header.
+2. Bound the rendered global header to <=64px at 1440px and <=112px at 360/768px; it must not be a
+   persistent sticky mega-menu.
+3. Render the breadcrumbs context-bar only when breadcrumbs exist, avoiding the empty dashboard bar.
+4. Render `magrathea-orbit.svg` as the unframed template brand artwork (no white tile, border, radius,
+   gradient, or shadow).
+5. Preserve every contributed destination, keyboard/focus semantics, aria-current for both navigation
+   levels, appearance/locale controls, local flat icon assets, offline behavior, and no page-level
+   horizontal scrolling.
+6. Refresh existing Ability spec REQ-ADMIN-021 before implementation; this is not a new API or Gherkin
+   requirement. No admin API/backend behavior changes.

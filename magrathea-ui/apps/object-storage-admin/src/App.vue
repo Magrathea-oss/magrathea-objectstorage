@@ -38,10 +38,17 @@ const glossyIconCatalog = Object.freeze({
   settings: '/assets/forge-icons-v3/icons/custom/check-status.svg',
   docs: '/assets/forge-icons-v3/icons/custom/docs.svg',
 })
-const navigation = computed(() => [
+const allNavigation = computed(() => [
   ...(extensionReady.value ? (extension.navigation || []) : composition.value.navigation),
   { id: 'documentation', route: '/admin/docs', labelKey: 'objectStorage.nav.documentation',
     descriptionKey: 'objectStorage.nav.descriptions.documentation', groupId: 'configuration', icon: 'documentation', glossyIcon: 'docs', order: 100 },
+])
+const primaryNavigation = Object.freeze([
+  { id: 'global-dashboard', route: '/admin', labelKey: 'objectStorage.nav.primary.dashboard', icon: 'overview', glossyIcon: 'object', order: 10 },
+  { id: 'global-operations', route: '/admin/backend-status', labelKey: 'objectStorage.nav.primary.operations', icon: 'activity', glossyIcon: 'health', order: 20 },
+  { id: 'global-storage', route: '/admin/storage-policies', labelKey: 'objectStorage.nav.primary.storage', icon: 'layers', glossyIcon: 'storage', order: 30 },
+  { id: 'global-administration', route: '/admin/storage-policies/validate', labelKey: 'objectStorage.nav.primary.administration', icon: 'settings', glossyIcon: 'settings', order: 40 },
+  { id: 'global-documentation', route: '/admin/docs', labelKey: 'objectStorage.nav.primary.documentation', icon: 'documentation', glossyIcon: 'docs', order: 50 },
 ])
 const descriptions = {
   dashboard: 'Liveness, readiness, and component status from the Admin Control Plane.',
@@ -66,7 +73,24 @@ const pageTitle = computed(() => ({
 }[kind.value] || 'Object Storage administration'))
 const pageDescription = computed(() => descriptions[kind.value] || 'Admin Control Plane evidence.')
 const documentPageTitle = computed(() => adminDocumentTitleForRoute(route))
-const activeRoute = computed(() => navigation.value.find((item) => route.path === item.route || (item.route !== '/admin' && route.path.startsWith(`${item.route}/`)))?.route)
+const activeNavigationEntry = computed(() => [...allNavigation.value]
+  .sort((left, right) => right.route.length - left.route.length)
+  .find((item) => route.path === item.route || (item.route !== '/admin' && route.path.startsWith(`${item.route}/`))))
+const activeRoute = computed(() => activeNavigationEntry.value?.route)
+const activePrimaryRoute = computed(() => {
+  if (activeNavigationEntry.value?.id === 'dashboard') return '/admin'
+  if (activeNavigationEntry.value?.id === 'documentation') return '/admin/docs'
+  return ({ health: '/admin/backend-status', storage: '/admin/storage-policies', configuration: '/admin/storage-policies/validate' })[activeNavigationEntry.value?.groupId]
+})
+const secondaryNavigation = computed(() => {
+  const entry = activeNavigationEntry.value
+  if (!entry?.groupId || entry.id === 'dashboard' || entry.id === 'documentation') return []
+  return allNavigation.value.filter((candidate) => candidate.groupId === entry.groupId && !['dashboard', 'documentation'].includes(candidate.id))
+})
+const secondaryNavigationLabel = computed(() => {
+  const group = navigationGroups.value.find((candidate) => candidate.id === activeNavigationEntry.value?.groupId)
+  return group ? `${navigationLabel(group.labelKey)} navigation` : 'Section navigation'
+})
 const breadcrumbs = computed(() => {
   const crumbs = [{ label: 'Dashboard', href: '/admin' }]
   if (route.path === '/admin') return []
@@ -112,17 +136,16 @@ onMounted(async () => { composition.value = await composer.start() })
 <template>
   <ProductShell
     :identity="{ ...defaultProductIdentity, name: 'Magrathea Object Storage', accessibleName: 'Magrathea Object Storage administration', mark: 'OS', logoUrl: '/assets/magrathea-orbit.svg' }"
-    :navigation="navigation" :navigation-groups="navigationGroups" :active-route="activeRoute" :breadcrumbs="breadcrumbs"
-    :page-title="pageTitle" :page-description="pageDescription" :locales="supportedLocales"
+    :navigation="primaryNavigation" :active-route="activePrimaryRoute"
+    :secondary-navigation="secondaryNavigation" :secondary-active-route="activeRoute" :secondary-navigation-label="secondaryNavigationLabel"
+    :breadcrumbs="breadcrumbs" :page-title="pageTitle" :page-description="pageDescription" :locales="supportedLocales"
     :selected-locale="selectedLocale" :labels="shellLabels(selectedLocale)"
     :appearance="selectedAppearance" :show-appearance-control="true"
     :glossy-icons="glossyIconCatalog"
     :extension-load-states="composition.extensionLoadStates"
     @locale-change="selectLocale" @appearance-change="selectAppearance" @retry-extension="retryExtension">
-    <template #navigation-group-label="{ group }">{{ navigationLabel(group.labelKey) }}</template>
-    <template #navigation-group-description="{ group }">{{ navigationLabel(group.descriptionKey) }}</template>
     <template #navigation-label="{ entry }">{{ navigationLabel(entry.labelKey) }}</template>
-    <template #navigation-description="{ entry }">{{ navigationLabel(entry.descriptionKey) }}</template>
+    <template #secondary-navigation-label="{ entry }">{{ navigationLabel(entry.labelKey) }}</template>
     <router-view />
   </ProductShell>
 </template>

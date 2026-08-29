@@ -16,10 +16,15 @@ import {
   ShellTooltip,
 } from '../src'
 
-const navigation = Array.from({ length: 12 }, (_, index) => ({
+const navigation = Array.from({ length: 5 }, (_, index) => ({
+  id: `global-${index + 1}`,
+  labelKey: `Global ${index + 1}`,
+  route: index === 0 ? '/' : `/global-${index + 1}`,
+}))
+const secondaryNavigation = Array.from({ length: 7 }, (_, index) => ({
   id: `section-${index + 1}`,
   labelKey: `Section ${index + 1}`,
-  route: index === 0 ? '/' : `/section-${index + 1}`,
+  route: `/section-${index + 1}`,
 }))
 
 function mountShowcase() {
@@ -28,6 +33,7 @@ function mountShowcase() {
     data: () => ({
       open: false,
       navigation,
+      secondaryNavigation,
       defaultProductIdentity,
       locales: [
         { locale: 'en', localizedName: 'English' },
@@ -37,6 +43,7 @@ function mountShowcase() {
     }),
     template: `
       <ProductShell :identity="defaultProductIdentity" :navigation="navigation" active-route="/" page-title="Overview"
+        :secondary-navigation="secondaryNavigation" secondary-active-route="/section-1" secondary-navigation-label="Workspace navigation"
         :locales="locales" selected-locale="en"
         :breadcrumbs="[{ label: 'Home', href: '/' }, { label: 'Overview' }]">
         <ShellBanner title="An update is available"><p>Review the latest changes.</p></ShellBanner>
@@ -58,7 +65,8 @@ describe('product-neutral shell components', () => {
     const wrapper = mountShowcase()
     expect(wrapper.get('a[href="#main-content"]').text()).toContain('Skip')
     expect(wrapper.get('nav[aria-label="Primary navigation"]')).toBeTruthy()
-    expect(wrapper.get('a[aria-current="page"]').text()).toBe('Section 1')
+    expect(wrapper.get('#primary-navigation a[aria-current="page"]').text()).toBe('Global 1')
+    expect(wrapper.get('nav[aria-label="Workspace navigation"] a[aria-current="page"]').text()).toBe('Section 1')
     expect(wrapper.get('main h1').text()).toBe('Overview')
 
     const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })
@@ -107,28 +115,30 @@ describe('product-neutral shell components', () => {
     },
   )
 
-  it('keeps all twelve navigation contributions in logical DOM order with one programmatic current item', () => {
+  it('keeps twelve contributed destinations in logical primary and contextual order with programmatic current items', () => {
     const wrapper = mountShowcase()
-    const links = wrapper.findAll('#primary-navigation a')
-    expect(links).toHaveLength(12)
-    expect(links.map((link) => link.text())).toEqual(navigation.map((entry) => entry.labelKey))
-    expect(links.filter((link) => link.attributes('aria-current') === 'page')).toHaveLength(1)
+    const primaryLinks = wrapper.findAll('#primary-navigation a')
+    const secondaryLinks = wrapper.findAll('.product-shell__section-navigation a')
+    expect(primaryLinks).toHaveLength(5)
+    expect(secondaryLinks).toHaveLength(7)
+    expect(primaryLinks.map((link) => link.text())).toEqual(navigation.map((entry) => entry.labelKey))
+    expect(secondaryLinks.map((link) => link.text())).toEqual(secondaryNavigation.map((entry) => entry.labelKey))
+    expect(primaryLinks.filter((link) => link.attributes('aria-current') === 'page')).toHaveLength(1)
+    expect(secondaryLinks.filter((link) => link.attributes('aria-current') === 'page')).toHaveLength(1)
   })
 
-  it('renders primary navigation as a horizontal global-bar header with no sidebar or drawer toggle', () => {
+  it('renders at most five global destinations in the header and contextual destinations outside it', () => {
     const wrapper = mountShowcase()
-    // The Magrathea layout has no sidebar: no drawer panel, no menu-button toggle, no backdrop.
     expect(wrapper.find('button[aria-controls="primary-navigation"]').exists()).toBe(false)
     expect(wrapper.find('.product-shell__menu').exists()).toBe(false)
     expect(wrapper.find('.product-shell__backdrop').exists()).toBe(false)
-    expect(wrapper.find('.product-shell__navigation--open').exists()).toBe(false)
-    // The navigation is a horizontal bar living inside the global-bar header.
     const header = wrapper.get('.product-shell__header')
-    expect(header.element.contains(wrapper.get('#primary-navigation').element)).toBe(true)
-    const links = wrapper.findAll('#primary-navigation a')
-    expect(links).toHaveLength(12)
-    expect(links.map((link) => link.text())).toEqual(navigation.map((entry) => entry.labelKey))
-    expect(links.filter((link) => link.attributes('aria-current') === 'page')).toHaveLength(1)
+    const primary = wrapper.get('#primary-navigation')
+    const secondary = wrapper.get('.product-shell__section-navigation')
+    expect(header.element.contains(primary.element)).toBe(true)
+    expect(header.element.contains(secondary.element)).toBe(false)
+    expect(wrapper.findAll('#primary-navigation a')).toHaveLength(5)
+    expect(wrapper.findAll('.product-shell__section-navigation a')).toHaveLength(7)
   })
 
   it.each([360, 768, 1440] as const)('keeps the primary navigation inside the compact global-bar header at %spx (no sidebar/drawer)', (width) => {
@@ -139,26 +149,28 @@ describe('product-neutral shell components', () => {
     const header = wrapper.get('.product-shell__header')
     expect(header.element.contains(wrapper.get('#primary-navigation').element)).toBe(true)
     expect(wrapper.find('.product-shell__navigation--open').exists()).toBe(false)
-    expect(wrapper.findAll('#primary-navigation a')).toHaveLength(12)
+    expect(wrapper.findAll('#primary-navigation a')).toHaveLength(5)
+    expect(wrapper.findAll('.product-shell__section-navigation a')).toHaveLength(7)
   })
 
-  it('renders task-grouped navigation with semantic SVG icons and named status text while retaining legacy entries', () => {
+  it('renders product-owned secondary destinations in a labeled navigation outside the global header', () => {
     const wrapper = mount(ProductShell, {
       props: {
-        pageTitle: 'Operations', activeRoute: '/health',
-        navigationGroups: [{ id: 'assess', labelKey: 'Assess service health', icon: 'gauge', order: 1 }],
-        navigation: [
-          { id: 'legacy', labelKey: 'Legacy destination', route: '/legacy', order: 3 },
-          { id: 'health', labelKey: 'Service health', route: '/health', groupId: 'assess', icon: 'activity', status: { labelKey: 'Needs attention', tone: 'warning' }, order: 1 },
+        pageTitle: 'Operations', activeRoute: '/operations', secondaryActiveRoute: '/health',
+        navigation: [{ id: 'operations', labelKey: 'Operations', route: '/operations', icon: 'activity' }],
+        secondaryNavigation: [
+          { id: 'health', labelKey: 'Service health', route: '/health', icon: 'activity' },
+          { id: 'legacy', labelKey: 'Legacy destination', route: '/legacy', icon: 'information' },
         ],
+        secondaryNavigationLabel: 'Operations navigation',
       },
       attachTo: document.body,
     })
 
-    expect(wrapper.get('.product-shell__nav-section-heading h2').text()).toBe('Assess service health')
-    expect(wrapper.findAll('#primary-navigation a').map((link) => link.text())).toEqual(['Service healthNeeds attention', 'Legacy destination'])
-    expect(wrapper.get('a[aria-current="page"] .product-shell__nav-status').text()).toBe('Needs attention')
-    expect(wrapper.findAll('#primary-navigation svg').length).toBeGreaterThanOrEqual(3)
+    const secondary = wrapper.get('nav[aria-label="Operations navigation"]')
+    expect(wrapper.get('.product-shell__header').element.contains(secondary.element)).toBe(false)
+    expect(secondary.findAll('a').map((link) => link.text())).toEqual(['Service health', 'Legacy destination'])
+    expect(secondary.get('a[aria-current="page"]').text()).toBe('Service health')
   })
 
   it('offers controlled light, dark, and system appearance without owning persistence', async () => {
@@ -229,7 +241,7 @@ describe('product-neutral shell components', () => {
     expect(wrapper.findAll('.product-shell__header')).toHaveLength(1)
     expect(wrapper.findAll('nav[aria-label="Hauptnavigation"]')).toHaveLength(1)
     expect(wrapper.findAll('main')).toHaveLength(1)
-    expect(wrapper.get('#primary-navigation a[aria-current="page"]').text()).toBe('Section 1')
+    expect(wrapper.get('#primary-navigation a[aria-current="page"]').text()).toBe('Global 1')
     expect(wrapper.findAll('#primary-navigation a').map((link) => link.text())).toEqual(navigation.map((entry) => entry.labelKey))
   })
 

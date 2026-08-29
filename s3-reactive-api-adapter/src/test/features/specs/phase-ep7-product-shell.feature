@@ -86,24 +86,27 @@ Ability: Reuse the product-neutral Magrathea Product Shell
   Rule: Shell navigation is accessible and responsive by contract
 
     @REQ-ADMIN-021 @functional-requirement @non-functional-requirement @accessibility @responsive @navigation @frontend-contract-required @implemented-and-validated
-    Scenario Outline: Global-bar header navigation stays keyboard accessible across viewports
-      Given extensions contribute 12 primary navigation entries
+    Scenario Outline: Compact global navigation and contextual destinations remain keyboard accessible
+      Given extensions contribute 12 navigation destinations
       And the shell viewport is <width> pixels wide
-      When a keyboard user traverses the global-bar header navigation in the shell
-      Then every primary navigation entry is reachable in a logical order
-      And the header exposes the brand identity with an accessible name and a logo or mark
-      And every primary navigation entry is a horizontal link with an accessible label
-      And the current entry is identified by an aria-current page attribute
-      And the breadcrumbs context-bar exposes a labeled breadcrumb navigation
+      When a keyboard user traverses the global header and the active section navigation
+      Then the global header exposes no more than five high-level destination links
+      And its rendered height is no greater than <max-header-height> pixels
+      And the header exposes the brand identity with an accessible name and an unframed logo or mark
+      And every destination remains reachable in logical order through the global or contextual navigation
+      And the current global destination and contextual destination are identified by aria-current page attributes
+      And contextual destinations are presented in a labeled horizontal navigation outside the global header
+      And a breadcrumbs context-bar is rendered only when breadcrumb items exist
       And keyboard focus is visible on navigation links, identity, and appearance/locale controls
       And appearance and locale controls expose their accessible labels and remain keyboard operable
+      And no sidebar or drawer is present
       And no navigation entry is clipped or requires horizontal page scrolling
 
       Examples:
-        | width |
-        | 360   |
-        | 768   |
-        | 1440  |
+        | width | max-header-height |
+        | 360   | 112               |
+        | 768   | 112               |
+        | 1440  | 64                |
 
   Rule: Frontend packaging proves shell reuse rather than copying templates
 

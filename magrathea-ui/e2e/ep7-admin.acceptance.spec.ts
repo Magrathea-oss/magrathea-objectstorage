@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect } from './fixtures/test'
 import { S3_FIXTURE_BASE_URL } from './fixtures/s3'
 
@@ -33,10 +33,11 @@ test('REQ-ADMIN-032..035 dashboard prioritizes attention and legitimate Admin Co
   await expect(page.getByRole('heading', { name: 'Service requires attention' })).toBeVisible()
   await expect(page.getByText('Selected backend: storage-engine')).toBeVisible()
   await expect(page.getByRole('link', { name: /Inspect degraded device node-1-disk-0/ })).toHaveAttribute('href', '/admin/storage-devices/node-1-disk-0')
-  // Global-bar layout: the horizontal navigation (with group headings) is always visible, no drawer to open.
-  for (const group of ['Assess service health', 'Inspect storage', 'Administer configuration']) {
-    await expect(page.getByRole('heading', { name: group })).toBeVisible()
-  }
+  // The global bar contains only high-level destinations; the dashboard has no empty contextual bars.
+  await expect(page.locator('#primary-navigation a')).toHaveText(['Dashboard', 'Operations', 'Storage', 'Administration', 'Documentation'])
+  await expect(page.locator('.product-shell__nav-section-heading')).toHaveCount(0)
+  await expect(page.locator('.product-shell__section-navigation')).toHaveCount(0)
+  await expect(page.locator('.product-shell__context-bar')).toHaveCount(0)
   for (const task of ['Inspect storage', 'Validate a policy', 'Manage bucket quota', 'Open documentation']) {
     await expect(page.getByRole('link', { name: new RegExp(task) })).toBeVisible()
   }
@@ -277,7 +278,8 @@ test('REQ-ADMIN-012/020 deep links survive locale reload and browser history', a
   await expect(page).toHaveURL(/\/admin\/storage-policies\/minio-standard$/)
   await expect(page.getByRole('combobox', { name: 'Sprache' })).toHaveValue('de')
   await expect(page.locator('html')).toHaveAttribute('lang', 'de')
-  await expect(page.locator('#primary-navigation a[aria-current="page"]').filter({ hasText: 'Storage policies' })).toHaveCount(1)
+  await expect(page.locator('#primary-navigation a[aria-current="page"]')).toHaveText('Storage')
+  await expect(page.locator('.product-shell__section-navigation a[aria-current="page"]')).toHaveText('Storage policies')
 
   await breadcrumb.getByRole('link', { name: 'Storage policies' }).click()
   await expect(page).toHaveURL(/\/admin\/storage-policies$/)
@@ -287,8 +289,8 @@ test('REQ-ADMIN-012/020 deep links survive locale reload and browser history', a
   await expect(page).toHaveURL(/\/admin\/storage-policies$/)
 })
 
-/** REQ-ADMIN-013, REQ-ADMIN-021: exhaustive 12-entry fixture in every 360/768/1440 project. */
-test('REQ-ADMIN-013/021 every navigation action is keyboard reachable, focused, unclipped, and overflow-free', async ({ page }) => {
+/** REQ-ADMIN-013, REQ-ADMIN-021: compact global navigation plus contextual destinations. */
+test('REQ-ADMIN-013/021 compact global and contextual navigation is keyboard reachable and viewport-bounded', async ({ page }) => {
   await page.goto('/admin/storage-policies')
   const skip = page.getByRole('link', { name: 'Skip to main content' })
   await page.keyboard.press('Tab')
@@ -297,104 +299,64 @@ test('REQ-ADMIN-013/021 every navigation action is keyboard reachable, focused, 
   await expect(page.locator('#main-content')).toBeFocused()
   await page.reload()
 
-  await page.evaluate(() => {
-    const navigation = document.querySelector('#primary-navigation')
-    const list = navigation?.querySelector('ul')
-    const existingEntries = navigation?.querySelectorAll('a').length ?? 0
-    for (let number = existingEntries + 1; number <= 12; number += 1) {
-      const item = document.createElement('li')
-      const link = document.createElement('a')
-      link.href = `/example/fixture-${number}`
-      link.dataset.fixtureNavigation = String(number)
-      link.textContent = `Example entry ${number}`
-      item.append(link)
-      list?.append(item)
-    }
-  })
-
-  const navigation = page.locator('#primary-navigation')
-  await expect(navigation).toHaveAttribute('aria-label', 'Primary navigation')
-  const links = navigation.locator('a')
-  await expect(links).toHaveCount(12)
-
-  // Global-bar layout: the horizontal navigation is always visible at every width (no drawer/menu trigger).
+  const primary = page.locator('#primary-navigation')
+  const secondary = page.locator('.product-shell__section-navigation')
+  const primaryLinks = primary.locator('a')
+  const secondaryLinks = secondary.locator('a')
+  await expect(primary).toHaveAttribute('aria-label', 'Primary navigation')
+  await expect(primaryLinks).toHaveCount(5)
+  await expect(primaryLinks).toHaveText(['Dashboard', 'Operations', 'Storage', 'Administration', 'Documentation'])
+  await expect(secondary).toHaveAttribute('aria-label', 'Inspect storage navigation')
+  await expect(secondaryLinks).toHaveCount(3)
+  await expect(secondaryLinks).toHaveText(['Storage policies', 'Storage devices', 'Disk-set topology'])
   await expect(page.locator('button[aria-controls="primary-navigation"]')).toHaveCount(0)
-  await expect(navigation).toBeVisible()
+  await expect(page.locator('.product-shell__sidebar, .product-shell__backdrop')).toHaveCount(0)
+  await expect(page.locator('.product-shell__header .product-shell__section-navigation')).toHaveCount(0)
 
-  // RQR-GFX-006: assert the COMPUTED horizontal orientation, not merely containment/count/bounds.
-  // The nav/section/list containers must be computed flex rows (not block), the header must be a
-  // compact flex row (not 680px/608px tall), and links must be arranged in horizontal rows (not
-  // distinct vertical rows) inside at least one section at every viewport.
-  const orientation = await page.evaluate(() => {
-    const nav = document.querySelector('#primary-navigation')
-    const sections = Array.from(nav?.querySelectorAll('.product-shell__nav-section') ?? [])
-    const sectionRows = sections.map((section) => {
-      const links = Array.from(section.querySelectorAll('a'))
-      const tops = links.map((a) => Math.round(a.getBoundingClientRect().top))
-      return { count: links.length, distinct: new Set(tops).size }
-    })
+  const layout = await page.evaluate(() => {
     const header = document.querySelector('.product-shell__header')
-    const headerInner = document.querySelector('.product-shell__header-inner')
-    const style = (el: Element | null) => (el ? getComputedStyle(el) : null)
+    const nav = document.querySelector('#primary-navigation')
+    const secondaryNav = document.querySelector('.product-shell__section-navigation')
+    const logo = document.querySelector('.product-shell__logo')
+    const style = (element: Element | null) => element ? getComputedStyle(element) : null
     return {
-      navDisplay: style(nav)?.display,
-      sectionDisplay: style(sections[0] ?? null)?.display,
-      listDisplay: style(sections[0]?.querySelector('ul') ?? null)?.display,
-      headerInnerDisplay: style(headerInner)?.display,
-      headerInnerMinHeight: style(headerInner)?.minHeight,
+      width: window.innerWidth,
       headerHeight: header ? Math.round(header.getBoundingClientRect().height) : null,
-      sectionRows,
+      headerPosition: style(header)?.position,
+      navDisplay: style(nav)?.display,
+      navOverflow: style(nav)?.overflowX,
+      secondaryDisplay: style(secondaryNav)?.display,
+      logoBackground: style(logo)?.backgroundImage,
+      logoBorder: style(logo)?.borderStyle,
+      logoRadius: style(logo)?.borderRadius,
+      logoShadow: style(logo)?.boxShadow,
     }
   })
+  expect(layout.headerPosition).toBe('relative')
+  expect(layout.navDisplay).toBe('flex')
+  expect(['auto', 'scroll']).toContain(layout.navOverflow)
+  expect(layout.secondaryDisplay).toBe('block')
+  expect(layout.headerHeight).toBeLessThanOrEqual(layout.width >= 1200 ? 64 : 112)
+  expect(layout.logoBackground).toBe('none')
+  expect(layout.logoBorder).toBe('none')
+  expect(layout.logoRadius).toBe('0px')
+  expect(layout.logoShadow).toBe('none')
 
-  // Computed flex rows (not block) on the nav, section, and list prove horizontal layout intent.
-  expect(orientation.navDisplay).toBe('flex')
-  expect(orientation.sectionDisplay).toBe('flex')
-  expect(orientation.listDisplay).toBe('flex')
-  // Header-inner is a compact flex row (min-height 3.75rem), not a tall vertical stack.
-  expect(orientation.headerInnerDisplay).toBe('flex')
-  expect(Number.parseFloat(orientation.headerInnerMinHeight ?? '0')).toBeLessThan(100)
-  // Compact header: never the vertical-stack heights (680px/608px).
-  expect(orientation.headerHeight).toBeLessThan(500)
-  // Links arranged in horizontal rows: at least one section has links sharing a row
-  // (distinct tops < link count), not one-per-row vertical stacking.
-  expect(orientation.sectionRows.some((row) => row.distinct < row.count)).toBe(true)
+  await expect(primary.locator('[aria-current="page"]')).toHaveText('Storage')
+  await expect(secondary.locator('[aria-current="page"]')).toHaveText('Storage policies')
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
 
-  const firstLink = links.first()
-  for (let presses = 0; presses < 8 && !(await firstLink.evaluate((element) => element === document.activeElement)); presses += 1) {
-    await page.keyboard.press('Tab')
-  }
-
-  const navigationBox = await navigation.boundingBox()
-  expect(navigationBox).not.toBeNull()
-  for (let index = 0; index < 12; index += 1) {
-    const link = links.nth(index)
+  const focusInOrder = async (link: Locator) => {
+    for (let presses = 0; presses < 20 && !(await link.evaluate((element) => element === document.activeElement)); presses += 1) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     const focus = await link.evaluate((element) => {
       const style = getComputedStyle(element)
       return { boxShadow: style.boxShadow, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth }
     })
     expect(focus.boxShadow !== 'none' || (focus.outlineStyle !== 'none' && focus.outlineWidth !== '0px')).toBe(true)
-    const box = await link.boundingBox()
-    expect(box).not.toBeNull()
-    expect(box!.x).toBeGreaterThanOrEqual(navigationBox!.x)
-    expect(box!.x + box!.width).toBeLessThanOrEqual(navigationBox!.x + navigationBox!.width + 1)
-    expect(box!.y).toBeGreaterThanOrEqual(navigationBox!.y)
-    expect(box!.y + box!.height).toBeLessThanOrEqual(navigationBox!.y + navigationBox!.height + 1)
-    if (index < 11) await page.keyboard.press('Tab')
   }
-
-  const current = navigation.getByRole('link', { name: 'Storage policies' })
-  await expect(current).toHaveAttribute('aria-current', 'page')
-  await expect(navigation.locator('[aria-current="page"]')).toHaveCount(1)
-
-  for (let index = 10; index >= 0; index -= 1) {
-    await page.keyboard.press('Shift+Tab')
-    await expect(links.nth(index)).toBeFocused()
-  }
-
-  // Breadcrumbs context-bar is part of the global-bar layout.
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible()
+  for (let index = 0; index < 5; index += 1) await focusInOrder(primaryLinks.nth(index))
+  for (let index = 0; index < 3; index += 1) await focusInOrder(secondaryLinks.nth(index))
 
   const overflow = await page.evaluate(() => ({ viewport: window.innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth }))
   expect(overflow.document).toBeLessThanOrEqual(overflow.viewport)
@@ -498,54 +460,34 @@ test('REQ-ADMIN-023 offline browser mode: shell renders from local assets with n
     await route.fallback()
   })
 
-  await page.goto('/admin')
-  // The shell still renders offline: global-bar header, logo, horizontal nav, and main heading.
-  await expect(page.getByRole('heading', { name: 'Admin dashboard', exact: true, level: 1 })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible()
-  // REQ-ADMIN-021 contributes 12 primary navigation entries; append the 12th fixture entry so the
-  // offline shell carries the full contract count.
-  await page.evaluate(() => {
-    const list = document.querySelector('#primary-navigation ul')
-    const item = document.createElement('li')
-    const link = document.createElement('a')
-    link.href = '/example/fixture-12'
-    link.dataset.fixtureNavigation = '12'
-    link.textContent = 'Example entry 12'
-    item.append(link)
-    list?.append(item)
-  })
-  await expect(page.locator('#primary-navigation a')).toHaveCount(12)
+  const iconSrcs = new Set<string>()
+  for (const route of ['/admin', '/admin/backend-status', '/admin/storage-policies', '/admin/storage-policies/validate']) {
+    await page.goto(route)
+    await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible()
+    await expect(page.locator('#primary-navigation a')).toHaveCount(5)
+    for (const src of await page.locator('#primary-navigation img.shell-glossy-icon, .product-shell__section-navigation img.shell-glossy-icon').evaluateAll((imgs) =>
+      imgs.map((img) => img.getAttribute('src')).filter((src): src is string => !!src),
+    )) iconSrcs.add(src)
+  }
 
-  // The Magrathea logo is served locally and actually loads (naturalWidth > 0).
+  await expect(page.getByRole('heading', { name: 'Validate a policy proposal', exact: true, level: 1 })).toBeVisible()
   const logo = page.locator('.product-shell__logo')
   await expect(logo).toBeVisible()
-  await expect.poll(async () => logo.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0)
+  await expect.poll(async () => logo.evaluate((element) => element.naturalWidth)).toBeGreaterThan(0)
   const logoSrc = await logo.getAttribute('src')
   expect(logoSrc).toBeTruthy()
   const logoResponse = await page.request.get(new URL(logoSrc!, 'http://127.0.0.1:4173').toString())
   expect(logoResponse.status()).toBe(200)
 
-  // Nav icons (custom flat forge-icons-v3 SVGs) are served locally and load (HTTP 200).
-  // RQR-GFX-009: assert the EXACT unique custom icon count (11), not merely iconSrcs.length > 0.
-  // The production nav renders 11 unique custom icon URLs: 11 production nav entries each carry
-  // one custom icon; the injected 12th fixture entry has no icon (it is not part of the product
-  // navigation) and the group headings reuse the same custom icons, so the unique set is 11.
-  const iconSrcs = await page.locator('#primary-navigation img.shell-glossy-icon').evaluateAll((imgs) =>
-    imgs.map((img) => img.getAttribute('src')).filter((src): src is string => !!src),
-  )
-  const uniqueIconSrcs = [...new Set(iconSrcs)]
+  // The five global destinations plus each contextual section collectively expose all eleven local
+  // custom icon assets without expanding them into the global bar.
+  const uniqueIconSrcs = [...iconSrcs]
   expect(uniqueIconSrcs).toHaveLength(11)
-  // Every rendered icon is a local custom flat forge-icons-v3 static path — no glossy tiles and no
-  // semantic forge-icons-v3 names (repository/codebase/cli/users/settings) in the nav.
   expect(uniqueIconSrcs.every((src) => src.startsWith('/assets/forge-icons-v3/icons/custom/'))).toBe(true)
   expect(uniqueIconSrcs.every((src) => !/glossy|repository|codebase|\bcli\b|\busers\b|\bsettings\b/i.test(src))).toBe(true)
   for (const src of uniqueIconSrcs) {
     const response = await page.request.get(new URL(src, 'http://127.0.0.1:4173').toString())
     expect(response.status()).toBe(200)
   }
-  // Icons are local static-resource paths (no runtime magrathea-git / external reference).
-  expect(uniqueIconSrcs.every((src) => src.startsWith('/assets/'))).toBe(true)
-
-  // No external origin was reached — the offline shell renders entirely from local assets.
   expect(externalRequests).toEqual([])
 })

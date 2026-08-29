@@ -41,21 +41,17 @@ describe('REQ-ADMIN-015 Product Shell static architecture boundary', () => {
     expect(dependencies.sort()).toEqual(['vue', 'vue-i18n', 'vue-router'])
   })
 
-  it('restores display:flex on the global-bar navigation chain so the header renders horizontal, not a vertical stack (RQR-GFX-005)', () => {
+  it('keeps the template global bar compact and moves secondary destinations outside it', () => {
     const source = readFileSync(join(shellRoot, 'src/components/ProductShell.vue'), 'utf8')
-    // The three nav containers must be flex rows; flex properties are ineffective without display:flex.
+    expect(source).toMatch(/\.product-shell__header \{[^}]*\bposition: relative\b/)
     expect(source).toMatch(/\.product-shell__navigation \{[^}]*\bdisplay: flex\b/)
-    expect(source).toMatch(/\.product-shell__nav-section \{[^}]*\bdisplay: flex\b/)
     expect(source).toMatch(/\.product-shell__navigation ul \{[^}]*\bdisplay: flex\b/)
-    // No vertical-stack forcing: no block layout and no column flex-direction on the nav chain.
-    expect(source).not.toMatch(/\bproduct-shell__navigation[^}]*\bdisplay: block\b/)
-    expect(source).not.toMatch(/\bproduct-shell__nav-section[^}]*\bdisplay: block\b/)
-    expect(source).not.toMatch(/\bproduct-shell__navigation ul[^}]*\bdisplay: block\b/)
+    expect(source).toMatch(/\.product-shell__section-navigation \{[^}]*\boverflow-x: auto\b/)
     expect(source).not.toMatch(/\bproduct-shell__navigation[^}]*\bflex-direction: column\b/)
-    // Compact global-bar header: header-inner stays a flex row with a compact min-height (not 680px/608px).
     const headerInnerRule = source.match(/\.product-shell__header-inner \{([^}]*)\}/)
     expect(headerInnerRule).toBeTruthy()
     expect(headerInnerRule![1]).toMatch(/\bdisplay: flex\b/)
-    expect(headerInnerRule![1]).toMatch(/\bmin-height: 3\.75rem\b/)
+    expect(headerInnerRule![1]).toMatch(/\bmin-height: 3rem\b/)
+    expect(source).toContain('v-if="breadcrumbs.length" class="product-shell__context-bar"')
   })
 })

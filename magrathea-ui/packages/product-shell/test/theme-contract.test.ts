@@ -65,16 +65,19 @@ describe('default shell visual contract', () => {
     expect(productShell).not.toContain('#7357d9')
   })
 
-  it('defines a global-bar header layout with compact horizontal nav links and no horizontal page overflow', () => {
+  it('defines a compact two-level global-bar layout with an unframed logo and no sidebar', () => {
     expect(productShell).toContain('overflow-x: clip')
     expect(productShell).toContain('.product-shell__header')
     expect(productShell).toContain('.product-shell__navigation')
-    expect(productShell).toContain('@media (min-width: 75rem)')
-    // Compact horizontal nav: link descriptions are always hidden so links flow in rows, and links
-    // are single-line (nowrap) inline items that never stack one-per-row in narrow columns.
-    expect(productShell).toMatch(/\.product-shell__nav-description \{[^}]*\bdisplay: none\b/)
+    expect(productShell).toContain('.product-shell__section-navigation')
+    expect(productShell).toMatch(/\.product-shell__header \{[^}]*\bposition: relative\b/)
+    expect(productShell).toMatch(/\.product-shell__header-inner \{[^}]*\bmin-height: 3rem\b/)
     expect(productShell).toMatch(/\.product-shell__navigation a \{[^}]*\bwhite-space: nowrap\b/)
-    // The Magrathea layout has no sidebar/drawer: no off-canvas panel width or visibility toggling.
+    expect(productShell).toMatch(/\.product-shell__section-navigation a \{[^}]*\bwhite-space: nowrap\b/)
+    const logoRule = productShell.match(/\.product-shell__logo \{([^}]*)\}/)
+    expect(logoRule).toBeTruthy()
+    expect(logoRule![1]).not.toMatch(/background|border|border-radius|box-shadow/)
+    expect(productShell).not.toContain('position: sticky')
     expect(productShell).not.toContain('width: min(20rem, 88vw)')
     expect(productShell).not.toContain('visibility: hidden')
     expect(productShell).not.toContain('visibility: visible')
