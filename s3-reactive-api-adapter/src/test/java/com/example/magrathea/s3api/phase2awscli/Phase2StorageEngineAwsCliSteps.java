@@ -112,6 +112,12 @@ public class Phase2StorageEngineAwsCliSteps {
         assertEquals(0, result.exitCode(), () -> "create-bucket should succeed: " + result.combinedOutput());
     }
 
+    @Given("PutObject selects storage class {string} whose committed representation has one whole-object artifact with compression, encryption, and erasure coding disabled")
+    public void putObjectSelectsPlainStorageClass(String storageClass) {
+        assertEquals("PLAIN", storageClass);
+        sharedCtx.requestHeaders.put("x-amz-storage-class", storageClass);
+    }
+
     @Given("an S3 client has object content from fixture file {string} for bucket {string} and key {string}")
     public void clientHasObjectContent(String fixtureFile, String bucket, String key) {
         state.fixtureBytes.put(fixtureFile, readFixture(fixtureFile));
@@ -221,6 +227,19 @@ public class Phase2StorageEngineAwsCliSteps {
         state.concurrentPutResults = futures.stream().map(CompletableFuture::join).toList();
     }
 
+    @Then("the committed manifest records storage class {string} and exactly one whole-object artifact")
+    public void committedManifestRecordsPlainWholeObject(String storageClass) {
+        assertEquals(0, state.lastResult.exitCode(), state.lastResult.combinedOutput());
+        ArtifactSet artifacts = artifactsFor(state.bucket, state.objectKey);
+        Properties manifestProperties = loadProperties(artifacts.manifestFile());
+        assertEquals(storageClass, manifestProperties.getProperty("storageClassId"));
+        assertEquals(1, manifestArtifactCount(manifestProperties));
+        assertEquals("WHOLE_OBJECT", manifestProperties.getProperty("artifact.0.kind"));
+        assertEquals(1, artifacts.chunkFiles().size());
+        assertTrue(artifacts.chunkFiles().getFirst().toString()
+                .replace('\\', '/').contains("/whole-objects/"));
+    }
+
     @Then("the upload is committed and every artifact file in filesystem root {string} for bucket {string} and key {string} carries a verifiable checksum")
     public void uploadCommittedAndEveryChunkCarriesChecksum(String storageRoot, String bucket, String key) {
         assertScenarioRoot(storageRoot);
@@ -243,16 +262,45 @@ public class Phase2StorageEngineAwsCliSteps {
         assertArrayEquals(state.fixtureBytes.get(fixtureFile), downloaded);
     }
 
-    @Then("the GetObject result exposes the committed checksum or ETag without a complete payload preflight")
-    public void getObjectExposesCommittedIntegrityMetadata() {
-        assertTrue(state.lastResult.exitCode() == 0
-                || state.lastResult.stderr().toLowerCase().contains("checksum"));
+    @Then("the GetObject response exposes the committed ETag without a server-side complete payload preflight")
+    public void getObjectReturnsCommittedEtag() throws Exception {
+        boolean checksumRejected = clientChecksumRejected();
+        assertTrue(state.lastResult.exitCode() == 0 || checksumRejected,
+                state.lastResult.combinedOutput());
+        Properties reference = loadProperties(
+                artifactsFor(state.bucket, state.objectKey).referenceFile());
+        String committedEtag = stripQuotes(reference.getProperty("etag"));
+        assertNotNull(committedEtag);
+        AwsResult head = runAws(
+                "head-object", "--bucket", state.bucket, "--key", state.objectKey);
+        assertEquals(0, head.exitCode(), head.combinedOutput());
+        assertTrue(head.combinedOutput().contains(committedEtag),
+                "AWS CLI head-object must expose the ETag committed for GetObject");
     }
 
-    @Then("the S3 client detects that the received bytes do not match the committed integrity metadata")
-    public void clientDetectsCorruptedArtifactBytes() {
-        assertTrue(state.lastResult.stderr().toLowerCase().contains("did not match calculated checksum")
-                || !java.util.Arrays.equals(state.fixtureBytes.get(state.fixtureFile), state.lastDownloadedBytes));
+    @Then("the client either receives a body that differs from fixture file {string} with an MD5 different from the ETag or rejects that body with an expected-versus-calculated checksum mismatch")
+    public void receivedBodyAndMd5Differ(String fixtureFile) {
+        if (clientChecksumRejected()) {
+            String failure = state.lastResult.stderr().toLowerCase();
+            assertTrue(failure.contains("expected checksum"));
+            assertTrue(failure.contains("calculated checksum"));
+            return;
+        }
+        assertEquals(0, state.lastResult.exitCode(), state.lastResult.combinedOutput());
+        assertFalse(Arrays.equals(state.fixtureBytes.get(fixtureFile), state.lastDownloadedBytes),
+                "corrupted object bytes must differ from the uploaded fixture");
+        Properties reference = loadProperties(
+                artifactsFor(state.bucket, state.objectKey).referenceFile());
+        assertNotEquals(stripQuotes(reference.getProperty("etag")),
+                md5Hex(state.lastDownloadedBytes),
+                "the committed ETag must not match the corrupted response body");
+    }
+
+    private boolean clientChecksumRejected() {
+        String failure = state.lastResult.stderr().toLowerCase();
+        return state.lastResult.exitCode() != 0
+                && failure.contains("expected checksum")
+                && failure.contains("calculated checksum");
     }
 
     @Then("the storage engine detects the manifest checksum mismatch before loading any chunk or returning any response bytes")
@@ -457,6 +505,7 @@ public class Phase2StorageEngineAwsCliSteps {
 
     private static void createClusterLayout(Path root) throws IOException {
         Files.createDirectories(root.resolve("nodes/node-001/chunks"));
+        Files.createDirectories(root.resolve("nodes/node-001/whole-objects"));
         Files.createDirectories(root.resolve("devices/bucket"));
         Files.createDirectories(root.resolve("devices/dedup"));
         Files.createDirectories(root.resolve("metadata/manifests"));
@@ -675,6 +724,21 @@ public class Phase2StorageEngineAwsCliSteps {
 
     private static String sha256Hex(String value) {
         return sha256Hex(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String md5Hex(byte[] data) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("MD5");
+            return HexFormat.of().formatHex(digest.digest(data));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("MD5 unavailable", e);
+        }
+    }
+
+    private static String stripQuotes(String value) {
+        return value != null && value.length() >= 2
+                && value.startsWith("\"") && value.endsWith("\"")
+                ? value.substring(1, value.length() - 1) : value;
     }
 
     private static int firstMutableManifestCharacter(String content) {

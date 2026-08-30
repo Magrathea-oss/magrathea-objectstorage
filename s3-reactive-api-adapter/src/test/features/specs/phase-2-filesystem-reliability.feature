@@ -143,7 +143,7 @@ Ability: Phase 2 filesystem reliability for the storage-engine backend
     checksum error. Periodic server-side detection and repair belongs to the EP-4 scrubber. This
     rule does not require an EC or transformed read to serve corrupt bytes.
 
-    @REQ-FS-003 @functional-requirement @non-functional-requirement @checksum @integrity @streaming @webclient-required @awscli-required @partial
+    @REQ-FS-003 @functional-requirement @non-functional-requirement @checksum @integrity @streaming @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: Client detects post-commit PLAIN artifact corruption through the committed ETag
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"

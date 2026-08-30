@@ -267,7 +267,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0065-prepared-single-plan-storage-engine-get.md[0065]
 |Prepared single-plan storage-engine GET
-|✅ Accepted — `REQ-PERF-016` validates one manifest load/check, one metadata-selection pass, deferred payload open, and reuse of prepared artifact handles while `REQ-PIPELINE-003` and `REQ-FS-003/004` retain single-pass payload and integrity outcomes; its historical no-EC packet is superseded by ADR 0067
+|✅ Accepted — `REQ-PERF-016` validates one manifest load/check, one metadata-selection pass, deferred payload open, and reuse of prepared artifact handles while `REQ-PIPELINE-003` and `REQ-FS-003/004` retain single-pass payload and integrity outcomes (`REQ-FS-003` explicitly selects non-transformed/non-EC `PLAIN` and validates both HTTP-200 body mismatch and AWS client checksum rejection); its historical no-EC packet is superseded by ADR 0067
 
 |link:../../adr/0066-single-pass-exact-sigv4-put-payload-verification.md[0066]
 |Single-pass exact SigV4 PutObject payload verification

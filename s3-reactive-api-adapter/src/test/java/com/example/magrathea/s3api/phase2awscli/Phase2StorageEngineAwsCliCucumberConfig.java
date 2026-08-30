@@ -34,7 +34,7 @@ public class Phase2StorageEngineAwsCliCucumberConfig {
             Path catalogRoot = Files.createTempDirectory("magrathea-phase2-awscli-catalog-");
             registry.add("storage.engine.policies.dir",
                 () -> extractCatalogDir(catalogRoot, "storage-policies",
-                    List.of("minio-standard.yaml")).toString());
+                    List.of("minio-standard.yaml", "plain-streaming.yaml")).toString());
             registry.add("storage.engine.devices.dir",
                 () -> extractCatalogDir(catalogRoot, "storage-devices",
                     List.of("local-disk-0.yaml")).toString());
