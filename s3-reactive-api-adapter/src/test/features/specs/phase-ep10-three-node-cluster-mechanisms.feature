@@ -247,7 +247,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
 
   Rule: Consensus fences each whole-replica discovery page to one committed leader term
 
-    @REQ-HEALTH-005 @spec @functional-requirement @non-functional-requirement @cluster @consensus @calendarization @fencing @restart-safety @not-implemented
+    @REQ-HEALTH-005 @spec @functional-requirement @non-functional-requirement @cluster @consensus @calendarization @fencing @restart-safety @implemented-and-validated
     Scenario: A later committed term replaces one active discovery lease and rejects its old repair ensure
       Given fixed voters A, B, and C have current whole-replica generation 22 with one missing target and no repair job
       And leader A in its recorded committed term acquires task "cluster-whole-replica-discovery" for due identity "2026-08-30T21:00:00Z" with process session "a-health-session", finite deadline "2026-08-30T21:00:30Z", and fencing token 1

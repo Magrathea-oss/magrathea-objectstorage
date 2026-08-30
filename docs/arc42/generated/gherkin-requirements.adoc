@@ -29,9 +29,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |448
+|`@implemented-and-validated` |450
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |32
+|`@not-implemented` |30
 |`@partial` |12
 |`@placeholder` |9
 |`unknown/not-tagged` |178
@@ -2595,9 +2595,9 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@inflight-lease`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@consensus`, `@fencing`, `@admin-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`, `@real-process-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-HEALTH-005`, `@inflight-lease`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@consensus`, `@fencing`, `@admin-api`, `@webclient-required`, `@awscli-required`, `@real-process-required`, `@not-implemented`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-HEALTH-005`, `@inflight-lease`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@consensus`, `@fencing`, `@admin-api`, `@webclient-required`, `@awscli-required`, `@real-process-required`, `@implemented-and-validated`
 |===
 
 .Rule description
@@ -18959,9 +18959,9 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@consensus`, `@calendarization`, `@fencing`, `@restart-safety`
 |Validation mode tags |unknown/not-tagged
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-HEALTH-005`, `@functional-requirement`, `@non-functional-requirement`, `@consensus`, `@calendarization`, `@fencing`, `@restart-safety`, `@not-implemented`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-HEALTH-005`, `@functional-requirement`, `@non-functional-requirement`, `@consensus`, `@calendarization`, `@fencing`, `@restart-safety`, `@implemented-and-validated`
 |===
 
 .Gherkin steps

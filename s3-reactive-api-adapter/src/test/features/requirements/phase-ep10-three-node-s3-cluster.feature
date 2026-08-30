@@ -280,7 +280,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
     takeover, EC or cleanup discovery leases, cluster-wide numeric budgets, dynamic membership, or
     generalized recovery.
 
-    @REQ-HEALTH-005 @inflight-lease @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @consensus @fencing @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
+    @REQ-HEALTH-005 @inflight-lease @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @consensus @fencing @admin-api @webclient-required @awscli-required @real-process-required @implemented-and-validated
     Scenario Outline: A later-term lease rejects an old leader ensure and still repairs the missing target
       Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
       And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
