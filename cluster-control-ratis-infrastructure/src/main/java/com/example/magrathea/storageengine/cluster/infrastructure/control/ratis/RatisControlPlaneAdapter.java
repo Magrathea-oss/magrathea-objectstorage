@@ -110,6 +110,19 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
         return query(ControlPlaneCodec.queryReferences(pageQuery)).map(result ->
                 ControlPlaneCodec.decodeReferencePage(success(result, "P")));
     }
+    @Override public Mono<MaintenanceCycleCommandResult> acquireMaintenanceCycle(
+            MaintenanceCycleCommands.Acquire command) {
+        return maintenanceCycle(command);
+    }
+    @Override public Mono<MaintenanceCycleCommandResult> completeMaintenanceCycle(
+            MaintenanceCycleCommands.Complete command) {
+        return maintenanceCycle(command);
+    }
+    @Override public Mono<MaintenanceCycleLease> maintenanceCycleLease(String taskId) {
+        return query(ControlPlaneCodec.queryMaintenanceCycle(taskId))
+                .map(result -> ControlPlaneCodec.decodeMaintenanceCycleLease(
+                        success(result, "I")));
+    }
     @Override public Mono<RepairCommandResult> ensureRepair(RepairCommands.Ensure command) { return repair(command); }
     @Override public Mono<RepairCommandResult> claimRepair(RepairCommands.Claim command) { return repair(command); }
     @Override public Mono<RepairCommandResult> renewRepair(RepairCommands.Renew command) { return repair(command); }
@@ -126,6 +139,12 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
                 Flux.fromIterable(ControlPlaneCodec.decodeRepairJobs(success(result, "X"))));
     }
 
+    private Mono<MaintenanceCycleCommandResult> maintenanceCycle(
+            MaintenanceCycleCommands.Command command) {
+        return write(ControlPlaneCodec.maintenanceCycle(command))
+                .map(result -> ControlPlaneCodec.decodeMaintenanceCycleResult(
+                        success(result, "H")));
+    }
     private Mono<EcCleanupJob> cleanup(EcCleanupCommands.Command command) {
         return write(ControlPlaneCodec.cleanup(command))
                 .map(result -> ControlPlaneCodec.decodeCleanupJob(success(result, "C")));

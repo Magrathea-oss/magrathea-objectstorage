@@ -178,7 +178,7 @@ public final class SystemHealthMaintenanceCoordinator
         try {
             Disposable subscription = Flux.fromIterable(tasks)
                     .concatMap(task -> runTask(
-                            task, started, deadline, cycleBudget), 1)
+                            task, due, started, deadline, cycleBudget), 1)
                     .collectList()
                     .timeout(properties.getMaximumCycleDuration())
                     .subscribeOn(maintenanceScheduler)
@@ -194,6 +194,7 @@ public final class SystemHealthMaintenanceCoordinator
 
     private Mono<SystemHealthTask.Result> runTask(
             SystemHealthTask task,
+            Instant due,
             Instant started,
             Instant deadline,
             SystemHealthCycleBudget cycleBudget) {
@@ -203,6 +204,7 @@ public final class SystemHealthMaintenanceCoordinator
                         task.id(), cycleBudget.primaryExhaustedBudget()));
             }
             SystemHealthTask.Context context = cycleBudget.offer(
+                    due,
                     started,
                     deadline,
                     maintenanceScheduler,

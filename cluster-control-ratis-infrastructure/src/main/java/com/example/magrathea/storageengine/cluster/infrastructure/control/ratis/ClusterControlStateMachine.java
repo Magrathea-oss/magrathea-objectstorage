@@ -28,6 +28,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private static final int SNAPSHOT_VERSION_6 = 6;
     private static final int SNAPSHOT_VERSION_7 = 7;
     private static final int SNAPSHOT_VERSION_8 = 8;
+    private static final int SNAPSHOT_VERSION_9 = 9;
     private final MembershipSnapshot membership;
     private final ControlSnapshotCheckpoint snapshotCheckpoint;
     private final SimpleStateMachineStorage storage = new SimpleStateMachineStorage();
@@ -44,6 +45,10 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             parameterizedCleanupCommandResults = new TreeMap<>();
     private final NavigableMap<String, CleanupReplay>
             parameterizedCleanupLifecycleResults = new TreeMap<>();
+    private final NavigableMap<String, MaintenanceCycleLease>
+            maintenanceCycleLeases = new TreeMap<>();
+    private final NavigableMap<String, MaintenanceCycleReplay>
+            maintenanceCycleResults = new TreeMap<>();
 
     ClusterControlStateMachine(MembershipSnapshot membership) {
         this(membership, ControlSnapshotCheckpoint.open());
@@ -70,7 +75,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     public synchronized CompletableFuture<Message> applyTransaction(TransactionContext transaction) {
         var entry = transaction.getLogEntry();
         byte[] bytes = entry.getStateMachineLogEntry().getLogData().toByteArray();
-        String result = apply(ControlPlaneCodec.readCommand(bytes));
+        String result = apply(ControlPlaneCodec.readCommand(bytes), entry.getTerm());
         updateLastAppliedTermIndex(entry.getTerm(), entry.getIndex());
         return CompletableFuture.completedFuture(Message.valueOf(result));
     }
@@ -80,7 +85,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         return CompletableFuture.completedFuture(Message.valueOf(query(ControlPlaneCodec.readCommand(request.getContent().toByteArray()))));
     }
 
-    private String apply(ControlPlaneCodec.Command command) {
+    private String apply(ControlPlaneCodec.Command command, long committedTerm) {
         if (command instanceof ControlPlaneCodec.CreateBucket create) {
             BucketNamespace bucket = buckets.computeIfAbsent(create.bucket(), name -> new BucketNamespace(name, 1));
             return "OK\tB\t" + ControlPlaneCodec.encode(bucket);
@@ -361,7 +366,17 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             }
         }
         if (command instanceof ControlPlaneCodec.RepairWrite repair) {
-            return "OK\tJ\t" + ControlPlaneCodec.encode(applyRepair(repair.command()));
+            return "OK\tJ\t" + ControlPlaneCodec.encode(
+                    applyRepair(repair.command(), committedTerm));
+        }
+        if (command instanceof ControlPlaneCodec.MaintenanceCycleWrite maintenance) {
+            try {
+                return "OK\tH\t" + ControlPlaneCodec.encode(
+                        applyMaintenanceCycle(
+                                maintenance.command(), committedTerm));
+            } catch (ControlPlaneException rejected) {
+                return error(rejected.code(), rejected.getMessage());
+            }
         }
         return error(ControlPlaneException.Code.INTERNAL_FAILURE, "query submitted as write");
     }
@@ -420,6 +435,13 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             List<RepairJob> jobs = repairJobs.values().stream().filter(job -> matches(job, query.query()))
                     .map(this::view).toList();
             return "OK\tX\t" + ControlPlaneCodec.encodeRepairJobs(jobs);
+        }
+        if (command instanceof ControlPlaneCodec.QueryMaintenanceCycle query) {
+            MaintenanceCycleLease lease = maintenanceCycleLeases.get(query.taskId());
+            return lease == null
+                    ? error(ControlPlaneException.Code.NOT_FOUND,
+                            "maintenance cycle lease not found")
+                    : "OK\tI\t" + ControlPlaneCodec.encode(lease);
         }
         if (command instanceof ControlPlaneCodec.QueryCleanup query) {
             MutableEcCleanupJob job = cleanupJobs.get(query.jobId());
@@ -526,7 +548,9 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         boolean parameterizedLifecycle = cleanupJobs.values().stream()
                 .anyMatch(job -> job.retirement.parameterized()
                         && job.state != EcCleanupState.READY);
-        int snapshotVersion = !multipartUploads.isEmpty() ? SNAPSHOT_VERSION_8
+        int snapshotVersion = !maintenanceCycleLeases.isEmpty()
+                || !maintenanceCycleResults.isEmpty() ? SNAPSHOT_VERSION_9
+                : !multipartUploads.isEmpty() ? SNAPSHOT_VERSION_8
                 : !tombstones.isEmpty() ? SNAPSHOT_VERSION_7
                 : parameterizedLifecycle ? SNAPSHOT_VERSION_6
                 : parameterizedRetirement ? SNAPSHOT_VERSION_5
@@ -583,6 +607,21 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     out.writeUTF(ControlPlaneCodec.encode(upload));
                 }
             }
+            if (snapshotVersion >= SNAPSHOT_VERSION_9) {
+                out.writeInt(maintenanceCycleLeases.size());
+                for (MaintenanceCycleLease lease : maintenanceCycleLeases.values()) {
+                    out.writeUTF(ControlPlaneCodec.encode(lease));
+                }
+                out.writeInt(maintenanceCycleResults.size());
+                for (MaintenanceCycleReplay replay
+                        : maintenanceCycleResults.values()) {
+                    byte[] command = ControlPlaneCodec.maintenanceCycle(
+                            replay.command());
+                    out.writeInt(command.length);
+                    out.write(command);
+                    out.writeUTF(ControlPlaneCodec.encode(replay.result()));
+                }
+            }
         }
         snapshotCheckpoint.versionedStateWritten(temporary.toPath());
         Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -600,7 +639,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     && version != SNAPSHOT_VERSION_5
                     && version != SNAPSHOT_VERSION_6
                     && version != SNAPSHOT_VERSION_7
-                    && version != SNAPSHOT_VERSION_8) {
+                    && version != SNAPSHOT_VERSION_8
+                    && version != SNAPSHOT_VERSION_9) {
                 throw new IOException("unsupported control snapshot version " + version);
             }
             if (!membership.topologyEpoch().equals(in.readUTF()) || !membership.policyEpoch().equals(in.readUTF())) throw new IOException("bootstrap epochs cannot rewrite persisted state");
@@ -611,6 +651,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             repairJobs.clear(); commandResults.clear(); cleanupJobs.clear();
             parameterizedCleanupCommandResults.clear();
             parameterizedCleanupLifecycleResults.clear();
+            maintenanceCycleLeases.clear();
+            maintenanceCycleResults.clear();
             if (version >= SNAPSHOT_VERSION_2) {
                 int repairCount = readCount(in, "repair");
                 for (int i = 0; i < repairCount; i++) {
@@ -725,6 +767,48 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                             ControlPlaneCodec.decodeMultipart(in.readUTF());
                     if (multipartUploads.put(upload.uploadId(), upload) != null) {
                         throw new IOException("duplicate multipart upload in snapshot");
+                    }
+                }
+            }
+            if (version >= SNAPSHOT_VERSION_9) {
+                int leaseCount = readCount(in, "maintenance cycle lease");
+                for (int index = 0; index < leaseCount; index++) {
+                    MaintenanceCycleLease lease =
+                            ControlPlaneCodec.decodeMaintenanceCycleLease(
+                                    in.readUTF());
+                    if (maintenanceCycleLeases.put(
+                            lease.taskId(), lease) != null) {
+                        throw new IOException(
+                                "duplicate maintenance cycle lease in snapshot");
+                    }
+                }
+                int replayCount = readCount(in,
+                        "maintenance cycle command result");
+                for (int index = 0; index < replayCount; index++) {
+                    int length = readCount(in,
+                            "maintenance cycle command bytes");
+                    byte[] bytes = in.readNBytes(length);
+                    if (bytes.length != length) {
+                        throw new EOFException(
+                                "truncated maintenance cycle command");
+                    }
+                    ControlPlaneCodec.Command decoded =
+                            ControlPlaneCodec.readCommand(bytes);
+                    if (!(decoded instanceof
+                            ControlPlaneCodec.MaintenanceCycleWrite write)) {
+                        throw new IOException(
+                                "invalid maintenance cycle command replay");
+                    }
+                    MaintenanceCycleCommandResult result =
+                            ControlPlaneCodec.decodeMaintenanceCycleResult(
+                                    in.readUTF());
+                    if (!write.command().commandId().equals(result.commandId())
+                            || !write.command().taskId().equals(result.taskId())
+                            || maintenanceCycleResults.put(result.commandId(),
+                                    new MaintenanceCycleReplay(
+                                            write.command(), result)) != null) {
+                        throw new IOException(
+                                "invalid maintenance cycle command result");
                     }
                 }
             }
@@ -1224,10 +1308,177 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         return new ControlPlaneException(code, message);
     }
 
-    private RepairCommandResult applyRepair(RepairCommands.Command command) {
+    private MaintenanceCycleCommandResult applyMaintenanceCycle(
+            MaintenanceCycleCommands.Command command, long committedTerm) {
+        MaintenanceCycleReplay replay = maintenanceCycleResults.get(
+                command.commandId());
+        if (replay != null) {
+            if (!replay.command().equals(command)) {
+                throw new ControlPlaneException(
+                        ControlPlaneException.Code.ARTIFACT_CONFLICT,
+                        "maintenance cycle command ID has different immutable facts");
+            }
+            return replay.result();
+        }
+        MaintenanceCycleCommandResult result = switch (command) {
+            case MaintenanceCycleCommands.Acquire acquire ->
+                    acquireMaintenanceCycle(acquire, committedTerm);
+            case MaintenanceCycleCommands.Complete complete ->
+                    completeMaintenanceCycle(complete, committedTerm);
+        };
+        maintenanceCycleResults.put(command.commandId(),
+                new MaintenanceCycleReplay(command, result));
+        return result;
+    }
+
+    private MaintenanceCycleCommandResult acquireMaintenanceCycle(
+            MaintenanceCycleCommands.Acquire command, long committedTerm) {
+        MaintenanceCycleLease current = maintenanceCycleLeases.get(
+                command.taskId());
+        if (command.leaderTerm() != committedTerm) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.STALE_TERM, current,
+                    "declared leader term differs from committed log term");
+        }
+        if (!membership.voterIdentities().contains(command.owner())) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.INVALID_MEMBERSHIP,
+                    "maintenance cycle owner is not a fixed voter");
+        }
+        if (current != null
+                && command.cycleDue().isBefore(current.cycleDue())) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.STALE_TERM, current,
+                    "maintenance due identity precedes current authority");
+        }
+        if (current != null
+                && command.cycleDue().equals(current.cycleDue())
+                && command.owner().equals(current.owner())
+                && command.processSession().equals(current.processSession())
+                && command.leaderTerm() == current.leaderTerm()) {
+            return maintenanceResult(command, true,
+                    MaintenanceCycleCommandResult.Code.NO_CHANGE, current,
+                    "exact maintenance cycle authority already exists");
+        }
+        if (current != null
+                && current.state() == MaintenanceCycleLease.State.COMPLETED
+                && command.cycleDue().equals(current.cycleDue())) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.STALE_FENCE, current,
+                    "completed due identity cannot be reacquired");
+        }
+        if (current != null
+                && current.state() == MaintenanceCycleLease.State.ACTIVE
+                && command.leaderTerm() <= current.leaderTerm()
+                && command.occurredAt().isBefore(current.deadline())) {
+            MaintenanceCycleCommandResult.Code code =
+                    command.leaderTerm() < current.leaderTerm()
+                            ? MaintenanceCycleCommandResult.Code.STALE_TERM
+                            : MaintenanceCycleCommandResult.Code.HELD_BY_CURRENT_TERM;
+            return maintenanceResult(command, false, code, current,
+                    "an unexpired current-term maintenance lease is active");
+        }
+
+        MaintenanceCycleLease.AcquisitionOutcome outcome;
+        if (current == null) {
+            outcome = MaintenanceCycleLease.AcquisitionOutcome.INITIAL;
+        } else if (current.state() == MaintenanceCycleLease.State.ACTIVE
+                && command.leaderTerm() > current.leaderTerm()) {
+            outcome = MaintenanceCycleLease.AcquisitionOutcome.REPLACED_HIGHER_TERM;
+        } else if (current.state() == MaintenanceCycleLease.State.ACTIVE) {
+            outcome = MaintenanceCycleLease.AcquisitionOutcome.RECLAIMED_EXPIRED;
+        } else {
+            outcome = MaintenanceCycleLease.AcquisitionOutcome.NEXT_CYCLE;
+        }
+        long token = current == null ? 1 : current.fencingToken() + 1;
+        MaintenanceCycleLease acquired = new MaintenanceCycleLease(
+                command.taskId(), command.cycleDue(), command.owner(),
+                command.processSession(), command.leaderTerm(), token,
+                command.occurredAt(), command.deadline(),
+                MaintenanceCycleLease.State.ACTIVE, outcome,
+                command.occurredAt(), null);
+        maintenanceCycleLeases.put(command.taskId(), acquired);
+        return maintenanceResult(command, true,
+                MaintenanceCycleCommandResult.Code.APPLIED, acquired,
+                "maintenance cycle lease acquired");
+    }
+
+    private MaintenanceCycleCommandResult completeMaintenanceCycle(
+            MaintenanceCycleCommands.Complete command, long committedTerm) {
+        MaintenanceCycleLease current = maintenanceCycleLeases.get(
+                command.taskId());
+        if (current == null) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.NOT_FOUND, null,
+                    "maintenance cycle lease not found");
+        }
+        if (current.state() == MaintenanceCycleLease.State.COMPLETED
+                && exactMaintenanceFence(current, command.fence())
+                && committedTerm == command.leaderTerm()) {
+            return maintenanceResult(command, true,
+                    MaintenanceCycleCommandResult.Code.NO_CHANGE, current,
+                    "maintenance cycle lease already completed");
+        }
+        if (!validMaintenanceFence(
+                command.fence(), command.occurredAt(), committedTerm)) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.STALE_FENCE, current,
+                    "maintenance cycle completion fence is stale");
+        }
+        MaintenanceCycleLease completed = new MaintenanceCycleLease(
+                current.taskId(), current.cycleDue(), current.owner(),
+                current.processSession(), current.leaderTerm(),
+                current.fencingToken(), current.acquiredAt(),
+                current.deadline(), MaintenanceCycleLease.State.COMPLETED,
+                current.acquisitionOutcome(), command.occurredAt(),
+                command.occurredAt());
+        maintenanceCycleLeases.put(command.taskId(), completed);
+        return maintenanceResult(command, true,
+                MaintenanceCycleCommandResult.Code.APPLIED, completed,
+                "maintenance cycle lease completed");
+    }
+
+    private boolean validMaintenanceFence(
+            MaintenanceCycleFence fence,
+            java.time.Instant occurredAt,
+            long committedTerm) {
+        MaintenanceCycleLease current = maintenanceCycleLeases.get(
+                fence.taskId());
+        return current != null
+                && current.state() == MaintenanceCycleLease.State.ACTIVE
+                && exactMaintenanceFence(current, fence)
+                && committedTerm == fence.leaderTerm()
+                && occurredAt.isBefore(current.deadline());
+    }
+
+    private static boolean exactMaintenanceFence(
+            MaintenanceCycleLease lease, MaintenanceCycleFence fence) {
+        return lease.taskId().equals(fence.taskId())
+                && lease.cycleDue().equals(fence.cycleDue())
+                && lease.owner().equals(fence.owner())
+                && lease.processSession().equals(fence.processSession())
+                && lease.leaderTerm() == fence.leaderTerm()
+                && lease.fencingToken() == fence.fencingToken();
+    }
+
+    private static MaintenanceCycleCommandResult maintenanceResult(
+            MaintenanceCycleCommands.Command command,
+            boolean accepted,
+            MaintenanceCycleCommandResult.Code code,
+            MaintenanceCycleLease lease,
+            String reason) {
+        return new MaintenanceCycleCommandResult(
+                command.commandId(), command.taskId(), accepted, code,
+                lease, command.occurredAt(), reason);
+    }
+
+    private RepairCommandResult applyRepair(
+            RepairCommands.Command command, long committedTerm) {
         RepairCommandResult duplicate = commandResults.get(command.commandId());
         if (duplicate != null) return duplicate;
-        if (command instanceof RepairCommands.Ensure ensure) return ensure(ensure);
+        if (command instanceof RepairCommands.Ensure ensure) {
+            return ensure(ensure, committedTerm);
+        }
         MutableRepairJob job = repairJobs.get(command.jobId());
         if (job == null) return remember(result(command, false, RepairCommandResult.Code.NOT_FOUND, null, 0, 0, "repair job not found"));
         if (command instanceof RepairCommands.Claim claim) return claim(job, claim);
@@ -1241,8 +1492,21 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 job.state, job.attemptNumber, job.claimGeneration, "unsupported repair command"));
     }
 
-    private RepairCommandResult ensure(RepairCommands.Ensure command) {
+    private RepairCommandResult ensure(
+            RepairCommands.Ensure command, long committedTerm) {
         RepairSpecification specification = command.specification();
+        if (command.maintenanceFence() != null
+                && !validMaintenanceFence(
+                        command.maintenanceFence(), command.occurredAt(),
+                        committedTerm)) {
+            MutableRepairJob fencedJob = repairJobs.get(specification.jobId());
+            return remember(result(command, false,
+                    RepairCommandResult.Code.STALE_CYCLE_LEASE,
+                    fencedJob == null ? null : fencedJob.state,
+                    fencedJob == null ? 0 : fencedJob.attemptNumber,
+                    fencedJob == null ? 0 : fencedJob.claimGeneration,
+                    "maintenance cycle term or fencing token is stale"));
+        }
         MutableRepairJob existing = repairJobs.get(specification.jobId());
         if (!isExactCurrent(specification)) {
             return remember(result(command, false, RepairCommandResult.Code.INVALID_REFERENCE,
@@ -1480,6 +1744,10 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private static int readCount(DataInputStream in, String name) throws IOException {
         int count = in.readInt(); if (count < 0 || count > 1_000_000) throw new IOException("invalid " + name + " count"); return count;
     }
+
+    private record MaintenanceCycleReplay(
+            MaintenanceCycleCommands.Command command,
+            MaintenanceCycleCommandResult result) { }
 
     private record CleanupReplay(
             EcCleanupCommands.Command command, EcCleanupJob result) { }

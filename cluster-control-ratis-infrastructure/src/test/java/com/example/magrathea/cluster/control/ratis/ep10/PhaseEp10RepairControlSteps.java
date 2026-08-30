@@ -63,6 +63,14 @@ public final class PhaseEp10RepairControlSteps {
     private boolean unknownVersionRejected;
     private Map<RepairJobId, RepairJob> expectedRestoredJobs = Map.of();
     private List<Path> v1Snapshots = List.of();
+    private long maintenanceInitialTerm;
+    private long maintenanceLaterTerm;
+    private MaintenanceCycleCommands.Acquire maintenanceOldAcquire;
+    private MaintenanceCycleCommands.Acquire maintenanceNewAcquire;
+    private MaintenanceCycleCommands.Complete maintenanceComplete;
+    private MaintenanceCycleLease expectedMaintenanceLease;
+    private RepairCommandResult maintenanceStaleEnsure;
+    private MaintenanceCycleCommandResult maintenanceOverlapResult;
 
     @Before
     public void reset() throws Exception {
@@ -70,6 +78,10 @@ public final class PhaseEp10RepairControlSteps {
         specification = null; jobId = null; lastResult = null; lastCommand = null; ensureResults.clear();
         sequence = 0; staleRejected = false; restarted = false; legacyLoaded = false; unknownVersionRejected = false;
         expectedRestoredJobs = Map.of(); v1Snapshots = List.of();
+        maintenanceInitialTerm = 0; maintenanceLaterTerm = 0;
+        maintenanceOldAcquire = null; maintenanceNewAcquire = null;
+        maintenanceComplete = null; expectedMaintenanceLease = null;
+        maintenanceStaleEnsure = null; maintenanceOverlapResult = null;
     }
 
     @After public void close() { if (cluster != null) cluster.close(); cluster = null; }
@@ -198,6 +210,221 @@ public final class PhaseEp10RepairControlSteps {
         if (job().state() != RepairState.OBSOLETE) return;
         RepairCommands.Reevaluate reevaluate = new RepairCommands.Reevaluate("obsolete-reevaluate", jobId, BASE.plusSeconds(60), "must remain terminal", A);
         require(!port.reevaluateRepair(reevaluate).block(Duration.ofSeconds(8)).accepted() && job().state().name().equals(state), "obsolete job was rewritten");
+    }
+
+    @Given("fixed voters A, B, and C have current whole-replica generation {int} with one missing target and no repair job")
+    public void maintenanceLeaseReference(int generation) throws Exception {
+        require(generation == 22, "unexpected maintenance reference generation");
+        start();
+        NodeIdentity leader = awaitLeader();
+        if (!leader.equals(A)) {
+            cluster.transferLeadership(leader, A);
+        }
+        awaitLeader(A);
+        maintenanceInitialTerm = cluster.currentTerm(A);
+        ObjectReferenceGeneration reference = publishThrough(
+                generation, "ep10-health-lease",
+                "evidence/2026/calendar-inflight-fence.bin",
+                "whole-health-inflight-fence-22", 134, SHA);
+        specification = new RepairSpecification(
+                reference.bucket(), reference.objectKey(), reference.generation(),
+                reference.artifactId(), B, reference.length(), reference.sha256(),
+                reference.topologyEpoch(), reference.policyEpoch(), policy);
+        jobId = specification.jobId();
+        require(port.repairJobs(RepairJobQuery.all()).collectList()
+                        .block(Duration.ofSeconds(8)).isEmpty(),
+                "repair job existed before fenced discovery");
+    }
+
+    @Given("leader A in its recorded committed term acquires task {string} for due identity {string} with process session {string}, finite deadline {string}, and fencing token {long}")
+    public void acquireInitialMaintenanceLease(
+            String taskId, String dueText, String session,
+            String deadlineText, long expectedToken) {
+        Instant due = Instant.parse(dueText);
+        maintenanceOldAcquire = new MaintenanceCycleCommands.Acquire(
+                "maintenance-acquire-a", taskId, due, A, session,
+                maintenanceInitialTerm, due, Instant.parse(deadlineText));
+        MaintenanceCycleCommandResult result = port.acquireMaintenanceCycle(
+                maintenanceOldAcquire).block(Duration.ofSeconds(8));
+        require(result != null && result.accepted()
+                        && result.code()
+                                == MaintenanceCycleCommandResult.Code.APPLIED
+                        && result.lease().state()
+                                == MaintenanceCycleLease.State.ACTIVE
+                        && result.lease().fencingToken() == expectedToken
+                        && result.lease().leaderTerm() == maintenanceInitialTerm
+                        && result.lease().acquisitionOutcome()
+                                == MaintenanceCycleLease.AcquisitionOutcome.INITIAL,
+                "initial maintenance lease was not committed exactly");
+    }
+
+    @Then("another owner in that same committed term cannot acquire overlapping discovery authority")
+    public void sameTermOverlapRejected() {
+        Instant due = maintenanceOldAcquire.cycleDue();
+        MaintenanceCycleCommands.Acquire overlap =
+                new MaintenanceCycleCommands.Acquire(
+                        "maintenance-overlap-b",
+                        maintenanceOldAcquire.taskId(), due, B,
+                        "b-overlap-session", maintenanceInitialTerm,
+                        due.plusSeconds(1), due.plusSeconds(29));
+        maintenanceOverlapResult = port.acquireMaintenanceCycle(overlap)
+                .block(Duration.ofSeconds(8));
+        require(maintenanceOverlapResult != null
+                        && !maintenanceOverlapResult.accepted()
+                        && maintenanceOverlapResult.code()
+                                == MaintenanceCycleCommandResult.Code
+                                        .HELD_BY_CURRENT_TERM
+                        && maintenanceOverlapResult.lease().fencingToken() == 1,
+                "same-term overlapping maintenance lease was not rejected");
+    }
+
+    @When("ordinary Ratis leadership transfers to C and its first accepted command is committed in a later recorded term")
+    public void transferMaintenanceLeadershipToC() throws Exception {
+        cluster.transferLeadership(A, C);
+        awaitLeader(C);
+        maintenanceLaterTerm = cluster.currentTerm(C);
+        require(maintenanceLaterTerm > maintenanceInitialTerm,
+                "Ratis transfer did not establish a later term");
+    }
+
+    @Then("C acquires the next due identity with process session {string} and fencing token {long} by replacing the still-active earlier-term lease")
+    public void higherTermReplacesMaintenanceLease(
+            String session, long expectedToken) {
+        Instant due = maintenanceOldAcquire.cycleDue().plusSeconds(1);
+        maintenanceNewAcquire = new MaintenanceCycleCommands.Acquire(
+                "maintenance-acquire-c", maintenanceOldAcquire.taskId(),
+                due, C, session, maintenanceLaterTerm, due,
+                due.plusSeconds(30));
+        MaintenanceCycleCommandResult result = port.acquireMaintenanceCycle(
+                maintenanceNewAcquire).block(Duration.ofSeconds(8));
+        require(result != null && result.accepted()
+                        && result.lease().fencingToken() == expectedToken
+                        && result.lease().leaderTerm() == maintenanceLaterTerm
+                        && result.lease().acquisitionOutcome()
+                                == MaintenanceCycleLease.AcquisitionOutcome
+                                        .REPLACED_HIGHER_TERM,
+                "higher-term lease did not replace active old authority");
+    }
+
+    @When("old A submits a repair ensure carrying task, due identity, owner, process session, its earlier term, and token {long}")
+    public void oldMaintenanceFenceEnsuresRepair(long token) {
+        MaintenanceCycleFence staleFence = new MaintenanceCycleFence(
+                maintenanceOldAcquire.taskId(), maintenanceOldAcquire.cycleDue(),
+                A, maintenanceOldAcquire.processSession(),
+                maintenanceInitialTerm, token);
+        maintenanceStaleEnsure = port.ensureRepair(new RepairCommands.Ensure(
+                "maintenance-stale-ensure", specification,
+                maintenanceNewAcquire.occurredAt().plusMillis(1), C,
+                staleFence)).block(Duration.ofSeconds(8));
+    }
+
+    @Then("the later-term state-machine transaction rejects that command as {string} without a repair job or repair command-result side effect beyond the rejection result")
+    public void staleMaintenanceEnsureRejected(String code) {
+        require("STALE_CYCLE_LEASE".equals(code)
+                        && maintenanceStaleEnsure != null
+                        && !maintenanceStaleEnsure.accepted()
+                        && maintenanceStaleEnsure.code()
+                                == RepairCommandResult.Code.STALE_CYCLE_LEASE
+                        && port.repairJobs(RepairJobQuery.all()).collectList()
+                                .block(Duration.ofSeconds(8)).isEmpty(),
+                "old maintenance fence created or changed repair authority");
+    }
+
+    @When("C submits the same target repair ensure under its exact active later-term token {long}")
+    public void currentMaintenanceFenceEnsuresRepair(long token) {
+        MaintenanceCycleFence fence = new MaintenanceCycleFence(
+                maintenanceNewAcquire.taskId(), maintenanceNewAcquire.cycleDue(),
+                C, maintenanceNewAcquire.processSession(), maintenanceLaterTerm,
+                token);
+        lastResult = port.ensureRepair(new RepairCommands.Ensure(
+                "maintenance-current-ensure", specification,
+                maintenanceNewAcquire.occurredAt().plusSeconds(1), A,
+                fence)).block(Duration.ofSeconds(8));
+    }
+
+    @Then("exactly one canonical READY repair job is committed")
+    public void oneReadyMaintenanceRepair() {
+        List<RepairJob> jobs = port.repairJobs(RepairJobQuery.all())
+                .collectList().block(Duration.ofSeconds(8));
+        require(lastResult != null && lastResult.accepted()
+                        && jobs.size() == 1
+                        && jobs.getFirst().jobId().equals(jobId)
+                        && jobs.getFirst().state() == RepairState.READY,
+                "current maintenance fence did not commit one READY repair");
+    }
+
+    @Then("C completes token {long} exactly once while duplicate command delivery returns the same committed result")
+    public void completeMaintenanceLeaseExactlyOnce(long token) {
+        Instant at = maintenanceNewAcquire.occurredAt().plusSeconds(2);
+        maintenanceComplete = new MaintenanceCycleCommands.Complete(
+                "maintenance-complete-c", maintenanceNewAcquire.taskId(),
+                maintenanceNewAcquire.cycleDue(), C,
+                maintenanceNewAcquire.processSession(), maintenanceLaterTerm,
+                token, at);
+        MaintenanceCycleCommandResult first = port.completeMaintenanceCycle(
+                maintenanceComplete).block(Duration.ofSeconds(8));
+        MaintenanceCycleCommandResult duplicate = port.completeMaintenanceCycle(
+                maintenanceComplete).block(Duration.ofSeconds(8));
+        require(first != null && first.equals(duplicate) && first.accepted()
+                        && first.lease().state()
+                                == MaintenanceCycleLease.State.COMPLETED,
+                "maintenance completion did not replay exactly");
+        expectedMaintenanceLease = first.lease();
+    }
+
+    @When("every voter snapshots and restarts from the resulting control state")
+    public void snapshotAndRestartMaintenanceLease() throws Exception {
+        expectedRestoredJobs = port.repairJobs(RepairJobQuery.all())
+                .collectMap(RepairJob::jobId).block(Duration.ofSeconds(8));
+        for (NodeIdentity identity : List.of(A, B, C)) {
+            cluster.snapshot(identity);
+            require(snapshotVersion(latestSnapshot(ratisRoot(identity))) == 9,
+                    "maintenance authority did not select snapshot schema 9");
+        }
+        restartAll();
+    }
+
+    @Then("snapshot schema {int} restores the completed lease, monotonic token {long}, acquisition outcome {string}, exact command replays, and one READY repair job")
+    public void maintenanceSnapshotRestores(
+            int schema, long token, String outcome) {
+        require(schema == 9, "unexpected maintenance snapshot schema");
+        MaintenanceCycleLease restored = port.maintenanceCycleLease(
+                maintenanceOldAcquire.taskId()).block(Duration.ofSeconds(8));
+        Map<RepairJobId, RepairJob> jobs = port.repairJobs(
+                RepairJobQuery.all()).collectMap(RepairJob::jobId)
+                .block(Duration.ofSeconds(8));
+        MaintenanceCycleCommandResult acquireReplay =
+                port.acquireMaintenanceCycle(maintenanceNewAcquire)
+                        .block(Duration.ofSeconds(8));
+        MaintenanceCycleCommandResult completeReplay =
+                port.completeMaintenanceCycle(maintenanceComplete)
+                        .block(Duration.ofSeconds(8));
+        require(restored != null && restored.equals(expectedMaintenanceLease)
+                        && restored.state()
+                                == MaintenanceCycleLease.State.COMPLETED
+                        && restored.fencingToken() == token
+                        && restored.acquisitionOutcome().name().equals(outcome)
+                        && jobs.equals(expectedRestoredJobs)
+                        && jobs.size() == 1
+                        && acquireReplay != null && acquireReplay.accepted()
+                        && completeReplay != null && completeReplay.accepted(),
+                "schema 9 did not restore exact lease and repair authority");
+    }
+
+    @Then("no filesystem, probe, payload, client request, timer, random value, or wall-clock read occurs inside a deterministic lease transaction")
+    public void maintenanceTransactionHasNoSideEffects() throws Exception {
+        Path source = Path.of("src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/ClusterControlStateMachine.java");
+        String text = Files.readString(source);
+        String transaction = text.substring(
+                text.indexOf("private MaintenanceCycleCommandResult applyMaintenanceCycle"),
+                text.indexOf("private RepairCommandResult applyRepair"));
+        for (String forbidden : List.of("Files.", "probePublished", "payload",
+                "RaftClient", "Thread.sleep", "Clock.", "Instant.now",
+                "UUID.randomUUID", "subscribe(")) {
+            require(!transaction.contains(forbidden),
+                    "maintenance transaction contains side effect token "
+                            + forbidden);
+        }
     }
 
     @Given("job {string} is {string} by stable node UUID {string} and process session {string}")
@@ -572,6 +799,15 @@ public final class PhaseEp10RepairControlSteps {
 
     private void restartAll() throws Exception { cluster.close(); cluster = null; Thread.sleep(300); start(); }
     private NodeIdentity awaitLeader() throws Exception { for (int i = 0; i < 100; i++) { Optional<NodeIdentity> leader = cluster.leaderIdentity(); if (leader.isPresent()) return leader.get(); Thread.sleep(50); } throw new AssertionError("Ratis leader was not ready"); }
+
+    private void awaitLeader(NodeIdentity expected) throws Exception {
+        for (int index = 0; index < 200; index++) {
+            Optional<NodeIdentity> leader = cluster.leaderIdentity();
+            if (leader.isPresent() && leader.orElseThrow().equals(expected)) return;
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Ratis leader did not become " + expected);
+    }
 
     private void advanceTermAndIndex(long requestedTerm, long requestedIndex) throws Exception {
         while (cluster.currentTerm(awaitLeader()) < requestedTerm) {

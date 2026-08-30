@@ -280,7 +280,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
     takeover, EC or cleanup discovery leases, cluster-wide numeric budgets, dynamic membership, or
     generalized recovery.
 
-    @REQ-HEALTH-005 @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @consensus @fencing @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
+    @REQ-HEALTH-005 @inflight-lease @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @consensus @fencing @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
     Scenario Outline: A later-term lease rejects an old leader ensure and still repairs the missing target
       Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
       And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
@@ -290,6 +290,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
       But that artifact is missing only from one follower target while the old leader and a different successor retain checksum-valid copies
       And repair execution on the missing follower target is paused before any claim can be proposed
       And the old leader discovery checkpoint is armed after its missing-target probe and before repair ensure
+      And the successor discovery checkpoint is armed to preserve its replacement lease before repair ensure
       When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
       Then consensus grants the old leader one finite discovery lease bound to the due identity, process session, Ratis term, and monotonic fencing token
       And the old leader reaches that checkpoint with no repair job committed
@@ -297,7 +298,8 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
       Then trusted Admin status observes exactly one successor leader in a later term and one newer consensus discovery fencing token
       When the old leader discovery checkpoint is released after that newer token is committed
       Then consensus rejects its old-token repair ensure as "STALE_CYCLE_LEASE" without creating or changing a repair job
-      And the successor's independently scheduled calendar commits exactly one deduplicated READY repair job for the missing follower target
+      When the successor discovery checkpoint is released under the newer token
+      Then the successor's independently scheduled calendar commits exactly one deduplicated READY repair job for the missing follower target
       When repair execution on that target resumes
       Then its target-local calendar task durably publishes and verifies the exact artifact before consensus completion "SUCCEEDED"
       When one checksum-valid source JVM stops and the repaired target plus the remaining JVM retain control quorum

@@ -14,6 +14,8 @@ import com.example.magrathea.storageengine.cluster.application.*;
 
 final class ControlPlaneCodec {
     private static final int REPAIR_COMMAND_VERSION = 1;
+    private static final int FENCED_REPAIR_ENSURE_VERSION = 2;
+    private static final int MAINTENANCE_CYCLE_COMMAND_VERSION = 1;
     private static final int CLEANUP_COMMAND_VERSION = 1;
     private static final int PARAMETERIZED_CLEANUP_COMMAND_VERSION = 2;
     private static final int PARAMETERIZED_CLEANUP_JOB_MAGIC = 0x45524332;
@@ -138,12 +140,18 @@ final class ControlPlaneCodec {
                 case RepairCommands.Obsolete ignored -> 27;
                 case RepairCommands.Reevaluate ignored -> 28;
             });
-            out.writeInt(REPAIR_COMMAND_VERSION);
+            int version = command instanceof RepairCommands.Ensure ensure
+                    && ensure.maintenanceFence() != null
+                    ? FENCED_REPAIR_ENSURE_VERSION : REPAIR_COMMAND_VERSION;
+            out.writeInt(version);
             writeCommandHeader(out, command);
             switch (command) {
                 case RepairCommands.Ensure ensure -> {
                     writeSpecification(out, ensure.specification());
                     writeNullableIdentity(out, ensure.sourceHint());
+                    if (version == FENCED_REPAIR_ENSURE_VERSION) {
+                        writeMaintenanceFence(out, ensure.maintenanceFence());
+                    }
                 }
                 case RepairCommands.Claim claim -> {
                     out.writeUTF(claim.owner().toString()); out.writeUTF(claim.processSession());
@@ -237,6 +245,44 @@ final class ControlPlaneCodec {
                     out.writeUTF(block.reason());
                 }
             }
+        });
+    }
+
+    static byte[] maintenanceCycle(MaintenanceCycleCommands.Command command) {
+        return write(out -> {
+            out.writeByte(command instanceof MaintenanceCycleCommands.Acquire
+                    ? 61 : 62);
+            out.writeInt(MAINTENANCE_CYCLE_COMMAND_VERSION);
+            out.writeUTF(command.commandId());
+            out.writeUTF(command.taskId());
+            writeInstant(out, command.occurredAt());
+            switch (command) {
+                case MaintenanceCycleCommands.Acquire acquire -> {
+                    writeInstant(out, acquire.cycleDue());
+                    out.writeUTF(acquire.owner().toString());
+                    out.writeUTF(acquire.processSession());
+                    out.writeLong(acquire.leaderTerm());
+                    writeInstant(out, acquire.deadline());
+                }
+                case MaintenanceCycleCommands.Complete complete -> {
+                    writeInstant(out, complete.cycleDue());
+                    out.writeUTF(complete.owner().toString());
+                    out.writeUTF(complete.processSession());
+                    out.writeLong(complete.leaderTerm());
+                    out.writeLong(complete.fencingToken());
+                }
+            }
+        });
+    }
+
+    static byte[] queryMaintenanceCycle(String taskId) {
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("maintenance task ID is required");
+        }
+        return write(out -> {
+            out.writeByte(63);
+            out.writeInt(MAINTENANCE_CYCLE_COMMAND_VERSION);
+            out.writeUTF(taskId);
         });
     }
 
@@ -342,13 +388,18 @@ final class ControlPlaneCodec {
             if (type == 18) return new QueryMultipart(in.readUTF());
             if (type == 19) return new QueryMultiparts(in.readUTF());
             if (type >= 21 && type <= 28) {
-                requireRepairVersion(in);
+                int repairVersion = readRepairVersion(in, type);
                 String commandId = in.readUTF(); RepairJobId jobId = new RepairJobId(in.readUTF()); Instant at = readInstant(in);
                 RepairCommands.Command command = switch (type) {
                     case 21 -> {
                         RepairSpecification specification = readSpecification(in);
                         if (!specification.jobId().equals(jobId)) throw new IOException("repair command job ID mismatch");
-                        yield new RepairCommands.Ensure(commandId, specification, at, readNullableIdentity(in));
+                        NodeIdentity sourceHint = readNullableIdentity(in);
+                        MaintenanceCycleFence fence = repairVersion
+                                == FENCED_REPAIR_ENSURE_VERSION
+                                ? readMaintenanceFence(in) : null;
+                        yield new RepairCommands.Ensure(commandId, specification, at,
+                                sourceHint, fence);
                     }
                     case 22 -> new RepairCommands.Claim(commandId, jobId, NodeIdentity.parse(in.readUTF()), in.readUTF(), at,
                             readInstant(in), readNullableIdentity(in));
@@ -422,6 +473,28 @@ final class ControlPlaneCodec {
                 return new QueryCleanup(new EcArtifactRetirementId(in.readUTF()),
                         cleanupVersion);
             }
+            if (type == 61 || type == 62) {
+                requireMaintenanceCycleVersion(in);
+                String commandId = in.readUTF();
+                String taskId = in.readUTF();
+                Instant occurredAt = readInstant(in);
+                if (type == 61) {
+                    return new MaintenanceCycleWrite(
+                            new MaintenanceCycleCommands.Acquire(
+                                    commandId, taskId, readInstant(in),
+                                    NodeIdentity.parse(in.readUTF()), in.readUTF(),
+                                    in.readLong(), occurredAt, readInstant(in)));
+                }
+                return new MaintenanceCycleWrite(
+                        new MaintenanceCycleCommands.Complete(
+                                commandId, taskId, readInstant(in),
+                                NodeIdentity.parse(in.readUTF()), in.readUTF(),
+                                in.readLong(), in.readLong(), occurredAt));
+            }
+            if (type == 63) {
+                requireMaintenanceCycleVersion(in);
+                return new QueryMaintenanceCycle(in.readUTF());
+            }
             if (type == 52) {
                 int cleanupVersion = readCleanupQueryVersion(in);
                 NodeIdentity target = NodeIdentity.parse(in.readUTF());
@@ -445,6 +518,61 @@ final class ControlPlaneCodec {
     static byte[] result(String value) { return value.getBytes(StandardCharsets.UTF_8); }
     static String text(byte[] bytes) { return new String(bytes, StandardCharsets.UTF_8); }
     static String encode(BucketNamespace b) { return b.bucket() + "\t" + b.generation(); }
+
+    static String encode(MaintenanceCycleLease lease) {
+        return encodeBinary(out -> {
+            out.writeUTF(lease.taskId());
+            writeInstant(out, lease.cycleDue());
+            out.writeUTF(lease.owner().toString());
+            out.writeUTF(lease.processSession());
+            out.writeLong(lease.leaderTerm());
+            out.writeLong(lease.fencingToken());
+            writeInstant(out, lease.acquiredAt());
+            writeInstant(out, lease.deadline());
+            out.writeUTF(lease.state().name());
+            out.writeUTF(lease.acquisitionOutcome().name());
+            writeInstant(out, lease.updatedAt());
+            writeNullableInstant(out, lease.completedAt());
+        });
+    }
+
+    static MaintenanceCycleLease decodeMaintenanceCycleLease(String encoded) {
+        return decodeBinary(encoded, in -> new MaintenanceCycleLease(
+                in.readUTF(), readInstant(in), NodeIdentity.parse(in.readUTF()),
+                in.readUTF(), in.readLong(), in.readLong(), readInstant(in),
+                readInstant(in), MaintenanceCycleLease.State.valueOf(in.readUTF()),
+                MaintenanceCycleLease.AcquisitionOutcome.valueOf(in.readUTF()),
+                readInstant(in), readNullableInstant(in)));
+    }
+
+    static String encode(MaintenanceCycleCommandResult result) {
+        return encodeBinary(out -> {
+            out.writeUTF(result.commandId());
+            out.writeUTF(result.taskId());
+            out.writeBoolean(result.accepted());
+            out.writeUTF(result.code().name());
+            out.writeBoolean(result.lease() != null);
+            if (result.lease() != null) out.writeUTF(encode(result.lease()));
+            writeInstant(out, result.occurredAt());
+            out.writeUTF(result.reason());
+        });
+    }
+
+    static MaintenanceCycleCommandResult decodeMaintenanceCycleResult(
+            String encoded) {
+        return decodeBinary(encoded, in -> {
+            String commandId = in.readUTF();
+            String taskId = in.readUTF();
+            boolean accepted = in.readBoolean();
+            MaintenanceCycleCommandResult.Code code =
+                    MaintenanceCycleCommandResult.Code.valueOf(in.readUTF());
+            MaintenanceCycleLease lease = in.readBoolean()
+                    ? decodeMaintenanceCycleLease(in.readUTF()) : null;
+            return new MaintenanceCycleCommandResult(
+                    commandId, taskId, accepted, code, lease,
+                    readInstant(in), in.readUTF());
+        });
+    }
     static BucketNamespace decodeBucket(String value) { String[] f = value.split("\\t", -1); return new BucketNamespace(f[0], Long.parseLong(f[1])); }
     static String encodeBuckets(List<BucketNamespace> buckets) {
         return buckets.stream().map(ControlPlaneCodec::encode).reduce((left, right) -> left + "\\n" + right).orElse("");
@@ -976,8 +1104,45 @@ final class ControlPlaneCodec {
     private static int readCount(DataInputStream in, String name) throws IOException {
         int count = in.readInt(); if (count < 0 || count > 1_000_000) throw new IOException("invalid " + name + " count"); return count;
     }
+    private static int readRepairVersion(
+            DataInputStream in, int type) throws IOException {
+        int version = in.readInt();
+        if (version == REPAIR_COMMAND_VERSION
+                || type == 21 && version == FENCED_REPAIR_ENSURE_VERSION) {
+            return version;
+        }
+        throw new IOException("unsupported repair command type/version "
+                + type + "/" + version);
+    }
+
     private static void requireRepairVersion(DataInputStream in) throws IOException {
         int version = in.readInt(); if (version != REPAIR_COMMAND_VERSION) throw new IOException("unsupported repair command version " + version);
+    }
+
+    private static void requireMaintenanceCycleVersion(
+            DataInputStream in) throws IOException {
+        int version = in.readInt();
+        if (version != MAINTENANCE_CYCLE_COMMAND_VERSION) {
+            throw new IOException("unsupported maintenance cycle command version "
+                    + version);
+        }
+    }
+
+    private static void writeMaintenanceFence(
+            DataOutputStream out, MaintenanceCycleFence fence) throws IOException {
+        out.writeUTF(fence.taskId());
+        writeInstant(out, fence.cycleDue());
+        out.writeUTF(fence.owner().toString());
+        out.writeUTF(fence.processSession());
+        out.writeLong(fence.leaderTerm());
+        out.writeLong(fence.fencingToken());
+    }
+
+    private static MaintenanceCycleFence readMaintenanceFence(
+            DataInputStream in) throws IOException {
+        return new MaintenanceCycleFence(
+                in.readUTF(), readInstant(in), NodeIdentity.parse(in.readUTF()),
+                in.readUTF(), in.readLong(), in.readLong());
     }
     private static int readCleanupQueryVersion(DataInputStream in) throws IOException {
         int version = in.readInt();
@@ -1040,7 +1205,7 @@ final class ControlPlaneCodec {
             QueryReference, QueryBuckets, QueryReferences, QueryObjectGeneration, QueryTombstone,
             QueryMultipart, QueryMultiparts,
             RepairWrite, QueryRepair, QueryRepairs, CleanupWrite, QueryCleanup,
-            QueryCleanups {}
+            QueryCleanups, MaintenanceCycleWrite, QueryMaintenanceCycle {}
     record CreateBucket(String bucket) implements Command {}
     record DeleteObject(ObjectDeleteProposal proposal) implements Command {}
     record SaveMultipart(MultipartStateProposal proposal) implements Command {}
@@ -1100,6 +1265,9 @@ final class ControlPlaneCodec {
     record QueryTombstone(String bucket, String key) implements Command {}
     record QueryMultipart(String uploadId) implements Command {}
     record QueryMultiparts(String bucketId) implements Command {}
+    record MaintenanceCycleWrite(
+            MaintenanceCycleCommands.Command command) implements Command {}
+    record QueryMaintenanceCycle(String taskId) implements Command {}
     record RepairWrite(RepairCommands.Command command) implements Command {}
     record QueryRepair(RepairJobId jobId) implements Command {}
     record QueryRepairs(RepairJobQuery query) implements Command {}

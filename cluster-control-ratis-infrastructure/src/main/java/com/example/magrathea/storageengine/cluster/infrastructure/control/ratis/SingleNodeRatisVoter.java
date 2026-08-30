@@ -8,10 +8,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.apache.ratis.RaftConfigKeys;
+import org.apache.ratis.client.RaftClient;
 import org.apache.ratis.conf.Parameters;
 import org.apache.ratis.conf.RaftProperties;
 import org.apache.ratis.grpc.GrpcConfigKeys;
 import org.apache.ratis.grpc.GrpcTlsConfig;
+import org.apache.ratis.protocol.RaftClientReply;
 import org.apache.ratis.protocol.RaftGroup;
 import org.apache.ratis.protocol.RaftGroupId;
 import org.apache.ratis.protocol.RaftPeer;
@@ -144,6 +146,34 @@ public final class SingleNodeRatisVoter implements AutoCloseable {
         if (server == null) return -1;
         try { return server.getDivision(GROUP_ID).getInfo().getLastAppliedIndex(); }
         catch (IOException unavailable) { return -1; }
+    }
+
+    /** Transfers the live local leadership without changing fixed membership. */
+    public synchronized void transferLeadership(NodeIdentity newLeader) {
+        Objects.requireNonNull(newLeader, "newLeader");
+        if (newLeader.equals(localIdentity)) return;
+        if (server == null || !leader()
+                || !membership.voterIdentities().contains(newLeader)) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.QUORUM_UNAVAILABLE,
+                    "local voter must be leader-ready and target a fixed voter");
+        }
+        try (RaftClient client = RaftClient.newBuilder()
+                .setRaftGroup(group)
+                .setLeaderId(RaftPeerId.valueOf(localIdentity.toString()))
+                .setProperties(clientProperties)
+                .setParameters(clientParameters)
+                .build()) {
+            RaftClientReply reply = client.admin().transferLeadership(
+                    RaftPeerId.valueOf(newLeader.toString()), 10_000L);
+            if (!reply.isSuccess()) {
+                throw new IOException(String.valueOf(reply.getException()));
+            }
+        } catch (IOException failure) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.QUORUM_UNAVAILABLE,
+                    "live local Ratis leadership transfer failed", failure);
+        }
     }
 
     public synchronized long snapshot() {

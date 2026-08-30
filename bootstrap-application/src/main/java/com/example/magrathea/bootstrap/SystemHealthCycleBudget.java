@@ -54,6 +54,7 @@ final class SystemHealthCycleBudget {
     }
 
     synchronized SystemHealthTask.Context offer(
+            Instant cycleDueAt,
             Instant cycleStartedAt,
             Instant cycleDeadline,
             Scheduler maintenanceScheduler,
@@ -63,6 +64,7 @@ final class SystemHealthCycleBudget {
                     "system-health cycle budget is already exhausted");
         }
         return new SystemHealthTask.Context(
+                cycleDueAt,
                 cycleStartedAt,
                 cycleDeadline,
                 maintenanceScheduler,

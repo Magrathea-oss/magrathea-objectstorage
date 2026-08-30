@@ -25,6 +25,8 @@ import com.example.magrathea.cluster.data.grpc.ReplicaTransferMetrics;
 import com.example.magrathea.storageengine.cluster.application.ClusterAntiEntropyTask;
 import com.example.magrathea.storageengine.cluster.application.ClusterArtifactProbePort;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
+import com.example.magrathea.storageengine.cluster.application.ClusterDiscoveryCheckpoint;
+import com.example.magrathea.storageengine.cluster.application.ClusterDiscoveryLeaseCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcCleanupTask;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcCleanupWorker;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcObjectReader;
@@ -82,6 +84,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     private final ClusterRepairMetrics repairMetrics;
     private final ClusterRepairDispatchTask repairDispatchTask;
     private final ClusterRepairCoordinator repairCoordinator;
+    private final ClusterDiscoveryLeaseCoordinator discoveryLeaseCoordinator;
     private final ClusterAntiEntropyTask antiEntropyTask;
     private final ClusterEcShardHealingMetrics ecShardHealingMetrics;
     private final ClusterEcShardHealingTask ecShardHealingTask;
@@ -123,6 +126,18 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
             ReferencePublicationBarrier publicationBarrier,
             RepairExecutionGate repairExecutionGate,
             ClusterEcReadCheckpoint ecReadCheckpoint) throws IOException {
+        this(properties, transferFaultPlan, publicationBarrier,
+                repairExecutionGate, ecReadCheckpoint,
+                ClusterDiscoveryCheckpoint.none());
+    }
+
+    public ClusterNodeRuntime(
+            ClusterProfileProperties properties,
+            ReplicaTransferFaultPlan transferFaultPlan,
+            ReferencePublicationBarrier publicationBarrier,
+            RepairExecutionGate repairExecutionGate,
+            ClusterEcReadCheckpoint ecReadCheckpoint,
+            ClusterDiscoveryCheckpoint discoveryCheckpoint) throws IOException {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.transferFaultPlan = Objects.requireNonNull(transferFaultPlan, "transferFaultPlan");
         this.membership = membership(properties);
@@ -207,6 +222,8 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                 localIdentity, controlPlane, repairWorker, Clock.systemUTC());
         this.repairCoordinator = new ClusterRepairCoordinator(
                 localIdentity, controlPlane, repairMetrics, Clock.systemUTC());
+        this.discoveryLeaseCoordinator = new ClusterDiscoveryLeaseCoordinator(
+                localIdentity, processSession, controlPlane, Clock.systemUTC());
         ClusterProfileProperties.AntiEntropy antiEntropy = Objects.requireNonNull(
                 properties.getAntiEntropy(), "antiEntropy");
         int antiEntropyPageSize = antiEntropy.getPageSize();
@@ -219,7 +236,9 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                 localIdentity, controlPlane, artifacts, repairCoordinator,
                 antiEntropyPageSize,
                 () -> repairDispatchTask.status().scanFailures(),
-                membership, artifactProbes, readDeadline);
+                membership, artifactProbes, readDeadline,
+                Objects.requireNonNull(discoveryCheckpoint,
+                        "discoveryCheckpoint"));
         this.ecShardHealingMetrics = new ClusterEcShardHealingMetrics();
         this.ecReconstructionScheduler = Schedulers.newBoundedElastic(
                 1, 4, "cluster-ec-reconstruction");
@@ -266,6 +285,9 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     public ClusterWriteCoordinator coordinator() { return coordinator; }
     public ClusterEcWriteCoordinator ecCoordinator() { return ecCoordinator; }
     public ClusterRepairCoordinator repairCoordinator() { return repairCoordinator; }
+    public ClusterDiscoveryLeaseCoordinator discoveryLeaseCoordinator() {
+        return discoveryLeaseCoordinator;
+    }
     public ClusterRepairMetrics repairMetrics() { return repairMetrics; }
     public ClusterRepairDispatchTask repairDispatchTask() { return repairDispatchTask; }
     public ClusterRepairDispatchTask.Status repairDispatchStatus() {
@@ -346,6 +368,12 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     /** Current local Ratis term accompanying {@link #localVoterLeaderReady()}. */
     public synchronized long localVoterTerm() {
         return voter.currentTerm();
+    }
+
+    /** Transfers live fixed-group leadership; no membership fact changes. */
+    public synchronized void transferLocalVoterLeadership(
+            NodeIdentity newLeader) {
+        voter.transferLeadership(newLeader);
     }
 
     public synchronized boolean dataServerRunning() {

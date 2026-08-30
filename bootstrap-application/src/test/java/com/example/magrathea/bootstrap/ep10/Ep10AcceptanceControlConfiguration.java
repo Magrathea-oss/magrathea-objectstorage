@@ -3,10 +3,13 @@ package com.example.magrathea.bootstrap.ep10;
 import com.example.magrathea.bootstrap.ClusterNodeRuntime;
 import com.example.magrathea.bootstrap.SystemHealthMaintenanceCoordinator;
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferFaultPlan;
+import com.example.magrathea.storageengine.cluster.application.ClusterDiscoveryCheckpoint;
 import com.example.magrathea.storageengine.cluster.application.ClusterObjectMetadata;
 import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceCycleFence;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
+import com.example.magrathea.storageengine.cluster.application.ObjectReferenceGeneration;
 import com.example.magrathea.storageengine.cluster.application.PublicationProposal;
 import com.example.magrathea.storageengine.cluster.application.ReferencePublicationBarrier;
 import com.example.magrathea.storageengine.cluster.application.RepairExecutionGate;
@@ -57,6 +60,11 @@ class Ep10AcceptanceControlConfiguration {
     @Bean
     AcceptanceRepairGate acceptanceRepairGate() {
         return new AcceptanceRepairGate();
+    }
+
+    @Bean
+    AcceptanceDiscoveryCheckpoint acceptanceDiscoveryCheckpoint() {
+        return new AcceptanceDiscoveryCheckpoint();
     }
 
     enum FaultMode { NONE, DEADLINE, CHECKSUM_MISMATCH }
@@ -121,6 +129,47 @@ class Ep10AcceptanceControlConfiguration {
         }
     }
 
+    static final class AcceptanceDiscoveryCheckpoint
+            implements ClusterDiscoveryCheckpoint {
+        private final AtomicReference<CompletableFuture<Void>> permission =
+                new AtomicReference<>(CompletableFuture.completedFuture(null));
+        private final AtomicReference<MaintenanceCycleFence> reached =
+                new AtomicReference<>();
+        private volatile boolean armed;
+
+        void arm() {
+            reached.set(null);
+            permission.set(new CompletableFuture<>());
+            armed = true;
+        }
+
+        void release() {
+            armed = false;
+            permission.get().complete(null);
+        }
+
+        boolean armed() { return armed; }
+        boolean reached() { return reached.get() != null; }
+        long fencingToken() {
+            MaintenanceCycleFence fence = reached.get();
+            return fence == null ? 0 : fence.fencingToken();
+        }
+        long leaderTerm() {
+            MaintenanceCycleFence fence = reached.get();
+            return fence == null ? 0 : fence.leaderTerm();
+        }
+
+        @Override
+        public Mono<Void> afterDamagedTarget(
+                MaintenanceCycleFence fence,
+                ObjectReferenceGeneration reference,
+                NodeIdentity target) {
+            if (!armed) return Mono.empty();
+            reached.compareAndSet(null, fence);
+            return Mono.fromFuture(permission.get());
+        }
+    }
+
     static final class AcceptancePublicationBarrier implements ReferencePublicationBarrier {
         private CompletableFuture<PublicationProposal> reached = new CompletableFuture<>();
         private CompletableFuture<Void> released = new CompletableFuture<>();
@@ -159,48 +208,75 @@ class Ep10AcceptanceControlConfiguration {
             SystemHealthMaintenanceCoordinator maintenance,
             MutableReplicaFaultPlan faultPlan,
             AcceptancePublicationBarrier barrier,
-            AcceptanceRepairGate repairGate) {
+            AcceptanceRepairGate repairGate,
+            AcceptanceDiscoveryCheckpoint discoveryCheckpoint) {
         return route()
                 .POST("/__acceptance/fault/{mode}", request -> {
                     faultPlan.set(request.pathVariable("mode"));
-                    return status(runtime, faultPlan, barrier, repairGate);
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
                 })
                 .POST("/__acceptance/voter/stop", request -> {
                     runtime.stopLocalVoter();
-                    return status(runtime, faultPlan, barrier, repairGate);
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
                 })
                 .POST("/__acceptance/voter/start", request -> {
                     runtime.startLocalVoter();
-                    return status(runtime, faultPlan, barrier, repairGate);
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
+                })
+                .POST("/__acceptance/voter/transfer/{node}", request -> {
+                    runtime.transferLocalVoterLeadership(identity(
+                            request.pathVariable("node")));
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
                 })
                 .POST("/__acceptance/publication/arm", request -> {
                     barrier.arm();
-                    return status(runtime, faultPlan, barrier, repairGate);
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
                 })
                 .POST("/__acceptance/publication/release", request -> {
                     barrier.release();
-                    return status(runtime, faultPlan, barrier, repairGate);
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
                 })
                 .POST("/__acceptance/repair/pause", request -> {
                     repairGate.pause();
-                    return status(runtime, faultPlan, barrier, repairGate);
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
                 })
                 .POST("/__acceptance/repair/release", request -> {
                     repairGate.release();
-                    return status(runtime, faultPlan, barrier, repairGate);
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
+                })
+                .POST("/__acceptance/discovery/arm", request -> {
+                    discoveryCheckpoint.arm();
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
+                })
+                .POST("/__acceptance/discovery/release", request -> {
+                    discoveryCheckpoint.release();
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
                 })
                 .POST("/__acceptance/maintenance/pause", request -> {
                     maintenance.stop();
-                    return status(runtime, faultPlan, barrier, repairGate);
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
                 })
                 .POST("/__acceptance/maintenance/resume", request -> {
                     maintenance.start();
-                    return status(runtime, faultPlan, barrier, repairGate);
+                    return status(runtime, faultPlan, barrier, repairGate,
+                            discoveryCheckpoint);
                 })
                 .POST("/__acceptance/repair/setup/{generation}/{localState}", request ->
                         setup(runtime, Integer.parseInt(request.pathVariable("generation")),
                                 request.pathVariable("localState"))
-                                .then(status(runtime, faultPlan, barrier, repairGate)))
+                                .then(status(runtime, faultPlan, barrier, repairGate,
+                                        discoveryCheckpoint)))
                 .GET("/__acceptance/repair/jobs", request -> runtime.controlPlane()
                         .repairJobs(RepairJobQuery.all()).map(job -> "generation="
                                 + job.specification().referenceGeneration() + " artifact="
@@ -214,14 +290,16 @@ class Ep10AcceptanceControlConfiguration {
                         ServerResponse.ok().contentType(MediaType.APPLICATION_JSON)
                                 .bodyValue(Map.of("opens", runtime.publishedOpenCount(
                                         request.pathVariable("artifactId")))))
-                .GET("/__acceptance/status", request -> status(runtime, faultPlan, barrier, repairGate))
+                .GET("/__acceptance/status", request -> status(runtime, faultPlan,
+                        barrier, repairGate, discoveryCheckpoint))
                 .build();
     }
 
     private Mono<Void> setup(ClusterNodeRuntime runtime, int generation, String localState) {
-        if (generation != 7 && generation != 8 && generation != 21) {
+        if (generation != 7 && generation != 8
+                && generation != 21 && generation != 22) {
             return Mono.error(new IllegalArgumentException(
-                    "only generations 7, 8, and 21 are accepted"));
+                    "only generations 7, 8, 21, and 22 are accepted"));
         }
         if (!Set.of("valid", "missing", "corrupt").contains(localState)) {
             return Mono.error(new IllegalArgumentException("unknown local repair fixture state"));
@@ -256,7 +334,7 @@ class Ep10AcceptanceControlConfiguration {
         long next = current + 1;
         String artifactId = next == target ? artifact(target) : "acceptance-generation-" + target + "-" + next;
         String operationId = "acceptance-setup-" + target + "-" + next;
-        List<ReplicaAcknowledgement> acknowledgements = target == 21 && next == target
+        List<ReplicaAcknowledgement> acknowledgements = target >= 21 && next == target
                 ? List.of(
                         acknowledgement(operationId, artifactId, A),
                         acknowledgement(operationId, artifactId, B),
@@ -307,7 +385,11 @@ class Ep10AcceptanceControlConfiguration {
     }
 
     private static String bucket(int generation) {
-        return generation == 21 ? "ep10-health-recovery" : BUCKET;
+        return switch (generation) {
+            case 21 -> "ep10-health-recovery";
+            case 22 -> "ep10-health-lease";
+            default -> BUCKET;
+        };
     }
 
     private static String key(int generation) {
@@ -315,6 +397,7 @@ class Ep10AcceptanceControlConfiguration {
             case 7 -> "evidence/2026/current-generation-repair.bin";
             case 8 -> "evidence/2026/corrupt-current-generation.bin";
             case 21 -> "evidence/2026/calendar-leader-recovery.bin";
+            case 22 -> "evidence/2026/calendar-inflight-fence.bin";
             default -> throw new IllegalArgumentException(
                     "unsupported acceptance generation " + generation);
         };
@@ -325,6 +408,7 @@ class Ep10AcceptanceControlConfiguration {
             case 7 -> "whole-7f351d76-50d8-4f48-9b86-6f94e777a101";
             case 8 -> "whole-a26f054a-b8c4-48ba-8107-e2140e964202";
             case 21 -> "whole-health-leader-recovery-21";
+            case 22 -> "whole-health-inflight-fence-22";
             default -> throw new IllegalArgumentException(
                     "unsupported acceptance generation " + generation);
         };
@@ -334,16 +418,33 @@ class Ep10AcceptanceControlConfiguration {
             ClusterNodeRuntime runtime,
             MutableReplicaFaultPlan faultPlan,
             AcceptancePublicationBarrier barrier,
-            AcceptanceRepairGate repairGate) {
-        return ServerResponse.ok().bodyValue(Map.of(
-                "voterRunning", runtime.localVoterRunning(),
-                "dataServerRunning", runtime.dataServerRunning(),
-                "fault", faultPlan.mode().name(),
-                "publicationReached", barrier.reached(),
-                "acknowledgements", barrier.acknowledgementCount(),
-                "repairPaused", repairGate.paused(),
-                "processSession", runtime.processSession(),
-                "repairMetrics", runtime.repairMetrics().snapshot(),
-                "repairDispatch", runtime.repairDispatchStatus()));
+            AcceptanceRepairGate repairGate,
+            AcceptanceDiscoveryCheckpoint discoveryCheckpoint) {
+        return ServerResponse.ok().bodyValue(Map.ofEntries(
+                Map.entry("voterRunning", runtime.localVoterRunning()),
+                Map.entry("dataServerRunning", runtime.dataServerRunning()),
+                Map.entry("fault", faultPlan.mode().name()),
+                Map.entry("publicationReached", barrier.reached()),
+                Map.entry("acknowledgements", barrier.acknowledgementCount()),
+                Map.entry("repairPaused", repairGate.paused()),
+                Map.entry("discoveryArmed", discoveryCheckpoint.armed()),
+                Map.entry("discoveryReached", discoveryCheckpoint.reached()),
+                Map.entry("discoveryFencingToken",
+                        discoveryCheckpoint.fencingToken()),
+                Map.entry("discoveryLeaderTerm",
+                        discoveryCheckpoint.leaderTerm()),
+                Map.entry("processSession", runtime.processSession()),
+                Map.entry("repairMetrics", runtime.repairMetrics().snapshot()),
+                Map.entry("repairDispatch", runtime.repairDispatchStatus())));
+    }
+
+    private static NodeIdentity identity(String name) {
+        return switch (name) {
+            case "A" -> A;
+            case "B" -> B;
+            case "C" -> C;
+            default -> throw new IllegalArgumentException(
+                    "unknown fixed node " + name);
+        };
     }
 }

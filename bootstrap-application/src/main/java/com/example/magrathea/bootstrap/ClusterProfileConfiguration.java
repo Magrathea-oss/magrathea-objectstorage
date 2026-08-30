@@ -2,6 +2,7 @@ package com.example.magrathea.bootstrap;
 
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferFaultPlan;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
+import com.example.magrathea.storageengine.cluster.application.ClusterDiscoveryCheckpoint;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcCleanupWorker;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcObjectReader;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcReadCheckpoint;
@@ -33,13 +34,15 @@ public class ClusterProfileConfiguration {
             ObjectProvider<ReplicaTransferFaultPlan> transferFaultPlan,
             ObjectProvider<ReferencePublicationBarrier> publicationBarrier,
             ObjectProvider<RepairExecutionGate> repairExecutionGate,
-            ObjectProvider<ClusterEcReadCheckpoint> ecReadCheckpoint) throws IOException {
+            ObjectProvider<ClusterEcReadCheckpoint> ecReadCheckpoint,
+            ObjectProvider<ClusterDiscoveryCheckpoint> discoveryCheckpoint) throws IOException {
         return new ClusterNodeRuntime(
                 properties,
                 transferFaultPlan.getIfAvailable(ReplicaTransferFaultPlan::none),
                 publicationBarrier.getIfAvailable(ReferencePublicationBarrier::none),
                 repairExecutionGate.getIfAvailable(RepairExecutionGate::open),
-                ecReadCheckpoint.getIfAvailable(ClusterEcReadCheckpoint::none));
+                ecReadCheckpoint.getIfAvailable(ClusterEcReadCheckpoint::none),
+                discoveryCheckpoint.getIfAvailable(ClusterDiscoveryCheckpoint::none));
     }
 
     @Bean

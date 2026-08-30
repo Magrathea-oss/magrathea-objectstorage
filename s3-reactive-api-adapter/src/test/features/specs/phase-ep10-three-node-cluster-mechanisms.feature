@@ -250,13 +250,13 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     @REQ-HEALTH-005 @spec @functional-requirement @non-functional-requirement @cluster @consensus @calendarization @fencing @restart-safety @not-implemented
     Scenario: A later committed term replaces one active discovery lease and rejects its old repair ensure
       Given fixed voters A, B, and C have current whole-replica generation 22 with one missing target and no repair job
-      And leader A in committed term 71 acquires task "cluster-whole-replica-discovery" for due identity "2026-08-30T21:00:00Z" with process session "a-health-session-71", finite deadline "2026-08-30T21:00:30Z", and fencing token 1
-      Then another owner in term 71 cannot acquire overlapping discovery authority
-      When ordinary Ratis leadership transfers to C and its first accepted command is committed in term 72
-      Then C acquires the next due identity with process session "c-health-session-72" and fencing token 2 by replacing the still-active term-71 lease
-      When old A submits a repair ensure carrying task, due identity, owner, process session, term 71, and token 1
-      Then the term-72 state-machine transaction rejects that command as "STALE_CYCLE_LEASE" without a repair job or repair command-result side effect beyond the rejection result
-      When C submits the same target repair ensure under its exact active term-72 token 2
+      And leader A in its recorded committed term acquires task "cluster-whole-replica-discovery" for due identity "2026-08-30T21:00:00Z" with process session "a-health-session", finite deadline "2026-08-30T21:00:30Z", and fencing token 1
+      Then another owner in that same committed term cannot acquire overlapping discovery authority
+      When ordinary Ratis leadership transfers to C and its first accepted command is committed in a later recorded term
+      Then C acquires the next due identity with process session "c-health-session" and fencing token 2 by replacing the still-active earlier-term lease
+      When old A submits a repair ensure carrying task, due identity, owner, process session, its earlier term, and token 1
+      Then the later-term state-machine transaction rejects that command as "STALE_CYCLE_LEASE" without a repair job or repair command-result side effect beyond the rejection result
+      When C submits the same target repair ensure under its exact active later-term token 2
       Then exactly one canonical READY repair job is committed
       And C completes token 2 exactly once while duplicate command delivery returns the same committed result
       When every voter snapshots and restarts from the resulting control state

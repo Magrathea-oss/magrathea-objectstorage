@@ -42,6 +42,15 @@ public final class ClusterRepairCoordinator {
             ObjectReferenceGeneration reference,
             NodeIdentity target,
             String reason) {
+        return ensureDetailed(reference, target, reason, null);
+    }
+
+    /** Ensures work only while the supplied discovery term/token remains current. */
+    public Mono<EnsureOutcome> ensureDetailed(
+            ObjectReferenceGeneration reference,
+            NodeIdentity target,
+            String reason,
+            MaintenanceCycleFence maintenanceFence) {
         Objects.requireNonNull(target, "repair target");
         if (reference.erasureCoded()) {
             return Mono.error(new UnsupportedOperationException(
@@ -54,7 +63,7 @@ public final class ClusterRepairCoordinator {
         NodeIdentity sourceHint = reference.replicas().stream()
                 .filter(identity -> !identity.equals(target)).findFirst().orElse(null);
         RepairCommands.Ensure command = new RepairCommands.Ensure(commandId("ensure"),
-                specification, clock.instant(), sourceHint);
+                specification, clock.instant(), sourceHint, maintenanceFence);
         return controlPlane.ensureRepair(command).flatMap(result -> {
             if (!result.accepted()) {
                 return Mono.error(new RepairEnsureRejected(result.code(), result.reason()));

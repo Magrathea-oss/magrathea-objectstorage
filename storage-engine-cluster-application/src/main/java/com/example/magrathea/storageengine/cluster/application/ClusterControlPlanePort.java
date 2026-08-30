@@ -112,6 +112,26 @@ public interface ClusterControlPlanePort {
                 "current-reference paging is not implemented"));
     }
 
+    /** Acquires or higher-term-replaces one finite cluster maintenance cycle lease. */
+    default Mono<MaintenanceCycleCommandResult> acquireMaintenanceCycle(
+            MaintenanceCycleCommands.Acquire command) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster maintenance cycle leases are not implemented"));
+    }
+
+    /** Completes only the exact active term/token lease. */
+    default Mono<MaintenanceCycleCommandResult> completeMaintenanceCycle(
+            MaintenanceCycleCommands.Complete command) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster maintenance cycle leases are not implemented"));
+    }
+
+    /** Returns the current committed lease for one task. */
+    default Mono<MaintenanceCycleLease> maintenanceCycleLease(String taskId) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster maintenance cycle leases are not implemented"));
+    }
+
     /** Ensures one canonical job after consensus validates the exact current reference and target. */
     default Mono<RepairCommandResult> ensureRepair(RepairCommands.Ensure command) {
         return Mono.error(new UnsupportedOperationException("repair control is not implemented"));

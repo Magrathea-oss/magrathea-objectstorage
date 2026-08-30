@@ -17,11 +17,21 @@ public final class RepairCommands {
             String commandId,
             RepairSpecification specification,
             Instant occurredAt,
-            NodeIdentity sourceHint) implements Command {
+            NodeIdentity sourceHint,
+            MaintenanceCycleFence maintenanceFence) implements Command {
         public Ensure {
             requireCommand(commandId, occurredAt);
             Objects.requireNonNull(specification, "specification");
         }
+
+        public Ensure(
+                String commandId,
+                RepairSpecification specification,
+                Instant occurredAt,
+                NodeIdentity sourceHint) {
+            this(commandId, specification, occurredAt, sourceHint, null);
+        }
+
         @Override public RepairJobId jobId() { return specification.jobId(); }
     }
 

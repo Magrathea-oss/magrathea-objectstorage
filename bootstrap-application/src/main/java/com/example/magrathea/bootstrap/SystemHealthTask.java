@@ -25,6 +25,7 @@ public interface SystemHealthTask {
     Mono<Result> run(Context context);
 
     record Context(
+            Instant cycleDueAt,
             Instant cycleStartedAt,
             Instant cycleDeadline,
             Scheduler maintenanceScheduler,
@@ -34,9 +35,14 @@ public interface SystemHealthTask {
             long maximumInspectedBytes,
             BooleanSupplier foregroundPressure) {
         public Context {
+            Objects.requireNonNull(cycleDueAt, "cycleDueAt");
             Objects.requireNonNull(cycleStartedAt, "cycleStartedAt");
             Objects.requireNonNull(cycleDeadline, "cycleDeadline");
             Objects.requireNonNull(maintenanceScheduler, "maintenanceScheduler");
+            if (cycleDueAt.isAfter(cycleStartedAt)) {
+                throw new IllegalArgumentException(
+                        "system-health cycle started before its due identity");
+            }
             if (cycleDeadline.isBefore(cycleStartedAt)) {
                 throw new IllegalArgumentException("system-health cycle deadline precedes its start");
             }

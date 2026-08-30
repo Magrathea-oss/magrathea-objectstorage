@@ -19,6 +19,7 @@ public record RepairCommandResult(
         APPLIED,
         NO_CHANGE,
         STALE_TOKEN,
+        STALE_CYCLE_LEASE,
         ILLEGAL_TRANSITION,
         INVALID_REFERENCE,
         INVALID_DEADLINE,

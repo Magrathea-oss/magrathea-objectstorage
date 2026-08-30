@@ -117,9 +117,16 @@ public class SystemHealthMaintenanceConfig {
                             0, 0, 0, 0, 0, 0, false,
                             "NONE", "NONE"));
                 }
+                long leaderTerm = runtime.localVoterTerm();
                 var before = runtime.antiEntropyStatus();
-                return runtime.antiEntropyTask()
-                        .runCycle(context.maintenanceScheduler())
+                return runtime.discoveryLeaseCoordinator()
+                        .acquire(id(), context.cycleDueAt(),
+                                context.cycleDeadline(), leaderTerm)
+                        .flatMap(handle -> runtime.antiEntropyTask()
+                                .runCycle(context.maintenanceScheduler(),
+                                        handle.fence())
+                                .then(runtime.discoveryLeaseCoordinator()
+                                        .complete(handle)))
                         .thenReturn(runtime.antiEntropyStatus())
                         .map(after -> {
                             long failures = Math.max(0,

@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -120,6 +121,16 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     private boolean healthTargetRecovered;
     private boolean healthFirstRequestIsolated;
     private boolean healthLaterRequestIsolated;
+    private String leaseOldLeader;
+    private String leaseMissingTarget;
+    private String leaseSuccessor;
+    private long leaseOldToken;
+    private long leaseNewToken;
+    private long leaseSuccessorTerm;
+    private String leaseJobsBeforeOldRelease;
+    private String leaseRequestIsolationSignature;
+    private boolean leaseOldEnsureFenced;
+    private boolean leaseTargetRecovered;
 
     @Before
     public void reset() throws Exception {
@@ -179,6 +190,16 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         healthTargetRecovered = false;
         healthFirstRequestIsolated = false;
         healthLaterRequestIsolated = false;
+        leaseOldLeader = null;
+        leaseMissingTarget = null;
+        leaseSuccessor = null;
+        leaseOldToken = 0;
+        leaseNewToken = 0;
+        leaseSuccessorTerm = -1;
+        leaseJobsBeforeOldRelease = null;
+        leaseRequestIsolationSignature = null;
+        leaseOldEnsureFenced = false;
+        leaseTargetRecovered = false;
         originalIdentities.clear();
     }
 
@@ -664,10 +685,15 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     @Given("current consensus generation {int} for bucket {string} and key {string} names immutable whole-object artifact {string} on A, B, and C with the exact 134-byte fixture facts")
     public void setupHealthRecoveryReference(
             int generation, String bucket, String key, String artifact) throws Exception {
-        require(generation == 21
-                        && "ep10-health-recovery".equals(bucket)
-                        && "evidence/2026/calendar-leader-recovery.bin".equals(key)
-                        && "whole-health-leader-recovery-21".equals(artifact),
+        boolean restartRecovery = generation == 21
+                && "ep10-health-recovery".equals(bucket)
+                && "evidence/2026/calendar-leader-recovery.bin".equals(key)
+                && "whole-health-leader-recovery-21".equals(artifact);
+        boolean inFlightFence = generation == 22
+                && "ep10-health-lease".equals(bucket)
+                && "evidence/2026/calendar-inflight-fence.bin".equals(key)
+                && "whole-health-inflight-fence-22".equals(artifact);
+        require(restartRecovery || inFlightFence,
                 "unexpected health-recovery reference facts");
         require(leaderReadyNodes(processes.keySet()).equals(List.of(healthTarget))
                         && numberField(discoveryAuthority(healthTarget), "term")
@@ -677,12 +703,21 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         repairArtifact = artifact;
         currentBucket = bucket;
         currentKey = key;
-        for (String node : NAMES) {
-            if (!node.equals(healthTarget)) {
-                acceptancePost(node, "/__acceptance/repair/setup/21/valid");
-            }
+        if (inFlightFence) {
+            leaseOldLeader = healthTarget;
+            List<String> followers = Arrays.stream(NAMES)
+                    .filter(node -> !node.equals(leaseOldLeader))
+                    .sorted().toList();
+            leaseMissingTarget = followers.get(0);
+            leaseSuccessor = followers.get(1);
         }
-        acceptancePost(healthTarget, "/__acceptance/repair/setup/21/missing");
+        for (String node : NAMES) {
+            boolean missing = restartRecovery
+                    ? node.equals(healthTarget)
+                    : node.equals(leaseMissingTarget);
+            acceptancePost(node, "/__acceptance/repair/setup/"
+                    + generation + "/" + (missing ? "missing" : "valid"));
+        }
         healthJobsBeforeRequest = repairJobs(healthTarget);
         require(healthJobsBeforeRequest.isBlank(),
                 "repair authority existed before calendar discovery: "
@@ -1003,6 +1038,296 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 + " laterTerm=" + healthPostLossTerm
                 + " restartedTarget=" + healthTarget
                 + " stoppedSource=" + stoppedSource
+                + " jobState=SUCCEEDED length=" + downloaded.length
+                + " sha256=" + sha256(downloaded)
+                + " requestTriggeredMaintenance=false");
+    }
+
+    @Given("that artifact is missing only from one follower target while the old leader and a different successor retain checksum-valid copies")
+    public void verifyFollowerTargetMissingForLeaseFence() throws Exception {
+        require(leaseOldLeader != null && leaseMissingTarget != null
+                        && leaseSuccessor != null
+                        && !leaseOldLeader.equals(leaseMissingTarget)
+                        && !leaseOldLeader.equals(leaseSuccessor)
+                        && !leaseMissingTarget.equals(leaseSuccessor),
+                "lease-fence roles are not three distinct fixed nodes");
+        for (String node : NAMES) {
+            Path artifact = nodeRoot(node).resolve("objects")
+                    .resolve(repairArtifact + ".artifact");
+            if (node.equals(leaseMissingTarget)) {
+                require(!Files.exists(artifact),
+                        "lease-fence target artifact is not missing");
+            } else {
+                byte[] bytes = Files.readAllBytes(artifact);
+                require(Arrays.equals(bytes, fixture)
+                                && sha256(bytes).equals(FIXTURE_SHA),
+                        "lease-fence source artifact differs on " + node);
+            }
+        }
+    }
+
+    @Given("repair execution on the missing follower target is paused before any claim can be proposed")
+    public void pauseLeaseFenceTargetRepair() throws Exception {
+        String status = acceptancePost(
+                leaseMissingTarget, "/__acceptance/repair/pause");
+        require(status.contains("repairPaused>true"),
+                "missing follower repair execution was not paused");
+    }
+
+    @Given("the old leader discovery checkpoint is armed after its missing-target probe and before repair ensure")
+    public void armOldLeaderDiscoveryCheckpoint() throws Exception {
+        String status = acceptancePost(
+                leaseOldLeader, "/__acceptance/discovery/arm");
+        require(status.contains("discoveryArmed>true")
+                        && status.contains("discoveryReached>false"),
+                "old-leader discovery checkpoint was not armed");
+    }
+
+    @Given("the successor discovery checkpoint is armed to preserve its replacement lease before repair ensure")
+    public void armSuccessorDiscoveryCheckpoint() throws Exception {
+        String status = acceptancePost(
+                leaseSuccessor, "/__acceptance/discovery/arm");
+        require(status.contains("discoveryArmed>true")
+                        && status.contains("discoveryReached>false"),
+                "successor discovery checkpoint was not armed");
+    }
+
+    @Then("consensus grants the old leader one finite discovery lease bound to the due identity, process session, Ratis term, and monotonic fencing token")
+    public void oldLeaderGetsFiniteDiscoveryLease() throws Exception {
+        try {
+            waitFor(() -> booleanField(acceptanceStatus(leaseOldLeader),
+                            "discoveryReached", false),
+                    Duration.ofSeconds(30),
+                    "old leader did not reach the fenced discovery checkpoint");
+        } catch (AssertionError timeout) {
+            throw new AssertionError(timeout.getMessage()
+                    + "; acceptance=" + acceptanceStatus(leaseOldLeader)
+                    + "; maintenance=" + adminObject(
+                            adminStatus(leaseOldLeader), "maintenance")
+                    + "; cluster=" + clusterStatus(leaseOldLeader), timeout);
+        }
+        String checkpoint = acceptanceStatus(leaseOldLeader);
+        leaseOldToken = numberField(checkpoint, "discoveryFencingToken");
+        String lease = discoveryLeaseStatus(leaseOldLeader);
+        require(leaseOldToken > 0
+                        && numberField(checkpoint, "discoveryLeaderTerm")
+                                == healthInitialTerm
+                        && booleanField(lease, "available", false)
+                        && "cluster-whole-replica-discovery".equals(
+                                stringField(lease, "taskId"))
+                        && "ACTIVE".equals(stringField(lease, "state"))
+                        && IDS[index(leaseOldLeader)].equals(
+                                stringField(lease, "ownerNodeId"))
+                        && numberField(lease, "leaderTerm")
+                                == healthInitialTerm
+                        && numberField(lease, "fencingToken")
+                                == leaseOldToken
+                        && Instant.parse(stringField(lease, "deadline"))
+                                .isAfter(Instant.parse(
+                                        stringField(lease, "cycleDue"))),
+                "old leader lease lacks exact finite consensus authority: "
+                        + lease);
+    }
+
+    @Then("the old leader reaches that checkpoint with no repair job committed")
+    public void oldLeaderPausedBeforeRepairEnsure() throws Exception {
+        require(repairJobs(leaseOldLeader).isBlank()
+                        && booleanField(acceptanceStatus(leaseOldLeader),
+                                "discoveryReached", false),
+                "old leader committed repair work before its checkpoint");
+    }
+
+    @When("ordinary Ratis leadership transfer moves authority to the different successor while all three JVMs and replica servers remain running")
+    public void transferLeaseDiscoveryLeadership() throws Exception {
+        String status = acceptancePost(leaseOldLeader,
+                "/__acceptance/voter/transfer/" + leaseSuccessor);
+        require(status.contains("dataServerRunning>true"),
+                "old leader data server stopped during leadership transfer");
+        for (String node : NAMES) {
+            require(processes.get(node).isAlive()
+                            && booleanField(acceptanceStatus(node),
+                                    "dataServerRunning", false),
+                    "leadership transfer stopped JVM or replica server " + node);
+        }
+    }
+
+    @Then("trusted Admin status observes exactly one successor leader in a later term and one newer consensus discovery fencing token")
+    public void successorGetsNewerDiscoveryFence() throws Exception {
+        waitFor(() -> leaderReadyNodes(processes.keySet())
+                        .equals(List.of(leaseSuccessor)),
+                Duration.ofSeconds(30),
+                "configured successor did not become the sole leader");
+        leaseSuccessorTerm = numberField(
+                discoveryAuthority(leaseSuccessor), "term");
+        require(leaseSuccessorTerm > healthInitialTerm,
+                "successor did not enter a later Ratis term");
+        waitFor(() -> {
+            String checkpoint = acceptanceStatus(leaseSuccessor);
+            String lease = discoveryLeaseStatus(leaseSuccessor);
+            return booleanField(checkpoint, "discoveryReached", false)
+                    && numberField(checkpoint, "discoveryLeaderTerm")
+                            == leaseSuccessorTerm
+                    && numberField(checkpoint, "discoveryFencingToken")
+                            > leaseOldToken
+                    && "REPLACED_HIGHER_TERM".equals(
+                            stringField(lease, "acquisitionOutcome"));
+        }, Duration.ofSeconds(30),
+                "successor did not commit and reach its higher-term lease");
+        String checkpoint = acceptanceStatus(leaseSuccessor);
+        leaseNewToken = numberField(checkpoint, "discoveryFencingToken");
+        String lease = discoveryLeaseStatus(leaseSuccessor);
+        require(leaseNewToken > leaseOldToken
+                        && numberField(lease, "fencingToken")
+                                == leaseNewToken
+                        && numberField(lease, "leaderTerm")
+                                == leaseSuccessorTerm
+                        && IDS[index(leaseSuccessor)].equals(
+                                stringField(lease, "ownerNodeId")),
+                "successor lease differs from committed checkpoint: " + lease);
+    }
+
+    @When("the old leader discovery checkpoint is released after that newer token is committed")
+    public void releaseOldLeaderDiscoveryCheckpoint() throws Exception {
+        leaseJobsBeforeOldRelease = repairJobs(leaseSuccessor);
+        require(leaseJobsBeforeOldRelease.isBlank(),
+                "successor created repair work before either checkpoint released");
+        acceptancePost(leaseOldLeader, "/__acceptance/discovery/release");
+    }
+
+    @Then("consensus rejects its old-token repair ensure as {string} without creating or changing a repair job")
+    public void oldLeaderEnsureIsLeaseFenced(String code) throws Exception {
+        require("STALE_CYCLE_LEASE".equals(code),
+                "unexpected stale lease result code");
+        waitFor(() -> numberField(adminObject(clusterStatus(leaseOldLeader),
+                        "convergence"), "staleLeaseFences") >= 1,
+                Duration.ofSeconds(20),
+                "old leader did not observe stale-cycle-lease rejection");
+        require(repairJobs(leaseSuccessor).equals(leaseJobsBeforeOldRelease),
+                "old-token ensure created or changed a repair job");
+        leaseOldEnsureFenced = true;
+    }
+
+    @When("the successor discovery checkpoint is released under the newer token")
+    public void releaseSuccessorDiscoveryCheckpoint() throws Exception {
+        String checkpoint = acceptanceStatus(leaseSuccessor);
+        require(numberField(checkpoint, "discoveryFencingToken")
+                        == leaseNewToken,
+                "successor checkpoint token changed before release");
+        acceptancePost(leaseSuccessor, "/__acceptance/discovery/release");
+    }
+
+    @Then("the successor's independently scheduled calendar commits exactly one deduplicated READY repair job for the missing follower target")
+    public void successorCommitsOneTargetRepair() throws Exception {
+        waitFor(() -> {
+            String jobs = repairJobs(leaseSuccessor);
+            return occurrences(jobs, "generation=22") == 1
+                    && jobs.contains("target="
+                            + IDS[index(leaseMissingTarget)])
+                    && jobs.contains("state=READY");
+        }, Duration.ofSeconds(30),
+                "successor did not commit one READY target repair");
+        acceptancePost(leaseSuccessor, "/__acceptance/maintenance/pause");
+        require(occurrences(repairJobs(leaseSuccessor), "generation=22") == 1,
+                "successor committed duplicate repair jobs");
+    }
+
+    @When("repair execution on that target resumes")
+    public void resumeLeaseFenceTargetRepair() throws Exception {
+        acceptancePost(leaseMissingTarget, "/__acceptance/repair/release");
+    }
+
+    @Then("its target-local calendar task durably publishes and verifies the exact artifact before consensus completion {string}")
+    public void leaseFenceTargetCompletesRepair(String state) throws Exception {
+        require("SUCCEEDED".equals(state), "unexpected target repair state");
+        waitFor(() -> repairJobs(leaseMissingTarget).contains("state=SUCCEEDED"),
+                Duration.ofSeconds(45),
+                "missing follower did not complete target-local repair");
+        Path repaired = nodeRoot(leaseMissingTarget).resolve("objects")
+                .resolve(repairArtifact + ".artifact");
+        byte[] bytes = Files.readAllBytes(repaired);
+        String status = acceptanceStatus(leaseMissingTarget);
+        require(Arrays.equals(bytes, fixture)
+                        && sha256(bytes).equals(FIXTURE_SHA)
+                        && numberField(status, "claims") >= 1
+                        && numberField(status, "fetches") >= 1
+                        && numberField(status, "publications") >= 1
+                        && temporaryFileCount() == 0,
+                "target-local lease-fence repair did not publish exact bytes");
+        leaseTargetRecovered = true;
+    }
+
+    @When("one checksum-valid source JVM stops and the repaired target plus the remaining JVM retain control quorum")
+    public void stopLeaseFenceSource() throws Exception {
+        String source = leaseOldLeader;
+        require(!source.equals(leaseMissingTarget),
+                "selected stopped source is the repaired target");
+        Process process = processes.remove(source);
+        require(process != null, "lease-fence source JVM was not running");
+        process.destroy();
+        if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly();
+        clients.remove(source);
+        adminClients.remove(source);
+        waitFor(() -> listBuckets(leaseMissingTarget) == 200
+                        && listBuckets(leaseSuccessor) == 200,
+                Duration.ofSeconds(30),
+                "repaired target and successor did not retain quorum");
+        leaseRequestIsolationSignature = leaseIsolationSignature(
+                leaseMissingTarget);
+    }
+
+    @When("the S3 client sends GetObject for that bucket and key to the repaired target")
+    public void getLeaseFenceObjectFromRepairedTarget() throws Exception {
+        applyGet(getObjectThroughSelectedClient(
+                leaseMissingTarget, currentBucket, currentKey));
+    }
+
+    @Then("real Admin status exposes only sanitized current lease identity, state, term, fencing token, expiry, replacement outcome, and stale-fence count")
+    public void adminExposesSanitizedDiscoveryLease() throws Exception {
+        String lease = discoveryLeaseStatus(leaseMissingTarget);
+        String observedConvergence = adminObject(
+                clusterStatus(leaseMissingTarget), "convergence");
+        require(booleanField(lease, "available", false)
+                        && "cluster-whole-replica-discovery".equals(
+                                stringField(lease, "taskId"))
+                        && Set.of("ACTIVE", "COMPLETED").contains(
+                                stringField(lease, "state"))
+                        && numberField(lease, "leaderTerm")
+                                == leaseSuccessorTerm
+                        && numberField(lease, "fencingToken")
+                                == leaseNewToken
+                        && "REPLACED_HIGHER_TERM".equals(
+                                stringField(lease, "acquisitionOutcome"))
+                        && Instant.parse(stringField(lease, "deadline"))
+                                .isAfter(Instant.parse(
+                                        stringField(lease, "cycleDue")))
+                        && numberField(observedConvergence,
+                                "staleLeaseFences") >= 0
+                        && leaseOldEnsureFenced,
+                "Admin lease evidence differs: " + lease);
+        require(!lease.contains(currentBucket)
+                        && !lease.contains(currentKey)
+                        && !lease.contains(repairArtifact)
+                        && !lease.contains("processSession")
+                        && !lease.contains("commandId")
+                        && !lease.contains("temporary")
+                        && !lease.contains("objects"),
+                "Admin discovery lease leaked workload or internal state");
+    }
+
+    @Then("no S3 or Admin request signaled discovery, repair dispatch, or lease acquisition")
+    public void noRequestSignaledLeaseMaintenance() throws Exception {
+        require(leaseOldEnsureFenced && leaseTargetRecovered
+                        && leaseRequestIsolationSignature.equals(
+                                leaseIsolationSignature(leaseMissingTarget)),
+                "final request changed lease or repair maintenance state");
+        System.out.println("REQ_HEALTH_005_LEASE mode=" + validationMode
+                + " oldLeader=" + leaseOldLeader
+                + " oldTerm=" + healthInitialTerm
+                + " oldToken=" + leaseOldToken
+                + " successor=" + leaseSuccessor
+                + " successorTerm=" + leaseSuccessorTerm
+                + " newToken=" + leaseNewToken
+                + " repairedTarget=" + leaseMissingTarget
                 + " jobState=SUCCEEDED length=" + downloaded.length
                 + " sha256=" + sha256(downloaded)
                 + " requestTriggeredMaintenance=false");
@@ -1832,6 +2157,20 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         return adminObject(tasks, "cluster-whole-replica-discovery");
     }
 
+    private String discoveryLeaseStatus(String node) throws Exception {
+        return adminObject(clusterStatus(node), "discoveryLease");
+    }
+
+    private String leaseIsolationSignature(String node) throws Exception {
+        String acceptance = acceptanceStatus(node);
+        return "ensures=" + numberField(acceptance, "ensures")
+                + ";claims=" + numberField(acceptance, "claims")
+                + ";fetches=" + numberField(acceptance, "fetches")
+                + ";publications=" + numberField(acceptance, "publications")
+                + ";jobs=" + repairJobs(node)
+                + ";lease=" + discoveryLeaseStatus(node);
+    }
+
     private void loadFixture() throws Exception {
         try (var input = PhaseEp10CreateBucketRealProcessSteps.class.getClassLoader()
                 .getResourceAsStream("fixtures/upload/large-object.bin")) {
@@ -1969,8 +2308,9 @@ public class PhaseEp10CreateBucketRealProcessSteps {
 
     private static boolean booleanField(
             String json, String field, boolean defaultValue) {
-        Matcher matcher = Pattern.compile("\\\"" + Pattern.quote(field)
-                + "\\\"\\s*:\\s*(true|false)").matcher(json);
+        Matcher matcher = Pattern.compile("(?:\\\"" + Pattern.quote(field)
+                + "\\\"\\s*:\\s*|<" + Pattern.quote(field)
+                + ">)(true|false)").matcher(json);
         return matcher.find() ? Boolean.parseBoolean(matcher.group(1))
                 : defaultValue;
     }
