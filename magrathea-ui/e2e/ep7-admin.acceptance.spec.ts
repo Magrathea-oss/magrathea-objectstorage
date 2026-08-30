@@ -578,6 +578,49 @@ test('REQ-ADMIN-035 appearance persists and system mode follows operating-system
   await expect(page.locator('html')).toHaveAttribute('data-resolved-appearance', 'light')
 })
 
+/** REQ-ADMIN-049: template-owned dark surfaces avoid gray copy on near-black. */
+test('REQ-ADMIN-049 dark appearance uses the shared high-contrast Magrathea night palette', async ({ page, axe }, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.goto('/admin')
+  await page.getByRole('combobox', { name: 'Appearance' }).selectOption('dark')
+
+  const palette = await page.locator('.product-shell').evaluate((shell) => {
+    const root = getComputedStyle(shell)
+    const header = shell.querySelector<HTMLElement>('.product-shell__header')!
+    const navigation = shell.querySelector<HTMLElement>('.product-shell__navigation a')!
+    const control = shell.querySelector<HTMLElement>('.product-shell__control')!
+    const description = shell.querySelector<HTMLElement>('.product-shell__page-header p:not(.product-shell__eyebrow)')!
+    const computed = (element: HTMLElement) => getComputedStyle(element)
+    return {
+      canvas: root.getPropertyValue('--shell-surface-canvas').trim(),
+      surface: root.getPropertyValue('--shell-surface').trim(),
+      raised: root.getPropertyValue('--shell-surface-raised').trim(),
+      subtle: root.getPropertyValue('--shell-surface-subtle').trim(),
+      text: root.getPropertyValue('--shell-text').trim(),
+      muted: root.getPropertyValue('--shell-text-muted').trim(),
+      headerBackground: computed(header).backgroundColor,
+      headerColor: computed(header).color,
+      navigationColor: computed(navigation).color,
+      controlColor: computed(control).color,
+      descriptionColor: computed(description).color,
+    }
+  })
+  expect(palette).toEqual({
+    canvas: '#041a1f', surface: '#08282d', raised: '#123a3e', subtle: '#173f43',
+    text: '#f2faf7', muted: '#d5e7e3', headerBackground: 'rgb(8, 40, 45)',
+    headerColor: 'rgb(242, 250, 247)', navigationColor: 'rgb(242, 250, 247)',
+    controlColor: 'rgb(242, 250, 247)', descriptionColor: 'rgb(213, 231, 227)',
+  })
+
+  const accessibility = await axe.analyze()
+  await testInfo.attach('axe-req-admin-049-dark-palette', {
+    body: JSON.stringify(accessibility, null, 2), contentType: 'application/json',
+  })
+  expect(accessibility.violations.filter(({ id }) => id === 'color-contrast')).toEqual([])
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(page).toHaveScreenshot('ep7-dark-night-palette.png', { fullPage: true, animations: 'disabled' })
+})
+
 /** REQ-ADMIN-017: operating-system accessibility preferences alter the rendered shell at runtime. */
 test('REQ-ADMIN-017 forced colors preserve focus and reduced motion disables shell movement', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })

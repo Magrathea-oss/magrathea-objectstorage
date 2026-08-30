@@ -27,11 +27,11 @@
     --shell-danger-soft: #fbe9e6;
     --shell-info: #16658c;
     --shell-info-soft: #e2f2fa;
-    --shell-inverse-surface: #111827;
-    --shell-inverse-surface-raised: #192235;
-    --shell-inverse-text: #f7f8fb;
-    --shell-inverse-muted: #b9c2d0;
-    --shell-inverse-border: #364158;
+    --shell-inverse-surface: #08282d;
+    --shell-inverse-surface-raised: #123a3e;
+    --shell-inverse-text: #f2faf7;
+    --shell-inverse-muted: #d5e7e3;
+    --shell-inverse-border: #3d6163;
     --shell-accent-violet: #0c776e;
     --shell-accent-teal: #27a69a;
     --shell-accent-orange: #b66c15;
@@ -39,7 +39,11 @@
     --shell-night: #08282d;
     --shell-night-deep: #041a1f;
     --shell-night-raised: #123a3e;
+    --shell-night-subtle: #173f43;
     --shell-night-ink: #f2faf7;
+    --shell-night-muted: #d5e7e3;
+    --shell-night-line: #3d6163;
+    --shell-night-line-strong: #68898a;
     --shell-focus-on-dark: #ffbd4a;
     --shell-signal: #b66c15;
     --shell-signal-soft: #fff0d3;
@@ -75,16 +79,16 @@
 
   .product-shell[data-appearance='dark'] {
     color-scheme: dark;
-    --shell-surface-canvas: #0d1320;
-    --shell-surface: #131b2b;
-    --shell-surface-raised: #182235;
-    --shell-surface-subtle: #202b40;
-    --shell-text: #f2f4f8;
-    --shell-text-muted: #b3bdcb;
-    --shell-border: #344158;
-    --shell-border-strong: #526078;
-    --shell-brand: #7eccc2;
-    --shell-brand-strong: #27a69a;
+    --shell-surface-canvas: #041a1f;
+    --shell-surface: #08282d;
+    --shell-surface-raised: #123a3e;
+    --shell-surface-subtle: #173f43;
+    --shell-text: #f2faf7;
+    --shell-text-muted: #d5e7e3;
+    --shell-border: #3d6163;
+    --shell-border-strong: #68898a;
+    --shell-brand: #73d2c2;
+    --shell-brand-strong: #9be3d7;
     --shell-brand-soft: #1d3b3c;
     --shell-brand-accent: #f2bc68;
     --shell-on-brand: #071a19;
@@ -104,16 +108,16 @@
   @media (prefers-color-scheme: dark) {
     .product-shell[data-appearance='system'] {
       color-scheme: dark;
-      --shell-surface-canvas: #0d1320;
-      --shell-surface: #131b2b;
-      --shell-surface-raised: #182235;
-      --shell-surface-subtle: #202b40;
-      --shell-text: #f2f4f8;
-      --shell-text-muted: #b3bdcb;
-      --shell-border: #344158;
-      --shell-border-strong: #526078;
-      --shell-brand: #7eccc2;
-      --shell-brand-strong: #27a69a;
+      --shell-surface-canvas: #041a1f;
+      --shell-surface: #08282d;
+      --shell-surface-raised: #123a3e;
+      --shell-surface-subtle: #173f43;
+      --shell-text: #f2faf7;
+      --shell-text-muted: #d5e7e3;
+      --shell-border: #3d6163;
+      --shell-border-strong: #68898a;
+      --shell-brand: #73d2c2;
+      --shell-brand-strong: #9be3d7;
       --shell-brand-soft: #1d3b3c;
       --shell-brand-accent: #f2bc68;
       --shell-on-brand: #071a19;

@@ -3,7 +3,6 @@ import {
   createApplicationStateStore,
   createLocalizationCatalog,
   createNavigationSections,
-  defaultBrandTokens,
   defaultLocaleRegistrations,
   persistAppearancePreference,
   persistLocale,
@@ -24,8 +23,8 @@ describe('product-neutral shell core contracts', () => {
     expect(resolveProductIdentity({ identity: { name: ' ', accessibleName: ' ', mark: undefined } })).toEqual({
       name: 'Magrathea', accessibleName: 'Magrathea', mark: 'M',
     })
+    expect(resolveBrandTokens()).toEqual({})
     expect(resolveBrandTokens({ '--shell-brand': ' #123456 ' })).toEqual({
-      ...defaultBrandTokens,
       '--shell-brand': '#123456',
     })
     expect(standardPagePresentations.loading.announcement).toBe('polite')

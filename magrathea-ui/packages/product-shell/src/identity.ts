@@ -39,8 +39,12 @@ export function resolveProductIdentity(
   })
 }
 
-export function resolveBrandTokens(overrides: BrandTokenOverrides = {}): Readonly<Record<BrandTokenSlot, string>> {
+/** Emits only explicit overrides so CSS light/dark defaults remain appearance-adaptive. */
+export function resolveBrandTokens(overrides: BrandTokenOverrides = {}): BrandTokenOverrides {
   return Object.freeze(Object.fromEntries(
-    brandTokenSlots.map((slot) => [slot, overrides[slot]?.trim() || defaultBrandTokens[slot]]),
-  ) as Record<BrandTokenSlot, string>)
+    brandTokenSlots.flatMap((slot) => {
+      const value = overrides[slot]?.trim()
+      return value ? [[slot, value]] : []
+    }),
+  ) as Partial<Record<BrandTokenSlot, string>>)
 }

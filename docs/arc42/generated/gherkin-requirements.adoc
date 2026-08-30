@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 754
+* Scenarios discovered: 755
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -32,7 +32,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@implemented-and-validated` |436
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |32
-|`@partial` |10
+|`@partial` |11
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -57,7 +57,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@fault-codec-required` |4
 |`@filesystem-inspection-required` |11
 |`@frontend-contract-required` |5
-|`@frontend-e2e-required` |25
+|`@frontend-e2e-required` |26
 |`@full-process-restart-required` |1
 |`@live-monitoring-required` |1
 |`@log-inspection-required` |3
@@ -76,7 +76,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@static-architecture-required` |27
 |`@tracing-inspection-required` |2
 |`@transform-performance-required` |1
-|`@visual-regression-required` |1
+|`@visual-regression-required` |2
 |`@webclient-required` |321
 |`unknown/not-tagged` |229
 |===
@@ -87,7 +87,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@functional-requirement` |480
-|`@non-functional-requirement` |406
+|`@non-functional-requirement` |407
 |`unknown/not-tagged` |205
 |===
 
@@ -5805,6 +5805,37 @@ authentication framework.
 | 1440
 |===
 
+===== REQ-ADMIN-049
+
+====== Scenario: Dark surfaces use the Magrathea night palette without gray-on-black copy
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:489`
+|Rule |The administration experience is task-oriented, polished, and truthful
+|Requirement ID(s) |`REQ-ADMIN-049`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-ui`, `@visual-design`, `@design-tokens`, `@theming`, `@contrast`, `@accessibility`
+|Validation mode tags |`@frontend-e2e-required`, `@visual-regression-required`
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-049`, `@non-functional-requirement`, `@admin-ui`, `@visual-design`, `@design-tokens`, `@theming`, `@contrast`, `@accessibility`, `@frontend-e2e-required`, `@visual-regression-required`, `@partial`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the authoritative graphical-web-frontend template defines the reusable Magrathea night palette
+  When the administrator views the global bar or explicitly selects dark appearance
+  Then dark canvas, surface, raised, text, muted-text, border, and focus colors come from that shared night palette
+  And global navigation, brand, icons, and appearance or locale controls use high-contrast night text rather than a generic gray inverse token
+  And secondary dark-surface copy is pale chromatic text rather than neutral gray on a near-black navy background
+  And normal text and keyboard focus retain at least WCAG AA contrast against every dark surface where they are used
+  And Object Storage consumes the template mapping through Product Shell tokens instead of page-local color overrides
+  But automated contrast and screenshot stability do not replace the administrator's visual acceptance
+----
+
 ===== REQ-ADMIN-036
 
 ====== Scenario: Policy validation gives timely and unambiguous operation feedback
@@ -5812,7 +5843,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:489`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:500`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5841,7 +5872,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:498`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:509`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5870,7 +5901,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:509`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:520`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5900,7 +5931,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:519`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:530`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5926,7 +5957,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:527`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:538`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5955,7 +5986,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:538`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:549`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -5983,7 +6014,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:548`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:559`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-048`
 |Classification |`@functional-requirement`
@@ -6010,7 +6041,7 @@ authentication framework.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:555`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature:566`
 |Rule |The administration experience is task-oriented, polished, and truthful
 |Requirement ID(s) |`REQ-ADMIN-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

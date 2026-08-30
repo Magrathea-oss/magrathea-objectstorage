@@ -485,6 +485,17 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
         | 768   |
         | 1440  |
 
+    @REQ-ADMIN-049 @non-functional-requirement @admin-ui @visual-design @design-tokens @theming @contrast @accessibility @frontend-e2e-required @visual-regression-required @partial
+    Scenario: Dark surfaces use the Magrathea night palette without gray-on-black copy
+      Given the authoritative graphical-web-frontend template defines the reusable Magrathea night palette
+      When the administrator views the global bar or explicitly selects dark appearance
+      Then dark canvas, surface, raised, text, muted-text, border, and focus colors come from that shared night palette
+      And global navigation, brand, icons, and appearance or locale controls use high-contrast night text rather than a generic gray inverse token
+      And secondary dark-surface copy is pale chromatic text rather than neutral gray on a near-black navy background
+      And normal text and keyboard focus retain at least WCAG AA contrast against every dark surface where they are used
+      And Object Storage consumes the template mapping through Product Shell tokens instead of page-local color overrides
+      But automated contrast and screenshot stability do not replace the administrator's visual acceptance
+
     @REQ-ADMIN-036 @functional-requirement @non-functional-requirement @admin-ui @operation-feedback @accessibility @frontend-e2e-required @implemented-and-validated
     Scenario: Policy validation gives timely and unambiguous operation feedback
       Given the administrator has entered a proposed policy "ARCHIVE_EC"

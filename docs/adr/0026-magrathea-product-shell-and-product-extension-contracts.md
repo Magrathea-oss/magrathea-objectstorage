@@ -96,10 +96,12 @@ Late EP-7 repository and validation evidence observed on 2026-07-12:
 - The focused Maven EP-7 Admin API Cucumber run passed. `PhaseEp7AdminApiRequirementsCucumberTest` executed **18 scenarios and 132 steps** for `REQ-ADMIN-023` through `REQ-ADMIN-031` with no failures; the Surefire report records 35 discovered scenarios, 17 intentionally excluded by the Admin API tag filter, and zero failures or errors.
 - The operational-report scenarios validate six HTTP 503 responses with `report-provider-not-configured` and `availability: not-configured`. They validate truthful absence of providers; they are not evidence of real recovery, garbage-collection, scrub, audit, metrics, or traces implementations.
 - The focused frontend, Admin API, deterministic extension-removal, reproducible dual-product packaging, and canonical Docker packaging-validation gates passed for the declared EP-7 requirement scope.
+- The 2026-08-30 `REQ-ADMIN-049` candidate maps authoritative template commit `2da9a07a88a9766bb0b29fd8f26d7d49505f7c99` into Product Shell: chromatic teal night surfaces, pale primary/muted copy, appearance-adaptive CSS defaults, and no page-local override. Vitest passes 94/94 and Playwright passes 81/81 with zero axe violations and 15 stable PNGs. The requirement remains partial because user visual acceptance is authoritative.
 
 ## Related Requirements
 
 - `REQ-ADMIN-001`–`REQ-ADMIN-013`: Object Storage Admin Application behavior and browser accessibility/responsiveness.
 - `REQ-ADMIN-014`–`REQ-ADMIN-022`: Product Shell, Product Extension, design-system, localization, resilience, and deterministic packaging contracts.
 - `REQ-ADMIN-023`–`REQ-ADMIN-031`: Admin Control Plane semantic contracts and route boundary.
+- `REQ-ADMIN-049`: shared night-palette contrast and visual-acceptance boundary.
 - Repository invariant: the Admin Control Plane is not an alternate object API; object and bucket semantics remain on S3-compatible endpoints.

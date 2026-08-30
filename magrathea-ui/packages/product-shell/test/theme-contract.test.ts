@@ -6,6 +6,21 @@ import { brandTokenSlots, defaultBrandTokens } from '../src'
 const theme = readFileSync(resolve(process.cwd(), 'packages/product-shell/src/theme.css'), 'utf8')
 const productShell = readFileSync(resolve(process.cwd(), 'packages/product-shell/src/components/ProductShell.vue'), 'utf8')
 
+function relativeLuminance(hex: string): number {
+  const channels = [1, 3, 5]
+    .map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
+    .map((channel) => channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4)
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+}
+
+function contrastRatio(foreground: string, background: string): number {
+  const [lighter, darker] = [relativeLuminance(foreground), relativeLuminance(background)]
+    .sort((left, right) => right - left)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
 describe('default shell visual contract', () => {
   it('defines each semantic token family required by the shell specification', () => {
     for (const token of [
@@ -44,13 +59,38 @@ describe('default shell visual contract', () => {
     expect(productShell).toContain(':data-appearance="appearance"')
   })
 
-  it('uses restrained midnight depth and semantic accents rather than low-contrast glass', () => {
-    expect(theme).toContain('--shell-inverse-surface: #111827')
+  it('uses restrained Magrathea night depth and semantic accents rather than low-contrast glass', () => {
+    expect(theme).toContain('--shell-inverse-surface: #08282d')
     expect(theme).toContain('--shell-accent-violet')
     expect(theme).toContain('--shell-accent-teal')
     expect(theme).toContain('--shell-accent-orange')
     expect(productShell).toContain('var(--shell-night)')
     expect(productShell).not.toContain('backdrop-filter')
+  })
+
+  it('maps dark appearance and global chrome to pale chromatic copy rather than gray on near-black', () => {
+    for (const token of [
+      '--shell-surface-canvas: #041a1f',
+      '--shell-surface: #08282d',
+      '--shell-surface-raised: #123a3e',
+      '--shell-surface-subtle: #173f43',
+      '--shell-text: #f2faf7',
+      '--shell-text-muted: #d5e7e3',
+      '--shell-border: #3d6163',
+      '--shell-border-strong: #68898a',
+      '--shell-night-muted: #d5e7e3',
+    ]) expect(theme).toContain(token)
+    expect(theme).not.toContain('#0d1320')
+    expect(theme).not.toContain('#b3bdcb')
+    for (const background of ['#041a1f', '#08282d', '#123a3e', '#173f43']) {
+      expect(contrastRatio('#f2faf7', background)).toBeGreaterThanOrEqual(7)
+      expect(contrastRatio('#d5e7e3', background)).toBeGreaterThanOrEqual(7)
+    }
+    expect(productShell).toMatch(/\.product-shell__header \{[^}]*color: var\(--shell-night-ink\)/)
+    expect(productShell).toMatch(/\.product-shell__navigation a \{[^}]*color: var\(--shell-night-ink\)/)
+    expect(productShell).toMatch(/\.product-shell__nav-icon \{[^}]*color: var\(--shell-night-ink\)/)
+    expect(productShell).toMatch(/\.product-shell__control \{[^}]*color: var\(--shell-night-ink\)/)
+    expect(productShell).not.toMatch(/product-shell__(?:navigation a|nav-icon|control)[^}]*shell-inverse-muted/)
   })
 
   it('wires the night chrome and active-navigation accents to adopted tokens with no legacy purple', () => {

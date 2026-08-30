@@ -56,7 +56,10 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Per-asset record in `icon-provenance.json` binding `exactSourcePath`, `sourceSha256`, `localPath`, `localSha256`, `assetStatus`, `catalogStatus`, `licenseStatus`, and intended UI roles, plus proposal and production-authorization receipt/hash records; proves 27/27 SVGs in the adopted forge-icons-v3 catalog
 
 |graphical-web-frontend V3
-|The `magrathea-git` widget-rich frontend template whose design tokens (canvas `#eef3ef`, ink `#10282b`, accent `#0c776e`, night `#08282d`, danger/signal/planned, radii/spaces), forge-icons-v3 iconography, and magrathea-orbit artwork the admin panel adopts as a local asset copy
+|The `magrathea-git` widget-rich frontend template whose design tokens (canvas `#eef3ef`, ink `#10282b`, accent `#0c776e`, night `#08282d`, danger/signal/planned, radii/spaces), forge-icons-v3 iconography, and magrathea-orbit artwork the admin panel adopts as a local asset copy. Commit `2da9a07` makes its night palette authoritative for derived shells
+
+|Magrathea night palette
+|Template-owned dark canvas/surface family `#041a1f`/`#08282d`/`#123a3e`/`#173f43` with pale primary and secondary copy `#f2faf7`/`#d5e7e3`, matching borders, and amber focus. It replaces neutral gray copy on near-black navy surfaces; `REQ-ADMIN-049` remains partial until user visual acceptance
 
 |Object Storage Admin Application
 |The implemented Object Storage Product Extension. It owns all Object Storage screens, models, routes, permissions, API clients, and mapping; it is not the reusable shell

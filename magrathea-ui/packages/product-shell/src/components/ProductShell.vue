@@ -196,7 +196,7 @@ function selectAppearance(event: Event): void {
 .product-shell__skip:focus { transform: translateY(0); }
 
 /* Template-conformant global bar: one compact brand/navigation/action row. */
-.product-shell__header { position: relative; z-index: 30; color: var(--shell-inverse-text); background: var(--shell-night); border-bottom: 1px solid var(--shell-inverse-border); }
+.product-shell__header { position: relative; z-index: 30; color: var(--shell-night-ink); background: var(--shell-night); border-bottom: 1px solid var(--shell-night-line); }
 .product-shell__header-inner { width: min(100%, var(--shell-content-max)); min-height: 3rem; margin-inline: auto; padding: 0.25rem clamp(0.75rem, 2vw, 1.5rem); display: flex; align-items: center; gap: var(--shell-space-3); }
 .product-shell__identity { min-width: 0; min-height: 2.5rem; display: inline-flex; align-items: center; gap: var(--shell-space-2); color: inherit; font-size: 0.94rem; font-weight: 800; letter-spacing: 0.025em; text-decoration: none; }
 .product-shell__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -208,19 +208,19 @@ function selectAppearance(event: Event): void {
 .product-shell__navigation { align-self: stretch; min-width: 0; display: flex; align-items: center; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
 .product-shell__navigation ul { min-width: max-content; display: flex; align-items: stretch; gap: var(--shell-space-1); padding: 0; margin: 0; list-style: none; }
 .product-shell__navigation li { display: flex; flex: none; }
-.product-shell__navigation a { min-height: 2.5rem; display: inline-flex; align-items: center; gap: 0.42rem; padding: 0.3rem 0.58rem; white-space: nowrap; color: var(--shell-inverse-text); border-bottom: 2px solid transparent; font-size: 0.76rem; font-weight: 760; text-decoration: none; }
+.product-shell__navigation a { min-height: 2.5rem; display: inline-flex; align-items: center; gap: 0.42rem; padding: 0.3rem 0.58rem; white-space: nowrap; color: var(--shell-night-ink); border-bottom: 2px solid transparent; font-size: 0.76rem; font-weight: 760; text-decoration: none; }
 .product-shell__navigation a:hover { color: var(--shell-night-ink); background: var(--shell-night-raised); }
 .product-shell__navigation a[aria-current='page'] { color: var(--shell-night-ink); background: color-mix(in srgb, var(--shell-accent-violet) 18%, transparent); border-bottom-color: var(--shell-accent-teal); }
-.product-shell__nav-icon { width: 1.125rem; height: 1.125rem; display: grid; place-items: center; flex: none; color: var(--shell-inverse-muted); }
+.product-shell__nav-icon { width: 1.125rem; height: 1.125rem; display: grid; place-items: center; flex: none; color: var(--shell-night-ink); }
 .product-shell__nav-icon .shell-icon { width: 1rem; height: 1rem; }
 .product-shell__nav-icon .shell-glossy-icon { width: 1.125rem; height: 1.125rem; }
 .product-shell__navigation a[aria-current='page'] .product-shell__nav-icon { color: var(--shell-night-ink); }
 .product-shell__nav-label { font-size: inherit; font-weight: inherit; }
 
 .product-shell__header-actions { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: var(--shell-space-2); }
-.product-shell__control { position: relative; min-height: 2.75rem; display: inline-flex; align-items: center; color: var(--shell-inverse-muted); }
+.product-shell__control { position: relative; min-height: 2.75rem; display: inline-flex; align-items: center; color: var(--shell-night-ink); }
 .product-shell__control > .shell-icon { position: absolute; left: 0.7rem; z-index: 1; width: 1rem; pointer-events: none; }
-.product-shell__control select { width: auto; max-width: 9rem; min-height: 2.75rem; padding: 0.45rem 1.8rem 0.45rem 2.1rem; color: var(--shell-inverse-text); background: var(--shell-night-raised); border: 1px solid var(--shell-inverse-border); border-radius: var(--shell-radius-sm); }
+.product-shell__control select { width: auto; max-width: 9rem; min-height: 2.75rem; padding: 0.45rem 1.8rem 0.45rem 2.1rem; color: var(--shell-night-ink); background: var(--shell-night-raised); border: 1px solid var(--shell-night-line-strong); border-radius: var(--shell-radius-sm); }
 .product-shell__locale:not(:has(.shell-icon)) select { padding-left: 0.7rem; }
 
 .product-shell__main { width: min(100%, var(--shell-content-max)); min-width: 0; margin-inline: auto; padding: 0.75rem clamp(1.25rem, 4vw, 3rem) 3rem; }
