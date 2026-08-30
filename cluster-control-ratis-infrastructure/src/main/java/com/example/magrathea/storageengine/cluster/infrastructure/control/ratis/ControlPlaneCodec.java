@@ -250,8 +250,11 @@ final class ControlPlaneCodec {
 
     static byte[] maintenanceCycle(MaintenanceCycleCommands.Command command) {
         return write(out -> {
-            out.writeByte(command instanceof MaintenanceCycleCommands.Acquire
-                    ? 61 : 62);
+            out.writeByte(switch (command) {
+                case MaintenanceCycleCommands.Acquire ignored -> 61;
+                case MaintenanceCycleCommands.Complete ignored -> 62;
+                case MaintenanceCycleCommands.RecoverExpired ignored -> 64;
+            });
             out.writeInt(MAINTENANCE_CYCLE_COMMAND_VERSION);
             out.writeUTF(command.commandId());
             out.writeUTF(command.taskId());
@@ -263,6 +266,14 @@ final class ControlPlaneCodec {
                     out.writeUTF(acquire.processSession());
                     out.writeLong(acquire.leaderTerm());
                     writeInstant(out, acquire.deadline());
+                }
+                case MaintenanceCycleCommands.RecoverExpired recover -> {
+                    writeInstant(out, recover.cycleDue());
+                    out.writeUTF(recover.owner().toString());
+                    out.writeUTF(recover.processSession());
+                    out.writeLong(recover.leaderTerm());
+                    out.writeLong(recover.expiredFencingToken());
+                    writeInstant(out, recover.deadline());
                 }
                 case MaintenanceCycleCommands.Complete complete -> {
                     writeInstant(out, complete.cycleDue());
@@ -473,7 +484,7 @@ final class ControlPlaneCodec {
                 return new QueryCleanup(new EcArtifactRetirementId(in.readUTF()),
                         cleanupVersion);
             }
-            if (type == 61 || type == 62) {
+            if (type == 61 || type == 62 || type == 64) {
                 requireMaintenanceCycleVersion(in);
                 String commandId = in.readUTF();
                 String taskId = in.readUTF();
@@ -484,6 +495,14 @@ final class ControlPlaneCodec {
                                     commandId, taskId, readInstant(in),
                                     NodeIdentity.parse(in.readUTF()), in.readUTF(),
                                     in.readLong(), occurredAt, readInstant(in)));
+                }
+                if (type == 64) {
+                    return new MaintenanceCycleWrite(
+                            new MaintenanceCycleCommands.RecoverExpired(
+                                    commandId, taskId, readInstant(in),
+                                    NodeIdentity.parse(in.readUTF()), in.readUTF(),
+                                    in.readLong(), in.readLong(), occurredAt,
+                                    readInstant(in)));
                 }
                 return new MaintenanceCycleWrite(
                         new MaintenanceCycleCommands.Complete(

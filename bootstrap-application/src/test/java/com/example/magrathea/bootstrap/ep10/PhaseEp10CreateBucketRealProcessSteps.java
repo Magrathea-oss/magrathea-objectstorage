@@ -1631,8 +1631,8 @@ public class PhaseEp10CreateBucketRealProcessSteps {
 
     @Then("real Admin status preserves sanitized evidence of the observed expiry recovery and timed-out cycle without process session, command, workload, secret, or filesystem data")
     public void adminPreservesSanitizedExpiryEvidence() throws Exception {
-        String lease = discoveryLeaseStatus(expiryTarget);
-        String maintenance = adminObject(adminStatus(expiryTarget), "maintenance");
+        String lease = discoveryLeaseStatus(expiryLeader);
+        String maintenance = adminObject(adminStatus(expiryLeader), "maintenance");
         require(expiryRecoveryObserved && expiryTimedOut && expiryTargetRecovered
                         && "RECLAIMED_EXPIRED".equals(
                                 stringField(lease, "acquisitionOutcome"))

@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Timer-free application service for one consensus-fenced discovery page. */
 public final class ClusterDiscoveryLeaseCoordinator {
@@ -13,6 +14,9 @@ public final class ClusterDiscoveryLeaseCoordinator {
     private final String processSession;
     private final ClusterControlPlanePort controlPlane;
     private final Clock clock;
+    private final AtomicLong expiredRecoveryRequired = new AtomicLong();
+    private final AtomicLong expiredRecoveries = new AtomicLong();
+    private final AtomicLong expiredRecoveryFailures = new AtomicLong();
 
     public ClusterDiscoveryLeaseCoordinator(
             NodeIdentity localNode,
@@ -36,27 +40,72 @@ public final class ClusterDiscoveryLeaseCoordinator {
                         commandId("acquire"), taskId, cycleDue, localNode,
                         processSession, leaderTerm, now, deadline);
         return controlPlane.acquireMaintenanceCycle(command)
-                .flatMap(result -> {
-                    if (!result.accepted()
-                            || result.lease() == null
-                            || result.lease().state()
-                                    != MaintenanceCycleLease.State.ACTIVE) {
-                        return Mono.error(new LeaseRejected(
-                                result.code(), result.reason()));
+                .flatMap(result -> result.code()
+                                == MaintenanceCycleCommandResult.Code
+                                        .EXPIRED_RECOVERY_REQUIRED
+                        ? recoverExpired(
+                                result, taskId, cycleDue, deadline, leaderTerm)
+                        : Mono.just(result))
+                .flatMap(result -> activeHandle(
+                        result, cycleDue, leaderTerm));
+    }
+
+    private Mono<MaintenanceCycleCommandResult> recoverExpired(
+            MaintenanceCycleCommandResult acquisition,
+            String taskId,
+            Instant cycleDue,
+            Instant deadline,
+            long leaderTerm) {
+        MaintenanceCycleLease expired = acquisition.lease();
+        if (expired == null) {
+            return Mono.just(acquisition);
+        }
+        expiredRecoveryRequired.incrementAndGet();
+        MaintenanceCycleCommands.RecoverExpired command =
+                new MaintenanceCycleCommands.RecoverExpired(
+                        commandId("recover-expired"), taskId, cycleDue,
+                        localNode, processSession, leaderTerm,
+                        expired.fencingToken(), clock.instant(), deadline);
+        return controlPlane.recoverExpiredMaintenanceCycle(command)
+                .doOnNext(result -> {
+                    if (result.accepted()) {
+                        expiredRecoveries.incrementAndGet();
+                    } else {
+                        expiredRecoveryFailures.incrementAndGet();
                     }
-                    MaintenanceCycleLease lease = result.lease();
-                    MaintenanceCycleFence fence = lease.fence();
-                    if (!fence.owner().equals(localNode)
-                            || !fence.processSession().equals(processSession)
-                            || fence.leaderTerm() != leaderTerm
-                            || !fence.cycleDue().equals(cycleDue)) {
-                        return Mono.error(new LeaseRejected(
-                                MaintenanceCycleCommandResult.Code.STALE_FENCE,
-                                "committed discovery lease differs from requested authority"));
-                    }
-                    return Mono.just(new LeaseHandle(
-                            fence, lease.deadline(), lease.acquisitionOutcome()));
-                });
+                })
+                .doOnError(ignored -> expiredRecoveryFailures.incrementAndGet());
+    }
+
+    private Mono<LeaseHandle> activeHandle(
+            MaintenanceCycleCommandResult result,
+            Instant cycleDue,
+            long leaderTerm) {
+        if (!result.accepted()
+                || result.lease() == null
+                || result.lease().state()
+                        != MaintenanceCycleLease.State.ACTIVE) {
+            return Mono.error(new LeaseRejected(
+                    result.code(), result.reason()));
+        }
+        MaintenanceCycleLease lease = result.lease();
+        MaintenanceCycleFence fence = lease.fence();
+        if (!fence.owner().equals(localNode)
+                || !fence.processSession().equals(processSession)
+                || fence.leaderTerm() != leaderTerm
+                || !fence.cycleDue().equals(cycleDue)) {
+            return Mono.error(new LeaseRejected(
+                    MaintenanceCycleCommandResult.Code.STALE_FENCE,
+                    "committed discovery lease differs from requested authority"));
+        }
+        return Mono.just(new LeaseHandle(
+                fence, lease.deadline(), lease.acquisitionOutcome()));
+    }
+
+    public Status status() {
+        return new Status(
+                expiredRecoveryRequired.get(), expiredRecoveries.get(),
+                expiredRecoveryFailures.get());
     }
 
     public Mono<MaintenanceCycleLease> complete(LeaseHandle handle) {
@@ -84,6 +133,11 @@ public final class ClusterDiscoveryLeaseCoordinator {
         }
         return value;
     }
+
+    public record Status(
+            long expiredRecoveryRequired,
+            long expiredRecoveries,
+            long expiredRecoveryFailures) { }
 
     public record LeaseHandle(
             MaintenanceCycleFence fence,

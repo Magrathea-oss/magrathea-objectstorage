@@ -143,7 +143,14 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
             convergenceStatus.put("active", convergence.activePage()
                     || convergence.activeTarget());
 
+            var leaseCoordinator = runtime.discoveryLeaseCoordinator().status();
             Map<String, Object> leaseStatus = new LinkedHashMap<>();
+            leaseStatus.put("expiredRecoveryRequired",
+                    leaseCoordinator.expiredRecoveryRequired());
+            leaseStatus.put("expiredRecoveries",
+                    leaseCoordinator.expiredRecoveries());
+            leaseStatus.put("expiredRecoveryFailures",
+                    leaseCoordinator.expiredRecoveryFailures());
             if (lease.isPresent()) {
                 MaintenanceCycleLease current = lease.orElseThrow();
                 leaseStatus.put("available", true);

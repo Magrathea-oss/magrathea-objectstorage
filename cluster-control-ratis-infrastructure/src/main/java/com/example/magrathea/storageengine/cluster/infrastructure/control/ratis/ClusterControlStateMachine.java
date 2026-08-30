@@ -1323,6 +1323,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         MaintenanceCycleCommandResult result = switch (command) {
             case MaintenanceCycleCommands.Acquire acquire ->
                     acquireMaintenanceCycle(acquire, committedTerm);
+            case MaintenanceCycleCommands.RecoverExpired recover ->
+                    recoverExpiredMaintenanceCycle(recover, committedTerm);
             case MaintenanceCycleCommands.Complete complete ->
                     completeMaintenanceCycle(complete, committedTerm);
         };
@@ -1340,25 +1342,12 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     MaintenanceCycleCommandResult.Code.STALE_TERM, current,
                     "declared leader term differs from committed log term");
         }
-        if (!membership.voterIdentities().contains(command.owner())) {
-            throw new ControlPlaneException(
-                    ControlPlaneException.Code.INVALID_MEMBERSHIP,
-                    "maintenance cycle owner is not a fixed voter");
-        }
+        requireMaintenanceOwner(command.owner());
         if (current != null
                 && command.cycleDue().isBefore(current.cycleDue())) {
             return maintenanceResult(command, false,
                     MaintenanceCycleCommandResult.Code.STALE_TERM, current,
                     "maintenance due identity precedes current authority");
-        }
-        if (current != null
-                && command.cycleDue().equals(current.cycleDue())
-                && command.owner().equals(current.owner())
-                && command.processSession().equals(current.processSession())
-                && command.leaderTerm() == current.leaderTerm()) {
-            return maintenanceResult(command, true,
-                    MaintenanceCycleCommandResult.Code.NO_CHANGE, current,
-                    "exact maintenance cycle authority already exists");
         }
         if (current != null
                 && current.state() == MaintenanceCycleLease.State.COMPLETED
@@ -1369,38 +1358,131 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         }
         if (current != null
                 && current.state() == MaintenanceCycleLease.State.ACTIVE
-                && command.leaderTerm() <= current.leaderTerm()
-                && command.occurredAt().isBefore(current.deadline())) {
-            MaintenanceCycleCommandResult.Code code =
-                    command.leaderTerm() < current.leaderTerm()
-                            ? MaintenanceCycleCommandResult.Code.STALE_TERM
-                            : MaintenanceCycleCommandResult.Code.HELD_BY_CURRENT_TERM;
-            return maintenanceResult(command, false, code, current,
+                && command.leaderTerm() < current.leaderTerm()) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.STALE_TERM, current,
+                    "maintenance acquisition term precedes active authority");
+        }
+        if (current != null
+                && current.state() == MaintenanceCycleLease.State.ACTIVE
+                && command.leaderTerm() == current.leaderTerm()) {
+            if (!command.occurredAt().isBefore(current.deadline())) {
+                return maintenanceResult(command, false,
+                        MaintenanceCycleCommandResult.Code
+                                .EXPIRED_RECOVERY_REQUIRED,
+                        current,
+                        "expired maintenance authority requires explicit token recovery");
+            }
+            if (sameMaintenanceOwnerAndCycle(current, command)) {
+                return maintenanceResult(command, true,
+                        MaintenanceCycleCommandResult.Code.NO_CHANGE, current,
+                        "exact unexpired maintenance authority already exists");
+            }
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.HELD_BY_CURRENT_TERM,
+                    current,
                     "an unexpired current-term maintenance lease is active");
         }
 
         MaintenanceCycleLease.AcquisitionOutcome outcome;
         if (current == null) {
             outcome = MaintenanceCycleLease.AcquisitionOutcome.INITIAL;
-        } else if (current.state() == MaintenanceCycleLease.State.ACTIVE
-                && command.leaderTerm() > current.leaderTerm()) {
-            outcome = MaintenanceCycleLease.AcquisitionOutcome.REPLACED_HIGHER_TERM;
         } else if (current.state() == MaintenanceCycleLease.State.ACTIVE) {
-            outcome = MaintenanceCycleLease.AcquisitionOutcome.RECLAIMED_EXPIRED;
+            outcome = MaintenanceCycleLease.AcquisitionOutcome
+                    .REPLACED_HIGHER_TERM;
         } else {
             outcome = MaintenanceCycleLease.AcquisitionOutcome.NEXT_CYCLE;
         }
-        long token = current == null ? 1 : current.fencingToken() + 1;
-        MaintenanceCycleLease acquired = new MaintenanceCycleLease(
+        MaintenanceCycleLease acquired = activeMaintenanceLease(
                 command.taskId(), command.cycleDue(), command.owner(),
-                command.processSession(), command.leaderTerm(), token,
-                command.occurredAt(), command.deadline(),
-                MaintenanceCycleLease.State.ACTIVE, outcome,
-                command.occurredAt(), null);
+                command.processSession(), command.leaderTerm(),
+                current == null ? 1 : current.fencingToken() + 1,
+                command.occurredAt(), command.deadline(), outcome);
         maintenanceCycleLeases.put(command.taskId(), acquired);
         return maintenanceResult(command, true,
                 MaintenanceCycleCommandResult.Code.APPLIED, acquired,
                 "maintenance cycle lease acquired");
+    }
+
+    private MaintenanceCycleCommandResult recoverExpiredMaintenanceCycle(
+            MaintenanceCycleCommands.RecoverExpired command,
+            long committedTerm) {
+        MaintenanceCycleLease current = maintenanceCycleLeases.get(
+                command.taskId());
+        if (command.leaderTerm() != committedTerm) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.STALE_TERM, current,
+                    "declared recovery term differs from committed log term");
+        }
+        requireMaintenanceOwner(command.owner());
+        if (current == null) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.NOT_FOUND, null,
+                    "expired maintenance authority is absent");
+        }
+        if (current.state() != MaintenanceCycleLease.State.ACTIVE
+                || current.fencingToken() != command.expiredFencingToken()
+                || current.leaderTerm() != command.leaderTerm()
+                || !current.owner().equals(command.owner())
+                || !current.processSession().equals(command.processSession())) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.STALE_FENCE, current,
+                    "explicit recovery does not cite exact active authority");
+        }
+        if (!command.cycleDue().isAfter(current.cycleDue())) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.STALE_FENCE, current,
+                    "explicit recovery requires a later due identity");
+        }
+        if (command.occurredAt().isBefore(current.deadline())) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.HELD_BY_CURRENT_TERM,
+                    current, "maintenance authority has not expired");
+        }
+        MaintenanceCycleLease recovered = activeMaintenanceLease(
+                command.taskId(), command.cycleDue(), command.owner(),
+                command.processSession(), command.leaderTerm(),
+                current.fencingToken() + 1, command.occurredAt(),
+                command.deadline(), MaintenanceCycleLease.AcquisitionOutcome
+                        .RECLAIMED_EXPIRED);
+        maintenanceCycleLeases.put(command.taskId(), recovered);
+        return maintenanceResult(command, true,
+                MaintenanceCycleCommandResult.Code.APPLIED, recovered,
+                "expired maintenance cycle lease explicitly recovered");
+    }
+
+    private void requireMaintenanceOwner(NodeIdentity owner) {
+        if (!membership.voterIdentities().contains(owner)) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.INVALID_MEMBERSHIP,
+                    "maintenance cycle owner is not a fixed voter");
+        }
+    }
+
+    private static boolean sameMaintenanceOwnerAndCycle(
+            MaintenanceCycleLease current,
+            MaintenanceCycleCommands.Acquire command) {
+        return command.cycleDue().equals(current.cycleDue())
+                && command.owner().equals(current.owner())
+                && command.processSession().equals(current.processSession())
+                && command.leaderTerm() == current.leaderTerm();
+    }
+
+    private static MaintenanceCycleLease activeMaintenanceLease(
+            String taskId,
+            java.time.Instant cycleDue,
+            NodeIdentity owner,
+            String processSession,
+            long leaderTerm,
+            long fencingToken,
+            java.time.Instant acquiredAt,
+            java.time.Instant deadline,
+            MaintenanceCycleLease.AcquisitionOutcome outcome) {
+        return new MaintenanceCycleLease(
+                taskId, cycleDue, owner, processSession, leaderTerm,
+                fencingToken, acquiredAt, deadline,
+                MaintenanceCycleLease.State.ACTIVE, outcome,
+                acquiredAt, null);
     }
 
     private MaintenanceCycleCommandResult completeMaintenanceCycle(

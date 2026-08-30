@@ -48,6 +48,7 @@ public final class SystemHealthMaintenanceCoordinator
     private final AtomicLong cyclesStarted = new AtomicLong();
     private final AtomicLong cyclesCompleted = new AtomicLong();
     private final AtomicLong cyclesFailed = new AtomicLong();
+    private final AtomicLong cyclesTimedOut = new AtomicLong();
     private final AtomicLong overlapsSkipped = new AtomicLong();
     private final AtomicLong foregroundPressureSkips = new AtomicLong();
     private final AtomicReference<CycleObservation> lastObservation =
@@ -260,9 +261,14 @@ public final class SystemHealthMaintenanceCoordinator
 
     private void failCycle(Instant due, Throwable failure) {
         cyclesFailed.incrementAndGet();
+        Throwable cause = failure == null ? null
+                : reactor.core.Exceptions.unwrap(failure);
+        if (cause instanceof java.util.concurrent.TimeoutException) {
+            cyclesTimedOut.incrementAndGet();
+        }
         lastCompleted = clock.instant();
-        lastFailureCategory = failure == null ? "UnknownFailure"
-                : failure.getClass().getSimpleName();
+        lastFailureCategory = cause == null ? "UnknownFailure"
+                : cause.getClass().getSimpleName();
         finishCycle();
     }
 
@@ -285,6 +291,8 @@ public final class SystemHealthMaintenanceCoordinator
         result.put("running", running);
         result.put("calendar", properties.getCron());
         result.put("timeZone", properties.getZone());
+        result.put("maximumCycleDuration",
+                properties.getMaximumCycleDuration().toString());
         result.put("nextDue", instant(nextDue));
         result.put("lastDue", instant(lastDue));
         result.put("lastStarted", instant(lastStarted));
@@ -302,6 +310,7 @@ public final class SystemHealthMaintenanceCoordinator
         result.put("cyclesStarted", cyclesStarted.get());
         result.put("cyclesCompleted", cyclesCompleted.get());
         result.put("cyclesFailed", cyclesFailed.get());
+        result.put("cyclesTimedOut", cyclesTimedOut.get());
         result.put("overlapsSkipped", overlapsSkipped.get());
         result.put("foregroundPressureSkips", foregroundPressureSkips.get());
         result.put("pausedForForeground", foregroundPressure.getAsBoolean());

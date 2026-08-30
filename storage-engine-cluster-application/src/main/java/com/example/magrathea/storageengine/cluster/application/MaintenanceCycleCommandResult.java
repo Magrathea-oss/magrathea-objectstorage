@@ -17,6 +17,7 @@ public record MaintenanceCycleCommandResult(
         APPLIED,
         NO_CHANGE,
         HELD_BY_CURRENT_TERM,
+        EXPIRED_RECOVERY_REQUIRED,
         STALE_TERM,
         STALE_FENCE,
         INVALID_DEADLINE,

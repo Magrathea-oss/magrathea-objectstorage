@@ -119,6 +119,13 @@ public interface ClusterControlPlanePort {
                 "cluster maintenance cycle leases are not implemented"));
     }
 
+    /** Explicitly replaces only the cited expired token for a later due identity. */
+    default Mono<MaintenanceCycleCommandResult> recoverExpiredMaintenanceCycle(
+            MaintenanceCycleCommands.RecoverExpired command) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster maintenance cycle expiry recovery is not implemented"));
+    }
+
     /** Completes only the exact active term/token lease. */
     default Mono<MaintenanceCycleCommandResult> completeMaintenanceCycle(
             MaintenanceCycleCommands.Complete command) {

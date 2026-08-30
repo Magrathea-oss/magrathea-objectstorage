@@ -114,6 +114,10 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
             MaintenanceCycleCommands.Acquire command) {
         return maintenanceCycle(command);
     }
+    @Override public Mono<MaintenanceCycleCommandResult> recoverExpiredMaintenanceCycle(
+            MaintenanceCycleCommands.RecoverExpired command) {
+        return maintenanceCycle(command);
+    }
     @Override public Mono<MaintenanceCycleCommandResult> completeMaintenanceCycle(
             MaintenanceCycleCommands.Complete command) {
         return maintenanceCycle(command);
