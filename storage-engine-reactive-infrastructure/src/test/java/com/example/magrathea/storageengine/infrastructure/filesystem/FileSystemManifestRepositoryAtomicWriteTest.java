@@ -280,7 +280,31 @@ class FileSystemManifestRepositoryAtomicWriteTest {
     }
 
     @Test
-    void repeatedVerifiedReadReusesTheBoundedParsedManifest() {
+    void committedSnapshotRestoresManifestAndBothInverseDescriptorsFromOneVerifiedParse() {
+        FileSystemManifestRepository writer = repository();
+        ObjectManifest manifest = sampleManifest();
+        FramedCompressionDescriptor compression = compressionDescriptor();
+        EncryptionDescriptor encryption = encryptionDescriptor();
+        writer.save(
+            manifest,
+            Optional.of(compression),
+            Optional.of(encryption),
+            Optional.empty()).block();
+        FileSystemManifestRepository reader = repository();
+
+        var first = reader.findCommittedSnapshot(manifest.manifestId()).block();
+        var second = reader.findCommittedSnapshot(manifest.manifestId()).block();
+
+        assertThat(first).isNotNull();
+        assertThat(first.manifest().manifestId()).isEqualTo(manifest.manifestId());
+        assertThat(first.compressionDescriptor()).contains(compression);
+        assertThat(first.encryptionDescriptor()).contains(encryption);
+        assertThat(second).isSameAs(first);
+        assertThat(reader.cachedSnapshotCount()).isEqualTo(1);
+    }
+
+    @Test
+    void repeatedVerifiedReadReusesTheBoundedParsedSnapshot() {
         FileSystemManifestRepository writer = repository();
         ObjectManifest manifest = sampleManifest();
         writer.save(manifest).block();
@@ -291,8 +315,8 @@ class FileSystemManifestRepositoryAtomicWriteTest {
 
         assertThat(first).isNotNull();
         assertThat(second).isSameAs(first);
-        assertThat(reader.cachedManifestCount()).isEqualTo(1);
-        assertThat(reader.cachedManifestCount())
+        assertThat(reader.cachedSnapshotCount()).isEqualTo(1);
+        assertThat(reader.cachedSnapshotCount())
             .isLessThanOrEqualTo(FileSystemManifestRepository.VERIFIED_MANIFEST_CACHE_SIZE);
     }
 
@@ -499,6 +523,39 @@ class FileSystemManifestRepositoryAtomicWriteTest {
     // ─────────────────────────────────────────────────────
     //  Fixtures
     // ─────────────────────────────────────────────────────
+
+    private FramedCompressionDescriptor compressionDescriptor() {
+        return new FramedCompressionDescriptor(
+            CompressionAlgorithm.GZIP,
+            6,
+            65536L,
+            4194304L,
+            4194304L,
+            1048576L,
+            ContentHash.of(ChecksumAlgorithm.SHA256, "decoded-hash"),
+            ContentHash.of(ChecksumAlgorithm.SHA256, "encoded-hash"),
+            64);
+    }
+
+    private EncryptionDescriptor encryptionDescriptor() {
+        return new EncryptionDescriptor(
+            "crypt-key-001",
+            1,
+            "AES_GCM",
+            1,
+            128,
+            "MAGCRYP1|nonce(12)|ciphertext-and-tag;uint32-BE-length-prefix",
+            "envelopeVersion=1;algorithm=AES_GCM;tagSize=128;object=test-bucket/test-key;"
+                + "storageClass=STANDARD;unit=whole-object;keyId=crypt-key-001",
+            65536L,
+            4194304L,
+            4196864L,
+            ContentHash.of(ChecksumAlgorithm.SHA256,
+                "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45"),
+            ContentHash.of(ChecksumAlgorithm.SHA256,
+                "dfaab68f3d4438b12e2a29d700450f7e2a15806b825457adc84f6fb974e38b38"),
+            64);
+    }
 
     private ObjectManifest sampleManifest() {
         BucketRef bucketRef = BucketRef.of(BucketId.of("test-bucket"), "test-bucket");

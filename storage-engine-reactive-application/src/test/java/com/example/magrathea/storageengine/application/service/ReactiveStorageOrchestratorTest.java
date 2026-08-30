@@ -1,6 +1,7 @@
 package com.example.magrathea.storageengine.application.service;
 
 import com.example.magrathea.storageengine.application.port.ChunkStorePort;
+import com.example.magrathea.storageengine.application.port.CommittedManifestSnapshot;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
@@ -273,27 +274,36 @@ class ReactiveStorageOrchestratorTest {
     }
 
     @Test
-    void reqPerf016PreparedReadLoadsManifestOnceBeforeDeferredPayloadStreaming() {
+    void reqPerf016PreparedReadLoadsCommittedSnapshotOnceBeforeDeferredPayloadStreaming() {
         Fixture fixture = new Fixture(dedupPolicy(4096));
         byte[] data = repeatedBytes(9000);
         StoredObject stored = fixture.orchestrator.store(
             command("prepared-read-bucket", "prepared/read.bin", data.length), body(data)).block();
         ObjectManifest manifest = fixture.manifestRepository.savedById.get(stored.manifestId());
-        fixture.manifestRepository.reads.set(0);
+        fixture.manifestRepository.snapshotReads.set(0);
+        fixture.manifestRepository.separateManifestReads.set(0);
+        fixture.manifestRepository.separateCompressionReads.set(0);
+        fixture.manifestRepository.separateEncryptionReads.set(0);
         fixture.chunkStore.preparations.set(0);
         fixture.chunkStore.readOrder.clear();
 
         Flux<byte[]> prepared = fixture.orchestrator.prepareRead(stored.manifestId()).block();
 
         assertThat(prepared).isNotNull();
-        assertThat(fixture.manifestRepository.reads).hasValue(1);
+        assertThat(fixture.manifestRepository.snapshotReads).hasValue(1);
+        assertThat(fixture.manifestRepository.separateManifestReads).hasValue(0);
+        assertThat(fixture.manifestRepository.separateCompressionReads).hasValue(0);
+        assertThat(fixture.manifestRepository.separateEncryptionReads).hasValue(0);
         assertThat(fixture.chunkStore.preparations).hasValue(manifest.chunks().size());
         assertThat(fixture.chunkStore.readOrder).isEmpty();
 
         StepVerifier.create(prepared.reduce(this::concat))
             .assertNext(actual -> assertThat(actual).isEqualTo(data))
             .verifyComplete();
-        assertThat(fixture.manifestRepository.reads).hasValue(1);
+        assertThat(fixture.manifestRepository.snapshotReads).hasValue(1);
+        assertThat(fixture.manifestRepository.separateManifestReads).hasValue(0);
+        assertThat(fixture.manifestRepository.separateCompressionReads).hasValue(0);
+        assertThat(fixture.manifestRepository.separateEncryptionReads).hasValue(0);
         assertThat(fixture.chunkStore.preparations).hasValue(manifest.chunks().size());
         assertThat(fixture.chunkStore.readOrder)
             .containsExactlyElementsOf(manifest.chunks().stream()
@@ -907,7 +917,10 @@ class ReactiveStorageOrchestratorTest {
                 new LinkedHashMap<>();
         private final Map<ManifestId, Optional<EncryptionDescriptor>> encryptionDescriptorsById =
                 new LinkedHashMap<>();
-        private final AtomicInteger reads = new AtomicInteger();
+        private final AtomicInteger snapshotReads = new AtomicInteger();
+        private final AtomicInteger separateManifestReads = new AtomicInteger();
+        private final AtomicInteger separateCompressionReads = new AtomicInteger();
+        private final AtomicInteger separateEncryptionReads = new AtomicInteger();
         private RuntimeException failSavesWith;
 
         @Override
@@ -945,20 +958,32 @@ class ReactiveStorageOrchestratorTest {
         }
 
         @Override
+        public Mono<CommittedManifestSnapshot> findCommittedSnapshot(
+                ManifestId manifestId) {
+            snapshotReads.incrementAndGet();
+            return Mono.just(new CommittedManifestSnapshot(
+                savedById.get(manifestId),
+                descriptorsById.getOrDefault(manifestId, Optional.empty()),
+                encryptionDescriptorsById.getOrDefault(manifestId, Optional.empty())));
+        }
+
+        @Override
         public Mono<ObjectManifest> findBy(ManifestId manifestId) {
-            reads.incrementAndGet();
+            separateManifestReads.incrementAndGet();
             return Mono.just(savedById.get(manifestId));
         }
 
         @Override
         public Mono<Optional<FramedCompressionDescriptor>> findCompressionDescriptor(
                 ManifestId manifestId) {
+            separateCompressionReads.incrementAndGet();
             return Mono.just(descriptorsById.getOrDefault(manifestId, Optional.empty()));
         }
 
         @Override
         public Mono<Optional<EncryptionDescriptor>> findEncryptionDescriptor(
                 ManifestId manifestId) {
+            separateEncryptionReads.incrementAndGet();
             return Mono.just(encryptionDescriptorsById.getOrDefault(manifestId, Optional.empty()));
         }
     }

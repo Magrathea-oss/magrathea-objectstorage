@@ -850,15 +850,13 @@ public class ReactiveStorageOrchestrator {
         // The inverse DECOMPRESS boundary is driven by the committed manifest record, never the
         // current policy catalog: the committed COMPRESS descriptor is loaded with the manifest
         // and carried into the response-streaming stage to invert the framed artifact stream.
-        return Mono.zip(
-                    objectManifestRepository.findBy(manifestId),
-                    objectManifestRepository.findCompressionDescriptor(manifestId),
-                    objectManifestRepository.findEncryptionDescriptor(manifestId))
-                .map(tuple -> {
-                    ObjectManifest manifest = tuple.getT1();
-                    java.util.Optional<FramedCompressionDescriptor> descriptor = tuple.getT2();
+        return objectManifestRepository.findCommittedSnapshot(manifestId)
+                .map(snapshot -> {
+                    ObjectManifest manifest = snapshot.manifest();
+                    java.util.Optional<FramedCompressionDescriptor> descriptor =
+                            snapshot.compressionDescriptor();
                     java.util.Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor>
-                            encryption = tuple.getT3();
+                            encryption = snapshot.encryptionDescriptor();
                     return context
                             .withManifest(manifest)
                             .withChunkDescriptors(manifest.chunks())

@@ -46,6 +46,22 @@ public interface ObjectManifestRepository {
 
     Mono<ObjectManifest> findBy(ManifestId manifestId);
 
+    /**
+     * Reads one committed manifest snapshot for response planning.
+     *
+     * <p>Filesystem adapters should override this method so the manifest and optional inverse
+     * descriptors are verified and parsed from one persisted byte sequence. The default preserves
+     * compatibility for non-filesystem adapters while they migrate to an aggregate read.</p>
+     */
+    default Mono<CommittedManifestSnapshot> findCommittedSnapshot(ManifestId manifestId) {
+        return Mono.zip(
+                findBy(manifestId),
+                findCompressionDescriptor(manifestId),
+                findEncryptionDescriptor(manifestId))
+            .map(values -> new CommittedManifestSnapshot(
+                values.getT1(), values.getT2(), values.getT3()));
+    }
+
     /** Returns the committed COMPRESS boundary descriptor recorded with the manifest, if any. */
     Mono<Optional<FramedCompressionDescriptor>> findCompressionDescriptor(ManifestId manifestId);
 

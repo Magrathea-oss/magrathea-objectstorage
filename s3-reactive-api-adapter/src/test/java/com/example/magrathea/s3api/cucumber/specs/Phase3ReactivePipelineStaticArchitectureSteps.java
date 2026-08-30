@@ -43,7 +43,9 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String pipelineFileStoreSource;
     private String springWriteCancellationTestSource;
     private String manifestRepositorySource;
+    private String manifestRepositoryPortSource;
     private String manifestAtomicWriteTestSource;
+    private String orchestratorTestSource;
     private String manifestInterruptedWriteTestSource;
     private String storageRestartTestSource;
     private String storageDeterministicPropertiesSource;
@@ -100,7 +102,9 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         pipelineFileStoreSource = null;
         springWriteCancellationTestSource = null;
         manifestRepositorySource = null;
+        manifestRepositoryPortSource = null;
         manifestAtomicWriteTestSource = null;
+        orchestratorTestSource = null;
         manifestInterruptedWriteTestSource = null;
         storageRestartTestSource = null;
         storageDeterministicPropertiesSource = null;
@@ -686,56 +690,63 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepositoryAtomicWriteTest.java"));
     }
 
-    @When("the static architecture runner inspects save, read, checksum, cache, and deletion ordering")
+    @When("the static architecture runner inspects descriptor-aware save, snapshot read, checksum, cache, and deletion ordering")
     public void inspectVerifiedManifestParseCache() {
         assertTrue(manifestRepositorySource != null && manifestAtomicWriteTestSource != null);
     }
 
-    @Then("every read requires a current manifest file and verifies its checksum before consulting parsed state")
+    @Then("every committed-snapshot read requires a current manifest file and verifies its checksum before consulting parsed state")
     public void everyManifestReadVerifiesCurrentBytesBeforeCache() {
         String find = methodBody(manifestRepositorySource,
-            "public Mono<ObjectManifest> findBy(ManifestId manifestId)");
-        assertTrue(find.indexOf("if (!Files.exists(manifestFile))")
+            "public Mono<CommittedManifestSnapshot> findCommittedSnapshot(ManifestId manifestId)");
+        assertTrue(find.indexOf("requireCurrentManifestFile(manifestId)")
             < find.indexOf("byte[] rawContent = Files.readAllBytes(manifestFile)"));
         assertTrue(find.indexOf("verifiedManifestChecksum(rawContent, manifestId)")
-            < find.indexOf("cachedManifest(manifestId, verifiedChecksum)"));
+            < find.indexOf("cachedSnapshot("));
     }
 
-    @Then("cached state is keyed by manifest identifier plus the verified checksum")
+    @Then("cached state is keyed by manifest identifier plus the verified checksum and retains the manifest with optional COMPRESS and CRYPT descriptors")
     public void parsedManifestCacheUsesVerifiedIdentity() {
         assertTrue(manifestRepositorySource.contains(
-            "private record CachedManifest("));
+            "private record CachedManifestSnapshot("));
         assertTrue(manifestRepositorySource.contains(
             "cached.manifestId().equals(manifestId)"));
         assertTrue(manifestRepositorySource.contains(
             "cached.checksum().equals(checksum)"));
+        assertTrue(manifestRepositorySource.contains(
+            "CommittedManifestSnapshot snapshot"));
     }
 
-    @Then("a fixed direct-mapped cache retains at most 1024 immutable manifests without a namespace map")
+    @Then("a fixed direct-mapped cache retains at most 1024 immutable manifest snapshots without a namespace map")
     public void parsedManifestCacheIsStrictlyBounded() {
         assertTrue(manifestRepositorySource.contains("VERIFIED_MANIFEST_CACHE_SIZE = 1024"));
         assertTrue(manifestRepositorySource.contains(
-            "AtomicReferenceArray<CachedManifest> verifiedManifests"));
+            "AtomicReferenceArray<CachedManifestSnapshot> verifiedManifests"));
         assertTrue(manifestRepositorySource.contains(
             "manifestId.value().hashCode() & (VERIFIED_MANIFEST_CACHE_SIZE - 1)"));
         assertFalse(manifestRepositorySource.contains(
-            "Map<ManifestId, ObjectManifest>"));
+            "Map<ManifestId, CommittedManifestSnapshot>"));
     }
 
-    @Then("only successful completed atomic publication installs a newly written manifest in the cache")
+    @Then("only successful completed descriptor-aware atomic publication installs a newly written snapshot in the cache")
     public void successfulAtomicSavePrecedesCacheInstall() {
-        String save = methodBody(manifestRepositorySource,
-            "public Mono<Void> save(ObjectManifest manifest)");
+        String save = descriptorAwareManifestSave(manifestRepositorySource);
         int atomicMove = save.indexOf(
             "FileSystemDurability.atomicReplace(tempPath, finalPath)");
-        int cache = save.indexOf("cacheVerifiedManifest(manifest");
+        int cache = save.indexOf("cacheVerifiedSnapshot(");
         assertTrue(atomicMove >= 0 && cache > atomicMove);
+        assertTrue(save.contains(
+            "new CommittedManifestSnapshot("));
+        assertTrue(save.contains(
+            "manifest, compressionDescriptor, encryptionDescriptor"));
     }
 
-    @Then("focused tests prove repeated parse reuse while deletion and post-cache tampering still fail closed")
+    @Then("focused tests prove repeated snapshot reuse while deletion and post-cache tampering still fail closed")
     public void verifiedManifestParseCacheTestsExist() {
         assertTrue(manifestAtomicWriteTestSource.contains(
-            "repeatedVerifiedReadReusesTheBoundedParsedManifest"));
+            "committedSnapshotRestoresManifestAndBothInverseDescriptorsFromOneVerifiedParse"));
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "repeatedVerifiedReadReusesTheBoundedParsedSnapshot"));
         assertTrue(manifestAtomicWriteTestSource.contains(
             "cachedParseCannotHideADeletedManifestFile"));
         assertTrue(manifestAtomicWriteTestSource.contains(
@@ -751,7 +762,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "bootstrap-application/src/test/java/com/example/magrathea/bootstrap/StorageEngineRestartSafetyTest.java"));
     }
 
-    @When("the static architecture runner inspects immutable manifest publication")
+    @When("the static architecture runner inspects descriptor-aware immutable manifest publication")
     public void inspectAsynchronousManifestPublication() {
         assertTrue(manifestRepositorySource != null
             && manifestAtomicWriteTestSource != null
@@ -759,12 +770,13 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             && storageRestartTestSource != null);
     }
 
-    @Then("one caller-owned asynchronous file channel writes the complete manifest bytes")
+    @Then("one caller-owned asynchronous file channel writes the complete manifest and inverse-descriptor bytes")
     public void manifestUsesOneCallerOwnedAsynchronousChannel() {
-        String save = methodBody(manifestRepositorySource,
-            "public Mono<Void> save(ObjectManifest manifest)");
+        String save = descriptorAwareManifestSave(manifestRepositorySource);
         String write = methodBody(manifestRepositorySource,
             "Mono<Long> writeTemporaryManifest(Path path, byte[] content)");
+        assertTrue(save.contains(
+            "serialize(manifest, compressionDescriptor, encryptionDescriptor, policyIdentity)"));
         assertTrue(save.contains("writeTemporaryManifest(tempPath, finalBytes)"));
         assertTrue(write.contains("return Mono.using("));
         assertTrue(write.contains("manifestChannelFactory.open(path)"));
@@ -797,20 +809,18 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
 
     @Then("exact byte completion precedes the manifest fault boundary, atomic rename, and cache installation")
     public void manifestExactCompletionPrecedesVisibility() {
-        String save = methodBody(manifestRepositorySource,
-            "public Mono<Void> save(ObjectManifest manifest)");
+        String save = descriptorAwareManifestSave(manifestRepositorySource);
         int exactLength = save.indexOf("written != finalBytes.length");
         int faultBoundary = save.indexOf("faultInjector.afterManifestTempFileWritten(");
         int atomicMove = save.indexOf("FileSystemDurability.atomicReplace(tempPath, finalPath)");
-        int cache = save.indexOf("cacheVerifiedManifest(manifest");
+        int cache = save.indexOf("cacheVerifiedSnapshot(");
         assertTrue(exactLength >= 0 && faultBoundary > exactLength
             && atomicMove > faultBoundary && cache > atomicMove);
     }
 
     @Then("manifest request-time publication performs no file force or parent-directory force")
     public void manifestPublicationPerformsNoRequestTimeForce() {
-        String save = methodBody(manifestRepositorySource,
-            "public Mono<Void> save(ObjectManifest manifest)");
+        String save = descriptorAwareManifestSave(manifestRepositorySource);
         assertFalse(save.contains("BlockingFileSystemOperation"));
         assertFalse(save.contains("subscribeOn("));
         assertFalse(save.contains("writeAndForce"));
@@ -854,9 +864,9 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("checksum failure occurs before parsed-cache lookup or UTF-8 whole-document decoding")
     public void checksumFailurePrecedesCacheAndDecode() {
         String find = methodBody(manifestRepositorySource,
-            "public Mono<ObjectManifest> findBy(ManifestId manifestId)");
+            "public Mono<CommittedManifestSnapshot> findCommittedSnapshot(ManifestId manifestId)");
         assertTrue(find.indexOf("verifiedManifestChecksum(rawContent, manifestId)")
-            < find.indexOf("cachedManifest(manifestId, verifiedChecksum)"));
+            < find.indexOf("cachedSnapshot("));
         assertTrue(find.indexOf("verifiedManifestChecksum(rawContent, manifestId)")
             < find.indexOf("new String(rawContent, StandardCharsets.UTF_8)"));
     }
@@ -864,7 +874,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("a matching cached manifest returns without constructing a whole-document String")
     public void manifestCacheHitAvoidsWholeDocumentString() {
         String find = methodBody(manifestRepositorySource,
-            "public Mono<ObjectManifest> findBy(ManifestId manifestId)");
+            "public Mono<CommittedManifestSnapshot> findCommittedSnapshot(ManifestId manifestId)");
         assertTrue(find.indexOf("if (cached != null)")
             < find.indexOf("new String(rawContent, StandardCharsets.UTF_8)"));
         assertTrue(find.indexOf("return cached")
@@ -874,9 +884,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("a verified cache miss decodes UTF-8 and retains schema-compatible Properties parsing")
     public void cacheMissRetainsCompatibleManifestParser() {
         String find = methodBody(manifestRepositorySource,
-            "public Mono<ObjectManifest> findBy(ManifestId manifestId)");
+            "public Mono<CommittedManifestSnapshot> findCommittedSnapshot(ManifestId manifestId)");
         assertTrue(find.contains("new String(rawContent, StandardCharsets.UTF_8)"));
-        assertTrue(manifestRepositorySource.contains(
+        String parser = methodBody(manifestRepositorySource,
+            "private static Properties parseProperties(String manifestData)");
+        assertTrue(parser.contains(
             "properties.load(new StringReader(manifestData))"));
     }
 
@@ -914,7 +926,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             && repositoryDeterministicPropertiesTestSource != null);
     }
 
-    @Then("each module sorts property keys and writes escaped key-value lines without a timestamp comment")
+    @Then("the descriptor-aware manifest serializer and latest-reference serializer sort property keys and write escaped key-value lines without a timestamp comment")
     public void metadataSerializationIsSortedAndUntimestamped() {
         for (String serializer : java.util.List.of(
                 storageDeterministicPropertiesSource,
@@ -926,7 +938,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             assertFalse(serializer.contains("new Date"));
         }
         String manifestSerialize = methodBody(manifestRepositorySource,
-            "private String serialize(ObjectManifest manifest)");
+            "private String serialize(\n            ObjectManifest manifest,");
         String referenceSerialize = methodBody(referenceStoreSource,
             "private String serialize(Reference reference)");
         assertTrue(manifestSerialize.contains("DeterministicProperties.serialize(properties)"));
@@ -954,7 +966,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         }
     }
 
-    @Then("manifest and latest-reference readers retain schema-version and legacy-file compatibility")
+    @Then("manifest snapshot and latest-reference readers retain schema-version and legacy-file compatibility")
     public void deterministicWritersRetainCompatibleReaders() {
         assertTrue(manifestRepositorySource.contains(
             "properties.load(new StringReader(manifestData))"));
@@ -966,7 +978,9 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("manifest checksum and atomic replacement remain, while latest-reference deterministic bytes, atomic replacement, and commit-uncertain reconciliation remain")
     public void deterministicWritersRetainPublicationCompatibility() {
         assertTrue(manifestRepositorySource.contains(
-            "buildContentWithChecksum(serialize(manifest))"));
+            "buildContentWithChecksum("));
+        assertTrue(manifestRepositorySource.contains(
+            "serialize(manifest, compressionDescriptor, encryptionDescriptor, policyIdentity)"));
         assertTrue(manifestRepositorySource.contains(
             "FileSystemDurability.atomicReplace(tempPath, finalPath)"));
         assertTrue(referenceStoreSource.contains(
@@ -1135,13 +1149,18 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStoreReactiveIoTest.java"));
         referenceConcurrencyTestSource = Files.readString(sourcePath(
             "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStoreConcurrencyTest.java"));
+        localRepositorySource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java"));
+        filesystemConfigSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/config/StorageEngineFilesystemConfig.java"));
     }
 
     @When("the static architecture runner inspects startup, same-key serialization, byte writing, publication, and cancellation")
     public void inspectLatestReferenceReactiveLifecycle() {
         assertTrue(referenceStoreSource != null
             && referenceLeaseSource != null && referenceReactiveIoTestSource != null
-            && referenceConcurrencyTestSource != null);
+            && referenceConcurrencyTestSource != null && localRepositorySource != null
+            && filesystemConfigSource != null);
     }
 
     @Then("startup reconstructs the current-reference and committed-size snapshots from one durable scan")
@@ -1265,12 +1284,34 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         }
         assertFalse(referenceLeaseSource.contains(".subscribe("));
         assertFalse(referenceLeaseSource.contains("subscribeOn("));
-        assertFalse(referenceStoreSource.contains("ExecutorService"));
         assertFalse(referenceStoreSource.contains("ThreadPoolExecutor"));
         assertFalse(referenceStoreSource.contains("BoundedReferenceIoExecutor"));
     }
 
-    @Then("channel open, atomic replace, and unpublished temporary cleanup remain composed without an application thread pool")
+    @Then("the finite shared filesystem AIO executor is passed only to the asynchronous channel provider")
+    public void latestReferenceUsesSharedExecutorOnlyAsChannelProvider() {
+        assertTrue(filesystemConfigSource.contains(
+            "@Bean(name = \"storageEngineAsyncFileExecutor\", destroyMethod = \"shutdown\")"));
+        assertTrue(filesystemConfigSource.contains(
+            "new ArrayBlockingQueue<>(queueCapacity)"));
+        assertTrue(filesystemConfigSource.contains(
+            "new ThreadPoolExecutor.AbortPolicy()"));
+        assertTrue(localRepositorySource.contains(
+            "@Qualifier(\"storageEngineAsyncFileExecutor\")"));
+        assertTrue(localRepositorySource.contains(
+            "new S3ObjectManifestReferenceStore(\n                referencesRoot, asyncFileExecutor)"));
+        String channelOpen = methodBody(referenceStoreSource,
+            "private static AsynchronousFileChannel openAsynchronousReferenceChannel(\n            Path path, ExecutorService asyncFileExecutor)");
+        assertTrue(channelOpen.contains(
+            "AsynchronousFileChannel.open("));
+        assertTrue(channelOpen.contains(
+            "Set.of(CREATE_NEW, WRITE)"));
+        assertTrue(channelOpen.contains("asyncFileExecutor"));
+        assertFalse(referenceStoreSource.contains("asyncFileExecutor.execute("));
+        assertFalse(referenceStoreSource.contains("asyncFileExecutor.submit("));
+    }
+
+    @Then("channel open, atomic replace, and unpublished temporary cleanup remain composed without a detached thread-pool task")
     public void latestReferenceNamespaceWorkHasNoApplicationPool() {
         String prepare = methodBody(referenceStoreSource,
             "private Mono<PendingReferenceWrite> prepareReferenceWrite(Path target)");
@@ -1281,6 +1322,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(referenceStoreSource.contains("publication.atomicReplace("));
         assertTrue(referenceStoreSource.contains(
             "AsynchronousFileChannel.open(path, CREATE_NEW, WRITE)"));
+        assertTrue(referenceStoreSource.contains(
+            "AsynchronousFileChannel.open(\n                path, Set.of(CREATE_NEW, WRITE),"));
         assertFalse(referenceStoreSource.contains("ioExecutor"));
         assertFalse(referenceReactiveIoTestSource.contains(
             "finiteNamespaceExecutorRejectsInsteadOfSpillingWork"));
@@ -1627,13 +1670,23 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java"));
         responseBufferFactoryTestSource = Files.readString(sourcePath(
             "s3-reactive-api-adapter/src/test/java/com/example/magrathea/s3api/config/S3ResponseDataBufferFactoryTest.java"));
+        manifestRepositoryPortSource = Files.readString(sourcePath(
+            "storage-engine-reactive-repository-application/src/main/java/com/example/magrathea/storageengine/application/port/ObjectManifestRepository.java"));
+        manifestRepositorySource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepository.java"));
+        manifestAtomicWriteTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-infrastructure/src/test/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepositoryAtomicWriteTest.java"));
+        orchestratorTestSource = Files.readString(sourcePath(
+            "storage-engine-reactive-application/src/test/java/com/example/magrathea/storageengine/application/service/ReactiveStorageOrchestratorTest.java"));
     }
 
     @When("the static architecture runner inspects the prepared local read lifecycle")
     public void inspectPreparedLocalReadLifecycle() {
         assertTrue(objectServiceSource != null && queryRepositorySource != null
             && localRepositorySource != null && orchestratorSource != null
-            && filesystemChunkStoreSource != null && filesystemNodeSource != null);
+            && filesystemChunkStoreSource != null && filesystemNodeSource != null
+            && manifestRepositoryPortSource != null && manifestRepositorySource != null
+            && manifestAtomicWriteTestSource != null && orchestratorTestSource != null);
     }
 
     @Then("the object service asks the query repository for one prepared integrity-verified content stream")
@@ -1661,23 +1714,54 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertFalse(method.contains("orchestrator::read"));
     }
 
-    @Then("the orchestrator loads the committed manifest once and prepares bounded artifact streams before returning the response Flux")
+    @Then("the orchestrator requests one committed snapshot containing the manifest plus optional COMPRESS and CRYPT inverse descriptors")
     public void orchestratorLoadsOneManifestAndPreparesStreams() {
         String prepareRead = methodBody(orchestratorSource,
             "public Mono<Flux<DataBuffer>> prepareReadBuffers(");
         String planRead = methodBody(orchestratorSource,
             "private Mono<StorageContext> planRead(");
-        String chunkReading = methodBody(orchestratorSource,
-            "private Mono<StorageContext> prepareChunkReading(");
         assertTrue(prepareRead.contains("readPipelineStages(responseBufferFactory)"));
-        assertTrue(occurrences(planRead, "objectManifestRepository.findBy(") == 1);
-        assertTrue(chunkReading.contains("chunkStorePort.prepareReadBufferStream("));
-        assertTrue(chunkReading.contains("Collectors.toUnmodifiableList()"));
-        assertTrue(chunkReading.contains("withResponseContent(readableChunks)"));
-        assertFalse(chunkReading.contains("byte[] block"));
+        assertTrue(occurrences(planRead,
+            "objectManifestRepository.findCommittedSnapshot(manifestId)") == 1);
+        assertFalse(planRead.contains("objectManifestRepository.findBy("));
+        assertFalse(planRead.contains("findCompressionDescriptor("));
+        assertFalse(planRead.contains("findEncryptionDescriptor("));
+        assertTrue(planRead.contains("snapshot.manifest()"));
+        assertTrue(planRead.contains("snapshot.compressionDescriptor()"));
+        assertTrue(planRead.contains("snapshot.encryptionDescriptor()"));
+        assertTrue(manifestRepositoryPortSource.contains(
+            "default Mono<CommittedManifestSnapshot> findCommittedSnapshot("));
+        assertTrue(orchestratorTestSource.contains(
+            "reqPerf016PreparedReadLoadsCommittedSnapshotOnceBeforeDeferredPayloadStreaming"));
+        assertTrue(orchestratorTestSource.contains(
+            "assertThat(fixture.manifestRepository.snapshotReads).hasValue(1)"));
+        assertTrue(orchestratorTestSource.contains(
+            "assertThat(fixture.manifestRepository.separateCompressionReads).hasValue(0)"));
+        assertTrue(orchestratorTestSource.contains(
+            "assertThat(fixture.manifestRepository.separateEncryptionReads).hasValue(0)"));
     }
 
-    @Then("filesystem preparation selects each readable artifact once without opening payload bytes")
+    @Then("the filesystem repository reads one current manifest byte sequence, verifies it once, and parses or reuses one bounded snapshot")
+    public void filesystemRepositoryReadsOneVerifiedSnapshot() {
+        String find = methodBody(manifestRepositorySource,
+            "public Mono<CommittedManifestSnapshot> findCommittedSnapshot(ManifestId manifestId)");
+        assertTrue(occurrences(find, "Files.readAllBytes(manifestFile)") == 1);
+        assertTrue(occurrences(find,
+            "verifiedManifestChecksum(rawContent, manifestId)") == 1);
+        assertTrue(occurrences(find, "parseProperties(") == 1);
+        assertTrue(find.indexOf("verifiedManifestChecksum(rawContent, manifestId)")
+            < find.indexOf("cachedSnapshot("));
+        assertTrue(find.indexOf("cachedSnapshot(")
+            < find.indexOf("parseProperties("));
+        assertTrue(find.contains("new CommittedManifestSnapshot("));
+        assertTrue(find.contains("deserialize(properties)"));
+        assertTrue(find.contains("readCompressionDescriptor(properties)"));
+        assertTrue(find.contains("readEncryptionDescriptor(properties)"));
+        assertTrue(manifestAtomicWriteTestSource.contains(
+            "committedSnapshotRestoresManifestAndBothInverseDescriptorsFromOneVerifiedParse"));
+    }
+
+    @Then("ordinary filesystem preparation selects each readable artifact once without opening payload bytes")
     public void filesystemPreparationSelectsWithoutPayloadOpen() {
         String preparation = methodBody(filesystemChunkStoreSource,
             "public Mono<Flux<DataBuffer>> prepareReadBufferStream(");
@@ -1695,13 +1779,15 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertFalse(preparation.contains("Files.readAllBytes"));
     }
 
-    @Then("response subscription reuses the prepared manifest descriptors without another manifest or artifact-metadata lookup")
+    @Then("response subscription reuses the prepared snapshot and artifact handles without another manifest or inverse-metadata lookup")
     public void responseSubscriptionReusesPreparedDescriptors() {
         String chunkReading = methodBody(orchestratorSource,
-            "private Mono<StorageContext> prepareChunkReading(");
+            "private Mono<StorageContext> prepareOrdinaryChunkReading(");
         assertTrue(chunkReading.contains("artifactRead.content()"));
         assertFalse(chunkReading.contains("chunkStorePort.readStream("));
-        assertFalse(chunkReading.contains("objectManifestRepository.findBy("));
+        assertFalse(chunkReading.contains("objectManifestRepository."));
+        assertFalse(chunkReading.contains("findCompressionDescriptor("));
+        assertFalse(chunkReading.contains("findEncryptionDescriptor("));
         assertTrue(occurrences(chunkReading, "prepareReadBufferStream(") == 1);
     }
 
@@ -1786,10 +1872,10 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertFalse(streamBuffers.contains("new byte["));
     }
 
-    @Then("the orchestrator preserves DataBuffer ownership through manifest ordering and artifact limits")
+    @Then("the orchestrator ordinary-artifact path preserves DataBuffer ownership through manifest ordering and artifact limits")
     public void orchestratorPreservesDataBufferOwnership() {
         String chunkReading = methodBody(orchestratorSource,
-            "private Mono<StorageContext> prepareChunkReading(");
+            "private Mono<StorageContext> prepareOrdinaryChunkReading(");
         String limiting = methodBody(orchestratorSource,
             "private static Flux<DataBuffer> limitArtifactBuffers(");
         assertTrue(chunkReading.contains("Flux<DataBuffer> readableChunks"));
@@ -1831,8 +1917,12 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "responseNativeReadIsDemandDrivenAndCancellationSafe"));
     }
 
-    @Then("cluster, range, and legacy byte-array read paths remain separate follow-up scopes")
+    @Then("EC reconstruction, cluster, range, and legacy byte-array read paths remain separate bounded contracts")
     public void nonLocalReadScopesRemainSeparate() {
+        String ecReading = methodBody(orchestratorSource,
+            "private Mono<StorageContext> prepareEcChunkReading(");
+        assertTrue(ecReading.contains("reconstructStripe("));
+        assertTrue(orchestratorSource.contains("BoundedEcReconstructionPort"));
         assertTrue(clusterRepositorySource.contains("DefaultDataBufferFactory"));
         assertTrue(streamingBodySource.contains("byte[] rangeSlice"));
         assertTrue(chunkStorePortSource.contains("default Mono<byte[]> read("));
@@ -2164,6 +2254,15 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
 
     private static int occurrences(String source, String token) {
         return source.split(java.util.regex.Pattern.quote(token), -1).length - 1;
+    }
+
+    private static String descriptorAwareManifestSave(String source) {
+        return methodBody(source,
+            "public Mono<Void> save(\n"
+                + "            ObjectManifest manifest,\n"
+                + "            Optional<FramedCompressionDescriptor> compressionDescriptor,\n"
+                + "            Optional<EncryptionDescriptor> encryptionDescriptor,\n"
+                + "            Optional<PolicyIdentity> policyIdentity)");
     }
 
     private static String methodBodyByName(String source, String methodName) {

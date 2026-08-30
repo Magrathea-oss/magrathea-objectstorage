@@ -1,6 +1,7 @@
 package com.example.magrathea.storageengine.infrastructure.filesystem;
 
 import com.example.magrathea.storageengine.application.exception.ManifestIntegrityException;
+import com.example.magrathea.storageengine.application.port.CommittedManifestSnapshot;
 import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
 import com.example.magrathea.storageengine.application.port.PolicyIdentity;
@@ -104,7 +105,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     private final Path manifestsRoot;
     private final FileSystemWriteFaultInjector faultInjector;
     private final ManifestChannelFactory manifestChannelFactory;
-    private final AtomicReferenceArray<CachedManifest> verifiedManifests =
+    private final AtomicReferenceArray<CachedManifestSnapshot> verifiedManifests =
         new AtomicReferenceArray<>(VERIFIED_MANIFEST_CACHE_SIZE);
 
     public FileSystemManifestRepository(Path manifestsRoot) {
@@ -195,7 +196,10 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                                 manifest.manifestId(), tempPath, finalPath,
                                 finalBytes.length));
                         FileSystemDurability.atomicReplace(tempPath, finalPath);
-                        cacheVerifiedManifest(manifest, storedChecksum(finalContent));
+                        cacheVerifiedSnapshot(
+                            new CommittedManifestSnapshot(
+                                manifest, compressionDescriptor, encryptionDescriptor),
+                            storedChecksum(finalContent));
                         return Mono.<Void>empty();
                     } catch (Exception failure) {
                         return Mono.<Void>error(failure);
@@ -282,69 +286,59 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     }
 
     @Override
-    public Mono<ObjectManifest> findBy(ManifestId manifestId) {
+    public Mono<CommittedManifestSnapshot> findCommittedSnapshot(ManifestId manifestId) {
         return BlockingFileSystemOperation.fromCallable(() -> {
-                    Path manifestFile = manifestsRoot.resolve(manifestId.value() + ".properties");
-                    if (!Files.exists(manifestFile)) {
-                        // Backward compatibility with the previous extension during rolling upgrades.
-                        manifestFile = manifestsRoot.resolve(manifestId.value() + ".json");
-                    }
-                    if (!Files.exists(manifestFile)) {
-                        throw new java.util.NoSuchElementException("Manifest not found: " + manifestId.value());
-                    }
-                    byte[] rawContent = Files.readAllBytes(manifestFile);
-                    String verifiedChecksum = verifiedManifestChecksum(rawContent, manifestId);
-                    ObjectManifest cached = cachedManifest(manifestId, verifiedChecksum);
-                    if (cached != null) {
-                        return cached;
-                    }
-                    ObjectManifest parsed = deserialize(
-                        new String(rawContent, StandardCharsets.UTF_8));
-                    cacheVerifiedManifest(parsed, verifiedChecksum);
-                    return parsed;
-                });
+            Path manifestFile = requireCurrentManifestFile(manifestId);
+            byte[] rawContent = Files.readAllBytes(manifestFile);
+            String verifiedChecksum = verifiedManifestChecksum(rawContent, manifestId);
+            CommittedManifestSnapshot cached = cachedSnapshot(
+                manifestId, verifiedChecksum);
+            if (cached != null) {
+                return cached;
+            }
+            Properties properties = parseProperties(
+                new String(rawContent, StandardCharsets.UTF_8));
+            CommittedManifestSnapshot parsed = new CommittedManifestSnapshot(
+                deserialize(properties),
+                readCompressionDescriptor(properties),
+                readEncryptionDescriptor(properties));
+            cacheVerifiedSnapshot(parsed, verifiedChecksum);
+            return parsed;
+        });
+    }
+
+    @Override
+    public Mono<ObjectManifest> findBy(ManifestId manifestId) {
+        return findCommittedSnapshot(manifestId)
+            .map(CommittedManifestSnapshot::manifest);
     }
 
     @Override
     public Mono<Optional<FramedCompressionDescriptor>> findCompressionDescriptor(
             ManifestId manifestId) {
-        return BlockingFileSystemOperation.fromCallable(() -> {
-            Path manifestFile = manifestsRoot.resolve(
-                manifestId.value() + ".properties");
-            if (!Files.exists(manifestFile)) {
-                // Backward compatibility with the previous extension during rolling upgrades.
-                manifestFile = manifestsRoot.resolve(manifestId.value() + ".json");
-            }
-            if (!Files.exists(manifestFile)) {
-                throw new java.util.NoSuchElementException(
-                    "Manifest not found: " + manifestId.value());
-            }
-            byte[] rawContent = Files.readAllBytes(manifestFile);
-            verifiedManifestChecksum(rawContent, manifestId);
-            return readCompressionDescriptor(
-                new String(rawContent, StandardCharsets.UTF_8));
-        });
+        return findCommittedSnapshot(manifestId)
+            .map(CommittedManifestSnapshot::compressionDescriptor);
     }
 
     @Override
     public Mono<Optional<EncryptionDescriptor>> findEncryptionDescriptor(
             ManifestId manifestId) {
-        return BlockingFileSystemOperation.fromCallable(() -> {
-            Path manifestFile = manifestsRoot.resolve(
-                manifestId.value() + ".properties");
-            if (!Files.exists(manifestFile)) {
-                // Backward compatibility with the previous extension during rolling upgrades.
-                manifestFile = manifestsRoot.resolve(manifestId.value() + ".json");
-            }
-            if (!Files.exists(manifestFile)) {
-                throw new java.util.NoSuchElementException(
-                    "Manifest not found: " + manifestId.value());
-            }
-            byte[] rawContent = Files.readAllBytes(manifestFile);
-            verifiedManifestChecksum(rawContent, manifestId);
-            return readEncryptionDescriptor(
-                new String(rawContent, StandardCharsets.UTF_8));
-        });
+        return findCommittedSnapshot(manifestId)
+            .map(CommittedManifestSnapshot::encryptionDescriptor);
+    }
+
+    private Path requireCurrentManifestFile(ManifestId manifestId) {
+        Path manifestFile = manifestsRoot.resolve(
+            manifestId.value() + ".properties");
+        if (!Files.exists(manifestFile)) {
+            // Backward compatibility with the previous extension during rolling upgrades.
+            manifestFile = manifestsRoot.resolve(manifestId.value() + ".json");
+        }
+        if (!Files.exists(manifestFile)) {
+            throw new java.util.NoSuchElementException(
+                "Manifest not found: " + manifestId.value());
+        }
+        return manifestFile;
     }
 
     // ─────────────────────────────────────────────────────
@@ -490,18 +484,21 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
         return rawContent.substring(idx + CHECKSUM_LINE_PREFIX.length()).trim();
     }
 
-    private ObjectManifest cachedManifest(ManifestId manifestId, String checksum) {
-        CachedManifest cached = verifiedManifests.get(cacheSlot(manifestId));
+    private CommittedManifestSnapshot cachedSnapshot(
+            ManifestId manifestId, String checksum) {
+        CachedManifestSnapshot cached = verifiedManifests.get(cacheSlot(manifestId));
         return cached != null && cached.manifestId().equals(manifestId)
-                && cached.checksum().equals(checksum) ? cached.manifest() : null;
+                && cached.checksum().equals(checksum) ? cached.snapshot() : null;
     }
 
-    private void cacheVerifiedManifest(ObjectManifest manifest, String checksum) {
-        verifiedManifests.set(cacheSlot(manifest.manifestId()),
-            new CachedManifest(manifest.manifestId(), checksum, manifest));
+    private void cacheVerifiedSnapshot(
+            CommittedManifestSnapshot snapshot, String checksum) {
+        ManifestId manifestId = snapshot.manifest().manifestId();
+        verifiedManifests.set(cacheSlot(manifestId),
+            new CachedManifestSnapshot(manifestId, checksum, snapshot));
     }
 
-    int cachedManifestCount() {
+    int cachedSnapshotCount() {
         int count = 0;
         for (int index = 0; index < verifiedManifests.length(); index++) {
             if (verifiedManifests.get(index) != null) {
@@ -515,8 +512,10 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
         return manifestId.value().hashCode() & (VERIFIED_MANIFEST_CACHE_SIZE - 1);
     }
 
-    private record CachedManifest(
-            ManifestId manifestId, String checksum, ObjectManifest manifest) {
+    private record CachedManifestSnapshot(
+            ManifestId manifestId,
+            String checksum,
+            CommittedManifestSnapshot snapshot) {
     }
 
     static String sha256Hex(String content) {
@@ -723,14 +722,17 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
         return CURRENT_SCHEMA_VERSION;
     }
 
-    private ObjectManifest deserialize(String manifestData) {
+    private static Properties parseProperties(String manifestData) {
         Properties properties = new Properties();
         try {
             properties.load(new StringReader(manifestData));
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to parse manifest", e);
         }
+        return properties;
+    }
 
+    private ObjectManifest deserialize(Properties properties) {
         ManifestId manifestId = ManifestId.of(UUID.fromString(required(properties, "manifestId")));
         int schemaVersion = readSchemaVersion(properties, manifestId);
         ObjectId objectId = ObjectId.of(required(properties, "objectId"));
@@ -804,13 +806,8 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                 artifacts);
     }
 
-    private Optional<FramedCompressionDescriptor> readCompressionDescriptor(String manifestData) {
-        Properties properties = new Properties();
-        try {
-            properties.load(new StringReader(manifestData));
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to parse manifest", e);
-        }
+    private Optional<FramedCompressionDescriptor> readCompressionDescriptor(
+            Properties properties) {
         if (!Boolean.parseBoolean(properties.getProperty("compression.present", "false"))) {
             return Optional.empty();
         }
@@ -832,13 +829,8 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                 Integer.parseInt(required(properties, "compression.frameCount"))));
     }
 
-    private Optional<EncryptionDescriptor> readEncryptionDescriptor(String manifestData) {
-        Properties properties = new Properties();
-        try {
-            properties.load(new StringReader(manifestData));
-        } catch (IOException e) {
-            throw new UncheckedIOException("Failed to parse manifest", e);
-        }
+    private Optional<EncryptionDescriptor> readEncryptionDescriptor(
+            Properties properties) {
         if (!Boolean.parseBoolean(properties.getProperty("encryption.present", "false"))) {
             return Optional.empty();
         }
