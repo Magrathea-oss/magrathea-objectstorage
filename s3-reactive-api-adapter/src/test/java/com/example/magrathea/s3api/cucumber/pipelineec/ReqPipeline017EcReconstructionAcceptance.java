@@ -129,6 +129,7 @@ final class ReqPipeline017EcReconstructionAcceptance {
     private ObjectManifest committedManifest;
     private Path committedManifestFile;
     private final Map<Integer, ManifestProbe> compatibilityProbes = new HashMap<>();
+    private ManifestProbe ambiguousSchemaTwoProbe;
     private ScenarioMode mode = ScenarioMode.NONE;
     private List<SurvivorCase> survivorCases = List.of();
     private List<CaseResult> caseResults = List.of();
@@ -359,9 +360,21 @@ final class ReqPipeline017EcReconstructionAcceptance {
         assertThat(compatibilityProbes.get(1).manifest().artifacts())
                 .allMatch(artifact -> artifact.artifactKind() == StorageArtifactKind.LEGACY_CHUNK);
         assertThat(compatibilityProbes.get(2).manifest().artifacts())
-                .allMatch(artifact -> artifact.ecShardLayout().isEmpty());
+                .singleElement()
+                .satisfies(artifact -> {
+                    assertThat(artifact.artifactKind()).isEqualTo(StorageArtifactKind.WHOLE_OBJECT);
+                    assertThat(artifact.ecShardLayout()).isEmpty();
+                });
         assertThat(compatibilityProbes.get(3).manifest().artifacts())
                 .allMatch(artifact -> artifact.ecShardLayout().isPresent());
+        assertThat(ambiguousSchemaTwoProbe).isNotNull();
+        assertThat(ambiguousSchemaTwoProbe.manifest().artifacts())
+                .allSatisfy(artifact -> {
+                    assertThat(artifact.artifactKind())
+                            .isIn(StorageArtifactKind.EC_DATA_SHARD,
+                                    StorageArtifactKind.EC_PARITY_SHARD);
+                    assertThat(artifact.ecShardLayout()).isEmpty();
+                });
     }
 
     void assertAmbiguousSchemaTwoRejected() {
@@ -631,8 +644,9 @@ final class ReqPipeline017EcReconstructionAcceptance {
                 3, 0, schemaThreeStripe, List.of(0, 2, 3, 4), Set.of(1))).block();
         assertThat(schemaThreeResult).isNotNull();
 
+        assertThat(ambiguousSchemaTwoProbe).isNotNull();
         List<StorageArtifactReferenceDescriptor> schemaTwoStripe =
-                compatibilityProbes.get(2).manifest().artifacts().subList(0, TOTAL_BLOCKS);
+                ambiguousSchemaTwoProbe.manifest().artifacts().subList(0, TOTAL_BLOCKS);
         ReconstructionRequest schemaTwoRequest = request(
                 2, 0, schemaTwoStripe, List.of(0, 2, 3, 4), Set.of(1));
         schemaTwoFailure = captureFailure(schemaTwoRequest);
@@ -862,7 +876,11 @@ final class ReqPipeline017EcReconstructionAcceptance {
                 manifestRepository,
                 IO_BUFFER_SIZE,
                 eventPublisher,
-                pipelineFactory);
+                pipelineFactory,
+                null,
+                null,
+                decoder,
+                com.example.magrathea.storageengine.application.pipeline.ReadPipelineObserver.NO_OP);
 
         Flux<DataBuffer> content = DataBufferUtils.read(uploadPath, BUFFER_FACTORY, IO_BUFFER_SIZE);
         StoredObject stored = orchestrator.store(
@@ -899,13 +917,17 @@ final class ReqPipeline017EcReconstructionAcceptance {
                 schemaThreeId, committedManifest, committedManifestFile));
 
         Properties schemaThree = readProperties(committedManifestFile);
-        Properties schemaTwo = copyProperties(schemaThree);
-        schemaTwo.setProperty("manifest.schemaVersion", "2");
-        removeKeysMatching(schemaTwo, "artifact\\.\\d+\\.ecLayout\\..*");
-        ManifestProbe schemaTwoProbe = writeProbe(schemaTwo);
-        compatibilityProbes.put(2, schemaTwoProbe);
+        Properties ambiguousSchemaTwo = copyProperties(schemaThree);
+        ambiguousSchemaTwo.setProperty("manifest.schemaVersion", "2");
+        removeKeysMatching(ambiguousSchemaTwo, "artifact\\.\\d+\\.ecLayout\\..*");
+        ambiguousSchemaTwoProbe = writeProbe(ambiguousSchemaTwo);
 
-        LegacyArtifact legacy = prepareLegacyWholeObjectArtifact();
+        LegacyArtifact typedWholeObject = prepareCompatibilityArtifact("whole-objects");
+        Properties schemaTwo = typedWholeObjectManifestProperties(
+                schemaThree, typedWholeObject);
+        compatibilityProbes.put(2, writeProbe(schemaTwo));
+
+        LegacyArtifact legacy = prepareCompatibilityArtifact("chunks");
         Properties schemaOne = legacyManifestProperties(schemaThree, legacy, true);
         ManifestProbe schemaOneProbe = writeProbe(schemaOne);
         compatibilityProbes.put(1, schemaOneProbe);
@@ -915,19 +937,45 @@ final class ReqPipeline017EcReconstructionAcceptance {
         compatibilityProbes.put(0, schemaZeroProbe);
     }
 
-    private LegacyArtifact prepareLegacyWholeObjectArtifact() {
+    private LegacyArtifact prepareCompatibilityArtifact(String namespace) {
         try {
             UUID artifactId = UUID.randomUUID();
-            Path chunks = storageRoot.resolve("nodes/node-001/chunks");
-            Files.createDirectories(chunks);
-            Path data = chunks.resolve(artifactId.toString());
+            Path artifactRoot = storageRoot.resolve("nodes/node-001").resolve(namespace);
+            Files.createDirectories(artifactRoot);
+            Path data = artifactRoot.resolve(artifactId.toString());
             Files.copy(fixturePath, data, StandardCopyOption.REPLACE_EXISTING);
             String checksum = sha256Hex(data);
-            Files.writeString(chunks.resolve(artifactId + ".sha256"), checksum + "\n");
+            Files.writeString(artifactRoot.resolve(artifactId + ".sha256"), checksum + "\n");
             return new LegacyArtifact(artifactId, checksum);
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+    }
+
+    private Properties typedWholeObjectManifestProperties(
+            Properties source, LegacyArtifact artifact) {
+        Properties typed = copyProperties(source);
+        removeKeysMatching(typed, "artifact\\..*");
+        removeKeysMatching(typed, "chunk\\..*");
+        removeKeysMatching(typed, "policyDecision\\..*");
+        typed.remove("chunkCount");
+        typed.setProperty("manifest.schemaVersion", "2");
+        typed.setProperty("storageClassId", "PLAIN");
+        typed.setProperty("artifactCount", "1");
+        typed.setProperty("totalOriginalSize", Long.toString(FULL_OBJECT_SIZE));
+        typed.setProperty("totalStoredSize", Long.toString(FULL_OBJECT_SIZE));
+        typed.setProperty("policyDecisionCount", "0");
+        typed.setProperty("artifact.0.kind", "WHOLE_OBJECT");
+        typed.setProperty("artifact.0.artifactId", artifact.id().toString());
+        typed.setProperty("artifact.0.fingerprint.algorithm", "SHA256");
+        typed.setProperty("artifact.0.fingerprint.value", artifact.checksum());
+        typed.setProperty("artifact.0.originalSize", Long.toString(FULL_OBJECT_SIZE));
+        typed.setProperty("artifact.0.storedSize", Long.toString(FULL_OBJECT_SIZE));
+        typed.setProperty("artifact.0.finalChecksum.algorithm", "SHA256");
+        typed.setProperty("artifact.0.finalChecksum.value", artifact.checksum());
+        typed.setProperty("artifact.0.locations", LOCAL_NODE_ID);
+        typed.setProperty("artifact.0.stepChecksumCount", "0");
+        return typed;
     }
 
     private Properties legacyManifestProperties(

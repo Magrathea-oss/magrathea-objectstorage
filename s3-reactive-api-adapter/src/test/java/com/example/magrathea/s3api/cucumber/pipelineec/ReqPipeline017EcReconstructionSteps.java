@@ -89,12 +89,12 @@ public final class ReqPipeline017EcReconstructionSteps {
         acceptance().assertInvalidStorageTraceLayoutsRejected();
     }
 
-    @Then("schemas 0, 1, and 2 remain readable through their compatibility paths")
+    @Then("schemas 0, 1, and the non-EC schema 2 probe remain readable through their compatibility paths")
     public void legacySchemasRemainReadable() {
         acceptance().assertCompatibilityPathsReadable();
     }
 
-    @Then("schema-2 EC metadata without an explicit layout is rejected for reconstruction without inferring artifact order")
+    @Then("schema-2 EC metadata remains parseable but is rejected for reconstruction without inferring artifact order")
     public void ambiguousSchemaTwoEcFailsClosed() {
         acceptance().assertAmbiguousSchemaTwoRejected();
     }

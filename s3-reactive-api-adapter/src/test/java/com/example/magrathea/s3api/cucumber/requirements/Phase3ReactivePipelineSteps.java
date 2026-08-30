@@ -34,6 +34,7 @@ import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Sinks;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 
@@ -49,7 +50,6 @@ import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -423,7 +423,7 @@ public class Phase3ReactivePipelineSteps {
         }
     }
 
-    @Then("every shard checksum is validated before exact S3 readback")
+    @Then("every shard checksum is validated before exact S3 readback through the bounded EC reconstruction port")
     public void everyShardChecksumValidatedBeforeReadback() {
         Properties manifest = loadProperties(onlyFile(state.storageRoot.resolve("metadata/manifests"), ".properties"));
         FileSystemStorageNode node = new FileSystemStorageNode(
@@ -499,14 +499,15 @@ public class Phase3ReactivePipelineSteps {
         assertEquals(200, lastPipelineResponse.status(), lastPipelineResponse.bodyAsString());
     }
 
-    @Then("chunking emits ordered chunks no larger than the configured chunk size")
+    @Then("chunking emits exactly 256 ordered 1 MiB policy windows independently of the 64 KiB upload buffers")
     public void chunkingEmitsOrderedChunksNoLargerThanConfiguredChunkSize() {
         Properties manifest = largeObjectManifest();
         int chunkCount = manifestArtifactCount(manifest);
         assertEquals(LARGE_OBJECT_SIZE / configuredChunkSizeBytes, chunkCount);
         for (int ordinal = 0; ordinal < chunkCount; ordinal++) {
-            assertTrue(Long.parseLong(manifest.getProperty(manifestArtifactPrefix(manifest, ordinal) + "originalSize"))
-                    <= configuredChunkSizeBytes);
+            assertEquals(configuredChunkSizeBytes,
+                    Long.parseLong(manifest.getProperty(
+                            manifestArtifactPrefix(manifest, ordinal) + "originalSize")));
             UUID.fromString(manifestArtifactId(manifest, ordinal));
         }
     }
@@ -710,7 +711,7 @@ public class Phase3ReactivePipelineSteps {
         assertTrue(maxAhead <= 1, "production read path must retain at most one verified chunk ahead");
     }
 
-    @Then("the HTTP adapter validates manifest and artifact metadata without reading complete payload bytes before response commitment")
+    @Then("the HTTP adapter validates one committed manifest and inverse-descriptor snapshot plus ordinary artifact metadata without reading complete payload bytes before response commitment")
     public void httpAdapterValidatesMetadataWithoutPayloadPreflight() throws IOException {
         Path root = repositoryRoot();
         String handler = Files.readString(root.resolve(
@@ -760,16 +761,38 @@ public class Phase3ReactivePipelineSteps {
                 orchestratorSource.indexOf("public Mono<Flux<DataBuffer>> prepareReadBuffers("),
                 orchestratorSource.indexOf("public Mono<Void> validateReadable"));
         assertTrue(preparedRead.contains("readPipelineStages(responseBufferFactory)"));
-        String preparedPlanning = orchestratorSource.substring(
+        String committedPlanning = orchestratorSource.substring(
                 orchestratorSource.indexOf("private Mono<StorageContext> planRead("),
-                orchestratorSource.indexOf("private Mono<StorageContext> prepareResponseStreaming("));
-        assertEquals(1, occurrences(preparedPlanning, "objectManifestRepository.findBy("));
-        assertEquals(1, occurrences(preparedPlanning, "chunkStorePort.prepareReadBufferStream("));
-        assertTrue(preparedPlanning.contains("artifactRead.content()"));
-        assertFalse(preparedPlanning.contains("chunkStorePort.readStream("));
-        assertFalse(preparedPlanning.contains("chunkStorePort.read("));
-        assertFalse(preparedPlanning.contains("collectList("));
-        assertFalse(preparedPlanning.contains("readAllBytes("));
+                orchestratorSource.indexOf("private Mono<StorageContext> prepareChunkReading("));
+        assertEquals(1, occurrences(committedPlanning,
+                "objectManifestRepository.findCommittedSnapshot("));
+        assertEquals(0, occurrences(committedPlanning, "objectManifestRepository.findBy("));
+        assertEquals(0, occurrences(committedPlanning, "findCompressionDescriptor("));
+        assertEquals(0, occurrences(committedPlanning, "findEncryptionDescriptor("));
+
+        String ordinaryPreparation = orchestratorSource.substring(
+                orchestratorSource.indexOf("private Mono<StorageContext> prepareOrdinaryChunkReading("),
+                orchestratorSource.indexOf("private boolean isEcManifest("));
+        assertEquals(1, occurrences(ordinaryPreparation,
+                "chunkStorePort.prepareReadBufferStream("));
+        assertTrue(ordinaryPreparation.contains("artifactRead.content()"));
+        assertTrue(ordinaryPreparation.contains("Collectors.toUnmodifiableList()"));
+        assertFalse(ordinaryPreparation.contains("chunkStorePort.readStream("));
+        assertFalse(ordinaryPreparation.contains("chunkStorePort.read("));
+        assertFalse(ordinaryPreparation.contains("collectList("));
+        assertFalse(ordinaryPreparation.contains("readAllBytes("));
+        assertFalse(ordinaryPreparation.contains("byte[]"));
+
+        String boundedEcStripe = orchestratorSource.substring(
+                orchestratorSource.indexOf(
+                        "private Mono<BoundedEcReconstructionPort.VerifiedStripe> reconstructStripe("),
+                orchestratorSource.indexOf(
+                        "private static List<DataBuffer> bufferForVerifiedStripe("));
+        assertEquals(1, occurrences(boundedEcStripe, ".collectList()"));
+        assertTrue(boundedEcStripe.contains("survivorCandidateCount != dataBlocks"));
+        assertTrue(boundedEcStripe.contains("survivors.size() != dataBlocks"));
+        assertFalse(boundedEcStripe.contains("readAllBytes("));
+        assertFalse(boundedEcStripe.contains("toByteArray("));
 
         String clusterValidationPolicy = clusterRepository.substring(
                 clusterRepository.indexOf("public boolean requiresPreResponseIntegrityValidation()"),
@@ -816,11 +839,25 @@ public class Phase3ReactivePipelineSteps {
                 .map(Phase3StorageEventRecorder.ReadObservation::chunkId).toList());
     }
 
-    @Then("production read stages do not perform a global reduce, collectList, or whole-object byte-array assembly over the object content")
+    @Then("production read stages never globally aggregate object content; ordinary reads collect only immutable prepared handles and EC reads collect at most k survivor arrays for one bounded stripe")
     public void productionReadStagesDoNotPerformGlobalReduce() {
-        assertReadPathHasNoAggregation(
-                "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/service/ReactiveStorageOrchestrator.java",
-                "private Mono<StorageContext> planRead", "private static Optional<String> manifestIdValue");
+        String orchestratorSource = sourceText(
+                "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/service/ReactiveStorageOrchestrator.java");
+        String ordinaryRead = sourceRange(orchestratorSource,
+                "private Mono<StorageContext> prepareOrdinaryChunkReading",
+                "private boolean isEcManifest");
+        assertTrue(ordinaryRead.contains("PreparedArtifactRead"));
+        assertTrue(ordinaryRead.contains("Collectors.toUnmodifiableList()"));
+        assertNoObjectContentAggregation(ordinaryRead, false);
+
+        String boundedStripeRead = sourceRange(orchestratorSource,
+                "private Mono<BoundedEcReconstructionPort.VerifiedStripe> reconstructStripe",
+                "private static List<DataBuffer> bufferForVerifiedStripe");
+        assertEquals(1, occurrences(boundedStripeRead, ".collectList()"));
+        assertTrue(boundedStripeRead.contains("survivorCandidateCount != dataBlocks"));
+        assertTrue(boundedStripeRead.contains("survivors.size() != dataBlocks"));
+        assertNoObjectContentAggregation(boundedStripeRead, true);
+
         assertReadPathHasNoAggregation(
                 "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java",
                 "public Flux<DataBuffer> getContent", "// ── Phase F object config queries");
@@ -938,13 +975,14 @@ public class Phase3ReactivePipelineSteps {
 
     // ── REQ-PIPELINE-005 ─────────────────────────────────────────────────────────
 
-    @Given("the staged PutObject pipeline has persisted at least {string} unpublished chunks for bucket {string} and key {string}")
+    @Given("a demand-controlled upload remains open after exactly {string} unpublished chunks are atomically persisted for bucket {string} and key {string}")
     public void stagedPutObjectPipelineHasPersistedUnpublishedChunks(String chunkCount, String bucket, String key) {
         assertEquals(state.bucket, bucket);
         assertEquals("PIPELINE", largeUploadStorageClass);
         state.objectKey = key;
         expectedPersistedChunks = Integer.parseInt(chunkCount);
-        largeUpload = new LargeWebClientUpload();
+        assertEquals(0, configuredChunkSizeBytes % LARGE_UPLOAD_BUFFER_SIZE);
+        largeUpload = LargeWebClientUpload.demandControlled();
         eventRecorder.observe(state.storageRoot);
         cancellationServer = HttpServer.create()
                 .host("127.0.0.1")
@@ -960,16 +998,23 @@ public class Phase3ReactivePipelineSteps {
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header("x-amz-storage-class", largeUploadStorageClass)
                 .contentLength(LARGE_OBJECT_SIZE)
-                .body(largeUpload.flux()
-                        .delayElements(Duration.ofMillis(1))
-                        .doOnDiscard(DataBuffer.class, DataBufferUtils::release), DataBuffer.class)
+                .body(largeUpload.flux(), DataBuffer.class)
                 .retrieve()
                 .toBodilessEntity()
                 .subscribe(ignored -> { }, cancellationFailure::set);
-        await(() -> countRegularFiles(state.storageRoot.resolve("nodes")) >= expectedPersistedChunks
+        int buffersPerChunk = configuredChunkSizeBytes / LARGE_UPLOAD_BUFFER_SIZE;
+        largeUpload.emitExactly((long) expectedPersistedChunks * buffersPerChunk);
+        await(() -> countRegularFiles(state.storageRoot.resolve("nodes")) == expectedPersistedChunks
                         || cancellationFailure.get() != null,
-                "persisted unpublished chunks");
+                "exact persisted unpublished chunk count");
         assertNull(cancellationFailure.get(), () -> "cancellable HTTP request failed: " + cancellationFailure.get());
+        assertEquals(expectedPersistedChunks,
+                countRegularFiles(state.storageRoot.resolve("nodes")));
+        assertEquals((long) expectedPersistedChunks * buffersPerChunk,
+                largeUpload.emittedBuffers());
+        assertFalse(largeUpload.cancelled());
+        assertFalse(cancellationSubscription.isDisposed(),
+                "demand-controlled HTTP upload must remain open before cancellation");
         assertEquals(0, countFilesMatching(state.storageRoot.resolve("metadata/manifests"), path -> true));
     }
 
@@ -1170,18 +1215,36 @@ public class Phase3ReactivePipelineSteps {
     }
 
     private static void assertReadPathHasNoAggregation(String relativePath, String start, String end) {
+        assertNoObjectContentAggregation(
+                sourceRange(sourceText(relativePath), start, end), false);
+    }
+
+    private static String sourceText(String relativePath) {
         try {
             Path repositoryRoot = Files.exists(PROJECT_ROOT.resolve("s3-reactive-api-adapter/pom.xml"))
                     ? PROJECT_ROOT : PROJECT_ROOT.getParent();
-            String source = Files.readString(repositoryRoot.resolve(relativePath));
-            String readPath = source.substring(source.indexOf(start), source.indexOf(end));
-            assertFalse(readPath.contains("collectList("));
-            assertFalse(readPath.contains(".reduce("));
-            assertFalse(readPath.contains("toByteArray("));
-            assertFalse(readPath.contains("readAllBytes("));
+            return Files.readString(repositoryRoot.resolve(relativePath));
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+    }
+
+    private static String sourceRange(String source, String start, String end) {
+        int startIndex = source.indexOf(start);
+        int endIndex = source.indexOf(end, startIndex);
+        assertTrue(startIndex >= 0, () -> "Missing source boundary: " + start);
+        assertTrue(endIndex > startIndex, () -> "Missing source boundary after " + start + ": " + end);
+        return source.substring(startIndex, endIndex);
+    }
+
+    private static void assertNoObjectContentAggregation(
+            String source, boolean allowOneBoundedStripeCollection) {
+        if (!allowOneBoundedStripeCollection) {
+            assertFalse(source.contains("collectList("));
+        }
+        assertFalse(source.contains(".reduce("));
+        assertFalse(source.contains("toByteArray("));
+        assertFalse(source.contains("readAllBytes("));
     }
 
     private static void await(BooleanSupplier condition, String description) {
@@ -1277,29 +1340,70 @@ public class Phase3ReactivePipelineSteps {
         private final AtomicLong maxLivePayloadBuffers = new AtomicLong();
         private final AtomicLong emittedBuffers = new AtomicLong();
         private final AtomicLong releasedBuffers = new AtomicLong();
+        private final Sinks.Many<DataBuffer> controlledBody;
         private volatile boolean cancelled;
 
+        private LargeWebClientUpload() {
+            this.controlledBody = null;
+        }
+
+        private LargeWebClientUpload(Sinks.Many<DataBuffer> controlledBody) {
+            this.controlledBody = controlledBody;
+        }
+
+        private static LargeWebClientUpload demandControlled() {
+            return new LargeWebClientUpload(
+                    Sinks.many().unicast().onBackpressureBuffer());
+        }
+
         private Flux<DataBuffer> flux() {
-            long totalBuffers = LARGE_OBJECT_SIZE / LARGE_UPLOAD_BUFFER_SIZE;
-            return Flux.<DataBuffer, Long>generate(() -> 0L, (index, sink) -> {
-                        if (index >= totalBuffers) {
-                            sink.complete();
-                            return index;
-                        }
-                        long liveBeforeEmission = pruneReleasedBuffers();
-                        NettyDataBuffer buffer = (NettyDataBuffer) factory.wrap(
-                                new byte[LARGE_UPLOAD_BUFFER_SIZE]);
-                        liveBuffers.add(buffer);
-                        maxLivePayloadBuffers.accumulateAndGet(liveBeforeEmission + 1, Math::max);
-                        emittedBuffers.incrementAndGet();
-                        sink.next(buffer);
-                        return index + 1;
-                    })
+            Flux<DataBuffer> content;
+            if (controlledBody != null) {
+                content = controlledBody.asFlux();
+            } else {
+                long totalBuffers = LARGE_OBJECT_SIZE / LARGE_UPLOAD_BUFFER_SIZE;
+                content = Flux.<DataBuffer, Long>generate(() -> 0L, (index, sink) -> {
+                    if (index >= totalBuffers) {
+                        sink.complete();
+                        return index;
+                    }
+                    sink.next(newTrackedBuffer(index));
+                    return index + 1;
+                });
+            }
+            return content
                     .doOnRequest(requested -> {
                         maxSingleRequest.accumulateAndGet(requested, Math::max);
                         totalRequested.addAndGet(requested);
                     })
-                    .doOnCancel(() -> cancelled = true);
+                    .doOnCancel(() -> cancelled = true)
+                    .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+        }
+
+        private void emitExactly(long bufferCount) {
+            if (controlledBody == null) {
+                throw new IllegalStateException(
+                        "Exact emissions require a demand-controlled upload");
+            }
+            for (long index = 0; index < bufferCount; index++) {
+                NettyDataBuffer buffer = newTrackedBuffer(index);
+                Sinks.EmitResult result = controlledBody.tryEmitNext(buffer);
+                if (result.isFailure()) {
+                    DataBufferUtils.release(buffer);
+                    throw new IllegalStateException(
+                            "Demand-controlled HTTP upload emission failed: " + result);
+                }
+            }
+        }
+
+        private NettyDataBuffer newTrackedBuffer(long index) {
+            long liveBeforeEmission = pruneReleasedBuffers();
+            byte[] bytes = new byte[LARGE_UPLOAD_BUFFER_SIZE];
+            NettyDataBuffer buffer = (NettyDataBuffer) factory.wrap(bytes);
+            liveBuffers.add(buffer);
+            maxLivePayloadBuffers.accumulateAndGet(liveBeforeEmission + 1, Math::max);
+            emittedBuffers.incrementAndGet();
+            return buffer;
         }
 
         private long maxSingleRequest() {

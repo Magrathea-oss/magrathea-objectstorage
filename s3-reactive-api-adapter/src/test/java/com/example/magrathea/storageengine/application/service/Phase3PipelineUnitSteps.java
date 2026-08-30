@@ -39,25 +39,29 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemS
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageNode;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteInterruptedException;
+import com.example.magrathea.storageengine.infrastructure.pipeline.BoundedEcReconstructionAdapter;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingPipelineFactory;
 import com.example.magrathea.storageengine.infrastructure.pipeline.FileSystemStorePort;
-import com.example.magrathea.storageengine.infrastructure.pipeline.FixedWindowDedupStep;
 import com.example.magrathea.storageengine.infrastructure.pipeline.NoOpCompressionStep;
-import com.example.magrathea.storageengine.infrastructure.pipeline.NoOpDeduplicationStep;
 import com.example.magrathea.storageengine.infrastructure.pipeline.NoOpEncryptionStep;
 import com.example.magrathea.storageengine.infrastructure.pipeline.NoOpErasureCodingStep;
 import io.cucumber.datatable.DataTable;
+import io.cucumber.java.After;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import org.springframework.core.io.ClassPathResource;
 import io.netty.buffer.PooledByteBufAllocator;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.core.io.buffer.NettyDataBuffer;
 import org.springframework.core.io.buffer.NettyDataBufferFactory;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
 
 import java.io.IOException;
@@ -124,6 +128,18 @@ public class Phase3PipelineUnitSteps {
     private byte[] instrumentedReadBytes;
     private boolean instrumentationObserversEnabled = true;
     private boolean corruptTemporaryArtifact;
+    private Scheduler ecReconstructionScheduler;
+
+    @After
+    public void releaseScenarioResources() {
+        if (cancellationSubscription != null && !cancellationSubscription.isDisposed()) {
+            cancellationSubscription.dispose();
+        }
+        if (ecReconstructionScheduler != null) {
+            ecReconstructionScheduler.dispose();
+            ecReconstructionScheduler = null;
+        }
+    }
 
     @Given("the S3 API is configured with profile {string} and backend {string}")
     public void configuredProfileAndBackend(String profile, String backend) {
@@ -408,7 +424,7 @@ public class Phase3PipelineUnitSteps {
                 == com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKind.WHOLE_OBJECT);
     }
 
-    @Then("every shard checksum is validated before exact S3 readback")
+    @Then("every shard checksum is validated before exact S3 readback through the bounded EC reconstruction port")
     public void everyShardChecksumValidatedBeforeReadback() throws NoSuchAlgorithmException, IOException {
         FileSystemStorageNode node = new FileSystemStorageNode(
                 storageRoot.resolve("nodes/node-001"), NodeId.of("node-001"));
@@ -462,19 +478,28 @@ public class Phase3PipelineUnitSteps {
         assertThat(actual.digest()).isEqualTo(digestFile(repositoryRoot().resolve(fixtureFile)));
     }
 
-    @Given("the staged PutObject pipeline has persisted at least {string} unpublished chunks for bucket {string} and key {string}")
+    @Given("a demand-controlled upload remains open after exactly {string} unpublished chunks are atomically persisted for bucket {string} and key {string}")
     public void stagedPipelineHasUnpublishedChunks(String count, String expectedBucket, String expectedKey) {
         assertThat(expectedBucket).isEqualTo(bucket);
         objectKey = expectedKey;
         expectedPersistedChunks = Integer.parseInt(count);
+        assertThat(configuredChunkSizeBytes % CANCELLATION_BUFFER_SIZE).isZero();
         configureOrchestrator(dedupPolicy(configuredChunkSizeBytes, StorageClassId.of("PIPELINE")));
         cancellationUpload = new DemandControlledUpload();
         cancellationSubscription = orchestrator.store(
                         command(bucket, objectKey, LARGE_OBJECT_SIZE, StorageClassId.of("PIPELINE")),
                         cancellationUpload.flux())
                 .subscribe(ignored -> { }, error -> pipelineFailure = error);
-        await(() -> committedChunkDataFiles() >= expectedPersistedChunks,
-                "persisted unpublished chunks");
+        int buffersPerChunk = configuredChunkSizeBytes / CANCELLATION_BUFFER_SIZE;
+        cancellationUpload.emitExactly((long) expectedPersistedChunks * buffersPerChunk);
+        await(() -> pipelineFailure != null || committedChunkDataFiles() == expectedPersistedChunks,
+                "exact persisted unpublished chunk count");
+        assertThat(pipelineFailure).as("pipeline failure before cancellation").isNull();
+        assertThat(committedChunkDataFiles()).isEqualTo(expectedPersistedChunks);
+        assertThat(cancellationUpload.emitted())
+                .isEqualTo((long) expectedPersistedChunks * buffersPerChunk);
+        assertThat(cancellationUpload.cancelled()).isFalse();
+        assertThat(cancellationSubscription.isDisposed()).isFalse();
         assertThat(countFiles(storageRoot.resolve("metadata/manifests"), Files::isRegularFile)).isZero();
     }
 
@@ -606,12 +631,13 @@ public class Phase3PipelineUnitSteps {
         assertThat(pipelineFailure).isInstanceOf(FileSystemWriteInterruptedException.class);
     }
 
-    @Then("chunking emits ordered chunks no larger than the configured chunk size")
+    @Then("chunking emits exactly 256 ordered 1 MiB policy windows independently of the 64 KiB upload buffers")
     public void chunkingEmitsBoundedOrderedChunks() {
         var chunks = completedContext.manifest().orElseThrow().chunks();
-        assertThat(chunks).hasSize(Math.toIntExact(largeDemandUpload.emittedBuffers()));
+        assertThat(chunks).hasSize(Math.toIntExact(
+                LARGE_OBJECT_SIZE / configuredChunkSizeBytes));
         assertThat(chunks).allSatisfy(chunk ->
-                assertThat(chunk.originalSize()).isLessThanOrEqualTo(configuredChunkSizeBytes));
+                assertThat(chunk.originalSize()).isEqualTo(configuredChunkSizeBytes));
     }
 
     @Then("chunk-persistence requests more chunks only as downstream capacity becomes available")
@@ -1017,13 +1043,25 @@ public class Phase3PipelineUnitSteps {
         assertThat(publisher.count("demand")).isGreaterThan(0);
     }
 
-    @Then("production read stages do not perform a global reduce, collectList, or whole-object byte-array assembly over the object content")
+    @Then("production read stages never globally aggregate object content; ordinary reads collect only immutable prepared handles and EC reads collect at most k survivor arrays for one bounded stripe")
     public void noWholeObjectAggregation() throws IOException {
         String source = Files.readString(repositoryRoot().resolve(
                 "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/service/ReactiveStorageOrchestrator.java"));
-        String readPath = source.substring(source.indexOf("private Mono<StorageContext> planRead"),
-                source.indexOf("private static Optional<String> manifestIdValue"));
-        assertThat(readPath).doesNotContain("collectList(", ".reduce(", "toByteArray(", "readAllBytes(");
+        String ordinaryRead = source.substring(
+                source.indexOf("private Mono<StorageContext> prepareOrdinaryChunkReading"),
+                source.indexOf("private boolean isEcManifest"));
+        assertThat(ordinaryRead)
+                .contains("PreparedArtifactRead", "Collectors.toUnmodifiableList()")
+                .doesNotContain("collectList(", ".reduce(", "toByteArray(", "readAllBytes(", "byte[]");
+
+        String boundedStripeRead = source.substring(
+                source.indexOf("private Mono<BoundedEcReconstructionPort.VerifiedStripe> reconstructStripe"),
+                source.indexOf("private static List<DataBuffer> bufferForVerifiedStripe"));
+        assertThat(boundedStripeRead)
+                .contains("survivorCandidateCount != dataBlocks", ".collectList()",
+                        "survivors.size() != dataBlocks")
+                .containsOnlyOnce(".collectList()")
+                .doesNotContain(".reduce(", "toByteArray(", "readAllBytes(");
     }
 
     @Then("the streamed S3 response bytes exactly match fixture file {string}")
@@ -1131,15 +1169,23 @@ public class Phase3PipelineUnitSteps {
         Path chunks = nodeRoot.resolve("chunks");
         FileSystemStorePort storePort = new FileSystemStorePort(wholeObjects, chunks, cluster.faultInjector());
         DataProcessingPipelinePort pipelineFactory = new DataProcessingPipelineFactory(
-                policy.dedup().isPresent() ? new FixedWindowDedupStep(cluster.addressIndex(), 65536)
-                        : new NoOpDeduplicationStep(),
+                cluster.addressIndex(),
                 new NoOpCompressionStep(), new NoOpEncryptionStep(),
                 new NoOpErasureCodingStep(), storePort);
+        com.example.magrathea.storageengine.application.pipeline.BoundedEcReconstructionPort ecDecoder = null;
+        if (policy.erasureCoding().isPresent()) {
+            if (ecReconstructionScheduler != null) {
+                ecReconstructionScheduler.dispose();
+            }
+            ecReconstructionScheduler = Schedulers.newBoundedElastic(
+                    1, 16, "phase3-pipeline-unit-ec-reconstruction");
+            ecDecoder = new BoundedEcReconstructionAdapter(ecReconstructionScheduler);
+        }
         orchestrator = new ReactiveStorageOrchestrator(
                 new CompleteUploadService(), new SinglePolicyCatalog(policy), new EffectivePolicyResolver(),
                 new VirtualDeviceResolver(), new PersistencePlanner(), cluster.addressIndex(),
                 new FileSystemChunkStorePort(cluster), cluster.storedObjectRepository(), cluster.manifestRepository(),
-                65536, eventPublisher, pipelineFactory, publisher);
+                65536, eventPublisher, pipelineFactory, null, null, ecDecoder, publisher);
     }
 
     private static StoragePolicy dedupPolicy(long chunkSize) {
@@ -1448,25 +1494,31 @@ public class Phase3PipelineUnitSteps {
         private final List<NettyDataBuffer> allocated = new CopyOnWriteArrayList<>();
         private final AtomicLong requested = new AtomicLong();
         private final AtomicLong emitted = new AtomicLong();
+        private final Sinks.Many<DataBuffer> body =
+                Sinks.many().unicast().onBackpressureBuffer();
         private volatile boolean cancelled;
 
         Flux<DataBuffer> flux() {
-            long buffers = LARGE_OBJECT_SIZE / CANCELLATION_BUFFER_SIZE;
-            return Flux.<DataBuffer, Long>generate(() -> 0L, (index, sink) -> {
-                        if (index >= buffers) {
-                            sink.complete();
-                            return index;
-                        }
-                        byte[] bytes = new byte[CANCELLATION_BUFFER_SIZE];
-                        java.util.Arrays.fill(bytes, (byte) (index & 0xff));
-                        NettyDataBuffer buffer = (NettyDataBuffer) factory.wrap(bytes);
-                        allocated.add(buffer);
-                        emitted.incrementAndGet();
-                        sink.next(buffer);
-                        return index + 1;
-                    })
+            return body.asFlux()
                     .doOnRequest(requested::addAndGet)
-                    .doOnCancel(() -> cancelled = true);
+                    .doOnCancel(() -> cancelled = true)
+                    .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+        }
+
+        void emitExactly(long bufferCount) {
+            for (long index = 0; index < bufferCount; index++) {
+                byte[] bytes = new byte[CANCELLATION_BUFFER_SIZE];
+                java.util.Arrays.fill(bytes, (byte) (index & 0xff));
+                NettyDataBuffer buffer = (NettyDataBuffer) factory.wrap(bytes);
+                allocated.add(buffer);
+                emitted.incrementAndGet();
+                Sinks.EmitResult result = body.tryEmitNext(buffer);
+                if (result.isFailure()) {
+                    DataBufferUtils.release(buffer);
+                    throw new IllegalStateException(
+                            "Demand-controlled upload emission failed: " + result);
+                }
+            }
         }
 
         long requested() { return requested.get(); }
