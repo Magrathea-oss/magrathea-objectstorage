@@ -109,6 +109,48 @@ class FileSystemArtifactGarbageCollectorReachabilityTest {
     }
 
     @Test
+    void physicalDeletionBudgetChargesLegacyMarkerAfterCommittedRepresentation()
+            throws Exception {
+        Path root = tempDir.resolve("marker-budget");
+        UUID manifestId = UUID.randomUUID();
+        UUID artifactId = UUID.randomUUID();
+        Path artifact = writeArtifact(root, "whole-objects", artifactId);
+        Path checksum = Path.of(artifact + ".sha256");
+        Path manifest = manifestPath(root, manifestId);
+        writeManifest(root, manifestId, StorageArtifactKind.WHOLE_OBJECT, artifactId);
+        FileSystemArtifactGarbageCollector collector =
+                new FileSystemArtifactGarbageCollector(root);
+        collector.prepare(manifestId);
+        Path marker = root.resolve("metadata/gc/pending/" + manifestId + ".pending");
+
+        var representationPage = collector.reclaim(
+                manifestId,
+                Set.of(),
+                new FileSystemArtifactGarbageCollector.DeletionBudget(3));
+
+        assertEquals(3, representationPage.totalDeleted());
+        assertEquals(1, representationPage.artifactsDeleted());
+        assertEquals(1, representationPage.sidecarsDeleted());
+        assertEquals(1, representationPage.manifestsDeleted());
+        assertEquals(0, representationPage.markersDeleted());
+        assertFalse(representationPage.complete());
+        assertFalse(Files.exists(artifact));
+        assertFalse(Files.exists(checksum));
+        assertFalse(Files.exists(manifest));
+        assertTrue(Files.isRegularFile(marker));
+
+        var markerPage = collector.reclaim(
+                manifestId,
+                Set.of(),
+                new FileSystemArtifactGarbageCollector.DeletionBudget(1));
+
+        assertEquals(1, markerPage.totalDeleted());
+        assertEquals(1, markerPage.markersDeleted());
+        assertTrue(markerPage.complete());
+        assertFalse(Files.exists(marker));
+    }
+
+    @Test
     void dedupArtifactRetainsCrossManifestReachabilityScan() throws Exception {
         Path root = tempDir.resolve("dedup");
         UUID manifestId = UUID.randomUUID();

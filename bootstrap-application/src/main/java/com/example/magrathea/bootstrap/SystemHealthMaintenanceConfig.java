@@ -32,7 +32,9 @@ public class SystemHealthMaintenanceConfig {
             @Override
             public reactor.core.publisher.Mono<Result> run(Context context) {
                 return repository.runArtifactMaintenance(
-                                context.maximumRecords(), context::foregroundBusy)
+                                context.maximumRecords(),
+                                context.maximumDeletions(),
+                                context::foregroundBusy)
                         .map(report -> new Result(
                                 id(),
                                 report.failures() == 0 ? "COMPLETED" : "COMPLETED_WITH_FAILURES",
@@ -44,10 +46,7 @@ public class SystemHealthMaintenanceConfig {
                                 report.failures(),
                                 report.incomplete(),
                                 report.failures() == 0 ? "NONE" : "ArtifactReclamationFailure",
-                                report.incomplete()
-                                        ? (context.foregroundBusy()
-                                                ? "FOREGROUND_PRESSURE" : "RECORD_LIMIT")
-                                        : "NONE"));
+                                report.exhaustedBudget()));
             }
         };
     }

@@ -199,6 +199,87 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
     }
 
     @Test
+    void calendarMaintenanceRejectsNonPositivePhysicalDeletionLimit() {
+        StorageEngineReactiveS3ObjectRepository repository =
+                new StorageEngineReactiveS3ObjectRepository(
+                        null, null, tempDir.resolve("invalid-deletion-budget").toString());
+        try {
+            StepVerifier.create(repository.runArtifactMaintenance(64, 0, () -> false))
+                    .expectErrorMatches(error -> error instanceof IllegalArgumentException
+                            && error.getMessage().equals(
+                                    "maximum deletions must be positive"))
+                    .verify();
+        } finally {
+            repository.close();
+        }
+    }
+
+    @Test
+    void calendarMaintenanceChargesEachPhysicalEntryAndResumesAfterReconstruction()
+            throws Exception {
+        Path storageRoot = tempDir.resolve("deletion-budget-storage-engine");
+        StorageEngineReactiveS3ObjectRepository writer = realFilesystemRepository(storageRoot);
+        ObjectKey key = ObjectKey.of("bucket", "gc/deletion-budget.txt");
+        S3Object object = S3Object.createPending(key, "TEST", Map.of(), null);
+
+        StepVerifier.create(writer.saveWithContent(
+                object,
+                Flux.just(BUFFER_FACTORY.wrap(
+                        "deletion-budget".getBytes(StandardCharsets.UTF_8))),
+                "TEST"))
+            .expectNextCount(1)
+            .verifyComplete();
+        Path manifest = onlyRegularFile(storageRoot.resolve("metadata/manifests"));
+        Path artifact = onlyRegularFileWithoutSidecar(
+                storageRoot.resolve("nodes/node-001/whole-objects"));
+        Path checksum = Path.of(artifact + ".sha256");
+        StepVerifier.create(writer.findByBucketAndKey(key).flatMap(writer::delete))
+            .expectNextCount(1)
+            .verifyComplete();
+
+        var first = writer.runArtifactMaintenance(64, 1, () -> false).block();
+        assertNotNull(first);
+        assertEquals(1, first.scanned());
+        assertEquals(1, first.deletedArtifacts());
+        assertEquals(0, first.reclaimedManifests());
+        assertTrue(first.incomplete());
+        assertEquals("DELETION_LIMIT", first.exhaustedBudget());
+        assertFalse(Files.exists(artifact));
+        assertTrue(Files.isRegularFile(checksum));
+        assertTrue(Files.isRegularFile(manifest));
+        writer.close();
+
+        StorageEngineReactiveS3ObjectRepository restarted =
+                realFilesystemRepository(storageRoot);
+        try {
+            var second = restarted.runArtifactMaintenance(64, 1, () -> false).block();
+            assertNotNull(second);
+            assertEquals(1, second.deletedArtifacts());
+            assertEquals(0, second.reclaimedManifests());
+            assertEquals("DELETION_LIMIT", second.exhaustedBudget());
+            assertFalse(Files.exists(checksum));
+            assertTrue(Files.isRegularFile(manifest));
+
+            var third = restarted.runArtifactMaintenance(64, 1, () -> false).block();
+            assertNotNull(third);
+            assertEquals(1, third.deletedArtifacts());
+            assertEquals(1, third.reclaimedManifests());
+            assertEquals("DELETION_LIMIT", third.exhaustedBudget());
+            assertFalse(Files.exists(manifest));
+
+            var empty = restarted.runArtifactMaintenance(64, 1, () -> false).block();
+            assertNotNull(empty);
+            assertEquals(0, empty.scanned());
+            assertEquals(0, empty.deletedArtifacts());
+            assertEquals(0, empty.failures());
+            assertFalse(empty.incomplete());
+            assertEquals("NONE", empty.exhaustedBudget());
+        } finally {
+            restarted.close();
+        }
+    }
+
+    @Test
     void calendarMaintenanceResumesPendingReclamationAfterRestart() throws Exception {
         Path storageRoot = tempDir.resolve("startup-gc-storage-engine");
         StorageEngineReactiveS3ObjectRepository writer = realFilesystemRepository(storageRoot);

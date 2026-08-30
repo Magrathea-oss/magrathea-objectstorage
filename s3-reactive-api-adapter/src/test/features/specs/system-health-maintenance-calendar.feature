@@ -139,7 +139,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
 
   Rule: Sustained foreground traffic stays isolated and converges only after calendar admission
 
-    @REQ-HEALTH-010 @functional-requirement @non-functional-requirement @request-isolation @resource-bounds @durability @real-listener-required @partial
+    @REQ-HEALTH-010 @functional-requirement @non-functional-requirement @request-isolation @resource-bounds @durability @real-listener-required @implemented-and-validated
     Scenario: Ten thousand signed foreground operations activate no maintenance before bounded post-phase calendar convergence
       Given validation mode "secured real S3 listener, atomic coordinator inspection, thread inspection, and filesystem convergence" is selected for requirement "REQ-HEALTH-010"
       And the single-node storage-engine root is fresh, system-health scheduling is disabled with readiness enforcement explicitly disabled, and no maintenance timer or worker exists
@@ -167,7 +167,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     has been removed and forced; reaching the deletion limit before that point leaves the page
     incomplete and restart-safe.
 
-    @REQ-HEALTH-011 @functional-requirement @non-functional-requirement @resource-bounds @restart-safety @durability @not-implemented
+    @REQ-HEALTH-011 @functional-requirement @non-functional-requirement @resource-bounds @restart-safety @durability @component-spec-required @filesystem-inspection-required @implemented-and-validated
     Scenario: A partial obsolete-generation retirement resumes after reconstruction without exceeding its physical deletion limit
       Given validation mode "timer-free production local-GC entry point, filesystem inspection, and repository reconstruction" is selected for requirement "REQ-HEALTH-011"
       And one unreachable PLAIN generation consists of one payload, one checksum sidecar, and one committed manifest with no current reference or pending marker

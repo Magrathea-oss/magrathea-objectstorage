@@ -29,6 +29,8 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  */
 public final class FileSystemArtifactGarbageCollector {
 
+    private static final int DEFAULT_MAXIMUM_DELETIONS = 64;
+
     private final Path root;
     private final Path manifestsRoot;
     private final Path pendingRoot;
@@ -57,17 +59,27 @@ public final class FileSystemArtifactGarbageCollector {
 
     /** Reclaims one obsolete manifest unless it is still an S3-visible live reference. */
     public ReclamationReport reclaim(UUID manifestId, Set<UUID> liveManifestIds) {
+        return reclaim(manifestId, liveManifestIds,
+                new DeletionBudget(DEFAULT_MAXIMUM_DELETIONS));
+    }
+
+    ReclamationReport reclaim(
+            UUID manifestId, Set<UUID> liveManifestIds, DeletionBudget deletionBudget) {
+        java.util.Objects.requireNonNull(manifestId, "manifestId");
+        java.util.Objects.requireNonNull(liveManifestIds, "liveManifestIds");
+        java.util.Objects.requireNonNull(deletionBudget, "deletionBudget");
         ReentrantLock manifestLock = manifestLocks[
             Math.floorMod(manifestId.hashCode(), manifestLocks.length)];
         manifestLock.lock();
         try {
             if (liveManifestIds.contains(manifestId)) {
-                return ReclamationReport.empty();
+                return ReclamationReport.notReclaimed();
             }
             Path manifest = manifestPath(manifestId);
             if (!Files.isRegularFile(manifest)) {
-                deleteMarker(manifestId);
-                return ReclamationReport.empty();
+                EntryDeletion marker = deleteMarker(manifestId, deletionBudget);
+                return new ReclamationReport(
+                        0, 0, 0, 0, marker.deleted(), marker.complete());
             }
             ManifestArtifacts obsolete = readArtifacts(manifest);
             boolean uniquelyOwnedWholeObject = obsolete.artifacts().stream()
@@ -76,11 +88,11 @@ public final class FileSystemArtifactGarbageCollector {
                     ? manifestLifecycle.readLock() : manifestLifecycle.writeLock();
             lifecycle.lock();
             try {
-                // The obsolete manifest itself is the durable retry record. Payload and sidecar
-                // deletion is forced before the manifest is deleted and forced, so a crash either
-                // leaves the manifest for startup orphan reconciliation or leaves the complete
-                // retirement durable. Do not publish a second pending-marker transaction here;
-                // resume() retains compatibility with markers written by older releases.
+                // The obsolete manifest itself is the durable retry record. Every successful
+                // regular-file deletion consumes one shared page unit. If that budget is
+                // exhausted, retain the manifest (and any legacy marker) so reconstruction can
+                // safely resume the remaining representation on a later independently admitted
+                // page.
                 Set<UUID> referencedElsewhere = uniquelyOwnedWholeObject
                         ? Set.of()
                         : referencedArtifactsExcept(manifestId);
@@ -91,17 +103,38 @@ public final class FileSystemArtifactGarbageCollector {
                     if (referencedElsewhere.contains(artifact.id())) {
                         continue;
                     }
-                    DeletionCount count = deleteArtifact(artifact);
-                    artifactsDeleted += count.artifacts();
-                    sidecarsDeleted += count.sidecars();
+                    ArtifactDeletion artifactDeletion =
+                            deleteArtifact(artifact, deletionBudget);
+                    artifactsDeleted += artifactDeletion.artifacts();
+                    sidecarsDeleted += artifactDeletion.sidecars();
+                    if (!artifactDeletion.complete()) {
+                        return new ReclamationReport(
+                                artifactsDeleted, sidecarsDeleted,
+                                indexEntriesDeleted, 0, 0, false);
+                    }
                     if (artifact.kind() == StorageArtifactKind.DEDUP_CHUNK) {
-                        indexEntriesDeleted += deleteContentAddressEntries(artifact.id());
+                        EntryDeletion indexDeletion =
+                                deleteContentAddressEntries(artifact.id(), deletionBudget);
+                        indexEntriesDeleted += indexDeletion.deleted();
+                        if (!indexDeletion.complete()) {
+                            return new ReclamationReport(
+                                    artifactsDeleted, sidecarsDeleted,
+                                    indexEntriesDeleted, 0, 0, false);
+                        }
                     }
                 }
-                int manifestsDeleted = deleteManifestFiles(manifestId);
-                deleteMarker(manifestId);
+                EntryDeletion manifestDeletion =
+                        deleteManifestFiles(manifestId, deletionBudget);
+                if (!manifestDeletion.complete()) {
+                    return new ReclamationReport(
+                            artifactsDeleted, sidecarsDeleted, indexEntriesDeleted,
+                            manifestDeletion.deleted(), 0, false);
+                }
+                EntryDeletion markerDeletion = deleteMarker(manifestId, deletionBudget);
                 return new ReclamationReport(
-                    artifactsDeleted, sidecarsDeleted, indexEntriesDeleted, manifestsDeleted);
+                        artifactsDeleted, sidecarsDeleted, indexEntriesDeleted,
+                        manifestDeletion.deleted(), markerDeletion.deleted(),
+                        markerDeletion.complete());
             } finally {
                 lifecycle.unlock();
             }
@@ -224,79 +257,77 @@ public final class FileSystemArtifactGarbageCollector {
         }
     }
 
-    private DeletionCount deleteArtifact(Artifact artifact) {
+    private ArtifactDeletion deleteArtifact(
+            Artifact artifact, DeletionBudget deletionBudget) {
         int deleted = 0;
         int sidecars = 0;
-        String namespace = artifact.kind() == StorageArtifactKind.WHOLE_OBJECT ? "whole-objects" : "chunks";
+        String namespace = artifact.kind() == StorageArtifactKind.WHOLE_OBJECT
+                ? "whole-objects" : "chunks";
         Path nodes = root.resolve("nodes");
         if (!Files.isDirectory(nodes)) {
-            return new DeletionCount(0, 0);
+            return new ArtifactDeletion(0, 0, true);
         }
         try (var nodePaths = Files.list(nodes)) {
             for (Path node : nodePaths.filter(Files::isDirectory).toList()) {
                 Path data = node.resolve(namespace).resolve(artifact.id().toString());
-                Path checksum = Path.of(data + ".sha256");
-                Path directory = data.toAbsolutePath().normalize().getParent();
-                if (!Files.isDirectory(directory)) {
-                    continue;
+                EntryDeletion dataDeletion = deleteEntry(data, deletionBudget);
+                deleted += dataDeletion.deleted();
+                if (!dataDeletion.complete()) {
+                    return new ArtifactDeletion(deleted, sidecars, false);
                 }
-                DurableFileCommit.verifyDirectoryForceSupported(directory);
-                boolean changed = false;
-                if (Files.deleteIfExists(data)) {
-                    deleted++;
-                    changed = true;
-                }
-                if (Files.deleteIfExists(checksum)) {
-                    sidecars++;
-                    changed = true;
-                }
-                if (changed) {
-                    DurableFileCommit.forceDirectoryAfterChange(directory);
+                EntryDeletion sidecarDeletion =
+                        deleteEntry(Path.of(data + ".sha256"), deletionBudget);
+                sidecars += sidecarDeletion.deleted();
+                if (!sidecarDeletion.complete()) {
+                    return new ArtifactDeletion(deleted, sidecars, false);
                 }
             }
-            return new DeletionCount(deleted, sidecars);
+            return new ArtifactDeletion(deleted, sidecars, true);
         } catch (IOException error) {
-            throw new UncheckedIOException("Failed to delete typed storage artifact " + artifact.id(), error);
+            throw new UncheckedIOException(
+                    "Failed to delete typed storage artifact " + artifact.id(), error);
         }
     }
 
-    private int deleteContentAddressEntries(UUID artifactId) {
+    private EntryDeletion deleteContentAddressEntries(
+            UUID artifactId, DeletionBudget deletionBudget) {
         Path indexRoot = root.resolve("metadata/content-address-index");
         if (!Files.isDirectory(indexRoot)) {
-            return 0;
+            return EntryDeletion.complete(0);
         }
         int deleted = 0;
         try (var paths = Files.walk(indexRoot)) {
             for (Path entry : paths.filter(Files::isRegularFile).toList()) {
                 if (Files.readString(entry).trim().equals(artifactId.toString())) {
-                    Path directory = entry.toAbsolutePath().normalize().getParent();
-                    DurableFileCommit.verifyDirectoryForceSupported(directory);
-                    if (Files.deleteIfExists(entry)) {
-                        DurableFileCommit.forceDirectoryAfterChange(directory);
-                        deleted++;
+                    EntryDeletion entryDeletion = deleteEntry(entry, deletionBudget);
+                    deleted += entryDeletion.deleted();
+                    if (!entryDeletion.complete()) {
+                        return new EntryDeletion(deleted, false);
                     }
                 }
             }
-            return deleted;
+            return EntryDeletion.complete(deleted);
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to remove content-address entries", error);
         }
     }
 
-    private int deleteManifestFiles(UUID manifestId) {
+    private EntryDeletion deleteManifestFiles(
+            UUID manifestId, DeletionBudget deletionBudget) {
+        int deleted = 0;
         try {
-            Path directory = manifestsRoot.toAbsolutePath().normalize();
-            DurableFileCommit.verifyDirectoryForceSupported(directory);
-            int deleted = Files.deleteIfExists(manifestsRoot.resolve(manifestId + ".properties")) ? 1 : 0;
-            if (Files.deleteIfExists(manifestsRoot.resolve(manifestId + ".json"))) {
-                deleted++;
+            for (String suffix : List.of(".properties", ".json")) {
+                EntryDeletion manifestDeletion = deleteEntry(
+                        manifestsRoot.resolve(manifestId + suffix), deletionBudget);
+                deleted += manifestDeletion.deleted();
+                if (!manifestDeletion.complete()) {
+                    return new EntryDeletion(deleted, false);
+                }
             }
-            if (deleted > 0) {
-                DurableFileCommit.forceDirectoryAfterChange(directory);
-            }
-            return deleted;
+            return EntryDeletion.complete(deleted);
         } catch (IOException error) {
-            throw new UncheckedIOException("Failed to delete obsolete manifest " + manifestId, error);
+            throw new UncheckedIOException(
+                    "Failed to delete obsolete manifest " + manifestId, error);
         }
     }
 
@@ -329,13 +360,29 @@ public final class FileSystemArtifactGarbageCollector {
         }
     }
 
-    private void deleteMarker(UUID manifestId) {
+    private EntryDeletion deleteMarker(
+            UUID manifestId, DeletionBudget deletionBudget) {
         try {
-            DurableFileCommit.deleteAndForceParent(
-                pendingRoot.resolve(manifestId + ".pending"));
+            return deleteEntry(
+                    pendingRoot.resolve(manifestId + ".pending"), deletionBudget);
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to clear reclamation marker", error);
         }
+    }
+
+    private static EntryDeletion deleteEntry(
+            Path entry, DeletionBudget deletionBudget) throws IOException {
+        if (!Files.isRegularFile(entry)) {
+            return EntryDeletion.complete(0);
+        }
+        if (deletionBudget.exhausted()) {
+            return new EntryDeletion(0, false);
+        }
+        if (DurableFileCommit.deleteAndForceParent(entry)) {
+            deletionBudget.charge();
+            return EntryDeletion.complete(1);
+        }
+        return EntryDeletion.complete(0);
     }
 
     private static boolean isManifest(Path path) {
@@ -353,12 +400,53 @@ public final class FileSystemArtifactGarbageCollector {
 
     private record Artifact(StorageArtifactKind kind, UUID id) { }
     private record ManifestArtifacts(List<Artifact> artifacts) { }
-    private record DeletionCount(int artifacts, int sidecars) { }
+    private record ArtifactDeletion(int artifacts, int sidecars, boolean complete) { }
+    private record EntryDeletion(int deleted, boolean complete) {
+        private static EntryDeletion complete(int deleted) {
+            return new EntryDeletion(deleted, true);
+        }
+    }
 
-    public record ReclamationReport(int artifactsDeleted, int sidecarsDeleted,
-                                    int contentAddressEntriesDeleted, int manifestsDeleted) {
+    static final class DeletionBudget {
+        private final int maximum;
+        private int charged;
+
+        DeletionBudget(int maximum) {
+            if (maximum <= 0) {
+                throw new IllegalArgumentException("maximum deletions must be positive");
+            }
+            this.maximum = maximum;
+        }
+
+        int charged() {
+            return charged;
+        }
+
+        boolean exhausted() {
+            return charged >= maximum;
+        }
+
+        private void charge() {
+            if (exhausted()) {
+                throw new IllegalStateException("physical deletion budget exhausted");
+            }
+            charged++;
+        }
+    }
+
+    public record ReclamationReport(
+            int artifactsDeleted,
+            int sidecarsDeleted,
+            int contentAddressEntriesDeleted,
+            int manifestsDeleted,
+            int markersDeleted,
+            boolean complete) {
         public static ReclamationReport empty() {
-            return new ReclamationReport(0, 0, 0, 0);
+            return new ReclamationReport(0, 0, 0, 0, 0, true);
+        }
+
+        private static ReclamationReport notReclaimed() {
+            return new ReclamationReport(0, 0, 0, 0, 0, false);
         }
 
         public ReclamationReport plus(ReclamationReport other) {
@@ -366,11 +454,14 @@ public final class FileSystemArtifactGarbageCollector {
                     artifactsDeleted + other.artifactsDeleted,
                     sidecarsDeleted + other.sidecarsDeleted,
                     contentAddressEntriesDeleted + other.contentAddressEntriesDeleted,
-                    manifestsDeleted + other.manifestsDeleted);
+                    manifestsDeleted + other.manifestsDeleted,
+                    markersDeleted + other.markersDeleted,
+                    complete && other.complete);
         }
 
         public int totalDeleted() {
-            return artifactsDeleted + sidecarsDeleted + contentAddressEntriesDeleted + manifestsDeleted;
+            return artifactsDeleted + sidecarsDeleted + contentAddressEntriesDeleted
+                    + manifestsDeleted + markersDeleted;
         }
     }
 }

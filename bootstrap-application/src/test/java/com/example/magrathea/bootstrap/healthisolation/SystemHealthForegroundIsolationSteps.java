@@ -242,7 +242,7 @@ public class SystemHealthForegroundIsolationSteps {
         assertThat(countFilesWithNameFragment(".tmp.")).isZero();
     }
 
-    @When("foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and a 64-record page bound")
+    @When("foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and 64-record and 64-charged-deletion page bounds")
     public void explicitlyEnableProductionCoordinator() {
         assertThat(foregroundOperations).isEqualTo(EXPECTED_FOREGROUND_OPERATIONS);
         assertThat(capacityMetrics.activeRequests()).isZero();
@@ -250,6 +250,7 @@ public class SystemHealthForegroundIsolationSteps {
         assertThat(healthProperties.getCron()).isEqualTo("* * * * * *");
         assertThat(healthProperties.getZone()).isEqualTo("UTC");
         assertThat(healthProperties.getMaximumRecords()).isEqualTo(64);
+        assertThat(healthProperties.getMaximumDeletions()).isEqualTo(64);
         signedRequestsAtCalendarActivation = signedRequests;
         calendarActivated = true;
         healthProperties.setEnabled(true);
@@ -282,8 +283,8 @@ public class SystemHealthForegroundIsolationSteps {
             }
             if (!Boolean.TRUE.equals(status.get("active"))
                     && number(status, "cyclesFailed") == 0
-                    && completed >= 3
-                    && hasTwoBoundedReclamationPages()
+                    && completed >= 7
+                    && hasSixDeletionBoundedReclamationPages()
                     && hasEmptyConvergencePage()) {
                 try {
                     if (countReferenceFiles() == expectedRemaining
@@ -315,16 +316,17 @@ public class SystemHealthForegroundIsolationSteps {
                 number(finalStatus, "cyclesCompleted"), pageObservations);
     }
 
-    @Then("at least {int} admitted cycles prove two finite reclamation pages plus one independently discovered empty convergence page")
+    @Then("at least {int} admitted cycles prove six 64-deletion reclamation pages plus one independently discovered empty convergence page")
     public void admittedCyclesProveFinitePages(int minimumCycles) {
         assertThat(converged).isTrue();
+        assertThat(minimumCycles).isEqualTo(7);
         assertThat(pageObservations).hasSizeGreaterThanOrEqualTo(minimumCycles);
         assertThat(pageObservations.stream()
-                .filter(page -> page.scanned() == 64
+                .filter(page -> page.deleted() == 64
                         && page.incomplete()
-                        && "RECORD_LIMIT".equals(page.exhaustedBudget())
+                        && "DELETION_LIMIT".equals(page.exhaustedBudget())
                         && page.failed() == 0)
-                .count()).isGreaterThanOrEqualTo(2);
+                .count()).isEqualTo(6);
         assertThat(pageObservations.stream()
                 .anyMatch(page -> page.scanned() == 0
                         && page.deleted() == 0
@@ -333,6 +335,23 @@ public class SystemHealthForegroundIsolationSteps {
                         && page.failed() == 0)).isTrue();
         assertThat(pageObservations)
                 .allSatisfy(page -> assertThat(page.scanned()).isLessThanOrEqualTo(64));
+    }
+
+    @Then("every non-empty reclamation page reports exactly {int} charged deletions and exhausted budget {string}")
+    public void eachNonEmptyPageReportsItsDeletionLimit(
+            int expectedDeletions, String expectedBudget) {
+        assertThat(expectedDeletions).isEqualTo(64);
+        assertThat(expectedBudget).isEqualTo("DELETION_LIMIT");
+        assertThat(pageObservations.stream()
+                .filter(page -> page.deleted() > 0)
+                .toList())
+                .hasSize(6)
+                .allSatisfy(page -> {
+                    assertThat(page.deleted()).isEqualTo(expectedDeletions);
+                    assertThat(page.incomplete()).isTrue();
+                    assertThat(page.exhaustedBudget()).isEqualTo(expectedBudget);
+                    assertThat(page.failed()).isZero();
+                });
     }
 
     @Then("no S3 or Admin request is issued to start, wake, advance, or complete that maintenance")
@@ -604,14 +623,13 @@ public class SystemHealthForegroundIsolationSteps {
         return ((Number) values.get(key)).longValue();
     }
 
-    private boolean hasTwoBoundedReclamationPages() {
+    private boolean hasSixDeletionBoundedReclamationPages() {
         return pageObservations.stream()
-                .filter(page -> page.scanned() == 64
-                        && page.deleted() > 0
+                .filter(page -> page.deleted() == 64
                         && page.incomplete()
-                        && "RECORD_LIMIT".equals(page.exhaustedBudget())
+                        && "DELETION_LIMIT".equals(page.exhaustedBudget())
                         && page.failed() == 0)
-                .count() >= 2;
+                .count() >= 6;
     }
 
     private boolean hasEmptyConvergencePage() {

@@ -704,28 +704,45 @@ public class StorageEngineReactiveS3ObjectRepository
     /**
      * Executes one request-independent, bounded obsolete-generation collection page.
      * The caller owns scheduling and blocking isolation; this method creates no thread,
-     * timer, subscription, or request-path notification.
+     * timer, subscription, or request-path notification. The explicit overload shares one
+     * physical regular-file deletion budget across every candidate in the page.
      */
     public Mono<ArtifactMaintenanceReport> runArtifactMaintenance(int maximumManifests) {
-        return runArtifactMaintenance(maximumManifests, () -> false);
+        return runArtifactMaintenance(
+                maximumManifests, maximumManifests, () -> false);
     }
 
     public Mono<ArtifactMaintenanceReport> runArtifactMaintenance(
             int maximumManifests, BooleanSupplier foregroundPressure) {
+        return runArtifactMaintenance(
+                maximumManifests, maximumManifests, foregroundPressure);
+    }
+
+    public Mono<ArtifactMaintenanceReport> runArtifactMaintenance(
+            int maximumManifests,
+            int maximumDeletions,
+            BooleanSupplier foregroundPressure) {
         if (maximumManifests <= 0) {
             return Mono.error(new IllegalArgumentException(
                 "maximum manifests must be positive"));
         }
+        if (maximumDeletions <= 0) {
+            return Mono.error(new IllegalArgumentException(
+                "maximum deletions must be positive"));
+        }
         java.util.Objects.requireNonNull(foregroundPressure, "foregroundPressure");
         return Mono.fromCallable(() -> runArtifactMaintenanceNow(
-                maximumManifests, foregroundPressure));
+                maximumManifests, maximumDeletions, foregroundPressure));
     }
 
     private ArtifactMaintenanceReport runArtifactMaintenanceNow(
-            int maximumManifests, BooleanSupplier foregroundPressure) {
+            int maximumManifests,
+            int maximumDeletions,
+            BooleanSupplier foregroundPressure) {
         if (foregroundPressure.getAsBoolean()
                 || activeManifestPublications.get() != 0) {
-            return new ArtifactMaintenanceReport(0, 0, 0, 1, 0, true);
+            return new ArtifactMaintenanceReport(
+                    0, 0, 0, 1, 0, true, "FOREGROUND_PRESSURE");
         }
         var live = referenceStore.liveManifestIdsSnapshot();
         var candidates = new java.util.LinkedHashSet<java.util.UUID>();
@@ -735,15 +752,26 @@ public class StorageEngineReactiveS3ObjectRepository
             candidates.addAll(garbageCollector.orphanManifestIds(live, remaining));
         }
 
+        var deletionBudget =
+                new FileSystemArtifactGarbageCollector.DeletionBudget(maximumDeletions);
         long reclaimed = 0;
         long deleted = 0;
         long deferred = 0;
         long failures = 0;
         int scanned = 0;
+        String exhaustedBudget = "NONE";
         for (java.util.UUID candidate : candidates) {
-            if (scanned >= maximumManifests
-                    || foregroundPressure.getAsBoolean()
+            if (deletionBudget.exhausted()) {
+                exhaustedBudget = "DELETION_LIMIT";
+                break;
+            }
+            if (scanned >= maximumManifests) {
+                exhaustedBudget = "RECORD_LIMIT";
+                break;
+            }
+            if (foregroundPressure.getAsBoolean()
                     || activeManifestPublications.get() != 0) {
+                exhaustedBudget = "FOREGROUND_PRESSURE";
                 break;
             }
             scanned++;
@@ -752,27 +780,52 @@ public class StorageEngineReactiveS3ObjectRepository
                 deferred++;
                 continue;
             }
+            int deletionsBeforeCandidate = deletionBudget.charged();
             try {
                 if (referenceStore.isManifestLive(candidate)) {
                     deferred++;
                     continue;
                 }
-                var report = garbageCollector.reclaim(candidate, live);
-                if (report.totalDeleted() > 0) {
+                var report = garbageCollector.reclaim(
+                        candidate, live, deletionBudget);
+                int chargedForCandidate =
+                        deletionBudget.charged() - deletionsBeforeCandidate;
+                if (report.totalDeleted() != chargedForCandidate) {
+                    throw new IllegalStateException(
+                            "physical deletion report does not match charged budget");
+                }
+                deleted += chargedForCandidate;
+                if (report.manifestsDeleted() > 0) {
                     reclaimed++;
-                    deleted += report.totalDeleted();
+                }
+                if (!report.complete()) {
+                    exhaustedBudget = deletionBudget.exhausted()
+                            ? "DELETION_LIMIT" : "RECLAMATION_INCOMPLETE";
+                    break;
                 }
             } catch (RuntimeException failure) {
+                deleted += deletionBudget.charged() - deletionsBeforeCandidate;
                 failures++;
+                exhaustedBudget = "FAILURE";
+                break;
             } finally {
                 manifestAccessFence.finishRetirement(candidate);
             }
         }
-        boolean incomplete = candidates.size() >= maximumManifests
-            || foregroundPressure.getAsBoolean()
-            || activeManifestPublications.get() != 0;
+        if ("NONE".equals(exhaustedBudget)) {
+            if (deletionBudget.exhausted()) {
+                exhaustedBudget = "DELETION_LIMIT";
+            } else if (foregroundPressure.getAsBoolean()
+                    || activeManifestPublications.get() != 0) {
+                exhaustedBudget = "FOREGROUND_PRESSURE";
+            } else if (candidates.size() >= maximumManifests) {
+                exhaustedBudget = "RECORD_LIMIT";
+            }
+        }
+        boolean incomplete = !"NONE".equals(exhaustedBudget);
         return new ArtifactMaintenanceReport(
-            scanned, reclaimed, deleted, deferred, failures, incomplete);
+                scanned, reclaimed, deleted, deferred, failures,
+                incomplete, exhaustedBudget);
     }
 
     public record ArtifactMaintenanceReport(
@@ -781,7 +834,8 @@ public class StorageEngineReactiveS3ObjectRepository
             long deletedArtifacts,
             long deferred,
             long failures,
-            boolean incomplete) {
+            boolean incomplete,
+            String exhaustedBudget) {
     }
 
     @Override

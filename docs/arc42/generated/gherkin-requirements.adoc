@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |444
+|`@implemented-and-validated` |446
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |32
-|`@partial` |12
+|`@not-implemented` |31
+|`@partial` |11
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -49,14 +49,14 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |32
+|`@component-spec-required` |33
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
 |`@docker-required` |1
 |`@executor-inspection-required` |3
 |`@fault-codec-required` |4
-|`@filesystem-inspection-required` |11
+|`@filesystem-inspection-required` |12
 |`@frontend-contract-required` |5
 |`@frontend-e2e-required` |26
 |`@full-process-restart-required` |1
@@ -81,7 +81,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |321
-|`unknown/not-tagged` |232
+|`unknown/not-tagged` |231
 |===
 
 ==== Classification tag counts
@@ -27335,9 +27335,9 @@ configured calendar becomes due.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@resource-bounds`, `@durability`
 |Validation mode tags |`@real-listener-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-010`, `@functional-requirement`, `@non-functional-requirement`, `@resource-bounds`, `@durability`, `@real-listener-required`, `@partial`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-010`, `@functional-requirement`, `@non-functional-requirement`, `@resource-bounds`, `@durability`, `@real-listener-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -27369,10 +27369,10 @@ configured calendar becomes due.
 |Requirement ID(s) |`REQ-HEALTH-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@resource-bounds`, `@restart-safety`, `@durability`
-|Validation mode tags |unknown/not-tagged
-|Declared/validated status |`@not-implemented`
+|Validation mode tags |`@component-spec-required`, `@filesystem-inspection-required`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-011`, `@functional-requirement`, `@non-functional-requirement`, `@resource-bounds`, `@restart-safety`, `@durability`, `@not-implemented`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-011`, `@functional-requirement`, `@non-functional-requirement`, `@resource-bounds`, `@restart-safety`, `@durability`, `@component-spec-required`, `@filesystem-inspection-required`, `@implemented-and-validated`
 |===
 
 .Rule description

@@ -496,17 +496,19 @@ public class PhaseEp4SpaceManagementSteps {
         assertEquals(1, occurrences(garbageCollectorSource, "writeMarker(manifestId);"),
             "only the legacy prepare API may create a marker");
         assertTrue(garbageCollectorSource.contains(
-            "Do not publish a second pending-marker transaction here"));
+            "deleteMarker(manifestId, deletionBudget)"));
     }
 
     @Then("it deletes and forces the payload and checksum directory before deleting and forcing the obsolete manifest")
     public void deletionOrderKeepsManifestAsRetryRecord() {
-        assertTrue(garbageCollectorSource.indexOf("deleteArtifact(artifact)")
-            < garbageCollectorSource.indexOf("deleteManifestFiles(manifestId)"));
+        assertTrue(garbageCollectorSource.indexOf(
+                "deleteArtifact(artifact, deletionBudget)")
+            < garbageCollectorSource.indexOf(
+                "deleteManifestFiles(manifestId, deletionBudget)"));
         assertTrue(garbageCollectorSource.contains(
-            "DurableFileCommit.forceDirectoryAfterChange(directory)"));
+            "DurableFileCommit.deleteAndForceParent(entry)"));
         assertTrue(garbageCollectorSource.contains(
-            "int manifestsDeleted = deleteManifestFiles(manifestId)"));
+            "EntryDeletion manifestDeletion"));
     }
 
     @Then("a crash before manifest deletion leaves an unreferenced manifest that a later calendar cycle can retry idempotently")
@@ -520,7 +522,8 @@ public class PhaseEp4SpaceManagementSteps {
     public void legacyMarkersRemainRecoverable() {
         assertTrue(repositorySource.contains("pendingManifestIds(maximumManifests)"));
         assertTrue(garbageCollectorSource.contains("pendingManifestIds(int limit)"));
-        assertTrue(garbageCollectorSource.contains("deleteMarker(manifestId)"));
+        assertTrue(garbageCollectorSource.contains(
+            "deleteMarker(manifestId, deletionBudget)"));
     }
 
     @Then("focused tests prove unmarked exact deletion, interrupted-order recovery, and bounded legacy-marker recovery")

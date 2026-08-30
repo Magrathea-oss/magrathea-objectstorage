@@ -95,10 +95,20 @@ Repeated calendar pages are idempotent. Do not remove internal GC or scrub state
 9,808 byte-exact signed GETs, and 64 signed DELETEs complete through the real S3 listener while the
 coordinator remains at zero cycles and constructs no health timer/worker. Zero current references
 coexist with all 128 obsolete manifest/payload/checksum generations until foreground traffic has
-stopped. Enabling the same production coordinator afterward converges two 64-record incomplete pages
-and one independently discovered empty page without any S3 or Admin request. This validation does
-not authorize operators to toggle the production calendar casually: a deliberately disabled
-calendar suspends reclamation and requires explicit readiness-policy opt-out.
+stopped. Enabling the same production coordinator afterward charges the 384 payload, checksum, and
+manifest files through six exact 64-deletion pages with `DELETION_LIMIT`, followed by one
+independently discovered empty page, without any S3 or Admin request.
+
+For local obsolete-generation GC, one configured deletion is one successfully removed
+retirement-owned regular file: payload/chunk/shard, checksum sidecar, content-address index entry,
+manifest, or legacy pending marker. Missing-path probes and directory forcing do not consume the
+limit. If a page reaches the limit mid-generation, the obsolete manifest remains the durable retry
+record; do not delete it manually. `REQ-HEALTH-011` proves reconstruction after such a partial page.
+The configured limit is currently task-local; do not interpret it as a cycle-wide aggregate across
+future destructive providers or as distributed authority.
+
+This validation does not authorize operators to toggle the production calendar casually: a
+deliberately disabled calendar suspends reclamation and requires explicit readiness-policy opt-out.
 
 ## Bucket quotas
 

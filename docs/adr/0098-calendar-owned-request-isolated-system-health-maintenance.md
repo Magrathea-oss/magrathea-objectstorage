@@ -88,7 +88,8 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact clean revision `bf8cdf90`: `REQ-HEALTH-009` registered-task catalog scenario PASS: a real coordinator publishes every registered task as `pending-first-run` before lifecycle start, later atomically publishes exact 64/2/3/4/5/0 page counters plus `RECORD_LIMIT`, and repeated status reads invoke no task or calendar;
 - secured real-listener `REQ-ADMIN-052`: 1 selected scenario PASS with 46 source scenarios tag-filtered; before the first due instant, local GC and scrub are available/pending with honest cursor/backlog state, while the authorized backend read preserves zero cycle/task invocation, exact `nextDue`, and byte-identical durable scrub cursor;
 - provider-snapshot failures are reduced to sanitized availability/category state, duplicate task IDs fail before lifecycle allocation, and provider status performs no filesystem access;
-- exact clean revision `cbec6351`: focused real-listener `REQ-HEALTH-010` executes exactly 10,000 successful signed PLAIN operations (64 initial PUTs, 64 overwrite PUTs, 9,808 byte-exact GETs, and 64 DELETEs) while health scheduling/readiness enforcement are explicitly disabled. Coordinator cycles, task invocations, health threads, pending markers, temp files, and scrub cursor remain zero/absent while all 128 manifest/payload/checksum generations remain and current references reach zero. Only after foreground traffic stops does explicit production-coordinator enablement produce two 64-record incomplete pages followed by one independently scheduled empty page and exact zero-file convergence. Three consecutive exact-revision runs pass (counted foreground phases 7.135, 7.212, and 7.344 seconds); checksummed final/predecessor logs and selected JSON are preserved at `/home/paperboy/workspace/.tmp/objectstorage-cbec6351-health-stack-evidence` with evidence-manifest / packet SHA-256 `42866552a13becc5ce9f7fd2652af1ccd1c25adfef8b2cf43dfeae22cfe374a3` / `a68ad33e145fc9a7d0bb758af7e982b250a21e98b1c88aa2f8f15f5fbb65d5c5`;
+- exact clean revision `cbec6351`: focused real-listener `REQ-HEALTH-010` executes exactly 10,000 successful signed PLAIN operations (64 initial PUTs, 64 overwrite PUTs, 9,808 byte-exact GETs, and 64 DELETEs) while health scheduling/readiness enforcement are explicitly disabled. Coordinator cycles, task invocations, health threads, pending markers, temp files, and scrub cursor remain zero/absent while all 128 manifest/payload/checksum generations remain and current references reach zero. Its historical post-phase evidence used two 64-record/192-deletion pages plus an empty page and is retained only as pre-`REQ-HEALTH-011` isolation evidence. Three consecutive exact-revision runs pass (counted foreground phases 7.135, 7.212, and 7.344 seconds); checksummed final/predecessor logs and selected JSON are preserved at `/home/paperboy/workspace/.tmp/objectstorage-cbec6351-health-stack-evidence` with evidence-manifest / packet SHA-256 `42866552a13becc5ce9f7fd2652af1ccd1c25adfef8b2cf43dfeae22cfe374a3` / `a68ad33e145fc9a7d0bb758af7e982b250a21e98b1c88aa2f8f15f5fbb65d5c5`;
+- current `REQ-HEALTH-011` candidate: focused repository 18/18, complete repository 51/51, dedicated Cucumber 1 selected / 10 filtered, EP-4 13/13, health status/readiness/scrub regressions, and refreshed real-listener `REQ-HEALTH-010` PASS. The 384 retirement-owned files now converge through six exact 64-deletion `DELETION_LIMIT` pages (22 candidates scanned per page) plus one empty page; exact clean-revision packet identity follows promotion;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
 - `REQ-CLUSTER-027`: 2/2 selected scenarios PASS;
 - `REQ-CLUSTER-029`: 4/4 selected scenarios PASS;
@@ -218,10 +219,21 @@ Each cycle has an initial proposed maximum of:
 - 30 seconds wall-clock time.
 
 The coordinator checkpoints and ends an incomplete cycle when any bound is reached. Tasks must page
-without materializing complete namespaces or complete object sets. Current focused `REQ-HEALTH-010`
-evidence enforces the 64-record bound only: each PLAIN reclamation reports three physical deletions,
-so a page reports 192 while `maximumDeletions` is configured to 64. Defining and enforcing the
-deletion unit remains open under broad `REQ-HEALTH-004`; this focused gate does not promote it. No task may use
+without materializing complete namespaces or complete object sets. `REQ-HEALTH-011` now defines one
+local-GC deletion unit as one successfully removed retirement-owned regular file: payload, chunk,
+shard, checksum sidecar, content-address index entry, manifest, or legacy pending marker. The
+coordinator passes `maximumDeletions` into the timer-free repository page, one budget instance is
+shared across every candidate, and each deletion is forced before it is charged. Missing paths and
+directory-force calls consume no unit. Reaching the bound retains the obsolete manifest as the
+restart-safe retry record and reports `DELETION_LIMIT`, even when the last charged removal completed
+a generation, so a later independent discovery page must prove an empty backlog.
+
+The focused one-entry reconstruction scenario proves payload, checksum, and manifest removal in
+three separate one-deletion pages followed by an empty page. Refreshed `REQ-HEALTH-010` charges the
+384 persisted entries from 128 PLAIN generations in six exact 64-deletion pages followed by an
+empty seventh cycle; no page deletes 192 entries under a configured limit of 64. Broad
+`REQ-HEALTH-004` remains open for a cycle-wide budget shared across multiple destructive task
+families, byte/time/repair/pressure combinations, and cluster execution. No task may use
 `Integer.MAX_VALUE`, an unbounded executor queue, global `boundedElastic`, or the foreground
 filesystem AIO executor.
 
