@@ -23,6 +23,7 @@ import com.example.magrathea.cluster.data.grpc.ReplicaTlsConfig;
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferFaultPlan;
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferMetrics;
 import com.example.magrathea.storageengine.cluster.application.ClusterAntiEntropyTask;
+import com.example.magrathea.storageengine.cluster.application.ClusterArtifactProbePort;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcCleanupTask;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcCleanupWorker;
@@ -210,10 +211,15 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                 properties.getAntiEntropy(), "antiEntropy");
         int antiEntropyPageSize = antiEntropy.getPageSize();
         new ReferencePageQuery(null, antiEntropyPageSize);
+        ClusterArtifactProbePort artifactProbes = (
+                target, artifactId, expectedLength, expectedSha256, deadline) ->
+                client(target.identity()).probe(
+                        artifactId, expectedLength, expectedSha256, deadline);
         this.antiEntropyTask = new ClusterAntiEntropyTask(
                 localIdentity, controlPlane, artifacts, repairCoordinator,
                 antiEntropyPageSize,
-                () -> repairDispatchTask.status().scanFailures(), true);
+                () -> repairDispatchTask.status().scanFailures(),
+                membership, artifactProbes, readDeadline);
         this.ecShardHealingMetrics = new ClusterEcShardHealingMetrics();
         this.ecReconstructionScheduler = Schedulers.newBoundedElastic(
                 1, 4, "cluster-ec-reconstruction");

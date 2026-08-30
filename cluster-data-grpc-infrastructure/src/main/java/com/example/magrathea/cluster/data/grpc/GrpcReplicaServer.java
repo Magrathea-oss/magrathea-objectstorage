@@ -27,6 +27,7 @@ public final class GrpcReplicaServer implements AutoCloseable {
     private final Server server;
     private final ExecutorService ioExecutor;
     private final ScheduledExecutorService timer;
+    private final ThreadPoolExecutor probeExecutor;
     private final ReplicaFrameFaultAdapter frameFaults;
 
     public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
@@ -70,6 +71,11 @@ public final class GrpcReplicaServer implements AutoCloseable {
         this.frameFaults = Objects.requireNonNull(frameFaults, "frameFaults");
         ioExecutor = Executors.newFixedThreadPool(2, Thread.ofPlatform().name("replica-data-io-", 0).factory());
         timer = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("replica-data-timer-", 0).factory());
+        probeExecutor = new ThreadPoolExecutor(
+                1, 1, 0, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(16),
+                Thread.ofPlatform().name("replica-health-probe-", 0).factory(),
+                new ThreadPoolExecutor.AbortPolicy());
         var ssl = GrpcSslContexts.forServer(tls.certificateChain().toFile(), tls.privateKey().toFile())
                 .trustManager(tls.trustCertificate().toFile()).clientAuth(ClientAuth.REQUIRE).build();
         var identityInterceptor = new PeerIdentityInterceptor(tls.acceptedPeers());
@@ -78,7 +84,8 @@ public final class GrpcReplicaServer implements AutoCloseable {
                         slowAcceptance, limits, Objects.requireNonNull(faultPlan, "faultPlan"),
                         frameFaults), identityInterceptor);
         var healthService = ServerInterceptors.intercept(
-                new HealthService(tls.localIdentity()), identityInterceptor);
+                new HealthService(tls.localIdentity(), artifacts, probeExecutor),
+                identityInterceptor);
         server = NettyServerBuilder.forAddress(address).sslContext(ssl).executor(ioExecutor)
                 .maxInboundMessageSize(limits.maxInboundMessageBytes())
                 .addService(transferService).addService(healthService).build();
@@ -91,14 +98,21 @@ public final class GrpcReplicaServer implements AutoCloseable {
     public String terminalEvidenceStatus() {
         return frameFaults.terminalEvidenceStatus();
     }
-    @Override public void close() { server.shutdownNow(); try { server.awaitTermination(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } ioExecutor.shutdownNow(); timer.shutdownNow(); frameFaults.close(); }
+    @Override public void close() { server.shutdownNow(); try { server.awaitTermination(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } ioExecutor.shutdownNow(); timer.shutdownNow(); probeExecutor.shutdownNow(); frameFaults.close(); }
 
     private static final class HealthService
             extends ClusterHealthServiceGrpc.ClusterHealthServiceImplBase {
         private final NodeIdentity local;
+        private final LocalArtifactPort artifacts;
+        private final Executor probeExecutor;
 
-        private HealthService(NodeIdentity local) {
+        private HealthService(
+                NodeIdentity local,
+                LocalArtifactPort artifacts,
+                Executor probeExecutor) {
             this.local = local;
+            this.artifacts = artifacts;
+            this.probeExecutor = probeExecutor;
         }
 
         @Override
@@ -112,6 +126,50 @@ public final class GrpcReplicaServer implements AutoCloseable {
                             : HealthCheckResponse.ServingStatus.NOT_SERVING)
                     .build());
             response.onCompleted();
+        }
+
+        @Override
+        public void probeArtifact(
+                ArtifactProbeRequest request,
+                StreamObserver<ArtifactProbeResponse> response) {
+            if (!request.getExpectedNodeId().equals(local.toString())) {
+                response.onError(Status.PERMISSION_DENIED
+                        .withDescription("artifact probe target identity mismatch")
+                        .asRuntimeException());
+                return;
+            }
+            try {
+                probeExecutor.execute(() -> {
+                    try {
+                        LocalArtifactPort.ArtifactProbe probe =
+                                artifacts.probePublished(
+                                        request.getArtifactId(),
+                                        request.getExpectedLength(),
+                                        request.getExpectedSha256());
+                        ArtifactProbeResponse.ProbeStatus status = switch (
+                                probe.status()) {
+                            case MISSING -> ArtifactProbeResponse.ProbeStatus.MISSING;
+                            case EXACT -> ArtifactProbeResponse.ProbeStatus.EXACT;
+                            case INVALID -> ArtifactProbeResponse.ProbeStatus.INVALID;
+                        };
+                        response.onNext(ArtifactProbeResponse.newBuilder()
+                                .setNodeId(local.toString())
+                                .setStatus(status)
+                                .setActualLength(probe.actualLength())
+                                .setActualSha256(probe.actualSha256())
+                                .build());
+                        response.onCompleted();
+                    } catch (Throwable failure) {
+                        response.onError(Status.INTERNAL
+                                .withDescription("bounded artifact probe failed")
+                                .asRuntimeException());
+                    }
+                });
+            } catch (RejectedExecutionException saturated) {
+                response.onError(Status.RESOURCE_EXHAUSTED
+                        .withDescription("bounded artifact probe executor is full")
+                        .asRuntimeException());
+            }
         }
     }
 

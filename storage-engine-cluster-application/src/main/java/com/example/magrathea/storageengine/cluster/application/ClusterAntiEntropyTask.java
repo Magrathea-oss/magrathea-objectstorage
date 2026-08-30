@@ -7,6 +7,9 @@ import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
+import java.time.Duration;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -25,6 +28,9 @@ public final class ClusterAntiEntropyTask implements AutoCloseable {
     private final int pageSize;
     private final LongSupplier repairFailures;
     private final boolean fixedN3Obligations;
+    private final MembershipSnapshot discoveryMembership;
+    private final ClusterArtifactProbePort artifactProbes;
+    private final Duration probeDeadline;
     private final AtomicReference<ReferencePageQuery.Cursor> cursor = new AtomicReference<>();
     private final AtomicBoolean active = new AtomicBoolean();
     private final AtomicBoolean targetActive = new AtomicBoolean();
@@ -57,7 +63,7 @@ public final class ClusterAntiEntropyTask implements AutoCloseable {
             ClusterRepairCoordinator repairCoordinator,
             int pageSize) {
         this(localNode, controlPlane, localArtifacts, repairCoordinator,
-                pageSize, () -> 0, false);
+                pageSize, () -> 0, false, null, null, null);
     }
 
     public ClusterAntiEntropyTask(
@@ -68,6 +74,40 @@ public final class ClusterAntiEntropyTask implements AutoCloseable {
             int pageSize,
             LongSupplier repairFailures,
             boolean fixedN3Obligations) {
+        this(localNode, controlPlane, localArtifacts, repairCoordinator,
+                pageSize, repairFailures, fixedN3Obligations,
+                null, null, null);
+    }
+
+    /** Production leader-scoped discovery across every target named by current authority. */
+    public ClusterAntiEntropyTask(
+            NodeIdentity localNode,
+            ClusterControlPlanePort controlPlane,
+            LocalArtifactPort localArtifacts,
+            ClusterRepairCoordinator repairCoordinator,
+            int pageSize,
+            LongSupplier repairFailures,
+            MembershipSnapshot discoveryMembership,
+            ClusterArtifactProbePort artifactProbes,
+            Duration probeDeadline) {
+        this(localNode, controlPlane, localArtifacts, repairCoordinator,
+                pageSize, repairFailures, true,
+                Objects.requireNonNull(discoveryMembership, "discoveryMembership"),
+                Objects.requireNonNull(artifactProbes, "artifactProbes"),
+                positive(probeDeadline, "probeDeadline"));
+    }
+
+    private ClusterAntiEntropyTask(
+            NodeIdentity localNode,
+            ClusterControlPlanePort controlPlane,
+            LocalArtifactPort localArtifacts,
+            ClusterRepairCoordinator repairCoordinator,
+            int pageSize,
+            LongSupplier repairFailures,
+            boolean fixedN3Obligations,
+            MembershipSnapshot discoveryMembership,
+            ClusterArtifactProbePort artifactProbes,
+            Duration probeDeadline) {
         this.localNode = Objects.requireNonNull(localNode, "localNode");
         this.controlPlane = Objects.requireNonNull(controlPlane, "controlPlane");
         this.localArtifacts = Objects.requireNonNull(localArtifacts, "localArtifacts");
@@ -77,6 +117,9 @@ public final class ClusterAntiEntropyTask implements AutoCloseable {
         this.pageSize = pageSize;
         this.repairFailures = Objects.requireNonNull(repairFailures, "repairFailures");
         this.fixedN3Obligations = fixedN3Obligations;
+        this.discoveryMembership = discoveryMembership;
+        this.artifactProbes = artifactProbes;
+        this.probeDeadline = probeDeadline;
     }
 
     /** Test convenience; production supplies the coordinator-owned maintenance scheduler. */
@@ -103,7 +146,7 @@ public final class ClusterAntiEntropyTask implements AutoCloseable {
                     .flatMap(page -> {
                         pages.incrementAndGet();
                         return Flux.fromIterable(page.references())
-                                .concatMap(reference -> inspectIfNamed(
+                                .concatMap(reference -> inspectReference(
                                         reference, maintenanceScheduler), 1)
                                 .then(Mono.fromRunnable(() -> completePage(page)))
                                 .then();
@@ -115,13 +158,30 @@ public final class ClusterAntiEntropyTask implements AutoCloseable {
         });
     }
 
-    private Mono<Void> inspectIfNamed(
+    private Mono<Void> inspectReference(
             ObjectReferenceGeneration reference,
             Scheduler maintenanceScheduler) {
-        if (reference.erasureCoded()
-                || (!fixedN3Obligations && !reference.replicas().contains(localNode))) {
+        if (reference.erasureCoded()) return Mono.empty();
+        if (discoveryMembership != null) {
+            List<NodeIdentity> targets = reference.replicas().stream()
+                    .sorted(Comparator.comparing(NodeIdentity::toString))
+                    .toList();
+            return Flux.fromIterable(targets)
+                    .concatMap(target -> inspectTarget(
+                            reference, target, maintenanceScheduler), 1)
+                    .then();
+        }
+        if (!fixedN3Obligations
+                && !reference.replicas().contains(localNode)) {
             return Mono.empty();
         }
+        return inspectTarget(reference, localNode, maintenanceScheduler);
+    }
+
+    private Mono<Void> inspectTarget(
+            ObjectReferenceGeneration reference,
+            NodeIdentity target,
+            Scheduler maintenanceScheduler) {
         return Mono.defer(() -> {
             if (!targetActive.compareAndSet(false, true)) {
                 overlaps.incrementAndGet();
@@ -129,24 +189,32 @@ public final class ClusterAntiEntropyTask implements AutoCloseable {
                         "anti-entropy target processing overlapped"));
             }
             records.incrementAndGet();
-            return Mono.fromCallable(() -> localArtifacts.probePublished(
-                            reference.artifactId(), reference.length(), reference.sha256()))
-                    .subscribeOn(maintenanceScheduler)
+            Mono<LocalArtifactPort.ArtifactProbe> probe = target.equals(localNode)
+                    ? Mono.fromCallable(() -> localArtifacts.probePublished(
+                                    reference.artifactId(), reference.length(),
+                                    reference.sha256()))
+                            .subscribeOn(maintenanceScheduler)
+                    : Mono.defer(() -> Mono.fromCompletionStage(
+                            artifactProbes.probe(
+                                    discoveryMembership.member(target),
+                                    reference.artifactId(), reference.length(),
+                                    reference.sha256(), probeDeadline)));
+            return probe
                     .doOnError(failure -> recordFailure(FailureStage.PROBE))
-                    .flatMap(probe -> switch (probe.status()) {
+                    .flatMap(result -> switch (result.status()) {
                         case EXACT -> {
                             exactTargets.incrementAndGet();
                             yield Mono.empty();
                         }
                         case MISSING -> {
                             missingTargets.incrementAndGet();
-                            yield ensure(reference,
-                                    "calendar discovery found missing local target");
+                            yield ensure(reference, target,
+                                    "calendar discovery found missing named target");
                         }
                         case INVALID -> {
                             corruptTargets.incrementAndGet();
-                            yield ensure(reference,
-                                    "calendar discovery found invalid local target");
+                            yield ensure(reference, target,
+                                    "calendar discovery found invalid named target");
                         }
                     })
                     .doOnEach(signal -> {
@@ -158,9 +226,12 @@ public final class ClusterAntiEntropyTask implements AutoCloseable {
         });
     }
 
-    private Mono<Void> ensure(ObjectReferenceGeneration reference, String reason) {
+    private Mono<Void> ensure(
+            ObjectReferenceGeneration reference,
+            NodeIdentity target,
+            String reason) {
         ensures.incrementAndGet();
-        return repairCoordinator.ensureDetailed(reference, reason)
+        return repairCoordinator.ensureDetailed(reference, target, reason)
                 .doOnNext(outcome -> {
                     if (outcome.deduplicated()) deduplications.incrementAndGet();
                 })
@@ -172,6 +243,13 @@ public final class ClusterAntiEntropyTask implements AutoCloseable {
                     }
                 })
                 .then();
+    }
+
+    private static Duration positive(Duration value, String field) {
+        if (value == null || value.isZero() || value.isNegative()) {
+            throw new IllegalArgumentException(field + " must be positive");
+        }
+        return value;
     }
 
     private void completePage(ReferencePage page) {

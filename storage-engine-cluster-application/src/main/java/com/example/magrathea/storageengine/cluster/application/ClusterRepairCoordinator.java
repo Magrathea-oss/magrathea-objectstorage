@@ -31,19 +31,28 @@ public final class ClusterRepairCoordinator {
         return ensureDetailed(reference, reason).map(EnsureOutcome::jobId);
     }
 
-    /** Preserves the committed ensure result for bounded discovery observability. */
+    /** Preserves the committed ensure result for local-target discovery observability. */
     public Mono<EnsureOutcome> ensureDetailed(
             ObjectReferenceGeneration reference, String reason) {
+        return ensureDetailed(reference, localNode, reason);
+    }
+
+    /** Ensures work for one target named by leader-scoped cluster discovery. */
+    public Mono<EnsureOutcome> ensureDetailed(
+            ObjectReferenceGeneration reference,
+            NodeIdentity target,
+            String reason) {
+        Objects.requireNonNull(target, "repair target");
         if (reference.erasureCoded()) {
             return Mono.error(new UnsupportedOperationException(
                     "EC shard repair requires the later consensus-owned self-healing slice"));
         }
         RepairSpecification specification = new RepairSpecification(reference.bucket(),
-                reference.objectKey(), reference.generation(), reference.artifactId(), localNode,
+                reference.objectKey(), reference.generation(), reference.artifactId(), target,
                 reference.length(), reference.sha256(), reference.topologyEpoch(),
                 reference.policyEpoch(), RETRY_POLICY);
         NodeIdentity sourceHint = reference.replicas().stream()
-                .filter(identity -> !identity.equals(localNode)).findFirst().orElse(null);
+                .filter(identity -> !identity.equals(target)).findFirst().orElse(null);
         RepairCommands.Ensure command = new RepairCommands.Ensure(commandId("ensure"),
                 specification, clock.instant(), sourceHint);
         return controlPlane.ensureRepair(command).flatMap(result -> {

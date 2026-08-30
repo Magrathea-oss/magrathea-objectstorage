@@ -1004,7 +1004,9 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         repairArtifact = artifact;
         currentBucket = bucket;
         currentKey = key;
-        acceptancePost("B", "/__acceptance/maintenance/pause");
+        for (String node : NAMES) {
+            acceptancePost(node, "/__acceptance/maintenance/pause");
+        }
         String setup = acceptancePost("C", "/__acceptance/repair/setup/" + generation + "/valid");
         require(setup.contains("processSession"), "acceptance reference setup did not complete");
     }
@@ -1087,14 +1089,18 @@ public class PhaseEp10CreateBucketRealProcessSteps {
 
     @When("the next admitted system-health calendar cycle discovers B's committed missing obligation")
     public void calendarDiscoversMissingObligation() throws Exception {
-        acceptancePost("B", "/__acceptance/maintenance/resume");
+        for (String node : NAMES) {
+            acceptancePost(node, "/__acceptance/maintenance/resume");
+        }
         waitFor(() -> repairJobs("B").contains("state=SUCCEEDED"),
                 Duration.ofSeconds(30), "calendar did not repair missing B replica");
     }
 
     @When("the next admitted system-health calendar cycle discovers the corrupt committed obligation")
     public void calendarDiscoversCorruptObligation() throws Exception {
-        acceptancePost("B", "/__acceptance/maintenance/resume");
+        for (String node : NAMES) {
+            acceptancePost(node, "/__acceptance/maintenance/resume");
+        }
         waitFor(() -> repairJobs("B").contains("state=READY"),
                 Duration.ofSeconds(30), "calendar did not ensure corrupt B repair");
     }

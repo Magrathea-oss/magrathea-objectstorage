@@ -10,6 +10,7 @@ option java_package = "com.example.magrathea.cluster.protocol.v1";
 // This protocol intentionally has no bucket, object-key, HTTP, or S3 facade.
 service ClusterHealthService {
   rpc Check(HealthCheckRequest) returns (HealthCheckResponse);
+  rpc ProbeArtifact(ArtifactProbeRequest) returns (ArtifactProbeResponse);
 }
 
 service ReplicaTransferService {
@@ -30,6 +31,27 @@ message HealthCheckResponse {
 
   string node_id = 1;
   ServingStatus status = 2;
+}
+
+message ArtifactProbeRequest {
+  string expected_node_id = 1;
+  string artifact_id = 2;
+  int64 expected_length = 3;
+  string expected_sha256 = 4;
+}
+
+message ArtifactProbeResponse {
+  enum ProbeStatus {
+    PROBE_STATUS_UNSPECIFIED = 0;
+    MISSING = 1;
+    EXACT = 2;
+    INVALID = 3;
+  }
+
+  string node_id = 1;
+  ProbeStatus status = 2;
+  int64 actual_length = 3;
+  string actual_sha256 = 4;
 }
 
 message ReplicaStageMetadata {

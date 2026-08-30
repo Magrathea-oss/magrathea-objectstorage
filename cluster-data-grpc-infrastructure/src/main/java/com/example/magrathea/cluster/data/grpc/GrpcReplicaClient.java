@@ -92,6 +92,72 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
         return result;
     }
 
+    /** Probes one committed artifact on the UUID-bound peer without transferring payload bytes. */
+    public CompletionStage<LocalArtifactPort.ArtifactProbe> probe(
+            String artifactId,
+            long expectedLength,
+            String expectedSha256,
+            Duration deadline) {
+        if (artifactId == null || artifactId.isBlank()
+                || expectedLength < 0
+                || expectedSha256 == null
+                || !expectedSha256.matches("[0-9a-fA-F]{64}")) {
+            throw new IllegalArgumentException("complete artifact probe identity is required");
+        }
+        if (deadline == null || deadline.isZero() || deadline.isNegative()
+                || deadline.compareTo(limits.maximumRpcDeadline()) > 0) {
+            throw new IllegalArgumentException(
+                    "artifact probe deadline must be positive and finite");
+        }
+        CompletableFuture<LocalArtifactPort.ArtifactProbe> result =
+                new CompletableFuture<>();
+        var stub = ClusterHealthServiceGrpc.newStub(channel)
+                .withDeadlineAfter(deadline.toNanos(), TimeUnit.NANOSECONDS);
+        ArtifactProbeRequest request = ArtifactProbeRequest.newBuilder()
+                .setExpectedNodeId(expectedServer.toString())
+                .setArtifactId(artifactId)
+                .setExpectedLength(expectedLength)
+                .setExpectedSha256(expectedSha256.toLowerCase(java.util.Locale.ROOT))
+                .build();
+        stub.probeArtifact(request, new StreamObserver<>() {
+            @Override public void onNext(ArtifactProbeResponse response) {
+                if (!response.getNodeId().equals(expectedServer.toString())) {
+                    result.completeExceptionally(new TransferException(
+                            TransferError.IDENTITY_MISMATCH,
+                            "artifact probe peer identity mismatch"));
+                    return;
+                }
+                LocalArtifactPort.ArtifactProbe.Status status = switch (
+                        response.getStatus()) {
+                    case MISSING -> LocalArtifactPort.ArtifactProbe.Status.MISSING;
+                    case EXACT -> LocalArtifactPort.ArtifactProbe.Status.EXACT;
+                    case INVALID -> LocalArtifactPort.ArtifactProbe.Status.INVALID;
+                    default -> null;
+                };
+                if (status == null) {
+                    result.completeExceptionally(new TransferException(
+                            TransferError.PROTOCOL_ERROR,
+                            "artifact probe response status is unspecified"));
+                    return;
+                }
+                result.complete(new LocalArtifactPort.ArtifactProbe(
+                        status, response.getActualLength(),
+                        response.getActualSha256()));
+            }
+            @Override public void onError(Throwable failure) {
+                result.completeExceptionally(failure);
+            }
+            @Override public void onCompleted() {
+                if (!result.isDone()) {
+                    result.completeExceptionally(new TransferException(
+                            TransferError.PROTOCOL_ERROR,
+                            "artifact probe response is absent"));
+                }
+            }
+        });
+        return result;
+    }
+
     /** Receives a server stream with one-message demand issued only after local sink acceptance. */
     public CompletionStage<TransferResult> read(TransferRequest request, LocalArtifactPort.RepairSink sink) {
         if(request.deadline().compareTo(limits.maximumRpcDeadline())>0) throw new IllegalArgumentException("RPC deadline exceeds configured finite maximum");
