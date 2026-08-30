@@ -65,6 +65,9 @@ public class SystemHealthCycleBudgetSteps {
             ExpectedResult result = new ExpectedResult(
                     integer(row, "order"),
                     row.get("provider"),
+                    row.get("outcome"),
+                    Boolean.parseBoolean(row.get("incomplete")),
+                    row.get("provider exhausted budget"),
                     number(row, "scanned"),
                     number(row, "inspected bytes"),
                     number(row, "repaired"),
@@ -85,7 +88,7 @@ public class SystemHealthCycleBudgetSteps {
                         workerThreads.put(id(), Thread.currentThread().getName());
                         return new Result(
                                 id(),
-                                "COMPLETED",
+                                result.outcome(),
                                 result.scanned(),
                                 result.repaired(),
                                 result.deleted(),
@@ -93,9 +96,9 @@ public class SystemHealthCycleBudgetSteps {
                                 0,
                                 0,
                                 result.inspectedBytes(),
-                                false,
+                                result.incomplete(),
                                 "NONE",
-                                "NONE");
+                                result.exhaustedBudget());
                     });
                 }
             });
@@ -129,6 +132,19 @@ public class SystemHealthCycleBudgetSteps {
             long repairs,
             long deletions) {
         assertOffered(provider, records, inspectedBytes, repairs, deletions);
+    }
+
+    @Then("provider {string} retains incomplete task outcome {string} and provider exhausted budget {string} without ending the cycle")
+    public void providerLocalStopRemainsVisible(
+            String provider,
+            String outcome,
+            String exhaustedBudget) {
+        assertThat(taskStatus(provider))
+                .containsEntry("executionState", "observed")
+                .containsEntry("outcome", outcome)
+                .containsEntry("incomplete", true)
+                .containsEntry("exhaustedBudget", exhaustedBudget);
+        assertThat(invocations.get("scrub-proof")).hasValue(1);
     }
 
     @Then("provider {string} was offered the exact remainder of {long} records, {long} inspected bytes, {long} repairs, and {long} physical deletions")
@@ -288,6 +304,9 @@ public class SystemHealthCycleBudgetSteps {
     private record ExpectedResult(
             int order,
             String provider,
+            String outcome,
+            boolean incomplete,
+            String exhaustedBudget,
             long scanned,
             long inspectedBytes,
             long repaired,

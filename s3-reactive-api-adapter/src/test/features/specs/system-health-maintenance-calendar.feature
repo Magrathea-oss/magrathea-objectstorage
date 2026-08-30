@@ -85,12 +85,13 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
         | records | inspected bytes | repairs | physical deletions | duration |
         |       8 |             100 |       3 |                  5 | PT5S     |
       And the ordered timer-free providers would report:
-        | order | provider        | scanned | inspected bytes | repaired | deleted |
-        |    10 | inventory-proof |       3 |              40 |        1 |       2 |
-        |    20 | scrub-proof     |       5 |              60 |        2 |       3 |
-        |    30 | deferred-proof  |       1 |               1 |        1 |       1 |
+        | order | provider        | outcome    | incomplete | provider exhausted budget | scanned | inspected bytes | repaired | deleted |
+        |    10 | inventory-proof | INCOMPLETE | true       | PROVIDER_PAGE_LIMIT        |       3 |              40 |        1 |       2 |
+        |    20 | scrub-proof     | COMPLETED  | false      | NONE                       |       5 |              60 |        2 |       3 |
+        |    30 | deferred-proof  | COMPLETED  | false      | NONE                       |       1 |               1 |        1 |       1 |
       When the lifecycle owner admits exactly one due cycle and is stopped after its first terminal outcome
       Then provider "inventory-proof" was offered 8 records, 100 inspected bytes, 3 repairs, and 5 physical deletions
+      And provider "inventory-proof" retains incomplete task outcome "INCOMPLETE" and provider exhausted budget "PROVIDER_PAGE_LIMIT" without ending the cycle
       And provider "scrub-proof" was offered the exact remainder of 5 records, 60 inspected bytes, 2 repairs, and 3 physical deletions
       And both providers ran serially on the one dedicated system-health worker
       And provider "deferred-proof" was never invoked or offered a task budget and reports execution state "deferred-cycle-budget"
