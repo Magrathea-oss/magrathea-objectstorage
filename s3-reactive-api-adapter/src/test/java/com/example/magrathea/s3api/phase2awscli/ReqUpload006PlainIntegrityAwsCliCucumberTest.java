@@ -1,0 +1,20 @@
+package com.example.magrathea.s3api.phase2awscli;
+
+import org.junit.platform.suite.api.ConfigurationParameter;
+import org.junit.platform.suite.api.SelectClasspathResource;
+import org.junit.platform.suite.api.Suite;
+
+import static io.cucumber.junit.platform.engine.Constants.FILTER_TAGS_PROPERTY_NAME;
+import static io.cucumber.junit.platform.engine.Constants.GLUE_PROPERTY_NAME;
+import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
+
+@Suite
+@SelectClasspathResource("requirements/phase-1-upload-storage-engine.feature")
+@ConfigurationParameter(key = GLUE_PROPERTY_NAME,
+        value = "com.example.magrathea.s3api.phase2awscli")
+@ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME,
+        value = "@REQ-UPLOAD-006 and @awscli")
+@ConfigurationParameter(key = PLUGIN_PROPERTY_NAME,
+        value = "pretty,json:target/cucumber-json/req-upload-006-plain-awscli.json")
+public class ReqUpload006PlainIntegrityAwsCliCucumberTest {
+}

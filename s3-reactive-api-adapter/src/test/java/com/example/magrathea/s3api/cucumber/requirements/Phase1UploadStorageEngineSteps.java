@@ -179,6 +179,18 @@ public class Phase1UploadStorageEngineSteps {
         assertEquals(expectedStorageClass, manifest.getProperty("storageClassId"));
     }
 
+    @Then("the upload's committed manifest records storage class {string} and exactly one whole-object artifact")
+    public void committedManifestRecordsPlainWholeObject(String expectedStorageClass) {
+        committedObjectRecordsStorageClass(expectedStorageClass);
+        ArtifactSet artifacts = artifactsFor(state.bucket, state.objectKey);
+        Properties manifest = loadProperties(artifacts.manifestFile());
+        assertEquals(1, manifestArtifactCount(manifest));
+        assertEquals("WHOLE_OBJECT", manifest.getProperty("artifact.0.kind"));
+        assertEquals(1, artifacts.chunkFiles().size());
+        assertTrue(artifacts.chunkFiles().getFirst().toString()
+                .replace('\\', '/').contains("/whole-objects/"));
+    }
+
     @Then("the committed object records persisted headers and metadata {string}")
     public void committedObjectRecordsDurableHeadersAndMetadata(String expectedHeaders) {
         ArtifactSet artifacts = artifactsFor(state.bucket, state.objectKey);
@@ -472,16 +484,16 @@ public class Phase1UploadStorageEngineSteps {
         lastObservedRead = getObject(bucket, key);
     }
 
-    @Then("the read result exposes the committed object checksum or ETag without a server-side payload preflight")
+    @Then("the read response exposes the committed object checksum or ETag without a server-side complete payload preflight")
     public void readExposesCommittedIntegrityMetadataWithoutPreflight() {
         assertNotNull(lastObservedRead, "corruption read response should be captured");
         assertEquals(200, lastObservedRead.status());
         assertNotNull(lastObservedRead.headers().getETag(), "GetObject must expose the committed ETag");
     }
 
-    @Then("the client detects that the received bytes do not match the committed integrity metadata")
-    public void clientDetectsReceivedBytesMismatch() {
-        assertFalse(java.util.Arrays.equals(state.fixtureBytes.get(state.fixtureFile), lastObservedRead.body()),
+    @Then("the client either receives bytes different from fixture file {string} with an MD5 different from the ETag or rejects them with an expected-versus-calculated checksum mismatch")
+    public void clientDetectsReceivedBytesMismatch(String fixtureFile) {
+        assertFalse(java.util.Arrays.equals(state.fixtureBytes.get(fixtureFile), lastObservedRead.body()),
                 "the client must observe that corrupted bytes differ from the uploaded fixture");
         assertNotEquals(stripQuotes(lastObservedRead.headers().getETag()), md5Hex(lastObservedRead.body()),
                 "the committed ETag must not match corrupted response bytes");
@@ -709,6 +721,7 @@ public class Phase1UploadStorageEngineSteps {
 
     private static void createClusterLayout(Path root) throws IOException {
         Files.createDirectories(root.resolve("nodes/node-001/chunks"));
+        Files.createDirectories(root.resolve("nodes/node-001/whole-objects"));
         Files.createDirectories(root.resolve("devices/bucket"));
         Files.createDirectories(root.resolve("devices/dedup"));
         Files.createDirectories(root.resolve("metadata/manifests"));

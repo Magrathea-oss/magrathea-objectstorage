@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-08-09
-- Requirements: `REQ-PIPELINE-003`, `REQ-FS-003/004`, `REQ-PERF-016`
+- Requirements: `REQ-PIPELINE-003`, `REQ-FS-003/004`, `REQ-UPLOAD-006`, `REQ-PERF-016`
 - Extends: ADR 0063 and ADR 0064
 
 ## Context
@@ -65,7 +65,7 @@ clustered single-pass corruption/repair path.
   both modes: WebTestClient receives HTTP 200 with the unchanged ETag and detects corrupt
   body/MD5 mismatch, while AWS CLI rejects the received body with expected-versus-calculated
   checksum evidence and confirms the committed ETag through `head-object`. `REQ-FS-004` retains
-  pre-response manifest rejection. Focused and complete Phase 2 runners pass in both modes.
+  pre-response manifest rejection. Focused and complete Phase 2 runners pass in both modes. `REQ-UPLOAD-006` applies the same PLAIN boundary to default, SHA-256, and Content-MD5 upload profiles; focused and complete Phase 1 runners pass all three variants in both modes.
 - The 260-execution single-node WebTestClient requirement runner remains green, including exact
   Content-MD5 metadata and hexadecimal ETag behavior.
 - Its clean `REQ-PERF-014` packet passed request, integrity, representation, and cleanup

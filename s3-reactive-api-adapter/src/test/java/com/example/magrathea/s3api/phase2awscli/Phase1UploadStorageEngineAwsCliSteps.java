@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -215,6 +216,18 @@ public class Phase1UploadStorageEngineAwsCliSteps {
             "reference storageClass mismatch");
         assertEquals(expectedStorageClass, mf.getProperty("storageClassId"),
             "manifest storageClassId mismatch");
+    }
+
+    @Then("the upload's committed manifest records storage class {string} and exactly one whole-object artifact")
+    public void committedManifestRecordsPlainWholeObject(String expectedStorageClass) {
+        committedObjectRecordsStorageClass(expectedStorageClass);
+        ArtifactSet artifacts = artifactsFor(ctx.bucket, ctx.objectKey);
+        Properties manifest = loadProperties(artifacts.manifestFile());
+        assertEquals(1, manifestArtifactCount(manifest));
+        assertEquals("WHOLE_OBJECT", manifest.getProperty("artifact.0.kind"));
+        assertEquals(1, artifacts.chunkFiles().size());
+        assertTrue(artifacts.chunkFiles().getFirst().toString()
+                .replace('\\', '/').contains("/whole-objects/"));
     }
 
     @Then("the committed object records persisted headers and metadata {string}")
@@ -581,18 +594,42 @@ public class Phase1UploadStorageEngineAwsCliSteps {
         sameCLientImmediatelyReadsBucketAndKey(bucket, key);
     }
 
-    @Then("the read result exposes the committed object checksum or ETag without a server-side payload preflight")
-    public void readExposesCommittedIntegrityMetadataWithoutPreflight() {
-        assertTrue(ctx.lastGetExitCode == 0
-                        || ctx.lastGetStderr.toLowerCase().contains("checksum"),
+    @Then("the read response exposes the committed object checksum or ETag without a server-side complete payload preflight")
+    public void readExposesCommittedIntegrityMetadataWithoutPreflight() throws Exception {
+        assertTrue(ctx.lastGetExitCode == 0 || clientChecksumRejected(),
                 "GET must expose integrity metadata for client validation: " + ctx.lastGetStderr);
+        Properties reference = loadProperties(
+                artifactsFor(ctx.bucket, ctx.objectKey).referenceFile());
+        String committedEtag = stripQuotes(reference.getProperty("etag"));
+        AwsResult head = runAws(
+                "head-object", "--bucket", ctx.bucket, "--key", ctx.objectKey);
+        assertEquals(0, head.exitCode(), head.combined());
+        assertTrue(head.combined().contains(committedEtag),
+                "AWS CLI head-object must expose the ETag committed for GetObject");
     }
 
-    @Then("the client detects that the received bytes do not match the committed integrity metadata")
-    public void clientDetectsReceivedBytesMismatch() {
-        assertTrue(ctx.lastGetStderr.toLowerCase().contains("did not match calculated checksum")
-                        || !java.util.Arrays.equals(ctx.fixtureBytes, ctx.lastGetBytes),
-                "the client must detect the mismatch or receive bytes that differ from the fixture");
+    @Then("the client either receives bytes different from fixture file {string} with an MD5 different from the ETag or rejects them with an expected-versus-calculated checksum mismatch")
+    public void clientDetectsReceivedBytesMismatch(String fixtureFile) {
+        if (clientChecksumRejected()) {
+            String failure = ctx.lastGetStderr.toLowerCase();
+            assertTrue(failure.contains("expected checksum"));
+            assertTrue(failure.contains("calculated checksum"));
+            return;
+        }
+        assertEquals(0, ctx.lastGetExitCode, ctx.lastGetStderr);
+        assertFalse(java.util.Arrays.equals(readFixture(fixtureFile), ctx.lastGetBytes),
+                "the client must observe bytes different from the fixture");
+        Properties reference = loadProperties(
+                artifactsFor(ctx.bucket, ctx.objectKey).referenceFile());
+        assertNotEquals(stripQuotes(reference.getProperty("etag")), md5Hex(ctx.lastGetBytes),
+                "the committed ETag must not match corrupted response bytes");
+    }
+
+    private boolean clientChecksumRejected() {
+        String failure = ctx.lastGetStderr.toLowerCase();
+        return ctx.lastGetExitCode != 0
+                && failure.contains("expected checksum")
+                && failure.contains("calculated checksum");
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -692,6 +729,7 @@ public class Phase1UploadStorageEngineAwsCliSteps {
 
     private static void createClusterLayout(Path root) throws IOException {
         Files.createDirectories(root.resolve("nodes/node-001/chunks"));
+        Files.createDirectories(root.resolve("nodes/node-001/whole-objects"));
         Files.createDirectories(root.resolve("devices/bucket"));
         Files.createDirectories(root.resolve("devices/dedup"));
         Files.createDirectories(root.resolve("metadata/manifests"));
@@ -891,6 +929,17 @@ public class Phase1UploadStorageEngineAwsCliSteps {
     private static String computeMd5Base64(byte[] bytes) {
         try { return Base64.getEncoder().encodeToString(MessageDigest.getInstance("MD5").digest(bytes)); }
         catch (NoSuchAlgorithmException e) { throw new RuntimeException(e); }
+    }
+
+    private static String md5Hex(byte[] bytes) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(bytes)); }
+        catch (NoSuchAlgorithmException e) { throw new RuntimeException(e); }
+    }
+
+    private static String stripQuotes(String value) {
+        return value != null && value.length() >= 2
+                && value.startsWith("\"") && value.endsWith("\"")
+                ? value.substring(1, value.length() - 1) : value;
     }
 
     private record AwsResult(int exitCode, String stdout, String stderr) {

@@ -255,7 +255,7 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
     ETag. Periodic at-rest detection and repair belongs to EP-4 scrubbing; EC survivor validation
     and transformed authenticated decoding are separate requirements.
 
-    @REQ-UPLOAD-006 @functional-requirement @non-functional-requirement @checksum @integrity @streaming @webclient-required @awscli-required @partial
+    @REQ-UPLOAD-006 @functional-requirement @non-functional-requirement @checksum @integrity @streaming @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: Client detects post-commit PLAIN disk corruption from committed integrity metadata
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
