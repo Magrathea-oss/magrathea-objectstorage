@@ -263,6 +263,25 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then snapshot schema 9 restores the completed lease, monotonic token 2, acquisition outcome "REPLACED_HIGHER_TERM", exact command replays, and one READY repair job
       And no filesystem, probe, payload, client request, timer, random value, or wall-clock read occurs inside a deterministic lease transaction
 
+  Rule: Expired discovery authority requires an explicit token-bound recovery command
+
+    @REQ-HEALTH-005 @spec @lease-expiry-recovery @functional-requirement @non-functional-requirement @cluster @consensus @calendarization @fencing @deadline @restart-safety @not-implemented
+    Scenario: An ordinary acquire cannot silently replace an expired page or revive its stale writer
+      Given fixed voters A, B, and C have current whole-replica generation 23 with one missing target and no repair job
+      And leader A in committed term 17 acquires task "cluster-whole-replica-discovery" for due identity "2026-08-30T21:10:00Z" with process session "a-expiry-session", deadline "2026-08-30T21:10:02Z", and fencing token 1
+      When that same owner and session ordinarily acquire later due identity "2026-08-30T21:10:03Z" at the expired deadline in committed term 17
+      Then consensus returns "EXPIRED_RECOVERY_REQUIRED" and preserves active token 1 without extending its deadline
+      When explicit recovery cites expired token 1, the later due identity, the same owner and session, committed term 17, and finite deadline "2026-08-30T21:10:05Z"
+      Then consensus commits active token 2 with acquisition outcome "RECLAIMED_EXPIRED"
+      When the delayed token-1 page submits repair ensure and completion after recovery
+      Then both stale effects are rejected without creating a repair job or changing token 2
+      When token 2 submits the exact target repair ensure and completion
+      Then exactly one canonical READY repair job and one completed token-2 lease are committed
+      And duplicate ordinary acquisition and recovery command delivery return their exact committed results without another token
+      When every voter snapshots and restarts from the resulting control state
+      Then snapshot schema 9 restores completed token 2, the expiry-recovery outcome, exact acquire/recovery/completion replays, and one READY repair job
+      And no renewal command, filesystem, probe, payload, client request, timer, random value, or wall-clock read occurs inside a deterministic lease transaction
+
   Rule: Claim generation and process session jointly reject stale workers
 
     @REQ-CLUSTER-023 @functional-requirement @non-functional-requirement @repair @consensus @fencing @process-session @split-brain-safety @implemented-and-validated

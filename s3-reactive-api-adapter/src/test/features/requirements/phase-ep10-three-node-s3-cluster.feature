@@ -318,6 +318,53 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
         | validation_mode    |
         | multi-node-aws-cli |
 
+  Rule: A timed-out discovery page requires explicit consensus recovery before later work
+    This focused workflow requires the lifecycle coordinator's real wall-clock timeout to cancel one live
+    page without extending its deadline. An ordinary later acquisition cannot silently take over expired
+    authority: the same stable leader and process session must explicitly recover the exact expired token,
+    receive a newer token, and rediscover work on a later UTC due identity. Higher-term replacement remains
+    covered separately. This scenario does not claim renewable pages, EC or cleanup leases, cross-owner
+    same-term takeover, cluster-wide numeric budgets, generalized recovery, or production readiness.
+
+    @REQ-HEALTH-005 @lease-expiry-recovery @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @consensus @fencing @deadline @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
+    Scenario Outline: A later calendar page explicitly recovers an expired token and repairs the missing target
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
+      And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+      And each lifecycle owner uses a one-second UTC calendar and a two-second non-renewable maximum cycle duration
+      And every system-health calendar is paused before the repair obligation exists
+      And trusted-mode real Admin backend-status listeners identify exactly one leader-ready discovery node and its current Ratis term
+      And current consensus generation 23 for bucket "ep10-health-expiry" and key "evidence/2026/calendar-expired-page-recovery.bin" names immutable whole-object artifact "whole-health-expired-page-23" on A, B, and C with the exact 134-byte fixture facts
+      But that artifact is missing only from one follower target while the leader and the other follower retain checksum-valid copies
+      And repair execution on the missing follower target is paused before any claim can be proposed
+      And the leader discovery checkpoint is armed after its missing-target probe and before repair ensure
+      When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+      Then consensus grants the leader active discovery token 1 with a finite deadline and no repair job exists
+      When that real deadline passes before the checkpoint is released
+      Then the lifecycle coordinator cancels the page, reports one timed-out failed cycle, and leaves token 1 active but expired without a repair job
+      When the checkpoint is released only after that cancellation
+      Then the cancelled page creates no repair job and does not complete or renew token 1
+      When the next independently scheduled page is admitted under the same leader term and process session
+      Then its ordinary acquire is refused until explicit recovery cites expired token 1
+      And consensus records acquisition outcome "RECLAIMED_EXPIRED" with monotonic token 2 for the later due identity
+      And the recovered page commits exactly one deduplicated READY repair job for the missing follower target before completing token 2
+      When repair execution on that target resumes
+      Then its target-local calendar task durably publishes and verifies the exact artifact before consensus completion "SUCCEEDED"
+      When one checksum-valid source JVM stops and the repaired target plus the remaining JVM retain control quorum
+      And the S3 client sends GetObject for that bucket and key to the repaired target
+      Then the response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
+      And real Admin status preserves sanitized evidence of the observed expiry recovery and timed-out cycle without process session, command, workload, secret, or filesystem data
+      And no S3 or Admin request signaled discovery, recovery, repair dispatch, or lease acquisition
+
+      @webclient
+      Examples: Multi-node WebTestClient expired-page recovery validation
+        | validation_mode                 |
+        | multi-node-webtestclient-expiry |
+
+      @awscli
+      Examples: Multi-node AWS CLI expired-page recovery validation
+        | validation_mode            |
+        | multi-node-aws-cli-expiry  |
+
   Rule: Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 
     @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @read-availability @integrity @streaming @webclient-required @awscli-required @implemented-and-validated
