@@ -265,7 +265,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
 
   Rule: Expired discovery authority requires an explicit token-bound recovery command
 
-    @REQ-HEALTH-005 @spec @lease-expiry-recovery @functional-requirement @non-functional-requirement @cluster @consensus @calendarization @fencing @deadline @restart-safety @not-implemented
+    @REQ-HEALTH-005 @spec @lease-expiry-recovery @functional-requirement @non-functional-requirement @cluster @consensus @calendarization @fencing @deadline @restart-safety @implemented-and-validated
     Scenario: An ordinary acquire cannot silently replace an expired page or revive its stale writer
       Given fixed voters A, B, and C have current whole-replica generation 23 with one missing target and no repair job
       And leader A in its recorded committed term acquires task "cluster-whole-replica-discovery" for due identity "2026-08-30T21:10:00Z" with process session "a-expiry-session", deadline "2026-08-30T21:10:02Z", and fencing token 1

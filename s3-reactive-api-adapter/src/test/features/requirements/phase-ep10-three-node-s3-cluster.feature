@@ -326,7 +326,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
     covered separately. This scenario does not claim renewable pages, EC or cleanup leases, cross-owner
     same-term takeover, cluster-wide numeric budgets, generalized recovery, or production readiness.
 
-    @REQ-HEALTH-005 @lease-expiry-recovery @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @consensus @fencing @deadline @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
+    @REQ-HEALTH-005 @lease-expiry-recovery @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @consensus @fencing @deadline @admin-api @webclient-required @awscli-required @real-process-required @implemented-and-validated
     Scenario Outline: A later calendar page explicitly recovers an expired token and repairs the missing target
       Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
       And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
