@@ -2634,7 +2634,7 @@ generalized recovery.
   When one checksum-valid source JVM stops and the repaired target plus the remaining JVM retain control quorum
   And the S3 client sends GetObject for that bucket and key to the repaired target
   Then the response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
-  And real Admin status exposes only sanitized current lease identity, state, term, fencing token, expiry, replacement outcome, and stale-fence count
+  And real Admin status exposes only sanitized current lease identity, state, term, fencing token, expiry, acquisition outcome, and stale-fence count while preserving the already observed higher-term replacement
   And no S3 or Admin request signaled discovery, repair dispatch, or lease acquisition
 ----
 

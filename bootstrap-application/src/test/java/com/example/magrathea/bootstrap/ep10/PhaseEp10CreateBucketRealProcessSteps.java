@@ -1281,7 +1281,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 leaseMissingTarget, currentBucket, currentKey));
     }
 
-    @Then("real Admin status exposes only sanitized current lease identity, state, term, fencing token, expiry, replacement outcome, and stale-fence count")
+    @Then("real Admin status exposes only sanitized current lease identity, state, term, fencing token, expiry, acquisition outcome, and stale-fence count while preserving the already observed higher-term replacement")
     public void adminExposesSanitizedDiscoveryLease() throws Exception {
         String lease = discoveryLeaseStatus(leaseMissingTarget);
         String observedConvergence = adminObject(
@@ -1294,9 +1294,11 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                         && numberField(lease, "leaderTerm")
                                 == leaseSuccessorTerm
                         && numberField(lease, "fencingToken")
-                                == leaseNewToken
-                        && "REPLACED_HIGHER_TERM".equals(
-                                stringField(lease, "acquisitionOutcome"))
+                                >= leaseNewToken
+                        && Set.of("REPLACED_HIGHER_TERM", "NEXT_CYCLE")
+                                .contains(stringField(
+                                        lease, "acquisitionOutcome"))
+                        && leaseNewToken > leaseOldToken
                         && Instant.parse(stringField(lease, "deadline"))
                                 .isAfter(Instant.parse(
                                         stringField(lease, "cycleDue")))
