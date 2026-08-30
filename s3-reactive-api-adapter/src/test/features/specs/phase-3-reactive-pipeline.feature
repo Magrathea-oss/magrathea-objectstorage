@@ -1080,7 +1080,8 @@ Ability: Phase 3 staged reactive read and write pipeline
     artifact references before response commitment, then stream filesystem bytes exactly once
     under downstream demand. It MUST NOT perform a complete payload preflight or calculate a
     second server-side payload checksum; clients validate the returned ETag/checksum contract.
-    Periodic at-rest detection and repair belongs to EP-4 scrubbing.
+    Periodic at-rest detection and repair belongs to EP-4 scrubbing. Cluster-authoritative EC
+    reference selection and repair ordering remain separate cluster requirements and evidence.
 
     @implemented-not-e2e-validated @REQ-PIPELINE-003 @functional-requirement @non-functional-requirement @streaming @backpressure @webclient-required
     Scenario Outline: WebTestClient GetObject starts after metadata validation and reads payload bytes once
