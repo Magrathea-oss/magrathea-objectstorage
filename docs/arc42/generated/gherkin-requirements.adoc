@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 761
+* Scenarios discovered: 762
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |443
+|`@implemented-and-validated` |444
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |31
 |`@partial` |11
@@ -69,6 +69,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@pipeline-unit-required` |40
 |`@plain-put-thread-diagnostic-required` |1
 |`@pooled-buffer-leak-tracking-required` |2
+|`@real-listener-required` |1
 |`@real-process-required` |2
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
@@ -88,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |486
-|`@non-functional-requirement` |412
+|`@functional-requirement` |487
+|`@non-functional-requirement` |413
 |`unknown/not-tagged` |205
 |===
 
@@ -27283,6 +27284,40 @@ configured calendar becomes due.
   And provider status contains no bucket, object, credential, signature, key-material, or filesystem-root identity
 ----
 
+===== REQ-HEALTH-010
+
+====== Scenario: Ten thousand signed foreground operations activate no maintenance before bounded post-phase calendar convergence
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:143`
+|Rule |Sustained foreground traffic stays isolated and converges only after calendar admission
+|Requirement ID(s) |`REQ-HEALTH-010`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@resource-bounds`, `@durability`
+|Validation mode tags |`@real-listener-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-010`, `@functional-requirement`, `@non-functional-requirement`, `@resource-bounds`, `@durability`, `@real-listener-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "secured real S3 listener, atomic coordinator inspection, thread inspection, and filesystem convergence" is selected for requirement "REQ-HEALTH-010"
+  And the single-node storage-engine root is fresh, system-health scheduling is disabled with readiness enforcement explicitly disabled, and no maintenance timer or worker exists
+  And bucket "health-isolation-10000" is prepared outside the counted phase for 64 current keys under "datasets/current/"
+  When the signed real-listener phase completes exactly 10000 successful foreground operations:
+  Then the coordinator still reports 0 started, completed, and failed cycles and the local garbage-collection task remains "pending-first-run"
+  And no system-health calendar or worker thread, maintenance marker, scrub cursor, task invocation, or request-fed repair, healing, cleanup, or retirement record was created
+  And all 128 committed manifests and their persisted representations remain physically present while 0 current references remain
+  When foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and a 64-record page bound
+  Then independently scheduled bounded pages reach 0 references, manifests, payloads, pending markers, temporary files, and task failures within 120 seconds
+  And at least 3 admitted cycles prove two finite reclamation pages plus one independently discovered empty convergence page
+  And no S3 or Admin request is issued to start, wake, advance, or complete that maintenance
+----
+
 ===== REQ-HEALTH-007
 
 ====== Scenario: Removing request-triggered maintenance preserves the accepted signed PUT topology and throughput
@@ -27290,7 +27325,7 @@ configured calendar becomes due.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:143`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:164`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`

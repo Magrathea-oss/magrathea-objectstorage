@@ -16,9 +16,10 @@ import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpHeaders;
@@ -769,6 +770,7 @@ public class PhaseEp7AdminServerBoundarySteps {
                 "--storage.health.jitter=0s",
                 "--storage.health.overdue-tolerance=" + healthOverdueTolerance,
                 "--storage.health.readiness-required=" + systemHealthEnabled,
+                "--test.system-health.controlled-readiness.enabled=" + overdueReadinessEnabled,
                 "--spring.main.banner-mode=off",
                 "--logging.level.root=ERROR");
         if (standaloneAdmin) {
@@ -982,6 +984,9 @@ public class PhaseEp7AdminServerBoundarySteps {
             String nextDue) {}
 
     @TestConfiguration(proxyBeanMethods = false)
+    @ConditionalOnProperty(
+            name = "test.system-health.controlled-readiness.enabled",
+            havingValue = "true")
     public static class ControlledSystemHealthConfiguration {
         @Bean
         ControlledSystemHealthTask controlledSystemHealthTask() {

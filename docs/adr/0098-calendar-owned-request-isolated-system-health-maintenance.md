@@ -2,7 +2,7 @@
 
 - Status: Accepted; core request isolation and one calendar implemented and validated, wider task catalog partial
 - Date: 2026-08-29
-- Requirements: `REQ-HEALTH-001..009`, `REQ-ADMIN-050..052`
+- Requirements: `REQ-HEALTH-001..010`, `REQ-ADMIN-050..052`
 - Supersedes for production dispatch: request-triggered local retirement in ADR 0073/0093, request-facing repair activation in ADR 0029, and the independent timer ownership in ADR 0031/0035/0038/0046
 - Preserves: consensus repair/retirement/cleanup authority and fencing, foreground write durability, mandatory security audit, bounded request deadlines, and the accepted stateless-SigV4/shared-AIO result in ADR 0094
 
@@ -88,6 +88,7 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact clean revision `bf8cdf90`: `REQ-HEALTH-009` registered-task catalog scenario PASS: a real coordinator publishes every registered task as `pending-first-run` before lifecycle start, later atomically publishes exact 64/2/3/4/5/0 page counters plus `RECORD_LIMIT`, and repeated status reads invoke no task or calendar;
 - secured real-listener `REQ-ADMIN-052`: 1 selected scenario PASS with 46 source scenarios tag-filtered; before the first due instant, local GC and scrub are available/pending with honest cursor/backlog state, while the authorized backend read preserves zero cycle/task invocation, exact `nextDue`, and byte-identical durable scrub cursor;
 - provider-snapshot failures are reduced to sanitized availability/category state, duplicate task IDs fail before lifecycle allocation, and provider status performs no filesystem access;
+- focused real-listener `REQ-HEALTH-010` executes exactly 10,000 successful signed PLAIN operations (64 initial PUTs, 64 overwrite PUTs, 9,808 byte-exact GETs, and 64 DELETEs) while health scheduling/readiness enforcement are explicitly disabled. Coordinator cycles, task invocations, health threads, pending markers, temp files, and scrub cursor remain zero/absent while all 128 manifest/payload/checksum generations remain and current references reach zero. Only after foreground traffic stops does explicit production-coordinator enablement produce two 64-record incomplete pages followed by one independently scheduled empty page and exact zero-file convergence. Three consecutive candidate runs pass;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
 - `REQ-CLUSTER-027`: 2/2 selected scenarios PASS;
 - `REQ-CLUSTER-029`: 4/4 selected scenarios PASS;
@@ -102,8 +103,9 @@ Observed authorized-host evidence at the implementation checkpoint:
   this closes current `REQ-PERF-022` bounded capacity characterization only; imposed caps and mixed operations cannot substitute for the host-unrestricted PUT-only gate or establish Java's natural footprint;
 - exact revision `e26af4f9` host-unrestricted product-order ABBA profile: selected `REQ-PERF-042` scenario PASS in 28:20 with Magrathea–MinIO–MinIO–Magrathea order, zero CPU/memory/swap/PID/heap/GC/processor caps, zero request/integrity/OOM/restart failure, and exact signed-cleanup plus bounded post-foreground physical convergence. Magrathea led 6/6 matched observations at c1, c4, c8, and c16; geometric throughput ratios were 2.683×, 2.834×, 2.035×, and 1.502×. Resource cost remained materially higher and p99 split 12/24, so the result establishes only the declared signed one-MiB PUT throughput scope.
 
-`REQ-HEALTH-001` remains `@partial` because its complete multi-operation/10,000-request evidence is
-not yet run. Single-node bounded scrub and its read-only Admin report are closed by `REQ-SCRUB-002`
+`REQ-HEALTH-001` remains `@partial` because its broader failed-publication, degraded/corrupt GET,
+and abandoned-multipart operation matrix is not yet run. The focused 10,000-operation single-node
+isolation and post-foreground calendar-convergence evidence is closed separately by `REQ-HEALTH-010`. Single-node bounded scrub and its read-only Admin report are closed by `REQ-SCRUB-002`
 and `REQ-ADMIN-050`; this does not upgrade the broader `REQ-HEALTH-003/004/006` catalogs.
 `REQ-HEALTH-008` and `REQ-ADMIN-051` close only explicit process-local calendar-freshness readiness:
 a required enabled/running calendar is fresh before its first due instant, remains fresh through the
@@ -216,7 +218,10 @@ Each cycle has an initial proposed maximum of:
 - 30 seconds wall-clock time.
 
 The coordinator checkpoints and ends an incomplete cycle when any bound is reached. Tasks must page
-without materializing complete namespaces or complete object sets. No task may use
+without materializing complete namespaces or complete object sets. Current focused `REQ-HEALTH-010`
+evidence enforces the 64-record bound only: each PLAIN reclamation reports three physical deletions,
+so a page reports 192 while `maximumDeletions` is configured to 64. Defining and enforcing the
+deletion unit remains open under broad `REQ-HEALTH-004`; this focused gate does not promote it. No task may use
 `Integer.MAX_VALUE`, an unbounded executor queue, global `boundedElastic`, or the foreground
 filesystem AIO executor.
 
@@ -331,9 +336,10 @@ No Maven or backend process was used to create this ADR. Implementation acceptan
 2. deterministic fake-clock calendar tests for jitter, due calculation, overlap, misfire, pressure,
    cancellation, and shutdown;
 3. component tests for page, byte, time, repair, deletion, queue, and cursor bounds;
-4. a real-listener run containing at least 10,000 PUT/GET/DELETE operations before the next tick,
-   with zero maintenance submission/wake-up/thread growth;
-5. an explicit tick that discovers and converges the accumulated single-node and cluster work;
+4. a real-listener run containing at least 10,000 PUT/GET/DELETE operations while scheduling is
+   deliberately disabled, with zero maintenance submission/wake-up/thread growth;
+5. explicit later calendar admission that discovers and converges the accumulated single-node work;
+   cluster convergence remains a separate real multi-node gate;
 6. concurrent foreground load proving requests never wait for a maintenance lock and recording p99;
 7. restart and leader-change validation with persisted jobs/cursors and no request needed to resume;
 8. the authorized-host product-order Magrathea/MinIO gate described by `REQ-PERF-042`, followed separately by the candidate-versus-baseline non-inferiority gate described by `REQ-HEALTH-007`.

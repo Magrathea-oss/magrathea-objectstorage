@@ -90,6 +90,16 @@ reclamation:
 Legacy pending markers and unmarked orphan manifests remain bounded restart-discovery inputs.
 Repeated calendar pages are idempotent. Do not remove internal GC or scrub state manually.
 
+`REQ-HEALTH-010` validates the maintenance-disable boundary used by foreground-only phases. With both
+`storage.health.enabled=false` and `storage.health.readiness-required=false`, 128 signed PLAIN PUTs,
+9,808 byte-exact signed GETs, and 64 signed DELETEs complete through the real S3 listener while the
+coordinator remains at zero cycles and constructs no health timer/worker. Zero current references
+coexist with all 128 obsolete manifest/payload/checksum generations until foreground traffic has
+stopped. Enabling the same production coordinator afterward converges two 64-record incomplete pages
+and one independently discovered empty page without any S3 or Admin request. This validation does
+not authorize operators to toggle the production calendar casually: a deliberately disabled
+calendar suspends reclamation and requires explicit readiness-policy opt-out.
+
 ## Bucket quotas
 
 Configure a logical-byte quota through the Admin API:

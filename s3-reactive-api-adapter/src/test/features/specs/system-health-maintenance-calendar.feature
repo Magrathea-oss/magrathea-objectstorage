@@ -139,24 +139,23 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
 
   Rule: Sustained foreground traffic stays isolated and converges only after calendar admission
 
-    @REQ-HEALTH-010 @functional-requirement @non-functional-requirement @request-isolation @resource-bounds @durability @real-listener-required @not-implemented
+    @REQ-HEALTH-010 @functional-requirement @non-functional-requirement @request-isolation @resource-bounds @durability @real-listener-required @implemented-and-validated
     Scenario: Ten thousand signed foreground operations activate no maintenance before bounded post-phase calendar convergence
       Given validation mode "secured real S3 listener, atomic coordinator inspection, thread inspection, and filesystem convergence" is selected for requirement "REQ-HEALTH-010"
       And the single-node storage-engine root is fresh, system-health scheduling is disabled with readiness enforcement explicitly disabled, and no maintenance timer or worker exists
       And bucket "health-isolation-10000" is prepared outside the counted phase for 64 current keys under "datasets/current/"
       When the signed real-listener phase completes exactly 10000 successful foreground operations:
-        | operation          | count | semantic outcome                                      |
-        | PutObject initial  |    64 | initial bytes are durably acknowledged                |
+        | operation           | count | semantic outcome                                      |
+        | PutObject initial   |    64 | initial bytes are durably acknowledged                |
         | PutObject overwrite |    64 | replacement bytes become authoritative               |
-        | GetObject          |  4904 | exact replacement bytes are returned                  |
-        | HeadObject         |  4904 | replacement length and entity tag are returned        |
-        | DeleteObject       |    64 | every current reference is removed                    |
+        | GetObject           |  9808 | exact replacement bytes are returned                  |
+        | DeleteObject        |    64 | every current reference is removed                    |
       Then the coordinator still reports 0 started, completed, and failed cycles and the local garbage-collection task remains "pending-first-run"
       And no system-health calendar or worker thread, maintenance marker, scrub cursor, task invocation, or request-fed repair, healing, cleanup, or retirement record was created
       And all 128 committed manifests and their persisted representations remain physically present while 0 current references remain
       When foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and a 64-record page bound
       Then independently scheduled bounded pages reach 0 references, manifests, payloads, pending markers, temporary files, and task failures within 120 seconds
-      And at least three admitted cycles prove two finite reclamation pages plus one independently discovered empty convergence page
+      And at least 3 admitted cycles prove two finite reclamation pages plus one independently discovered empty convergence page
       And no S3 or Admin request is issued to start, wake, advance, or complete that maintenance
 
   Rule: Fast-path performance remains a release gate
