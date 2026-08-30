@@ -78,7 +78,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     physical-deletion unit and restart-safe retry authority remain independently specified by
     REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace provider fencing.
 
-    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @component-spec-required @not-implemented
+    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @component-spec-required @implemented-and-validated
     Scenario: Two ordered providers exhaust one shared cycle budget before a third provider can run
       Given validation mode "real coordinator lifecycle with ordered timer-free providers and atomic cycle-budget status" is selected for requirement "REQ-HEALTH-004"
       And one due cycle has these shared limits:
