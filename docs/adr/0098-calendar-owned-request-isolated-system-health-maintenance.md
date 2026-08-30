@@ -2,7 +2,7 @@
 
 - Status: Accepted; core request isolation and one calendar implemented and validated, wider task catalog partial
 - Date: 2026-08-29
-- Requirements: `REQ-HEALTH-001..010`, `REQ-ADMIN-050..052`
+- Requirements: `REQ-HEALTH-001..011`, `REQ-ADMIN-050..052`
 - Supersedes for production dispatch: request-triggered local retirement in ADR 0073/0093, request-facing repair activation in ADR 0029, and the independent timer ownership in ADR 0031/0035/0038/0046
 - Preserves: consensus repair/retirement/cleanup authority and fencing, foreground write durability, mandatory security audit, bounded request deadlines, and the accepted stateless-SigV4/shared-AIO result in ADR 0094
 
@@ -90,6 +90,7 @@ Observed authorized-host evidence at the implementation checkpoint:
 - provider-snapshot failures are reduced to sanitized availability/category state, duplicate task IDs fail before lifecycle allocation, and provider status performs no filesystem access;
 - exact clean revision `cbec6351`: focused real-listener `REQ-HEALTH-010` executes exactly 10,000 successful signed PLAIN operations (64 initial PUTs, 64 overwrite PUTs, 9,808 byte-exact GETs, and 64 DELETEs) while health scheduling/readiness enforcement are explicitly disabled. Coordinator cycles, task invocations, health threads, pending markers, temp files, and scrub cursor remain zero/absent while all 128 manifest/payload/checksum generations remain and current references reach zero. Its historical post-phase evidence used two 64-record/192-deletion pages plus an empty page and is retained only as pre-`REQ-HEALTH-011` isolation evidence. Three consecutive exact-revision runs pass (counted foreground phases 7.135, 7.212, and 7.344 seconds); checksummed final/predecessor logs and selected JSON are preserved at `/home/paperboy/workspace/.tmp/objectstorage-cbec6351-health-stack-evidence` with evidence-manifest / packet SHA-256 `42866552a13becc5ce9f7fd2652af1ccd1c25adfef8b2cf43dfeae22cfe374a3` / `a68ad33e145fc9a7d0bb758af7e982b250a21e98b1c88aa2f8f15f5fbb65d5c5`;
 - exact clean revision `3532b9af`: `REQ-HEALTH-011` focused repository 19/19, complete repository 52/52 in three consecutive runs, dedicated Cucumber 1 selected / 10 filtered, EP-4 13/13, 184-result health selection, and three refreshed real-listener `REQ-HEALTH-010` repetitions PASS. Each isolation run converges all 384 retirement-owned files through six exact 64-deletion `DELETION_LIMIT` pages (22 candidates scanned per page) plus one empty page. Checksummed evidence is preserved at `/home/paperboy/workspace/.tmp/objectstorage-3532b9af-deletion-budget-evidence`; evidence-manifest / packet SHA-256 are `0743a5f2270f25a9c77d749b224f38c0badfd5909650f9413e31f61226a11386` / `639044376fb845e9401bd1e69b33675f1e2db3fd9c7a776858cd32e190a4ff60`;
+- exact authorized-host revision `30116c9d`: the focused `REQ-HEALTH-004` component scenario passes 1/1 and proves one cycle-local budget shared across ordered timer-free providers. The first provider retains its own `PROVIDER_PAGE_LIMIT` incomplete result, the second receives only the exact numeric remainder, and the third is published as `deferred-cycle-budget` without invocation after all shared dimensions reach zero. One immutable status observation binds provider-local counters to aggregate maximum/consumed/remaining records, inspected bytes, repairs, and physical deletions plus every exhausted shared dimension. Full 19-project Java test compilation, coordinator/readiness/catalog regressions, Admin health regressions, repository 52/52, storage infrastructure 133/133, EP-4 13/13, `REQ-HEALTH-011` 1/1, and refreshed `REQ-HEALTH-010` 1/1 pass. Checksummed evidence is preserved at `/home/paperboy/workspace/.tmp/objectstorage-30116c9d-cycle-budget-evidence`; evidence-manifest / packet SHA-256 are `2e69188ecbfcc079f7c08d0b1d2173e8424aa208fd61c7a2fe8cab1c03f82716` / `0490b1de2c023f8c44050277e81eb52a33a172e1ca81b543592bdc81c9da5650`;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
 - `REQ-CLUSTER-027`: 2/2 selected scenarios PASS;
 - `REQ-CLUSTER-029`: 4/4 selected scenarios PASS;
@@ -111,10 +112,12 @@ and `REQ-ADMIN-050`; this does not upgrade the broader `REQ-HEALTH-003/004/006` 
 `REQ-HEALTH-008` and `REQ-ADMIN-051` close only explicit process-local calendar-freshness readiness:
 a required enabled/running calendar is fresh before its first due instant, remains fresh through the
 configured tolerance, degrades after a due instant lacks a successful cycle, and recovers only when a
-later independently scheduled due cycle succeeds. `REQ-HEALTH-002..007` remain conservative:
-device/certificate health, multipart expiry, capacity correction, audit rotation, observability
-retention, cluster-wide lease, per-provider availability/backlog/integrity policy, and
-candidate-versus-baseline ABBA non-inferiority remain open. `REQ-HEALTH-009` and `REQ-ADMIN-052`
+later independently scheduled due cycle succeeds. `REQ-HEALTH-002/003/005..007` remain conservative. `REQ-HEALTH-004` now has one
+`@implemented-and-validated` coordinator component scenario for shared numeric quotas, while its
+signed foreground-contention, deadline/pressure, locking, active-reader/publication/epoch/fence, and
+cluster-authority scenario remains `@partial`. Device/certificate health, multipart expiry, capacity
+correction, audit rotation, observability retention, cluster-wide lease, per-provider
+availability/backlog/integrity policy, and candidate-versus-baseline ABBA non-inferiority remain open. `REQ-HEALTH-009` and `REQ-ADMIN-052`
 separately close the status contract for tasks that are actually registered: pending state is visible
 before the first cycle, latest-page counters and exhausted budget are explicit afterwards, and scrub
 cursor presence comes from startup/maintenance-owned atomic state. They do not declare absent future
@@ -231,10 +234,19 @@ a generation, so a later independent discovery page must prove an empty backlog.
 The focused one-entry reconstruction scenario proves payload, checksum, and manifest removal in
 three separate one-deletion pages followed by an empty page. Refreshed `REQ-HEALTH-010` charges the
 384 persisted entries from 128 PLAIN generations in six exact 64-deletion pages followed by an
-empty seventh cycle; no page deletes 192 entries under a configured limit of 64. Broad
-`REQ-HEALTH-004` remains open for a cycle-wide budget shared across multiple destructive task
-families, byte/time/repair/pressure combinations, and cluster execution. No task may use
-`Integer.MAX_VALUE`, an unbounded executor queue, global `boundedElastic`, or the foreground
+empty seventh cycle; no page deletes 192 entries under a configured limit of 64. Exact revision `30116c9d` implements the process-local numeric coordinator subset of
+`REQ-HEALTH-004`. One cycle-local accountant offers each serial task only its remaining records,
+inspected bytes, repairs, and deletions. Accepted task results charge those dimensions; scrub pages
+now report their actual inspected-byte count. A provider-local incomplete result remains visible and
+does not consume an unreported remainder. When any aggregate dimension reaches zero, later
+registered providers receive a synthetic `deferred-cycle-budget` observation without invocation.
+One immutable observation publishes task results together with maximum/consumed/remaining counters
+and all exhausted shared dimensions. This accounting does not redefine the `REQ-HEALTH-011`
+physical-deletion unit or substitute for provider-side fences.
+
+The broad signed-contention portion of `REQ-HEALTH-004` remains partial for combined time/pressure,
+active-reader/publication/generation/epoch/fence, lock-avoidance, and cluster execution. No task may
+use `Integer.MAX_VALUE`, an unbounded executor queue, global `boundedElastic`, or the foreground
 filesystem AIO executor.
 
 Maintenance uses non-blocking/try-style per-artifact fencing. An active read, publication, changed
@@ -278,8 +290,10 @@ sanitized fields.
 
 Every registered task now contributes a constant or atomic-only `ProviderSnapshot`; status always
 contains provider availability, cursor support/presence, honest numeric-or-`not-estimated` backlog,
-`pending-first-run`/`observed` execution state, latest-page counters, last failure category, incomplete
-state, and exhausted budget. Status catches provider-snapshot failure by category without preserving
+`pending-first-run`/`observed`/`deferred-cycle-budget` execution state, latest-page counters including
+inspected bytes, last failure category, incomplete state, and provider-local exhausted budget. A
+separate immutable cycle-budget section reports aggregate maximum, consumed, and remaining numeric
+quotas plus every exhausted shared dimension. Status catches provider-snapshot failure by category without preserving
 its message, rejects duplicate registered task IDs before starting timer/worker resources, and never
 calls a task. Scrub reports cursor presence from its constructor/maintenance-updated atomic flag rather
 than reading the cursor file on an Admin path.
