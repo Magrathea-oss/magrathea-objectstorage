@@ -151,6 +151,50 @@ class FileSystemArtifactGarbageCollectorReachabilityTest {
     }
 
     @Test
+    void physicalDeletionBudgetChargesContentAddressEntriesBeforeManifest()
+            throws Exception {
+        Path root = tempDir.resolve("content-address-budget");
+        UUID manifestId = UUID.randomUUID();
+        UUID artifactId = UUID.randomUUID();
+        Path artifact = writeArtifact(root, "chunks", artifactId);
+        Path checksum = Path.of(artifact + ".sha256");
+        Path manifest = manifestPath(root, manifestId);
+        writeManifest(root, manifestId, StorageArtifactKind.DEDUP_CHUNK, artifactId);
+        Path indexEntry = root.resolve(
+                "metadata/content-address-index/node-001/fingerprint");
+        Files.createDirectories(indexEntry.getParent());
+        Files.writeString(indexEntry, artifactId.toString());
+        FileSystemArtifactGarbageCollector collector =
+                new FileSystemArtifactGarbageCollector(root);
+
+        var representationPage = collector.reclaim(
+                manifestId,
+                Set.of(),
+                new FileSystemArtifactGarbageCollector.DeletionBudget(3));
+
+        assertEquals(3, representationPage.totalDeleted());
+        assertEquals(1, representationPage.artifactsDeleted());
+        assertEquals(1, representationPage.sidecarsDeleted());
+        assertEquals(1, representationPage.contentAddressEntriesDeleted());
+        assertEquals(0, representationPage.manifestsDeleted());
+        assertFalse(representationPage.complete());
+        assertFalse(Files.exists(artifact));
+        assertFalse(Files.exists(checksum));
+        assertFalse(Files.exists(indexEntry));
+        assertTrue(Files.isRegularFile(manifest));
+
+        var manifestPage = collector.reclaim(
+                manifestId,
+                Set.of(),
+                new FileSystemArtifactGarbageCollector.DeletionBudget(1));
+
+        assertEquals(1, manifestPage.totalDeleted());
+        assertEquals(1, manifestPage.manifestsDeleted());
+        assertTrue(manifestPage.complete());
+        assertFalse(Files.exists(manifest));
+    }
+
+    @Test
     void dedupArtifactRetainsCrossManifestReachabilityScan() throws Exception {
         Path root = tempDir.resolve("dedup");
         UUID manifestId = UUID.randomUUID();
