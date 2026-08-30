@@ -247,14 +247,16 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
         | REQ-UPLOAD-005 | awscli          | checksum-sha256        | x-amz-sdk-checksum-algorithm=SHA256; x-amz-checksum-sha256=computed-sha256-base64-for-fixture | x-amz-checksum-sha256=computed-sha256-base64-for-fixture  | req-upload-read-after-write-bucket | documents/2026/read-after-write/object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-UPLOAD-005-awscli-sha256              | STANDARD               |
         | REQ-UPLOAD-005 | awscli          | sse-s3-metadata        | x-amz-server-side-encryption=AES256                                                           | x-amz-server-side-encryption=AES256                       | req-upload-read-after-write-bucket | documents/2026/read-after-write/object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-UPLOAD-005-awscli-sse-s3              | STANDARD               |
 
-  Rule: Upload commit and client-visible checksums protect object integrity
+  Rule: Upload commit and client-visible checksums protect PLAIN object integrity
     The storage engine validates client-supplied integrity data where present, verifies
-    temporary-file bytes before commit, and returns committed object integrity metadata.
-    GetObject remains single-pass; clients compare received bytes with the committed
-    checksum or ETag. Periodic at-rest detection and repair belongs to EP-4 scrubbing.
+    temporary-file bytes before commit, and returns committed object integrity metadata. This
+    requirement explicitly selects the non-transformed, non-EC `PLAIN` storage class so GetObject
+    remains one payload pass and clients compare received bytes with the committed checksum or
+    ETag. Periodic at-rest detection and repair belongs to EP-4 scrubbing; EC survivor validation
+    and transformed authenticated decoding are separate requirements.
 
-    @REQ-UPLOAD-006 @functional-requirement @non-functional-requirement @checksum @integrity @webclient-required @awscli-required @implemented-and-validated
-    Scenario Outline: Client detects post-commit disk corruption from committed integrity metadata
+    @REQ-UPLOAD-006 @functional-requirement @non-functional-requirement @checksum @integrity @streaming @webclient-required @awscli-required @partial
+    Scenario Outline: Client detects post-commit PLAIN disk corruption from committed integrity metadata
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
       And bucket "<bucket>" exists
@@ -264,22 +266,22 @@ Business Need: Phase 1 upload reliability requirements for the storage-engine ba
       Then the upload validates client-supplied integrity headers from profile "<header_profile>" when such headers are present
       And each stored artifact is re-read and checksum-verified before atomic publication
       And the committed manifest records integrity metadata "<expected_integrity_metadata>" for the complete object and each artifact reference
-      And the committed manifest records storage class "<expected_storage_class>"
+      And the committed manifest records storage class "<expected_storage_class>" and exactly one whole-object artifact
       When one committed artifact for bucket "<bucket>" and key "<object_key>" is corrupted outside the application
       And the integrity-checking S3 client reads bucket "<bucket>" and key "<object_key>" through the single-pass S3 HTTP GetObject API
-      Then the read result exposes the committed object checksum or ETag without a server-side payload preflight
-      And the client detects that the received bytes do not match the committed integrity metadata
+      Then the read response exposes the committed object checksum or ETag without a server-side complete payload preflight
+      And the client either receives bytes different from fixture file "<fixture_file>" with an MD5 different from the ETag or rejects them with an expected-versus-calculated checksum mismatch
 
       @webclient
       Examples: WebTestClient validation
         | requirement_id | validation_mode | header_profile  | headers                                                                                       | expected_integrity_metadata                                                           | bucket                      | object_key                             | fixture_file                           | storage_root                                             | expected_storage_class |
-        | REQ-UPLOAD-006 | webclient       | default-put     | none                                                                                          | storage-engine-computed-object-and-chunk-checksums                                   | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-webclient-default | STANDARD               |
-        | REQ-UPLOAD-006 | webclient       | checksum-sha256 | x-amz-sdk-checksum-algorithm=SHA256; x-amz-checksum-sha256=computed-sha256-base64-for-fixture | x-amz-checksum-sha256=computed-sha256-base64-for-fixture; chunk checksums            | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-webclient-sha256  | STANDARD               |
-        | REQ-UPLOAD-006 | webclient       | content-md5     | Content-MD5=computed-md5-base64-for-fixture                                                   | Content-MD5=computed-md5-base64-for-fixture; storage-engine-computed-chunk-checksums | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-webclient-md5     | STANDARD               |
+        | REQ-UPLOAD-006 | webclient       | plain-default-put     | x-amz-storage-class=PLAIN                                                                                                                  | storage-engine-computed-object-and-chunk-checksums                                   | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-webclient-default | PLAIN                  |
+        | REQ-UPLOAD-006 | webclient       | plain-checksum-sha256 | x-amz-storage-class=PLAIN; x-amz-sdk-checksum-algorithm=SHA256; x-amz-checksum-sha256=computed-sha256-base64-for-fixture                   | x-amz-checksum-sha256=computed-sha256-base64-for-fixture; chunk checksums            | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-webclient-sha256  | PLAIN                  |
+        | REQ-UPLOAD-006 | webclient       | plain-content-md5     | x-amz-storage-class=PLAIN; Content-MD5=computed-md5-base64-for-fixture                                                                     | Content-MD5=computed-md5-base64-for-fixture; storage-engine-computed-chunk-checksums | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-webclient-md5     | PLAIN                  |
 
       @awscli
       Examples: AWS CLI validation
         | requirement_id | validation_mode | header_profile  | headers                                                                                       | expected_integrity_metadata                                                           | bucket                      | object_key                             | fixture_file                           | storage_root                                          | expected_storage_class |
-        | REQ-UPLOAD-006 | awscli          | default-put     | none                                                                                          | storage-engine-computed-object-and-chunk-checksums                                   | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-awscli-default    | STANDARD               |
-        | REQ-UPLOAD-006 | awscli          | checksum-sha256 | x-amz-sdk-checksum-algorithm=SHA256; x-amz-checksum-sha256=computed-sha256-base64-for-fixture | x-amz-checksum-sha256=computed-sha256-base64-for-fixture; chunk checksums            | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-awscli-sha256     | STANDARD               |
-        | REQ-UPLOAD-006 | awscli          | content-md5     | Content-MD5=computed-md5-base64-for-fixture                                                   | Content-MD5=computed-md5-base64-for-fixture; storage-engine-computed-chunk-checksums | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-awscli-md5        | STANDARD               |
+        | REQ-UPLOAD-006 | awscli          | plain-default-put     | x-amz-storage-class=PLAIN                                                                                                                  | storage-engine-computed-object-and-chunk-checksums                                   | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-awscli-default    | PLAIN                  |
+        | REQ-UPLOAD-006 | awscli          | plain-checksum-sha256 | x-amz-storage-class=PLAIN; x-amz-sdk-checksum-algorithm=SHA256; x-amz-checksum-sha256=computed-sha256-base64-for-fixture                   | x-amz-checksum-sha256=computed-sha256-base64-for-fixture; chunk checksums            | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-awscli-sha256     | PLAIN                  |
+        | REQ-UPLOAD-006 | awscli          | plain-content-md5     | x-amz-storage-class=PLAIN; Content-MD5=computed-md5-base64-for-fixture                                                                     | Content-MD5=computed-md5-base64-for-fixture; storage-engine-computed-chunk-checksums | req-upload-integrity-bucket | integrity/2026/corruptible-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-UPLOAD-006-awscli-md5        | PLAIN                  |
