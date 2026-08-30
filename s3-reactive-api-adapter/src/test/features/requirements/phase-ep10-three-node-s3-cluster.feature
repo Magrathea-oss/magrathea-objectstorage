@@ -274,6 +274,48 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
         | validation_mode     |
         | multi-node-aws-cli  |
 
+  Rule: A higher Ratis term fences an old discovery leader that remains alive mid-page
+    This focused workflow adds one consensus-backed whole-replica discovery lease and validates its
+    term/token fence while all three JVMs remain alive. It does not claim renewal, wall-clock expiry
+    takeover, EC or cleanup discovery leases, cluster-wide numeric budgets, dynamic membership, or
+    generalized recovery.
+
+    @REQ-HEALTH-005 @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @consensus @fencing @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
+    Scenario Outline: A later-term lease rejects an old leader ensure and still repairs the missing target
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
+      And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+      And every system-health calendar is paused before the repair obligation exists
+      And trusted-mode real Admin backend-status listeners identify exactly one leader-ready discovery node and its current Ratis term
+      And current consensus generation 22 for bucket "ep10-health-lease" and key "evidence/2026/calendar-inflight-fence.bin" names immutable whole-object artifact "whole-health-inflight-fence-22" on A, B, and C with the exact 134-byte fixture facts
+      But that artifact is missing only from one follower target while the old leader and a different successor retain checksum-valid copies
+      And repair execution on the missing follower target is paused before any claim can be proposed
+      And the old leader discovery checkpoint is armed after its missing-target probe and before repair ensure
+      When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+      Then consensus grants the old leader one finite discovery lease bound to the due identity, process session, Ratis term, and monotonic fencing token
+      And the old leader reaches that checkpoint with no repair job committed
+      When ordinary Ratis leadership transfer moves authority to the different successor while all three JVMs and replica servers remain running
+      Then trusted Admin status observes exactly one successor leader in a later term and one newer consensus discovery fencing token
+      When the old leader discovery checkpoint is released after that newer token is committed
+      Then consensus rejects its old-token repair ensure as "STALE_CYCLE_LEASE" without creating or changing a repair job
+      And the successor's independently scheduled calendar commits exactly one deduplicated READY repair job for the missing follower target
+      When repair execution on that target resumes
+      Then its target-local calendar task durably publishes and verifies the exact artifact before consensus completion "SUCCEEDED"
+      When one checksum-valid source JVM stops and the repaired target plus the remaining JVM retain control quorum
+      And the S3 client sends GetObject for that bucket and key to the repaired target
+      Then the response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
+      And real Admin status exposes only sanitized current lease identity, state, term, fencing token, expiry, replacement outcome, and stale-fence count
+      And no S3 or Admin request signaled discovery, repair dispatch, or lease acquisition
+
+      @webclient
+      Examples: Multi-node WebTestClient in-flight discovery-fence validation
+        | validation_mode          |
+        | multi-node-webtestclient |
+
+      @awscli
+      Examples: Multi-node AWS CLI in-flight discovery-fence validation
+        | validation_mode    |
+        | multi-node-aws-cli |
+
   Rule: Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 
     @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @read-availability @integrity @streaming @webclient-required @awscli-required @implemented-and-validated

@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 766
+* Scenarios discovered: 767
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -31,7 +31,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@config-only` |69
 |`@implemented-and-validated` |448
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |30
+|`@not-implemented` |31
 |`@partial` |12
 |`@placeholder` |9
 |`unknown/not-tagged` |178
@@ -45,7 +45,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@admin-api-contract-required` |21
 |`@admin-real-listener-required` |3
 |`@admin-server-contract-required` |8
-|`@awscli-required` |85
+|`@awscli-required` |86
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
@@ -70,7 +70,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@plain-put-thread-diagnostic-required` |1
 |`@pooled-buffer-leak-tracking-required` |2
 |`@real-listener-required` |1
-|`@real-process-required` |3
+|`@real-process-required` |4
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
 |`@single-node-no-ec-performance-required` |1
@@ -80,7 +80,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
-|`@webclient-required` |322
+|`@webclient-required` |323
 |`unknown/not-tagged` |231
 |===
 
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |491
-|`@non-functional-requirement` |417
+|`@functional-requirement` |492
+|`@non-functional-requirement` |418
 |`unknown/not-tagged` |205
 |===
 
@@ -2584,6 +2584,72 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 | multi-node-aws-cli
 |===
 
+====== Scenario Outline: A later-term lease rejects an old leader ensure and still repairs the missing target
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:284`
+|Rule |A higher Ratis term fences an old discovery leader that remains alive mid-page
+|Requirement ID(s) |`REQ-HEALTH-005`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@consensus`, `@fencing`, `@admin-api`
+|Validation mode tags |`@webclient-required`, `@awscli-required`, `@real-process-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-HEALTH-005`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@consensus`, `@fencing`, `@admin-api`, `@webclient-required`, `@awscli-required`, `@real-process-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+This focused workflow adds one consensus-backed whole-replica discovery lease and validates its
+term/token fence while all three JVMs remain alive. It does not claim renewal, wall-clock expiry
+takeover, EC or cleanup discovery leases, cluster-wide numeric budgets, dynamic membership, or
+generalized recovery.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
+  And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+  And every system-health calendar is paused before the repair obligation exists
+  And trusted-mode real Admin backend-status listeners identify exactly one leader-ready discovery node and its current Ratis term
+  And current consensus generation 22 for bucket "ep10-health-lease" and key "evidence/2026/calendar-inflight-fence.bin" names immutable whole-object artifact "whole-health-inflight-fence-22" on A, B, and C with the exact 134-byte fixture facts
+  But that artifact is missing only from one follower target while the old leader and a different successor retain checksum-valid copies
+  And repair execution on the missing follower target is paused before any claim can be proposed
+  And the old leader discovery checkpoint is armed after its missing-target probe and before repair ensure
+  When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+  Then consensus grants the old leader one finite discovery lease bound to the due identity, process session, Ratis term, and monotonic fencing token
+  And the old leader reaches that checkpoint with no repair job committed
+  When ordinary Ratis leadership transfer moves authority to the different successor while all three JVMs and replica servers remain running
+  Then trusted Admin status observes exactly one successor leader in a later term and one newer consensus discovery fencing token
+  When the old leader discovery checkpoint is released after that newer token is committed
+  Then consensus rejects its old-token repair ensure as "STALE_CYCLE_LEASE" without creating or changing a repair job
+  And the successor's independently scheduled calendar commits exactly one deduplicated READY repair job for the missing follower target
+  When repair execution on that target resumes
+  Then its target-local calendar task durably publishes and verifies the exact artifact before consensus completion "SUCCEEDED"
+  When one checksum-valid source JVM stops and the repaired target plus the remaining JVM retain control quorum
+  And the S3 client sends GetObject for that bucket and key to the repaired target
+  Then the response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
+  And real Admin status exposes only sanitized current lease identity, state, term, fencing token, expiry, replacement outcome, and stale-fence count
+  And no S3 or Admin request signaled discovery, repair dispatch, or lease acquisition
+----
+
+.Examples: Multi-node WebTestClient in-flight discovery-fence validation `@webclient`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-webtestclient
+|===
+
+.Examples: Multi-node AWS CLI in-flight discovery-fence validation `@awscli`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-aws-cli
+|===
+
 ===== REQ-CLUSTER-030
 
 ====== Scenario Outline: GET through another node returns the exact current one-stripe EC object after one shard becomes unavailable
@@ -2591,7 +2657,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:280`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:322`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2638,7 +2704,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:305`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:347`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2685,7 +2751,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:330`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:372`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2739,7 +2805,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:362`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:404`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2788,7 +2854,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:389`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:431`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2834,7 +2900,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:418`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:460`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2886,7 +2952,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:448`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:490`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-006`
 |Classification |`@functional-requirement`
@@ -2913,7 +2979,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:455`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:497`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-007`
 |Classification |`@functional-requirement`
