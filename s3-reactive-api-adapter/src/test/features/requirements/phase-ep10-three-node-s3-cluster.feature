@@ -251,6 +251,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
       Then the request fails with typed S3 "ServiceUnavailable" and creates no repair job, claim, transfer, publication, worker wake-up, or calendar-state change
       When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
       Then only the leader-ready node performs whole-replica discovery in that stable term and consensus-commits one deduplicated READY repair job for its own target UUID
+      And leader Admin convergence reports exactly 3 named targets inspected, 2 exact remote targets, 1 missing local target, 0 corrupt targets, and 1 repair obligation ensured
       And both follower Admin task observations report outcome "SKIPPED_NOT_LEADER" without inspecting a reference or invoking target repair for another node
       When the discovery-leader JVM stops before that repair job can be claimed
       Then the remaining two JVMs elect exactly one different leader-ready node in a later Ratis term

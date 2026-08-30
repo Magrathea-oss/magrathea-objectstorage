@@ -2556,6 +2556,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
   Then the request fails with typed S3 "ServiceUnavailable" and creates no repair job, claim, transfer, publication, worker wake-up, or calendar-state change
   When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
   Then only the leader-ready node performs whole-replica discovery in that stable term and consensus-commits one deduplicated READY repair job for its own target UUID
+  And leader Admin convergence reports exactly 3 named targets inspected, 2 exact remote targets, 1 missing local target, 0 corrupt targets, and 1 repair obligation ensured
   And both follower Admin task observations report outcome "SKIPPED_NOT_LEADER" without inspecting a reference or invoking target repair for another node
   When the discovery-leader JVM stops before that repair job can be claimed
   Then the remaining two JVMs elect exactly one different leader-ready node in a later Ratis term
@@ -2590,7 +2591,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:279`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:280`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2637,7 +2638,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:304`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:305`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2684,7 +2685,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:329`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:330`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2738,7 +2739,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:361`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:362`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2787,7 +2788,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:388`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:389`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2833,7 +2834,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:417`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:418`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2885,7 +2886,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:447`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:448`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-006`
 |Classification |`@functional-requirement`
@@ -2912,7 +2913,7 @@ the partial/not-implemented REQ-HEALTH-005 Ability contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:454`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:455`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-007`
 |Classification |`@functional-requirement`
