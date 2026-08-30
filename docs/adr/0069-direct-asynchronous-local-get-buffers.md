@@ -46,7 +46,10 @@ path or Netty type above infrastructure.
 - Exact current revision `f798390b` passes application 16/16, storage infrastructure 133/133,
   repository 52/52, complete static architecture 25 selected / 67 filtered, complete Phase 1/2
   Web/AWS 9/9 and 7/4 selected, and all twelve validated transform client regressions. Broad
-  unrelated Phase 3 failures reproduce at predecessor `deecb1d0` and remain nonaccepted.
+  Phase 3 failures at that revision reproduced at predecessor `deecb1d0`. Exact authorized-host
+  revision `683b74c3` subsequently reconciles them without widening this ADR: pipeline-unit 14/14,
+  Phase 3 Web 8/8, focused `REQ-PIPELINE-017` 5/5, static 25/25, runtime 1/1, and parameterized
+  EC 10/10 pass. Application 16/16, storage infrastructure 133/133, and repository 52/52 also pass.
 - Focused tests pass: orchestrator 14/14, filesystem consistency 7/7, finite executor 1/1,
   repository 8/8, and response factory 2/2. Static Phase 3 passes 10 applicable scenarios;
   Phase 3 WebTestClient passes 8 applicable scenarios; the 260-scenario single-node runner

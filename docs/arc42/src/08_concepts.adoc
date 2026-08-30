@@ -315,10 +315,10 @@ The implemented freshness subset records scheduled `lastDue` and matching `lastS
 
 [NOTE]
 ====
-Status: *implementation-informed / bounded*. All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; the focused gate passes 5 scenarios / 46 steps and all 15 four-of-six EC 4+2 survivor combinations.
+Status: *implementation-informed / bounded*. All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; exact authorized-host revision `683b74c3` passes 5/5 focused scenarios and all 15 four-of-six EC 4+2 survivor combinations.
 ====
 
-Schema 3 makes reconstruction identity explicit. Each committed EC data/parity reference binds stripe index, shard index, `k`, `m`, parity role, stripe logical length, per-data-shard original length, stored length, lowercase SHA-256, and ordered transport-neutral node/device locations. The local gate uses identity `node-001` and inspects chunk-id files separately; it never stores a filesystem path as location authority. Schemas 0/1/2 keep their read compatibility paths, while ambiguous schema-2 EC metadata is rejected for reconstruction without ordinal inference.
+Schema 3 makes reconstruction identity explicit. Each committed EC data/parity reference binds stripe index, shard index, `k`, `m`, parity role, stripe logical length, per-data-shard original length, stored length, lowercase SHA-256, and ordered transport-neutral node/device locations. The local gate uses identity `node-001` and inspects chunk-id files separately; it never stores a filesystem path as location authority. Schemas 0/1 retain legacy read compatibility and a typed non-EC schema-2 whole-object remains readable through its type-specific namespace. Ambiguous typed schema-2 EC metadata remains parseable but is rejected for reconstruction without ordinal inference.
 
 `BoundedEcReconstructionPort` is an application boundary for one stripe. The caller supplies committed descriptors, exactly `k` checksum-valid survivor snapshots, and unavailable indexes. The stateless adapter validates every fact and survivor, uses the shared GF(256) codec, verifies regenerated length/SHA-256, and returns only verified logical-stripe and regenerated-shard snapshots plus workspace measurements. Invalid schema, duplicate/out-of-range indexes, inconsistent metadata, wrong lengths/checksums, fewer than `k` valid survivors, or geometry outside ADR 0039's bounded envelope fail closed.
 

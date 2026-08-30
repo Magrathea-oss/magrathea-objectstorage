@@ -86,10 +86,14 @@ current file and verify its checksum, so deletion and post-cache tampering remai
   `f798390b`, the complete static runner passes 25 selected / 67 filtered, runtime backpressure
   passes 1 selected, and parameterized EC `REQ-PIPELINE-018` passes 10 selected. Complete Phase 1
   and Phase 2 WebTestClient/AWS CLI runners pass 9/9 and 7/4 selected respectively; all twelve
-  validated COMPRESS/CRYPT/EC single and pair Web/AWS runners pass 1/1. The broad pipeline-unit,
-  Phase 3 Web, and `REQ-PIPELINE-017` runners remain nonaccepted because the same unrelated fixture,
-  stale assertion, timing, metadata-counter, and legacy-layout failures reproduce at exact
-  predecessor `deecb1d0`. Refreshed `REQ-FS-003` uses the shared Phase 2 feature in
+  validated COMPRESS/CRYPT/EC single and pair Web/AWS runners pass 1/1. At that revision the broad
+  pipeline-unit, Phase 3 Web, and `REQ-PIPELINE-017` runners were nonaccepted because the same fixture,
+  stale assertion, timing, metadata-counter, and legacy-layout failures reproduced at exact
+  predecessor `deecb1d0`. Exact authorized-host revision `683b74c3` later reconciles those contracts:
+  pipeline-unit 14/14, WebTestClient 8/8, focused `REQ-PIPELINE-017` 5/5, static 25/25, runtime
+  backpressure 1/1, and parameterized `REQ-PIPELINE-018` 10/10 pass. The local read requirement now
+  checks one aggregate snapshot and ordinary handles without importing cluster repair ordering;
+  bounded EC permits exactly one `k`-survivor per-stripe collection. Refreshed `REQ-FS-003` uses the shared Phase 2 feature in
   both modes: WebTestClient receives HTTP 200 with the unchanged ETag and detects corrupt
   body/MD5 mismatch, while AWS CLI rejects the received body with expected-versus-calculated
   checksum evidence and confirms the committed ETag through `head-object`. `REQ-FS-004` retains

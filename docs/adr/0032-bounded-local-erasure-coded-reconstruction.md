@@ -6,7 +6,7 @@ Date: 2026-07-14
 
 Accepted — implementation-informed for the local output-only fixed-4+2 reconstruction scope in `REQ-PIPELINE-017`. ADR 0039 subsequently generalizes the local geometry boundary while preserving this evidence and byte compatibility.
 
-All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; the focused `ReqPipeline017EcReconstructionCucumberTest` passes **5 scenarios / 46 steps**. This decision establishes a transport-neutral decoder for one committed EC stripe and schema-3 reconstruction metadata. It does not itself implement repair publication, a scanner or self-healing daemon, distributed shard placement or transfer, Ratis repair ownership, rebalance, orphan cleanup, ADR 0030 fault injection, or generalized chaos. Subsequent ADR 0033 implements fixed A/B/C EC 4+2 placement/transfer under `REQ-CLUSTER-015`; EP-10 remains `@partial`.
+All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; exact authorized-host revision `683b74c3` passes the focused `ReqPipeline017EcReconstructionCucumberTest` with **5/5 scenarios** after reconciling current schema compatibility and production decoder wiring. This decision establishes a transport-neutral decoder for one committed EC stripe and schema-3 reconstruction metadata. It does not itself implement repair publication, a scanner or self-healing daemon, distributed shard placement or transfer, Ratis repair ownership, rebalance, orphan cleanup, ADR 0030 fault injection, or generalized chaos. Subsequent ADR 0033 implements fixed A/B/C EC 4+2 placement/transfer under `REQ-CLUSTER-015`; EP-10 remains `@partial`.
 
 ## Context
 
@@ -33,7 +33,7 @@ New EC writes use typed manifest schema version `3`. Every `EC_DATA_SHARD` or `E
 
 The local validated composition binds the location identity `node-001`. Filesystem inspection resolves that identity separately to chunk-id files; filesystem paths are not stored as transport-neutral locations.
 
-Schema versions 0 and 1 remain readable through their legacy whole-object/chunk compatibility paths. Schema-2 typed artifacts remain readable by their existing path, but schema-2 EC metadata without explicit layout is rejected for reconstruction. The decoder does not infer stripe or shard identity from artifact order. Unknown future schemas fail closed.
+Schema versions 0 and 1 remain readable through their legacy whole-object/chunk compatibility paths. A typed non-EC schema-2 whole-object remains readable through its type-specific namespace. Typed schema-2 EC metadata without explicit layout remains parseable for compatibility inspection but is rejected for reconstruction. The decoder does not infer stripe or shard identity from artifact order. Unknown future schemas fail closed.
 
 ### One-stripe application port
 
@@ -139,7 +139,9 @@ Evidence was observed and rechecked locally on 2026-07-14 in an uncommitted work
 - The focused gate covered schema-3 facts, schema 0/1/2 compatibility boundaries, short final-stripe length, bounded decoder and boundary snapshots, dedicated scheduler execution, invalid metadata/survivor rejection, and no publication.
 - `Phase3PipelineUnitSpecsCucumberTest` remained green, including the existing `REQ-PIPELINE-014` whole-object and `REQ-PIPELINE-015` physical EC-shard regressions.
 
-The focused CI job is wired as a non-publishing evidence gate, but CI execution is not claimed. Ordinary root Maven success is supporting integration evidence only and is not substituted for the focused 5-scenario/46-step result.
+Exact revision `683b74c3779a347ce4cc90afe593dab91d6bd18d` refreshes that evidence on the authorized `.157` host: focused `REQ-PIPELINE-017` passes 5/5; the broad pipeline-unit runner passes 14/14; Phase 3 WebTestClient passes 8/8; static architecture passes 25/25; runtime backpressure passes 1/1; and parameterized `REQ-PIPELINE-018` passes 10/10. The compatibility fixture separately proves schema-0/1 legacy reads, one typed non-EC schema-2 read, parseable-but-reconstruction-ineligible schema-2 EC, and schema-3 EC readback through the supplied bounded decoder. Checksummed evidence is recorded in `docs/test-report.md`.
+
+The focused CI job is wired as a non-publishing evidence gate, but remote CI execution is not claimed. Ordinary root Maven success is supporting integration evidence only and is not substituted for the focused semantic result.
 
 ## Related Requirements
 

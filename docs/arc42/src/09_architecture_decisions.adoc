@@ -267,7 +267,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0065-prepared-single-plan-storage-engine-get.md[0065]
 |Prepared single-plan storage-engine GET
-|✅ Accepted — exact clean revision `f798390b` validates one current manifest byte read/check, one aggregate `CommittedManifestSnapshot` carrying optional COMPRESS/CRYPT inverse descriptors, one ordinary metadata-selection pass, deferred payload open, and reuse of prepared artifact handles under `REQ-PERF-016`. Phase 1/2 clients and twelve transform regressions pass; broad unrelated Phase 3 failures reproduce at predecessor `deecb1d0` and remain nonaccepted. Exact `25bfb3f5` separately validates PLAIN HTTP-200 body mismatch and AWS checksum rejection; historical no-EC quantitative evidence remains superseded by ADR 0067
+|✅ Accepted — exact clean revision `f798390b` validates one current manifest byte read/check, one aggregate `CommittedManifestSnapshot` carrying optional COMPRESS/CRYPT inverse descriptors, one ordinary metadata-selection pass, deferred payload open, and reuse of prepared artifact handles under `REQ-PERF-016`. Exact `683b74c3` then passes the reconciled pipeline-unit 14/14, Phase 3 Web 8/8, focused `REQ-PIPELINE-017` 5/5, static 25/25, runtime 1/1, and parameterized EC 10/10 gates. Exact `25bfb3f5` separately validates PLAIN HTTP-200 body mismatch and AWS checksum rejection; cluster/range/legacy adoption remains separate and historical no-EC quantitative evidence remains superseded by ADR 0067
 
 |link:../../adr/0066-single-pass-exact-sigv4-put-payload-verification.md[0066]
 |Single-pass exact SigV4 PutObject payload verification
