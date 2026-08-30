@@ -226,24 +226,32 @@ class Ep10AcceptanceControlConfiguration {
         if (!Set.of("valid", "missing", "corrupt").contains(localState)) {
             return Mono.error(new IllegalArgumentException("unknown local repair fixture state"));
         }
+        String bucket = bucket(generation);
         String key = key(generation);
         String artifactId = artifact(generation);
-        return runtime.controlPlane().createBucket(BUCKET)
-                .onErrorResume(ignored -> runtime.controlPlane().bucket(BUCKET))
-                .then(currentGeneration(runtime, key))
-                .flatMap(current -> advance(runtime, key, generation, current))
+        return runtime.controlPlane().createBucket(bucket)
+                .onErrorResume(ignored -> runtime.controlPlane().bucket(bucket))
+                .then(currentGeneration(runtime, bucket, key))
+                .flatMap(current -> advance(
+                        runtime, bucket, key, generation, current))
                 .then(Mono.fromRunnable(() -> stageLocal(runtime, artifactId, localState)));
     }
 
-    private Mono<Long> currentGeneration(ClusterNodeRuntime runtime, String key) {
-        return runtime.controlPlane().objectReference(BUCKET, key)
+    private Mono<Long> currentGeneration(
+            ClusterNodeRuntime runtime, String bucket, String key) {
+        return runtime.controlPlane().objectReference(bucket, key)
                 .map(reference -> reference.generation())
                 .onErrorResume(failure -> failure instanceof ControlPlaneException exception
                                 && exception.code() == ControlPlaneException.Code.NOT_FOUND,
                         ignored -> Mono.just(0L));
     }
 
-    private Mono<Void> advance(ClusterNodeRuntime runtime, String key, int target, long current) {
+    private Mono<Void> advance(
+            ClusterNodeRuntime runtime,
+            String bucket,
+            String key,
+            int target,
+            long current) {
         if (current >= target) return Mono.empty();
         long next = current + 1;
         String artifactId = next == target ? artifact(target) : "acceptance-generation-" + target + "-" + next;
@@ -256,12 +264,12 @@ class Ep10AcceptanceControlConfiguration {
                 : List.of(
                         acknowledgement(operationId, artifactId, B),
                         acknowledgement(operationId, artifactId, C));
-        PublicationProposal proposal = new PublicationProposal(BUCKET, key, current, operationId,
+        PublicationProposal proposal = new PublicationProposal(bucket, key, current, operationId,
                 artifactId, 134, SHA256, "topology-1", "policy-1", Set.of(A, B, C),
                 acknowledgements, new ClusterObjectMetadata("STANDARD", Map.of(), Map.of(),
                         ETAG, Instant.parse("2026-07-13T00:00:00Z")));
         return runtime.controlPlane().compareAndPublish(proposal)
-                .then(advance(runtime, key, target, next));
+                .then(advance(runtime, bucket, key, target, next));
     }
 
     private ReplicaAcknowledgement acknowledgement(
@@ -296,6 +304,10 @@ class Ep10AcceptanceControlConfiguration {
             }
             return bytes;
         }
+    }
+
+    private static String bucket(int generation) {
+        return generation == 21 ? "ep10-health-recovery" : BUCKET;
     }
 
     private static String key(int generation) {
