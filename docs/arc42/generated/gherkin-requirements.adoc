@@ -29,8 +29,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |446
-|`@implemented-not-e2e-validated` |22
+|`@implemented-and-validated` |441
+|`@implemented-not-e2e-validated` |27
 |`@not-implemented` |31
 |`@partial` |11
 |`@placeholder` |9
@@ -14866,15 +14866,15 @@ regression contract.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:169`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:171`
 |Rule |Erasure coding owns stripe and shard chunking
 |Requirement ID(s) |`REQ-PIPELINE-015`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@integrity`, `@erasure-coding`, `@storage-layout`, `@streaming`
 |Validation mode tags |`@pipeline-unit-required`, `@webclient-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-015`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@erasure-coding`, `@storage-layout`, `@streaming`, `@pipeline-unit-required`, `@webclient-required`, `@implemented-and-validated`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-015`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@erasure-coding`, `@storage-layout`, `@streaming`, `@pipeline-unit-required`, `@webclient-required`, `@implemented-not-e2e-validated`
 |===
 
 .Rule description
@@ -14882,6 +14882,8 @@ regression contract.
 When erasure coding is enabled, segmentation MUST be derived from the EC policy and
 produce ordered data/parity shard artifacts. EC-disabled plain uploads MUST produce no
 EC chunks, and modeled plans alone MUST NOT be reported as physical shard persistence.
+Exact readback of a committed EC manifest MUST use the production bounded reconstruction
+port on a lifecycle-owned finite scheduler; missing decoder wiring MUST fail loudly.
 ----
 
 .Gherkin steps
@@ -14895,7 +14897,7 @@ EC chunks, and modeled plans alone MUST NOT be reported as physical shard persis
   When the selected validation runner uploads the EC fixture to key "pipeline/2026/ec/sharded-object.bin"
   Then two bounded 4 MiB stripes persist eight ordered 1 MiB data shards and four parity shards
   And the manifest distinguishes EC data and parity shards from dedup chunks and whole-object units
-  And every shard checksum is validated before exact S3 readback
+  And every shard checksum is validated before exact S3 readback through the bounded EC reconstruction port
 ----
 
 .Examples: Pipeline unit validation `@pipeline-unit`
@@ -14919,15 +14921,15 @@ EC chunks, and modeled plans alone MUST NOT be reported as physical shard persis
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:199`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:201`
 |Rule |Local EC reconstruction is explicit, bounded, and fail-closed
 |Requirement ID(s) |`REQ-PIPELINE-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@erasure-coding`, `@integrity`, `@bounded-memory`, `@reconstruction`, `@pipeline-unit`
 |Validation mode tags |`@pipeline-unit-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-017`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@integrity`, `@bounded-memory`, `@reconstruction`, `@pipeline-unit-required`, `@pipeline-unit`, `@implemented-and-validated`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-017`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@integrity`, `@bounded-memory`, `@reconstruction`, `@pipeline-unit-required`, `@pipeline-unit`, `@implemented-not-e2e-validated`
 |===
 
 .Rule description
@@ -14952,8 +14954,8 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
   Then the new EC write uses manifest schema 3 and every typed EC artifact explicitly binds these committed facts:
   And filesystem inspection separately finds every chunk-id data file beneath "target/storage-engine-it/REQ-PIPELINE-017-unit/nodes/node-001/chunks"
   And manifest construction rejects an EC storage trace that omits explicit layout or contradicts the selected k and m
-  And schemas 0, 1, and 2 remain readable through their compatibility paths
-  And schema-2 EC metadata without an explicit layout is rejected for reconstruction without inferring artifact order
+  And schemas 0, 1, and the non-EC schema 2 probe remain readable through their compatibility paths
+  And schema-2 EC metadata remains parseable but is rejected for reconstruction without inferring artifact order
 ----
 
 ====== Scenario: EC 4+2 reconstructs exactly one or two unavailable shards from any four checksum-valid survivors
@@ -14961,7 +14963,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:229`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:231`
 |Rule |Local EC reconstruction is explicit, bounded, and fail-closed
 |Requirement ID(s) |`REQ-PIPELINE-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15001,7 +15003,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:246`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:248`
 |Rule |Local EC reconstruction is explicit, bounded, and fail-closed
 |Requirement ID(s) |`REQ-PIPELINE-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15043,7 +15045,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:265`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:267`
 |Rule |Local EC reconstruction is explicit, bounded, and fail-closed
 |Requirement ID(s) |`REQ-PIPELINE-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15081,7 +15083,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:285`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:287`
 |Rule |Local EC reconstruction is explicit, bounded, and fail-closed
 |Requirement ID(s) |`REQ-PIPELINE-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15122,7 +15124,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:306`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:308`
 |Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
 |Requirement ID(s) |`REQ-PIPELINE-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15149,7 +15151,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:315`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:317`
 |Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
 |Requirement ID(s) |`REQ-PIPELINE-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15176,7 +15178,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:324`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:326`
 |Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
 |Requirement ID(s) |`REQ-PIPELINE-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15202,7 +15204,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:332`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:334`
 |Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
 |Requirement ID(s) |`REQ-PIPELINE-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15240,7 +15242,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:349`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:351`
 |Rule |Parameterized local EC uses a finite MDS geometry envelope before cluster generalization
 |Requirement ID(s) |`REQ-PIPELINE-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15269,7 +15271,7 @@ claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behav
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:365`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:367`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15307,7 +15309,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:385`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:387`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15347,7 +15349,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:408`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:410`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15400,7 +15402,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:431`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:433`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15443,7 +15445,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:447`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:449`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15483,7 +15485,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:460`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:462`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15529,7 +15531,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:476`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:478`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15567,7 +15569,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:487`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:489`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15606,7 +15608,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:499`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:501`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15656,7 +15658,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:519`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:521`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15694,7 +15696,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:530`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:532`
 |Rule |Schema-1 local fault injection is deterministic, bounded, and fails before publication
 |Requirement ID(s) |`REQ-PIPELINE-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15732,7 +15734,7 @@ Ratis, cluster, or production-readiness behavior is claimed by this internal Abi
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:547`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:549`
 |Rule |Write objects pass through explicit stages in a deterministic order
 |Requirement ID(s) |`REQ-PIPELINE-001`
 |Classification |`@functional-requirement`
@@ -15794,7 +15796,7 @@ and the S3 reference MUST NOT run before their earlier required boundary has suc
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:590`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:592`
 |Rule |Plain PutObject does not accumulate a duplicate per-version object index
 |Requirement ID(s) |`REQ-PERF-023`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15834,7 +15836,7 @@ policy-required and separate.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:606`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:608`
 |Rule |Inactive observability sinks add no per-stage trace work
 |Requirement ID(s) |`REQ-PERF-024`
 |Classification |`@non-functional-requirement`
@@ -15872,7 +15874,7 @@ MUST reuse a finite set of low-cardinality Micrometer instruments rather than re
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:623`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:625`
 |Rule |Capacity replacement sizing reuses the reconstructed latest-reference snapshot
 |Requirement ID(s) |`REQ-PERF-025`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15911,7 +15913,7 @@ reference reread is reserved for explicit post-move uncertainty reconciliation.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:640`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:642`
 |Rule |Deferred strict metadata force can reuse the writing descriptor
 |Requirement ID(s) |`REQ-PERF-027`
 |Classification |`@non-functional-requirement`
@@ -15949,7 +15951,7 @@ does not claim this stronger mode for payload publication.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:656`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:658`
 |Rule |Verified immutable manifest snapshots are reused only after current-byte validation
 |Requirement ID(s) |`REQ-PERF-029`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -15988,7 +15990,7 @@ entry, repeated Properties parsing MAY be skipped without hiding deletion or tam
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:672`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:674`
 |Rule |Manifest integrity verifies current bytes before optional UTF-8 parsing
 |Requirement ID(s) |`REQ-PERF-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16026,7 +16028,7 @@ UTF-8 decoding is required only on a verified cache miss.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:688`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:690`
 |Rule |Hot manifest and reference serialization is deterministic and Properties-compatible
 |Requirement ID(s) |`REQ-PERF-031`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16064,7 +16066,7 @@ allocating a timestamped `Properties.store` writer graph for every PutObject.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:706`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:708`
 |Rule |Plain payload persistence composes Spring asynchronous write completion
 |Requirement ID(s) |`REQ-PERF-032`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16106,7 +16108,7 @@ no payload/checksum file force or parent-directory force.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:725`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:727`
 |Rule |Persisted-byte verification reuses one bounded asynchronous buffer
 |Requirement ID(s) |`REQ-PERF-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16145,7 +16147,7 @@ path, and preserve the same length/digest gate before atomic visibility.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:744`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:746`
 |Rule |Immutable manifest bytes complete asynchronously before atomic visibility
 |Requirement ID(s) |`REQ-PERF-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16187,7 +16189,7 @@ Atomic rename provides runtime visibility and normal-restart evidence only, not 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:767`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:769`
 |Rule |Latest-reference publication is serialized without blocking the WebFlux chain
 |Requirement ID(s) |`REQ-PERF-035`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16237,7 +16239,7 @@ byte callbacks, atomic replacement, and cleanup remain composed in the owning pu
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:790`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:792`
 |Rule |Same-key reactive lease depth is bounded by active registrations rather than operation history
 |Requirement ID(s) |`REQ-PERF-043`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16275,7 +16277,7 @@ stack-safe iterative turn handoff. Completed operation history MUST become unrea
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:806`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:808`
 |Rule |Exact signed payload verification hashes bounded zero-copy views
 |Requirement ID(s) |`REQ-PERF-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16314,7 +16316,7 @@ contribute exactly once to the terminal SHA-256 decision before publication can 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:823`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:825`
 |Rule |Dedup chunk persistence preserves backpressure and bounded memory
 |Requirement ID(s) |`REQ-PIPELINE-002`
 |Classification |`@non-functional-requirement`
@@ -16374,7 +16376,7 @@ production object-content paths. This rule does not authorize chunking plain upl
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:861`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:863`
 |Rule |Upload ETag computation and dedup windowing preserve streaming request-body paths
 |Requirement ID(s) |`REQ-PIPELINE-007`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16418,7 +16420,7 @@ materializing the complete FileUnit.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:873`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:875`
 |Rule |Upload ETag computation and dedup windowing preserve streaming request-body paths
 |Requirement ID(s) |`REQ-PIPELINE-008`
 |Classification |`@non-functional-requirement`
@@ -16461,7 +16463,7 @@ materializing the complete FileUnit.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:890`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:892`
 |Rule |Read objects stream chunks in manifest order without aggregating the object
 |Requirement ID(s) |`REQ-PIPELINE-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16498,7 +16500,7 @@ before response streaming begins.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:899`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:901`
 |Rule |Read objects stream chunks in manifest order without aggregating the object
 |Requirement ID(s) |`REQ-PIPELINE-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16538,15 +16540,15 @@ before response streaming begins.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:911`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:913`
 |Rule |Read objects stream chunks in manifest order without aggregating the object
 |Requirement ID(s) |`REQ-PIPELINE-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@streaming`, `@backpressure`
 |Validation mode tags |`@pipeline-unit-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PIPELINE-003`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@pipeline-unit-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PIPELINE-003`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@pipeline-unit-required`
 |===
 
 .Rule description
@@ -16572,7 +16574,7 @@ before response streaming begins.
   And chunk-reading emits chunks in the same ordinal order recorded in the committed manifest
   And response-streaming begins after the first bounded filesystem buffer is available, without waiting for every artifact to be read
   And downstream response demand controls how many chunks are read ahead
-  And production read stages do not perform a global reduce, collectList, or whole-object byte-array assembly over the object content
+  And production read stages never globally aggregate object content; ordinary reads collect only immutable prepared handles and EC reads collect at most k survivor arrays for one bounded stripe
   And the streamed S3 response bytes exactly match fixture file "<fixture_file>"
 ----
 
@@ -16588,15 +16590,15 @@ before response streaming begins.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1082`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1084`
 |Rule |HTTP reads validate metadata and stream persisted bytes once
 |Requirement ID(s) |`REQ-PIPELINE-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@streaming`, `@backpressure`
 |Validation mode tags |`@webclient-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PIPELINE-003`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@webclient-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PIPELINE-003`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@webclient-required`
 |===
 
 .Rule description
@@ -16621,9 +16623,9 @@ Periodic at-rest detection and repair belongs to EP-4 scrubbing.
   When the selected validation runner reads bucket "<bucket>" and key "<object_key>" through the staged GetObject pipeline
   Then StorageEvent records show start and success for the read stages in this exact order:
   And chunk-reading emits chunks in the same ordinal order recorded in the committed manifest
-  And the HTTP adapter validates manifest and artifact metadata without reading complete payload bytes before response commitment
+  And the HTTP adapter validates one committed manifest and inverse-descriptor snapshot plus ordinary artifact metadata without reading complete payload bytes before response commitment
   And each persisted payload artifact is opened once for the response stream
-  And production read stages do not perform a global reduce, collectList, or whole-object byte-array assembly over the object content
+  And production read stages never globally aggregate object content; ordinary reads collect only immutable prepared handles and EC reads collect at most k survivor arrays for one bounded stripe
   And the streamed S3 response bytes exactly match fixture file "<fixture_file>"
 ----
 
@@ -16641,7 +16643,7 @@ Periodic at-rest detection and repair belongs to EP-4 scrubbing.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:946`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:948`
 |Rule |Prepared local reads reuse one verified committed-manifest snapshot
 |Requirement ID(s) |`REQ-PERF-016`
 |Classification |`@non-functional-requirement`
@@ -16682,7 +16684,7 @@ metadata, or repeat the manifest lookup when the HTTP body subscribes.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:964`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:966`
 |Rule |Local response buffers do not copy each prepared filesystem block
 |Requirement ID(s) |`REQ-PERF-018`
 |Classification |`@non-functional-requirement`
@@ -16721,7 +16723,7 @@ complete block allocation and copy at response conversion.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:981`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:983`
 |Rule |Ordinary local filesystem reads fill response-native buffers directly
 |Requirement ID(s) |`REQ-PERF-019`
 |Classification |`@non-functional-requirement`
@@ -16762,7 +16764,7 @@ an in-flight buffer and close the channel.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1000`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1002`
 |Rule |Power-loss durability remains deferred until controlled evidence exists
 |Requirement ID(s) |`REQ-FS-007`
 |Classification |`@non-functional-requirement`
@@ -16800,7 +16802,7 @@ mode must be requirement-first and validated against real failure evidence.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1017`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1019`
 |Rule |Concurrent directory-force callers share only a completed durability generation
 |Requirement ID(s) |`REQ-FS-008`
 |Classification |`@non-functional-requirement`
@@ -16841,7 +16843,7 @@ no caller may receive success from an earlier or failed generation.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1035`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1037`
 |Rule |Transient logical-capacity reservations remain process-local
 |Requirement ID(s) |`REQ-PERF-020`
 |Classification |`@non-functional-requirement`
@@ -16878,7 +16880,7 @@ restart-safe; the durable-reference authority in REQ-PERF-021 owns how it is rec
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1050`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1052`
 |Rule |Successful capacity bookkeeping adds no scheduler boundary
 |Requirement ID(s) |`REQ-PERF-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16916,7 +16918,7 @@ rejected-admission telemetry remain durable operations outside this successful f
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1065`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1067`
 |Rule |Durable latest references own committed logical usage
 |Requirement ID(s) |`REQ-PERF-021`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16953,7 +16955,7 @@ MUST calculate exact committed usage from durable latest references before admit
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1116`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1118`
 |Rule |Multipart part persistence streams upload and copy inputs without complete-part aggregation
 |Requirement ID(s) |`REQ-PIPELINE-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16993,7 +16995,7 @@ without loading each part file as one byte array.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1128`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1130`
 |Rule |Multipart part persistence streams upload and copy inputs without complete-part aggregation
 |Requirement ID(s) |`REQ-PIPELINE-012`
 |Classification |`@non-functional-requirement`
@@ -17034,7 +17036,7 @@ without loading each part file as one byte array.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1147`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1149`
 |Rule |Existing S3 streaming boundaries apply a finite runtime demand window
 |Requirement ID(s) |`REQ-PIPELINE-013`
 |Classification |`@non-functional-requirement`
@@ -17074,7 +17076,7 @@ boundary does not validate stage ordering, manifest publication, or StorageEvent
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1164`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1166`
 |Rule |Stage failures propagate deterministically and clean up completed resources
 |Requirement ID(s) |`REQ-PIPELINE-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17132,7 +17134,7 @@ a deterministic S3 error without publishing a readable object.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1193`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1195`
 |Rule |Stage failures propagate deterministically and clean up completed resources
 |Requirement ID(s) |`REQ-PIPELINE-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17173,22 +17175,24 @@ a deterministic S3 error without publishing a readable object.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1212`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1216`
 |Rule |Cancellation before publication cleans up pipeline-owned resources
 |Requirement ID(s) |`REQ-PIPELINE-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@streaming`, `@cancellation`, `@cleanup`
 |Validation mode tags |`@pipeline-unit-required`, `@webclient-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-005`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@cancellation`, `@cleanup`, `@pipeline-unit-required`, `@webclient-required`, `@implemented-and-validated`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-005`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@cancellation`, `@cleanup`, `@pipeline-unit-required`, `@webclient-required`, `@implemented-not-e2e-validated`
 |===
 
 .Rule description
 ----
 If a client cancels a PutObject stream before manifest or object-reference publication,
 the pipeline MUST propagate cancellation to active stages, release buffers, clean up
-unpublished chunks or temporary files, and leave no readable object behind.
+unpublished chunks or temporary files, and leave no readable object behind. Pipeline-unit
+validation MUST hold a demand-controlled upload open after an exact bounded number of atomic
+chunk publications so cancellation does not depend on host timing or a completed request body.
 ----
 
 .Gherkin steps
@@ -17201,7 +17205,7 @@ unpublished chunks or temporary files, and leave no readable object behind.
   And fixture file "<fixture_file>" is a deterministic 256 MiB object
   And storage class "PIPELINE" selects the bounded streaming policy for this upload
   And the write pipeline chunk size is "1 MiB" with at most "4" in-flight chunks
-  And the staged PutObject pipeline has persisted at least "<persisted_chunk_count>" unpublished chunks for bucket "<bucket>" and key "<object_key>"
+  And a demand-controlled upload remains open after exactly "<persisted_chunk_count>" unpublished chunks are atomically persisted for bucket "<bucket>" and key "<object_key>"
   When the selected validation runner cancels the upload subscription before manifest-persistence starts
   Then the pipeline emits a cancellation StorageEvent for the active StorageContext
   And cancellation cleanup is owned by the reactive pipeline lifecycle rather than a detached subscription
@@ -17234,7 +17238,7 @@ unpublished chunks or temporary files, and leave no readable object behind.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1247`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1251`
 |Rule |Each pipeline stage emits independent typed instrumentation events
 |Requirement ID(s) |`REQ-PIPELINE-006`
 |Classification |`@non-functional-requirement`

@@ -164,8 +164,10 @@ Ability: Phase 3 staged reactive read and write pipeline
     When erasure coding is enabled, segmentation MUST be derived from the EC policy and
     produce ordered data/parity shard artifacts. EC-disabled plain uploads MUST produce no
     EC chunks, and modeled plans alone MUST NOT be reported as physical shard persistence.
+    Exact readback of a committed EC manifest MUST use the production bounded reconstruction
+    port on a lifecycle-owned finite scheduler; missing decoder wiring MUST fail loudly.
 
-    @REQ-PIPELINE-015 @functional-requirement @non-functional-requirement @integrity @erasure-coding @storage-layout @streaming @pipeline-unit-required @webclient-required @implemented-and-validated
+    @REQ-PIPELINE-015 @functional-requirement @non-functional-requirement @integrity @erasure-coding @storage-layout @streaming @pipeline-unit-required @webclient-required @implemented-not-e2e-validated
     Scenario Outline: EC-enabled PutObject persists policy-derived data and parity shards
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -175,7 +177,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       When the selected validation runner uploads the EC fixture to key "pipeline/2026/ec/sharded-object.bin"
       Then two bounded 4 MiB stripes persist eight ordered 1 MiB data shards and four parity shards
       And the manifest distinguishes EC data and parity shards from dedup chunks and whole-object units
-      And every shard checksum is validated before exact S3 readback
+      And every shard checksum is validated before exact S3 readback through the bounded EC reconstruction port
 
       @pipeline-unit
       Examples: Pipeline unit validation
@@ -195,7 +197,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     reconstruction output for one bounded stripe, but it MUST NOT publish artifacts or
     claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behavior.
 
-    @REQ-PIPELINE-017 @functional-requirement @non-functional-requirement @erasure-coding @integrity @bounded-memory @reconstruction @pipeline-unit-required @pipeline-unit @implemented-and-validated
+    @REQ-PIPELINE-017 @functional-requirement @non-functional-requirement @erasure-coding @integrity @bounded-memory @reconstruction @pipeline-unit-required @pipeline-unit @implemented-not-e2e-validated
     Scenario: Schema 3 binds every EC artifact to unambiguous reconstruction facts
       Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-017"
       And the storage engine operator uses filesystem root "target/storage-engine-it/REQ-PIPELINE-017-unit"
@@ -203,10 +205,10 @@ Ability: Phase 3 staged reactive read and write pipeline
       And storage class "EC_4_2" selects four data shards and two parity shards in each bounded 4 MiB stripe
       And a new EC write and legacy schema compatibility probes prepare these manifest versions:
         | schema | prepared manifest                                                 |
-        | 0      | readable legacy whole-object manifest                            |
-        | 1      | readable legacy chunk manifest                                   |
-        | 2      | readable typed EC manifest without explicit reconstruction layout |
-        | 3      | typed EC manifest with explicit reconstruction layout             |
+        | 0      | readable legacy whole-object manifest                                                       |
+        | 1      | readable legacy chunk manifest                                                              |
+        | 2      | readable typed whole-object manifest plus typed EC metadata without reconstruction layout   |
+        | 3      | typed EC manifest with explicit reconstruction layout                                        |
       When the pipeline unit runner submits the prepared manifest and survivor set to the transport-neutral bounded EC reconstruction decoder
       Then the new EC write uses manifest schema 3 and every typed EC artifact explicitly binds these committed facts:
         | committed fact       | required binding                                                                 |
@@ -222,8 +224,8 @@ Ability: Phase 3 staged reactive read and write pipeline
         | locations            | non-empty ordered transport-neutral node or device identities; this local gate binds node-001 |
       And filesystem inspection separately finds every chunk-id data file beneath "target/storage-engine-it/REQ-PIPELINE-017-unit/nodes/node-001/chunks"
       And manifest construction rejects an EC storage trace that omits explicit layout or contradicts the selected k and m
-      And schemas 0, 1, and 2 remain readable through their compatibility paths
-      And schema-2 EC metadata without an explicit layout is rejected for reconstruction without inferring artifact order
+      And schemas 0, 1, and the non-EC schema 2 probe remain readable through their compatibility paths
+      And schema-2 EC metadata remains parseable but is rejected for reconstruction without inferring artifact order
 
     @REQ-PIPELINE-017 @functional-requirement @non-functional-requirement @erasure-coding @integrity @bounded-memory @reconstruction @pipeline-unit-required @pipeline-unit @implemented-and-validated
     Scenario: EC 4+2 reconstructs exactly one or two unavailable shards from any four checksum-valid survivors
@@ -907,7 +909,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       And helper "serveRange" attaches "S3StreamingBody.sliceRange(content, start, effectiveEnd)" to "BodyInserters.fromDataBuffers"
       And shared helper "S3StreamingBody.sliceRange" emits finite-demand per-buffer range slices without building a full-object array
 
-    @implemented-and-validated @REQ-PIPELINE-003 @functional-requirement @non-functional-requirement @streaming @backpressure @pipeline-unit-required
+    @implemented-not-e2e-validated @REQ-PIPELINE-003 @functional-requirement @non-functional-requirement @streaming @backpressure @pipeline-unit-required
     Scenario Outline: Pipeline-unit GetObject streams manifest-ordered chunks under controlled demand
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -927,7 +929,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       And chunk-reading emits chunks in the same ordinal order recorded in the committed manifest
       And response-streaming begins after the first bounded filesystem buffer is available, without waiting for every artifact to be read
       And downstream response demand controls how many chunks are read ahead
-      And production read stages do not perform a global reduce, collectList, or whole-object byte-array assembly over the object content
+      And production read stages never globally aggregate object content; ordinary reads collect only immutable prepared handles and EC reads collect at most k survivor arrays for one bounded stripe
       And the streamed S3 response bytes exactly match fixture file "<fixture_file>"
 
       @pipeline-unit
@@ -1078,7 +1080,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     second server-side payload checksum; clients validate the returned ETag/checksum contract.
     Periodic at-rest detection and repair belongs to EP-4 scrubbing.
 
-    @implemented-and-validated @REQ-PIPELINE-003 @functional-requirement @non-functional-requirement @streaming @backpressure @webclient-required
+    @implemented-not-e2e-validated @REQ-PIPELINE-003 @functional-requirement @non-functional-requirement @streaming @backpressure @webclient-required
     Scenario Outline: WebTestClient GetObject starts after metadata validation and reads payload bytes once
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -1096,9 +1098,9 @@ Ability: Phase 3 staged reactive read and write pipeline
         | chunk-reading      |
         | response-streaming |
       And chunk-reading emits chunks in the same ordinal order recorded in the committed manifest
-      And the HTTP adapter validates manifest and artifact metadata without reading complete payload bytes before response commitment
+      And the HTTP adapter validates one committed manifest and inverse-descriptor snapshot plus ordinary artifact metadata without reading complete payload bytes before response commitment
       And each persisted payload artifact is opened once for the response stream
-      And production read stages do not perform a global reduce, collectList, or whole-object byte-array assembly over the object content
+      And production read stages never globally aggregate object content; ordinary reads collect only immutable prepared handles and EC reads collect at most k survivor arrays for one bounded stripe
       And the streamed S3 response bytes exactly match fixture file "<fixture_file>"
 
       @webclient
@@ -1206,9 +1208,11 @@ Ability: Phase 3 staged reactive read and write pipeline
   Rule: Cancellation before publication cleans up pipeline-owned resources
     If a client cancels a PutObject stream before manifest or object-reference publication,
     the pipeline MUST propagate cancellation to active stages, release buffers, clean up
-    unpublished chunks or temporary files, and leave no readable object behind.
+    unpublished chunks or temporary files, and leave no readable object behind. Pipeline-unit
+    validation MUST hold a demand-controlled upload open after an exact bounded number of atomic
+    chunk publications so cancellation does not depend on host timing or a completed request body.
 
-    @REQ-PIPELINE-005 @functional-requirement @non-functional-requirement @streaming @cancellation @cleanup @pipeline-unit-required @webclient-required @implemented-and-validated
+    @REQ-PIPELINE-005 @functional-requirement @non-functional-requirement @streaming @cancellation @cleanup @pipeline-unit-required @webclient-required @implemented-not-e2e-validated
     Scenario Outline: Cancelled upload releases resources before manifest or object reference publication
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -1217,7 +1221,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       And fixture file "<fixture_file>" is a deterministic 256 MiB object
       And storage class "PIPELINE" selects the bounded streaming policy for this upload
       And the write pipeline chunk size is "1 MiB" with at most "4" in-flight chunks
-      And the staged PutObject pipeline has persisted at least "<persisted_chunk_count>" unpublished chunks for bucket "<bucket>" and key "<object_key>"
+      And a demand-controlled upload remains open after exactly "<persisted_chunk_count>" unpublished chunks are atomically persisted for bucket "<bucket>" and key "<object_key>"
       When the selected validation runner cancels the upload subscription before manifest-persistence starts
       Then the pipeline emits a cancellation StorageEvent for the active StorageContext
       And cancellation cleanup is owned by the reactive pipeline lifecycle rather than a detached subscription
