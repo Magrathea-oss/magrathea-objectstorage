@@ -42,12 +42,13 @@ signed `PLAIN` PutObject coordination path, not removal of Netty/JDK implementat
    durable blocking operation. These exceptional/control-plane paths are outside the successful
    PutObject fast path.
 3. `S3ObjectManifestReferenceStore` deletes `BoundedReferenceIoExecutor`. Successful replacement
-   opens one `AsynchronousFileChannel` through the JDK provider directly and retains one
-   `ByteBuffer` across partial callbacks.
+   opens one `AsynchronousFileChannel` and retains one `ByteBuffer` across partial callbacks. ADR
+   0094 later supplies the JDK channel provider with the named shared finite filesystem AIO executor;
+   that executor is not a repository-owned dispatch boundary.
 4. Reference prepare, exact-completion check, same-directory atomic replacement, process-snapshot
-   update, and unpublished-temp cleanup remain one composed publisher with no application
-   `ExecutorService`, `ThreadPoolExecutor`, Scheduler, `subscribeOn`, `publishOn`, or detached
-   subscription.
+   update, and unpublished-temp cleanup remain one composed publisher with no executor task
+   submission, Scheduler, `subscribeOn`, `publishOn`, or detached subscription. Declaring/injecting
+   the shared `ExecutorService` solely for `AsynchronousFileChannel.open` is permitted.
 5. `BoundedReactiveStripedLease` remains the finite cancellation-aware same-key serialization
    boundary. It parks no worker and preserves predecessor ordering when a waiter is cancelled.
    Each queued registration owns one replayable turn signal and one linked node; it does not embed
@@ -70,6 +71,11 @@ signed `PLAIN` PutObject coordination path, not removal of Netty/JDK implementat
 Requirements-first RED evidence observed every successful capacity signal on `boundedElastic-*`
 and rejected the existing latest-reference `ExecutorService`/`ThreadPoolExecutor` declarations.
 GREEN evidence passes:
+
+- exact current revision `f798390b` refreshes the shared-provider distinction: repository 52/52,
+  complete static Phase 3 25 selected / 67 filtered, and Phase 1/2 Web/AWS 9/9 plus 7/4 selected
+  pass. Static inspection proves `asyncFileExecutor` is passed to `AsynchronousFileChannel.open`
+  and never receives `execute`/`submit`; no broad unrelated Phase 3 green claim is made;
 
 - capacity store: 6/6, including subscriber-thread identity, exact concurrent accounting,
   unchanged successful-path ledger bytes, restart reconstruction, and durable rejection telemetry;

@@ -96,8 +96,9 @@ latency, process CPU/I/O observations, heap, and RSS. It checks every GET body,
 samples every final acknowledged PUT slot, and inspects committed manifests and
 physical namespaces before cleanup. Accepted evidence requires only `PLAIN` /
 `WHOLE_OBJECT` references, zero EC layouts, zero chunk payloads, and zero temporary
-artifacts. ADR 0065 prepares one checksum-verified local manifest plan and one deferred
-handle per artifact before response commitment; the response does not repeat manifest or
+artifacts. ADR 0065 now prepares one checksum-verified `CommittedManifestSnapshot` containing
+manifest plus optional COMPRESS/CRYPT inverse descriptors and one deferred ordinary handle per
+artifact before response commitment; the response does not repeat manifest, inverse-metadata, or
 artifact-metadata lookup. ADR 0068/0069 fill response-native buffers from deferred
 asynchronous file channels without intermediate full-block arrays or conversion copies.
 ADR 0067 explicitly disables the scenario-only Phase 3 event recorder in this child and

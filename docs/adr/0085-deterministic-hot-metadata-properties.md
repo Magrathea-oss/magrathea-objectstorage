@@ -62,6 +62,10 @@ comment. Values may contain arbitrary S3 metadata/tag UTF-8 and special characte
   `cd6941a3fad000533d78b7ce7c691782b2196fe9fe53a497a3911a2399517e43`.
 
 `REQ-PERF-031` is `implemented-and-validated`; raw JFR recordings are deleted after sanitization.
+Exact current revision `f798390b` additionally validates the descriptor-aware manifest serializer:
+optional COMPRESS/CRYPT inverse metadata and policy identity share the same sorted compatible output
+and manifest checksum. Storage infrastructure 133/133, repository 52/52, complete static architecture
+25 selected, and twelve transform client regressions pass; historical profiling remains revision-bound.
 
 ## Consequences
 

@@ -135,6 +135,14 @@ host MinIO-first packet also passes 2 applicable scenarios with zero failures, e
 manifest/payload convergence in 17 ms, PUT ratios 1.182–4.046, and GET ratios 0.714–1.909. It
 characterizes the current gap only: the preceding packet ran on a different host, so no causal or
 cross-revision throughput magnitude follows. Retirement, multipart, and other forced/blocking
-metadata adapters remain broader follow-up scope. Controlled power-loss evidence is absent by
-design; a future strict mode must define and validate real failure outcomes before it can make a
-durability claim.
+metadata adapters remain broader follow-up scope.
+
+Current exact revision `f798390b` refreshes `REQ-PERF-029/031/034/035` against descriptor-aware
+manifests and the shared filesystem AIO provider. One current manifest byte sequence is checksum-
+verified and parsed into a bounded aggregate snapshot containing optional COMPRESS/CRYPT inverse
+metadata; descriptor-aware bytes still complete through one asynchronous channel before atomic
+visibility; latest-reference replacement uses the shared executor only as its JDK channel provider.
+Storage infrastructure 133/133, repository 52/52, and complete static architecture 25 selected / 67
+filtered pass. See ADR 0065 and the checksummed snapshot evidence packet. Controlled power-loss
+evidence is absent by design; a future strict mode must define and validate real failure outcomes
+before it can make a durability claim.

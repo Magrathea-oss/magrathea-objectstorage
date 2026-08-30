@@ -420,6 +420,16 @@ This decision covers single-node ordinary PutObject and full GetObject. It does 
   (6 shards × 1048576 bytes; the first data shard begins with the uint32-BE length prefix `00000256`
   then the RFC-1952 GZIP magic `1f8b`), never pass-through. COMPRESS+EC is `@implemented-and-validated`;
   REQ-TRANSFORM-001 stays `@partial` (7 of 8 examples validated).
+- *Implementation-informed read-snapshot refinement (2026-08-30):* exact revision `f798390b`
+  replaces three independent `findBy` / COMPRESS-descriptor / CRYPT-descriptor calls with one
+  `CommittedManifestSnapshot` port result. `FileSystemManifestRepository` reads one current
+  checksum-bearing byte sequence, verifies it once, parses manifest plus both optional inverse
+  descriptors from one `Properties` instance, and caches that complete immutable snapshot in the
+  existing 1,024-entry ID+checksum bound. Every lookup still reads current bytes before cache use,
+  preserving deletion/tamper detection. All twelve already validated COMPRESS/CRYPT/EC single and
+  pair WebTestClient/AWS CLI runners pass at the exact revision. This does not promote the shared
+  `REQ-TRANSFORM-001` power-set scenario beyond `@partial`, implement PARANOID_MODE/DEDUP/schema 4,
+  or make a throughput/allocation claim.
 - Current EC-only requirements and ADRs remain valid; composition with other transforms is new
   work.
 

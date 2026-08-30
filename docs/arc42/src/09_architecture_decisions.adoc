@@ -267,7 +267,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0065-prepared-single-plan-storage-engine-get.md[0065]
 |Prepared single-plan storage-engine GET
-|✅ Accepted — `REQ-PERF-016` validates one manifest load/check, one metadata-selection pass, deferred payload open, and reuse of prepared artifact handles while `REQ-PIPELINE-003` and `REQ-FS-003/004` retain single-pass payload and integrity outcomes (at exact clean revision `25bfb3f5`, `REQ-FS-003` and the three `REQ-UPLOAD-006` integrity-header profiles explicitly select non-transformed/non-EC `PLAIN` and validate both HTTP-200 body mismatch and AWS client checksum rejection); its historical no-EC packet is superseded by ADR 0067
+|✅ Accepted — exact clean revision `f798390b` validates one current manifest byte read/check, one aggregate `CommittedManifestSnapshot` carrying optional COMPRESS/CRYPT inverse descriptors, one ordinary metadata-selection pass, deferred payload open, and reuse of prepared artifact handles under `REQ-PERF-016`. Phase 1/2 clients and twelve transform regressions pass; broad unrelated Phase 3 failures reproduce at predecessor `deecb1d0` and remain nonaccepted. Exact `25bfb3f5` separately validates PLAIN HTTP-200 body mismatch and AWS checksum rejection; historical no-EC quantitative evidence remains superseded by ADR 0067
 
 |link:../../adr/0066-single-pass-exact-sigv4-put-payload-verification.md[0066]
 |Single-pass exact SigV4 PutObject payload verification
@@ -283,7 +283,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0069-direct-asynchronous-local-get-buffers.md[0069]
 |Direct asynchronous local GetObject buffers
-|✅ Accepted — `REQ-PERF-019` fills response-native buffers from deferred asynchronous file channels through four lifecycle-owned finite workers; semantic and clean no-EC gates pass, while throughput remains variable and unattributed
+|✅ Accepted — `REQ-PERF-019` fills ordinary local non-EC response-native buffers from deferred asynchronous file channels through lifecycle-owned finite workers. Exact `f798390b` static, module, Phase 1/2, and transform regressions pass; EC reconstruction, cluster/range/legacy reads, throughput, and allocation attribution remain separate
 
 |link:../../adr/0070-strict-local-filesystem-publication-durability.md[0070]
 |Strict local filesystem publication durability
@@ -339,7 +339,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0083-checksum-keyed-bounded-manifest-parse-cache.md[0083]
 |Checksum-keyed bounded manifest parse cache
-|✅ Accepted / validated — `REQ-PERF-029` verifies current immutable-manifest bytes before reusing one of 1,024 direct-mapped ID+checksum parse results; deletion/tamper, broad S3, matched, and sanitized profiling gates pass
+|✅ Accepted / validated — at exact `f798390b`, `REQ-PERF-029` verifies current immutable-manifest bytes before reusing one of 1,024 direct-mapped ID+checksum aggregate snapshots containing the manifest plus optional COMPRESS/CRYPT inverse descriptors; deletion/tamper and aggregate restoration tests pass. Historical matched/profiling observations remain revision-bound
 
 |link:../../adr/0084-byte-native-manifest-integrity-verification.md[0084]
 |Byte-native manifest integrity verification
@@ -347,7 +347,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0085-deterministic-hot-metadata-properties.md[0085]
 |Deterministic hot-metadata Properties serialization
-|✅ Accepted / validated — `REQ-PERF-031` replaces timestamped generic Properties writers for manifests/references with sorted fully escaped compatible text while retaining existing readers; broad S3, matched, and sanitized profiling gates pass
+|✅ Accepted / validated — exact `f798390b` confirms `REQ-PERF-031` descriptor-aware manifest/reference writers emit sorted fully escaped compatible text, including optional COMPRESS/CRYPT metadata under the manifest checksum, while retaining schema and legacy readers; current static/module/client regressions pass
 
 |link:../../adr/0086-spring-owned-asynchronous-payload-write-completion.md[0086]
 |Spring-owned asynchronous payload write completion
@@ -359,7 +359,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0088-asynchronous-immutable-manifest-publication.md[0088]
 |Asynchronous immutable-manifest publication
-|✅ Accepted / implemented and validated — `REQ-PERF-034` writes deterministic checksum-bearing manifest bytes through one caller-owned asynchronous channel and one reused ByteBuffer, verifies exact completion, then atomically renames without request-time file or parent-directory force. Semantic, restart, clean matched, and profiling-only gates pass; total force/allocation movement remains variable and no power-loss or causal performance claim follows
+|✅ Accepted / implemented and validated — exact `f798390b` confirms `REQ-PERF-034` writes the complete descriptor-aware deterministic checksum-bearing manifest through one caller-owned asynchronous channel and reused ByteBuffer, verifies exact completion, atomically renames, then installs the aggregate snapshot cache entry. No request-time force, power-loss, allocation, or causal performance claim follows
 
 |link:../../adr/0089-asynchronous-latest-reference-publication.md[0089]
 |Asynchronous latest-reference publication
@@ -371,7 +371,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0091-remove-successful-putobject-scheduler-boundaries.md[0091]
 |Remove successful PutObject scheduler boundaries
-|✅ Accepted / functionally validated — revised `REQ-PERF-035` removes the dedicated latest-reference executor from successful replacement, `REQ-PERF-037` removes successful process-local capacity scheduler handoffs, and at exact clean revision `cbec6351`, `REQ-PERF-043` makes sustained same-key lease handoff stack-safe without weakening FIFO cancellation or finite admission. The latter replaces recursively nested predecessor Monos with one turn node plus iterative work-in-progress drain after an observed timing-sensitive `StackOverflowError`; deterministic 1,600-turn, focused 17/17, selected Cucumber, and five complete 48/48 repository exact-revision runs pass. Other focused/static/WebTestClient/AWS CLI/capacity/restart/cleanup evidence remains scoped as recorded. The attempted matched run was rejected because an unrelated CPU-active `llama-server` contaminated the authorized host; no quantitative performance claim follows
+|✅ Accepted / functionally validated — revised `REQ-PERF-035` creates no detached successful-replacement dispatch; exact `f798390b` proves the finite lifecycle-owned filesystem AIO executor is passed only to the JDK channel provider and passes repository 52/52 plus 25 selected static scenarios. `REQ-PERF-037` retains process-local capacity behavior. Exact `cbec6351` separately validates `REQ-PERF-043` stack-safe FIFO lease handoff after an observed timing-sensitive `StackOverflowError`. No quantitative performance claim follows
 
 |link:../../adr/0092-provider-owned-asynchronous-security-audit.md[0092]
 |Provider-owned asynchronous security audit append

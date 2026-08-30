@@ -70,6 +70,15 @@ integrity, and normal-restart readback. It does not promise stable-media or powe
   50,082,981,240 / 1,443. The targeted source boundary is absent, but no aggregate force,
   allocation, or causal throughput reduction is claimed. The raw JFR is deleted.
 
+## 2026-08-30 descriptor-aware validation
+
+Exact revision `f798390b` refreshes this lifecycle against the current four-argument manifest save.
+The one deterministic checksum-bearing byte sequence includes optional COMPRESS and CRYPT inverse
+descriptors plus policy identity; exact completion still precedes fault injection, atomic rename, and
+installation of the aggregate `CommittedManifestSnapshot` cache entry. Storage infrastructure
+133/133 and complete static Phase 3 25 selected / 67 filtered pass. This current evidence does not
+revive file/directory force or establish an allocation/throughput magnitude.
+
 ## Consequences
 
 - Synchronous manifest byte write, temporary-file force, and parent-directory force leave the
