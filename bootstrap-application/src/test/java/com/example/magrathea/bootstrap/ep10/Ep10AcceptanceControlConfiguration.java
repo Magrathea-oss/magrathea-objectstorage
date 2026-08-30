@@ -248,9 +248,14 @@ class Ep10AcceptanceControlConfiguration {
         long next = current + 1;
         String artifactId = next == target ? artifact(target) : "acceptance-generation-" + target + "-" + next;
         String operationId = "acceptance-setup-" + target + "-" + next;
-        List<ReplicaAcknowledgement> acknowledgements = List.of(
-                acknowledgement(operationId, artifactId, B),
-                acknowledgement(operationId, artifactId, C));
+        List<ReplicaAcknowledgement> acknowledgements = target == 21 && next == target
+                ? List.of(
+                        acknowledgement(operationId, artifactId, A),
+                        acknowledgement(operationId, artifactId, B),
+                        acknowledgement(operationId, artifactId, C))
+                : List.of(
+                        acknowledgement(operationId, artifactId, B),
+                        acknowledgement(operationId, artifactId, C));
         PublicationProposal proposal = new PublicationProposal(BUCKET, key, current, operationId,
                 artifactId, 134, SHA256, "topology-1", "policy-1", Set.of(A, B, C),
                 acknowledgements, new ClusterObjectMetadata("STANDARD", Map.of(), Map.of(),
