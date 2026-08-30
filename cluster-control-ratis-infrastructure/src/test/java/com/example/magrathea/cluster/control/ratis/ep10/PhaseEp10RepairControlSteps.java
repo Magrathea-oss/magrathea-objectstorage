@@ -623,7 +623,7 @@ public final class PhaseEp10RepairControlSteps {
                 "expiry command replay minted or changed authority");
     }
 
-    @Then("snapshot schema {int} restores completed token {long}, the expiry-recovery outcome, exact acquire\/recovery\/completion replays, and one READY repair job")
+    @Then("snapshot schema {int} restores completed token {long}, the expiry-recovery outcome, exact acquire/recovery/completion replays, and one READY repair job")
     public void expirySnapshotRestores(
             int schema, long token) {
         require(schema == 9, "unexpected expiry snapshot schema");
