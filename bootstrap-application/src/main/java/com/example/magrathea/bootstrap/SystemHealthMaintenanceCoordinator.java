@@ -99,8 +99,11 @@ public final class SystemHealthMaintenanceCoordinator
         this.properties = Objects.requireNonNull(properties, "properties");
         properties.validate();
         this.tasks = new ArrayList<>(Objects.requireNonNull(tasks, "tasks"));
+        this.tasks.forEach(task -> Objects.requireNonNull(task,
+                "system-health task must not be null"));
         this.tasks.sort(Comparator.comparingInt(SystemHealthTask::order)
                 .thenComparing(SystemHealthTask::id));
+        requireUniqueTaskIds(this.tasks);
         this.clock = Objects.requireNonNull(clock, "clock");
         this.foregroundPressure = Objects.requireNonNull(
                 foregroundPressure, "foregroundPressure");
@@ -183,8 +186,10 @@ public final class SystemHealthMaintenanceCoordinator
                     .concatMap(task -> Mono.defer(() -> context.foregroundBusy()
                                     ? Mono.just(new SystemHealthTask.Result(
                                             task.id(), "PAUSED_FOR_FOREGROUND",
-                                            0, 0, 0, 1, 0, 0, true, "NONE"))
-                                    : task.run(context))
+                                            0, 0, 0, 1, 0, 0, true, "NONE",
+                                            "FOREGROUND_PRESSURE"))
+                                    : task.run(context)
+                                            .map(result -> requireTaskResult(task, result)))
                             .onErrorResume(failure -> Mono.just(
                                     SystemHealthTask.Result.failure(task.id(), failure))), 1)
                     .collectList()
@@ -197,6 +202,17 @@ public final class SystemHealthMaintenanceCoordinator
         } catch (RejectedExecutionException saturated) {
             failCycle(due, saturated);
         }
+    }
+
+    private static SystemHealthTask.Result requireTaskResult(
+            SystemHealthTask task, SystemHealthTask.Result result) {
+        SystemHealthTask.Result required = Objects.requireNonNull(
+                result, "system-health task result");
+        if (!task.id().equals(required.taskId())) {
+            throw new IllegalArgumentException(
+                    "system-health task result id does not match registered task");
+        }
+        return required;
     }
 
     private void completeCycle(
@@ -237,17 +253,11 @@ public final class SystemHealthMaintenanceCoordinator
 
     /** Sanitized process-local status; it contains no client or filesystem identity. */
     public Map<String, Object> status() {
+        Map<String, SystemHealthTask.Result> observed = lastResults.get();
         Map<String, Object> taskStatus = new LinkedHashMap<>();
-        lastResults.get().forEach((id, result) -> taskStatus.put(id, Map.ofEntries(
-                Map.entry("outcome", result.outcome()),
-                Map.entry("scanned", result.scanned()),
-                Map.entry("repaired", result.repaired()),
-                Map.entry("deleted", result.deleted()),
-                Map.entry("skipped", result.skipped()),
-                Map.entry("blocked", result.blocked()),
-                Map.entry("failed", result.failed()),
-                Map.entry("incomplete", result.incomplete()),
-                Map.entry("failureCategory", result.failureCategory()))));
+        for (SystemHealthTask task : tasks) {
+            taskStatus.put(task.id(), taskStatus(task, observed.get(task.id())));
+        }
         Readiness readiness = readiness();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("enabled", properties.isEnabled());
@@ -277,6 +287,46 @@ public final class SystemHealthMaintenanceCoordinator
         result.put("lastFailureCategory", lastFailureCategory);
         result.put("tasks", Map.copyOf(taskStatus));
         return Map.copyOf(result);
+    }
+
+    private static Map<String, Object> taskStatus(
+            SystemHealthTask task, SystemHealthTask.Result observed) {
+        SystemHealthTask.ProviderSnapshot provider;
+        String providerStatusFailureCategory = "NONE";
+        try {
+            provider = Objects.requireNonNull(
+                    task.providerSnapshot(), "provider snapshot");
+        } catch (RuntimeException failure) {
+            provider = new SystemHealthTask.ProviderSnapshot(
+                    "unavailable", false, false, -1);
+            providerStatusFailureCategory = failure.getClass().getSimpleName();
+        }
+
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put("providerAvailability", provider.availability());
+        status.put("providerStatusFailureCategory", providerStatusFailureCategory);
+        status.put("cursorSupported", provider.cursorSupported());
+        status.put("cursorPresent", provider.cursorPresent());
+        status.put("backlogEstimate", provider.backlogEstimate() < 0
+                ? "not-estimated" : provider.backlogEstimate());
+        status.put("executionState", observed == null
+                ? "pending-first-run" : "observed");
+        status.put("outcome", observed == null
+                ? "PENDING_FIRST_RUN" : observed.outcome());
+        status.put("scanned", observed == null ? 0L : observed.scanned());
+        status.put("repaired", observed == null ? 0L : observed.repaired());
+        status.put("deleted", observed == null ? 0L : observed.deleted());
+        status.put("skipped", observed == null ? 0L : observed.skipped());
+        status.put("blocked", observed == null ? 0L : observed.blocked());
+        status.put("failed", observed == null ? 0L : observed.failed());
+        status.put("incomplete", observed != null && observed.incomplete());
+        String failureCategory = observed == null
+                ? "NONE" : observed.failureCategory();
+        status.put("failureCategory", failureCategory);
+        status.put("lastFailureCategory", failureCategory);
+        status.put("exhaustedBudget", observed == null
+                ? "NONE" : observed.exhaustedBudget());
+        return Map.copyOf(status);
     }
 
     /** Atomic-only freshness assessment; evaluating readiness never activates a task. */
@@ -370,6 +420,21 @@ public final class SystemHealthMaintenanceCoordinator
             thread.setDaemon(true);
             return thread;
         };
+    }
+
+    private static void requireUniqueTaskIds(List<SystemHealthTask> tasks) {
+        java.util.Set<String> identifiers = new java.util.HashSet<>();
+        for (SystemHealthTask task : tasks) {
+            String id = task.id();
+            if (id == null || id.isBlank()) {
+                throw new IllegalArgumentException(
+                        "system-health task id is required");
+            }
+            if (!identifiers.add(id)) {
+                throw new IllegalArgumentException(
+                        "duplicate system-health task id: " + id);
+            }
+        }
     }
 
     private static String requireIdentity(String value) {

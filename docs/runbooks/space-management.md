@@ -58,6 +58,16 @@ GET /admin/backend-status
 GET /admin/ready
 ```
 
+The backend `maintenance.tasks` map lists every task actually registered in that process even before
+its first cycle. `executionState: pending-first-run` is paired with zero counters rather than a false
+success. Each entry includes `providerAvailability`, `cursorSupported`, atomic `cursorPresent`, a
+numeric backlog or `not-estimated`, latest-page `scanned`/`repaired`/`deleted`/`skipped`/`blocked`/
+`failed`, `lastFailureCategory`, `incomplete`, and `exhaustedBudget`. Local GC has no declared durable
+cursor; local scrub reports cursor presence loaded at startup and changed only by admitted scrub
+pages. Reading status never opens that cursor file. These entries cover registered providers only:
+an absent future responsibility is not silently promoted to available, and `not-estimated` is not a
+zero backlog.
+
 A disabled required calendar reports `CALENDAR_DISABLED`; an enabled calendar that is no longer
 running reports `CALENDAR_NOT_RUNNING`. If maintenance is deliberately disabled for a controlled
 foreground-only experiment, set both `STORAGE_HEALTH_ENABLED=false` and

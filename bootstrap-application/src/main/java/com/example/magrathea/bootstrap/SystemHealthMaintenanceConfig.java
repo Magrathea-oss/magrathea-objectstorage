@@ -43,7 +43,11 @@ public class SystemHealthMaintenanceConfig {
                                 0,
                                 report.failures(),
                                 report.incomplete(),
-                                report.failures() == 0 ? "NONE" : "ArtifactReclamationFailure"));
+                                report.failures() == 0 ? "NONE" : "ArtifactReclamationFailure",
+                                report.incomplete()
+                                        ? (context.foregroundBusy()
+                                                ? "FOREGROUND_PRESSURE" : "RECORD_LIMIT")
+                                        : "NONE"));
             }
         };
     }
@@ -55,6 +59,12 @@ public class SystemHealthMaintenanceConfig {
         return new SystemHealthTask() {
             @Override public String id() { return "local-integrity-scrub"; }
             @Override public int order() { return 70; }
+
+            @Override
+            public ProviderSnapshot providerSnapshot() {
+                return ProviderSnapshot.available(
+                        true, scrubTask.cursorPresent());
+            }
 
             @Override
             public reactor.core.publisher.Mono<Result> run(Context context) {
@@ -77,7 +87,8 @@ public class SystemHealthMaintenanceConfig {
                                 page.blocked(),
                                 page.failed(),
                                 page.incomplete(),
-                                page.failed() == 0 ? "NONE" : "IntegrityScrubFailure"));
+                                page.failed() == 0 ? "NONE" : "IntegrityScrubFailure",
+                                page.incomplete() ? page.stopReason() : "NONE"));
             }
 
             private String outcome(FileSystemIntegrityScrubber.ScrubPage page) {
@@ -104,18 +115,23 @@ public class SystemHealthMaintenanceConfig {
                 return runtime.antiEntropyTask()
                         .runCycle(context.maintenanceScheduler())
                         .thenReturn(runtime.antiEntropyStatus())
-                        .map(after -> new Result(
-                                id(), "COMPLETED",
-                                Math.max(0, after.records() - before.records()),
-                                0, 0,
-                                Math.max(0, after.overlaps() - before.overlaps()),
-                                0,
-                                Math.max(0, after.queryFailures() + after.probeFailures()
-                                        + after.ensureFailures()
-                                        - before.queryFailures() - before.probeFailures()
-                                        - before.ensureFailures()),
-                                after.activePage() || after.activeTarget(),
-                                "NONE"));
+                        .map(after -> {
+                            long failures = Math.max(0,
+                                    after.queryFailures() + after.probeFailures()
+                                            + after.ensureFailures()
+                                            - before.queryFailures() - before.probeFailures()
+                                            - before.ensureFailures());
+                            boolean incomplete = after.activePage() || after.activeTarget();
+                            return new Result(
+                                    id(), failures == 0
+                                            ? "COMPLETED" : "COMPLETED_WITH_FAILURES",
+                                    Math.max(0, after.records() - before.records()),
+                                    0, 0,
+                                    Math.max(0, after.overlaps() - before.overlaps()),
+                                    0, failures, incomplete,
+                                    failures == 0 ? "NONE" : "ClusterDiscoveryFailure",
+                                    incomplete ? "TASK_CONTINUATION" : "NONE");
+                        });
             }
         };
     }
@@ -133,11 +149,22 @@ public class SystemHealthMaintenanceConfig {
                 return runtime.repairDispatchTask()
                         .runCycle(context.maintenanceScheduler())
                         .thenReturn(runtime.repairMetrics().snapshot())
-                        .map(after -> new Result(
-                                id(), "COMPLETED",
-                                Math.max(0, after.claims() - before.claims()),
-                                Math.max(0, after.publications() - before.publications()),
-                                0, 0, 0, 0, false, "NONE"));
+                        .map(after -> {
+                            long failures = Math.max(0,
+                                    after.integrityFailures()
+                                            - before.integrityFailures());
+                            long skipped = Math.max(0,
+                                    after.alreadyValid() + after.obsolete()
+                                            - before.alreadyValid() - before.obsolete());
+                            return new Result(
+                                    id(), failures == 0
+                                            ? "COMPLETED" : "COMPLETED_WITH_FAILURES",
+                                    Math.max(0, after.claims() - before.claims()),
+                                    Math.max(0, after.publications()
+                                            - before.publications()),
+                                    0, skipped, 0, failures, false,
+                                    failures == 0 ? "NONE" : "RepairIntegrityFailure");
+                        });
             }
         };
     }
@@ -155,16 +182,21 @@ public class SystemHealthMaintenanceConfig {
                 return runtime.ecShardHealingTask()
                         .runCycle(context.maintenanceScheduler())
                         .thenReturn(runtime.ecShardHealingStatus())
-                        .map(after -> new Result(
-                                id(), "COMPLETED",
-                                Math.max(0, after.scans() - before.scans()),
-                                Math.max(0, after.succeeded() - before.succeeded()),
-                                0,
-                                Math.max(0, after.deduplications()
-                                        - before.deduplications()),
-                                Math.max(0, after.blocked() - before.blocked()),
-                                Math.max(0, after.retries() - before.retries()),
-                                false, "NONE"));
+                        .map(after -> {
+                            long failures = Math.max(0,
+                                    after.retries() - before.retries());
+                            return new Result(
+                                    id(), failures == 0
+                                            ? "COMPLETED" : "COMPLETED_WITH_FAILURES",
+                                    Math.max(0, after.scans() - before.scans()),
+                                    Math.max(0, after.succeeded() - before.succeeded()),
+                                    0,
+                                    Math.max(0, after.deduplications()
+                                            - before.deduplications()),
+                                    Math.max(0, after.blocked() - before.blocked()),
+                                    failures, false,
+                                    failures == 0 ? "NONE" : "EcShardHealingFailure");
+                        });
             }
         };
     }
@@ -182,16 +214,21 @@ public class SystemHealthMaintenanceConfig {
                 return runtime.ecCleanupTask()
                         .runCycle(context.maintenanceScheduler())
                         .thenReturn(runtime.ecCleanupStatus())
-                        .map(after -> new Result(
-                                id(), "COMPLETED",
-                                Math.max(0, after.claims() - before.claims()),
-                                0,
-                                Math.max(0, after.deletes() - before.deletes()),
-                                Math.max(0, after.alreadyMissing()
-                                        - before.alreadyMissing()),
-                                Math.max(0, after.blocked() - before.blocked()),
-                                Math.max(0, after.failures() - before.failures()),
-                                false, "NONE"));
+                        .map(after -> {
+                            long failures = Math.max(0,
+                                    after.failures() - before.failures());
+                            return new Result(
+                                    id(), failures == 0
+                                            ? "COMPLETED" : "COMPLETED_WITH_FAILURES",
+                                    Math.max(0, after.claims() - before.claims()),
+                                    0,
+                                    Math.max(0, after.deletes() - before.deletes()),
+                                    Math.max(0, after.alreadyMissing()
+                                            - before.alreadyMissing()),
+                                    Math.max(0, after.blocked() - before.blocked()),
+                                    failures, false,
+                                    failures == 0 ? "NONE" : "EcCleanupFailure");
+                        });
             }
         };
     }

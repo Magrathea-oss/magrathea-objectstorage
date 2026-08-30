@@ -10,7 +10,7 @@ docs/c4/workspace.dsl
 
 The C2 model includes the independently built **Object Storage Admin Browser Application** as a browser-runtime container. Its C3 view models the deployable product application, product-neutral Product Shell library, Object Storage Product Extension library, application-owned browser adapters, separate typed Admin API and optional S3 HeadObject clients, and application-owned documentation viewer.
 
-The model does not represent Product Shell or a product extension as separately running C4 containers: they are build-time package boundaries that execute as components in the browser application. It also does not invent operational report providers. The single-node storage-engine profile has one real read-only bounded scrub provider and one atomic system-health calendar-freshness readiness contributor; neither Admin read can activate work. Recovery, garbage-collection reporting, audit, metrics, and traces remain provider-not-configured. Any absent provider still returns that explicit state.
+The model does not represent Product Shell or a product extension as separately running C4 containers: they are build-time package boundaries that execute as components in the browser application. It also does not invent operational report providers. The single-node storage-engine profile has one real read-only bounded scrub provider; it also exposes atomic system-health calendar-freshness readiness and registered-task backend status. None of those Admin reads can activate work or open the durable scrub cursor. Recovery, garbage-collection reporting, audit, metrics, and traces remain provider-not-configured. Any absent provider still returns that explicit state.
 
 ## EP-10 bounded first-cluster implementation baseline
 

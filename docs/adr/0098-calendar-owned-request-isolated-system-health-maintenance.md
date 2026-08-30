@@ -2,7 +2,7 @@
 
 - Status: Accepted; core request isolation and one calendar implemented and validated, wider task catalog partial
 - Date: 2026-08-29
-- Requirements: `REQ-HEALTH-001..008`, `REQ-ADMIN-050/051`
+- Requirements: `REQ-HEALTH-001..009`, `REQ-ADMIN-050..052`
 - Supersedes for production dispatch: request-triggered local retirement in ADR 0073/0093, request-facing repair activation in ADR 0029, and the independent timer ownership in ADR 0031/0035/0038/0046
 - Preserves: consensus repair/retirement/cleanup authority and fencing, foreground write durability, mandatory security audit, bounded request deadlines, and the accepted stateless-SigV4/shared-AIO result in ADR 0094
 
@@ -85,6 +85,9 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact clean revision `d8247822`: `REQ-HEALTH-008` deterministic freshness-policy scenario PASS, including the inclusive tolerance boundary, later-clock overdue transition, successful-due recovery, distinct disabled/stopped reasons, and status redaction;
 - secured real-listener `REQ-ADMIN-051`: 1 selected scenario PASS, 45 source scenarios tag-filtered, repeated three times without failure; a failed due cycle produces public-readiness HTTP 503 and sanitized authorized backend evidence, a later independently scheduled successful cycle restores HTTP 200, and both Admin reads leave cycle counters, provider invocations, and `nextDue` unchanged;
 - Admin readiness composition 12/12, coordinator/timeliness 8/8, existing Admin-boundary 8 selected, and scrub-report regression PASS;
+- `REQ-HEALTH-009` registered-task catalog scenario PASS: a real coordinator publishes every registered task as `pending-first-run` before lifecycle start, later atomically publishes exact 64/2/3/4/5/0 page counters plus `RECORD_LIMIT`, and repeated status reads invoke no task or calendar;
+- secured real-listener `REQ-ADMIN-052`: 1 selected scenario PASS with 46 source scenarios tag-filtered; before the first due instant, local GC and scrub are available/pending with honest cursor/backlog state, while the authorized backend read preserves zero cycle/task invocation, exact `nextDue`, and byte-identical durable scrub cursor;
+- provider-snapshot failures are reduced to sanitized availability/category state, duplicate task IDs fail before lifecycle allocation, and provider status performs no filesystem access;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
 - `REQ-CLUSTER-027`: 2/2 selected scenarios PASS;
 - `REQ-CLUSTER-029`: 4/4 selected scenarios PASS;
@@ -108,7 +111,11 @@ configured tolerance, degrades after a due instant lacks a successful cycle, and
 later independently scheduled due cycle succeeds. `REQ-HEALTH-002..007` remain conservative:
 device/certificate health, multipart expiry, capacity correction, audit rotation, observability
 retention, cluster-wide lease, per-provider availability/backlog/integrity policy, and
-candidate-versus-baseline ABBA non-inferiority remain open.
+candidate-versus-baseline ABBA non-inferiority remain open. `REQ-HEALTH-009` and `REQ-ADMIN-052`
+separately close the status contract for tasks that are actually registered: pending state is visible
+before the first cycle, latest-page counters and exhausted budget are explicit afterwards, and scrub
+cursor presence comes from startup/maintenance-owned atomic state. They do not declare absent future
+providers available or estimate backlog where no bounded estimator exists.
 
 ## Decision
 
@@ -252,8 +259,16 @@ calendar must explicitly set readiness enforcement false if the process is still
 filesystem access and cannot call, queue, signal, or advance a task. Backend status carries the same
 sanitized fields.
 
-Critical backlog, integrity, capacity, and missing-provider readiness policies remain separate and
-unimplemented under broad `REQ-HEALTH-006`. Liveness is not failed merely because maintenance reports
+Every registered task now contributes a constant or atomic-only `ProviderSnapshot`; status always
+contains provider availability, cursor support/presence, honest numeric-or-`not-estimated` backlog,
+`pending-first-run`/`observed` execution state, latest-page counters, last failure category, incomplete
+state, and exhausted budget. Status catches provider-snapshot failure by category without preserving
+its message, rejects duplicate registered task IDs before starting timer/worker resources, and never
+calls a task. Scrub reports cursor presence from its constructor/maintenance-updated atomic flag rather
+than reading the cursor file on an Admin path.
+
+Absent future-provider catalog entries plus critical backlog, integrity, capacity, and
+missing-provider readiness policies remain separate and unimplemented under broad `REQ-HEALTH-006`. Liveness is not failed merely because maintenance reports
 a recoverable task error. Bucket/object names, payloads, credentials, signatures, key material, and
 filesystem roots never enter maintenance status, readiness labels, or logs.
 
@@ -290,8 +305,9 @@ Refresh `REQ-CLUSTER-019/020/027/029/035/039` before implementation. Then:
 ### Outcome 3: complete health catalog and operator evidence
 
 The single-node integrity scrub is now timer-free, bounded, restart-resumable, calendar-owned, and
-connected to a sanitized read-only Admin provider. Required calendar freshness now degrades and
-recovers Admin readiness through atomic coordinator state without request activation. Add bounded
+connected to a sanitized read-only Admin provider. Required calendar freshness now degrades and recovers Admin readiness through atomic coordinator
+state without request activation. Registered local GC/scrub tasks now appear truthfully before their
+first cycle and after each observed page; providers with no estimator say `not-estimated`. Add bounded
 temporary/multipart, capacity, audit, certificate/device, and observability-retention providers one at
 a time. An absent provider remains
 explicitly unavailable. Connect each additional real report and the Admin UI only after its provider

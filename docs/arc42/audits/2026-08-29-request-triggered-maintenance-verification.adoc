@@ -70,7 +70,7 @@ request continuations.
 `ClusterNodeRuntime.start()` starts repair, anti-entropy, EC healing, and EC cleanup independently.
 These timers are lifecycle-owned, but they do not meet the one-calendar/no-task-owned-timer target.
 
-Remediation update, 2026-08-30: ADR 0098 removed the request-fed retirement service and the four cluster task-owned schedulers. `REQ-SCRUB-002` now also replaces the separate whole-root scrub schedule with finite restart-resumable pages invoked only by the one system-health calendar; `REQ-ADMIN-050` proves that reading the scrub report does not invoke or signal it. `REQ-HEALTH-008` and `REQ-ADMIN-051` additionally close explicit process-local calendar-freshness readiness: atomic probe reads cannot activate work, a failed required due degrades readiness only after tolerance, and a later scheduled success recovers it. The broader provider catalog/backlog/integrity/capacity readiness policy remains open.
+Remediation update, 2026-08-30: ADR 0098 removed the request-fed retirement service and the four cluster task-owned schedulers. `REQ-SCRUB-002` now also replaces the separate whole-root scrub schedule with finite restart-resumable pages invoked only by the one system-health calendar; `REQ-ADMIN-050` proves that reading the scrub report does not invoke or signal it. `REQ-HEALTH-008` and `REQ-ADMIN-051` additionally close explicit process-local calendar-freshness readiness: atomic probe reads cannot activate work, a failed required due degrades readiness only after tolerance, and a later scheduled success recovers it. `REQ-HEALTH-009` and `REQ-ADMIN-052` additionally expose every actually registered task before first run and after a bounded page from constant/atomic state; backend reads preserve calendar counters, invocations, `nextDue`, and cursor bytes. Absent future-provider declarations plus backlog/integrity/capacity readiness policy remain open.
 
 The S3 request deadline timer and gRPC stream idle timer are request-control resources, not
 maintenance. Asynchronous-file workers perform foreground storage I/O and are likewise not
@@ -115,9 +115,9 @@ Authorized-host validation passes repository 45/45, coordinator/timeliness 8/8, 
 WebTestClient/AWS CLI `REQ-CLUSTER-019/020` examples. The over-limit pooled-buffer risk is also
 closed by exact release evidence. Exact revision `f0533834` passes the equal-resource MinIO-first
 profile with maintenance absent from timing and exact bounded post-phase GC convergence; Magrathea
-leads 5/8 GET but only 1/8 PUT phases. The deterministic `REQ-HEALTH-008` and secured real-listener
-`REQ-ADMIN-051` scenarios pass, including 503 overdue, later-cycle 200 recovery, and unchanged
-calendar/task state across Admin reads. Candidate-versus-baseline ABBA, 10,000-request isolation,
+leads 5/8 GET but only 1/8 PUT phases. The deterministic `REQ-HEALTH-008` / registered-task `REQ-HEALTH-009` and secured real-listener
+`REQ-ADMIN-051/052` scenarios pass, including 503 overdue, later-cycle 200 recovery, pending provider
+state, exact bounded-page budgets, and unchanged calendar/task/cursor state across Admin reads. Candidate-versus-baseline ABBA, 10,000-request isolation,
 cluster recovery, and the wider health task catalog remain pending, so full `REQ-HEALTH` completion
 is not claimed.
 
@@ -125,7 +125,7 @@ is not claimed.
 
 The accepted target is defined by
 link:../../adr/0098-calendar-owned-request-isolated-system-health-maintenance.md[ADR 0098] and
-`REQ-HEALTH-001..008` in
+`REQ-HEALTH-001..009` in
 `s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature`.
 
 No request may notify maintenance. One calendar owner must discover bounded work from authoritative

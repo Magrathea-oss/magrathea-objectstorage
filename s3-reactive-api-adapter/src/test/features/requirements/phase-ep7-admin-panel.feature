@@ -86,7 +86,7 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       And an anonymous client requests GET "/admin/ready" on the Admin port before another due instant
       Then the Admin response status is 200 with system-health component "ready", reason "CALENDAR_FRESH", and no overdue-since instant
 
-    @REQ-ADMIN-052 @functional-requirement @non-functional-requirement @admin-api @backend-status @system-health @request-isolation @admin-real-listener-required @not-implemented
+    @REQ-ADMIN-052 @functional-requirement @non-functional-requirement @admin-api @backend-status @system-health @request-isolation @admin-real-listener-required @implemented-and-validated
     Scenario: Backend status exposes registered pending health tasks without activating them
       Given the storage-engine profile enables required system-health with no due instant inside the validation window
       And a durable local integrity-scrub cursor exists before application startup

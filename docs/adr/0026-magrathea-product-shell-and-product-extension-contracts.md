@@ -6,7 +6,7 @@ Date: 2026-07-12
 
 Accepted — implemented and semantically validated for the EP-7 scope defined by `REQ-ADMIN-001` through `REQ-ADMIN-031`.
 
-This status covers the Product Shell and Product Extension contracts, the Object Storage Admin Application behavior described by those requirements, and the Admin Control Plane contracts exercised by the EP-7 tests. It does not assert that credential or tenant administration exists. It asserts only the real bounded single-node scrub provider and request-isolated calendar-freshness readiness now validated by `REQ-ADMIN-050/051`. It does not assert that real recovery, garbage-collection reporting, audit, metrics, or traces providers exist: their implemented contract intentionally returns HTTP 503 with `report-provider-not-configured` and availability `not-configured` when no provider is configured.
+This status covers the Product Shell and Product Extension contracts, the Object Storage Admin Application behavior described by those requirements, and the Admin Control Plane contracts exercised by the EP-7 tests. It does not assert that credential or tenant administration exists. It asserts only the real bounded single-node scrub provider, request-isolated calendar-freshness readiness, and registered-task backend status now validated by `REQ-ADMIN-050..052`. It does not assert that real recovery, garbage-collection reporting, audit, metrics, or traces providers exist: their implemented contract intentionally returns HTTP 503 with `report-provider-not-configured` and availability `not-configured` when no provider is configured.
 
 ## Context
 

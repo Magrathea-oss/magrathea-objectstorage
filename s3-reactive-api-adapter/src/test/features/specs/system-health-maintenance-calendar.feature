@@ -125,7 +125,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
 
   Rule: Registered task status is complete before and after its first bounded page
 
-    @REQ-HEALTH-009 @functional-requirement @non-functional-requirement @observability @resource-bounds @request-isolation @not-implemented
+    @REQ-HEALTH-009 @functional-requirement @non-functional-requirement @observability @resource-bounds @request-isolation @implemented-and-validated
     Scenario: Atomic task catalog status begins pending and publishes exact bounded-page evidence
       Given validation mode "real coordinator lifecycle with controlled timer-free task and atomic status inspection" is selected for requirement "REQ-HEALTH-009"
       And the registered task "catalog-proof-task" reports provider availability "available", cursor support true, cursor presence true, and backlog estimate "not-estimated"

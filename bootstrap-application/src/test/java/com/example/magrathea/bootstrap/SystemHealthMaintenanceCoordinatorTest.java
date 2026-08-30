@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SystemHealthMaintenanceCoordinatorTest {
 
@@ -41,6 +42,46 @@ class SystemHealthMaintenanceCoordinatorTest {
                 .containsEntry("active", false)
                 .containsEntry("readiness", "not-ready")
                 .containsEntry("readinessReason", "CALENDAR_DISABLED");
+        coordinator.close();
+    }
+
+    @Test
+    void duplicateTaskIdentifiersAreRejectedBeforeLifecycleResourcesExist() {
+        SystemHealthTask first = task(
+                new CountDownLatch(1), new AtomicReference<>());
+        SystemHealthTask duplicate = task(
+                new CountDownLatch(1), new AtomicReference<>());
+
+        assertThatThrownBy(() -> new SystemHealthMaintenanceCoordinator(
+                properties(), List.of(first, duplicate), "single-node"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("duplicate system-health task id: test-health-task");
+    }
+
+    @Test
+    void providerSnapshotFailureIsSanitizedAndDoesNotInvokeTheTask() {
+        AtomicLong invocations = new AtomicLong();
+        SystemHealthTask task = new SystemHealthTask() {
+            @Override public String id() { return "unavailable-status-task"; }
+            @Override public ProviderSnapshot providerSnapshot() {
+                throw new IllegalStateException("secret-root=/srv/customer-a");
+            }
+            @Override public Mono<Result> run(Context context) {
+                invocations.incrementAndGet();
+                return Mono.empty();
+            }
+        };
+        SystemHealthMaintenanceCoordinator coordinator =
+                new SystemHealthMaintenanceCoordinator(
+                        properties(), List.of(task), "single-node");
+
+        Map<String, Object> status = coordinator.status();
+
+        assertThat(status.get("tasks").toString())
+                .contains("providerAvailability=unavailable")
+                .contains("providerStatusFailureCategory=IllegalStateException")
+                .doesNotContain("secret-root", "/srv/customer-a");
+        assertThat(invocations).hasValue(0);
         coordinator.close();
     }
 

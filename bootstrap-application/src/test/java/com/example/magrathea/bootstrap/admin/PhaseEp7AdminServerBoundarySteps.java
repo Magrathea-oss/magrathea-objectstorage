@@ -68,7 +68,9 @@ public class PhaseEp7AdminServerBoundarySteps {
     private EntityExchangeResult<byte[]> response;
     private boolean includeTestJwtDecoder = true;
     private boolean scrubReportEnabled;
+    private boolean systemHealthEnabled;
     private boolean overdueReadinessEnabled;
+    private boolean healthTaskCatalogEnabled;
     private String healthCron = "0 */5 * * * *";
     private Duration healthOverdueTolerance = Duration.ofMinutes(5);
     private Path configuredStorageRoot;
@@ -87,6 +89,9 @@ public class PhaseEp7AdminServerBoundarySteps {
     private String overdueReason;
     private EntityExchangeResult<byte[]> overdueReadinessResponse;
     private EntityExchangeResult<byte[]> overdueBackendResponse;
+    private Path taskCatalogCursorPath;
+    private byte[] taskCatalogCursorBytes;
+    private TaskCatalogReadSnapshot taskCatalogBeforeRead;
 
     @After
     public void stopApplication() {
@@ -159,6 +164,7 @@ public class PhaseEp7AdminServerBoundarySteps {
     public void requireSystemHealthReadiness(
             String calendar, String overdueTolerance) {
         enableSecuredAdminBoundary();
+        systemHealthEnabled = true;
         overdueReadinessEnabled = true;
         healthCron = calendar;
         healthOverdueTolerance = Duration.parse(overdueTolerance);
@@ -179,6 +185,35 @@ public class PhaseEp7AdminServerBoundarySteps {
         overdueDueInstant = (String) healthCoordinator.status().get("lastDue");
         overdueReason = (String) healthCoordinator.status().get("overdueReason");
         assertThat(overdueReason).isEqualTo("DUE_CYCLE_NOT_SUCCESSFUL");
+    }
+
+    @Given("the storage-engine profile enables required system-health with no due instant inside the validation window")
+    public void enablePendingHealthTaskCatalog() {
+        enableSecuredAdminBoundary();
+        systemHealthEnabled = true;
+        healthTaskCatalogEnabled = true;
+        scrubReportEnabled = true;
+        healthCron = "0 0 0 1 1 *";
+        configuredStorageRoot = Path.of(
+                "target/ep7-admin-api/system-health-task-catalog");
+        deleteRecursively(configuredStorageRoot);
+    }
+
+    @Given("a durable local integrity-scrub cursor exists before application startup")
+    public void createDurableScrubCursorBeforeStartup() {
+        assertThat(healthTaskCatalogEnabled).isTrue();
+        taskCatalogCursorPath = configuredStorageRoot.resolve(
+                "metadata/system-health/integrity-scrub.cursor");
+        taskCatalogCursorBytes = ("version=1\n"
+                + "manifest=00000000-0000-0000-0000-000000000201.properties\n"
+                + "artifactOrdinal=0\n"
+                + "locationOrdinal=0\n").getBytes(StandardCharsets.UTF_8);
+        try {
+            Files.createDirectories(taskCatalogCursorPath.getParent());
+            Files.write(taskCatalogCursorPath, taskCatalogCursorBytes);
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
     }
 
     @Given("an admitted report-only page has inspected two committed whole-object artifacts and found one final-checksum mismatch")
@@ -338,6 +373,21 @@ public class PhaseEp7AdminServerBoundarySteps {
         awaitHealthState(true, 1, 1);
     }
 
+    @When("principal {string} requests GET {string} on the Admin port before any calendar cycle")
+    public void principalReadsPendingHealthCatalog(
+            String principal, String path) {
+        assertThat(healthTaskCatalogEnabled).isTrue();
+        ensureStarted();
+        healthCoordinator = context.getBean(
+                SystemHealthMaintenanceCoordinator.class);
+        scrubTask = context.getBean(FileSystemIntegrityScrubTask.class);
+        assertThat(scrubTask.cursorPresent()).isTrue();
+        taskCatalogBeforeRead = taskCatalogSnapshot();
+        response = adminClient().get().uri(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(principal))
+                .exchange().expectBody().returnResult();
+    }
+
     @When("principal {string} requests PUT {string} with quota bytes {long} on the Admin port")
     public void principalAdminPutQuota(String principal, String path, long quotaBytes) {
         ensureStarted();
@@ -472,6 +522,61 @@ public class PhaseEp7AdminServerBoundarySteps {
     @Then("the Admin response status is {int}")
     public void adminResponseStatus(int status) {
         assertThat(response.getStatus().value()).isEqualTo(status);
+    }
+
+    @Then("backend maintenance lists task {string} as provider {string}, execution {string}, cursor support {word}, cursor presence {word}, and backlog {string}")
+    public void backendListsPendingHealthTask(
+            String taskId,
+            String providerAvailability,
+            String executionState,
+            String cursorSupported,
+            String cursorPresent,
+            String backlogEstimate) {
+        assertThat(response.getStatus().value()).isEqualTo(200);
+        assertThat(backendTask(responseBody(), taskId))
+                .containsEntry("providerAvailability", providerAvailability)
+                .containsEntry("executionState", executionState)
+                .containsEntry("cursorSupported", Boolean.parseBoolean(cursorSupported))
+                .containsEntry("cursorPresent", Boolean.parseBoolean(cursorPresent))
+                .containsEntry("backlogEstimate", backlogEstimate)
+                .containsEntry("providerStatusFailureCategory", "NONE");
+    }
+
+    @Then("both tasks report zero scanned, repaired, deleted, skipped, blocked, and failed counts, failure category {string}, and exhausted budget {string}")
+    public void pendingHealthTasksHaveZeroResults(
+            String failureCategory, String exhaustedBudget) {
+        for (String taskId : List.of(
+                "local-artifact-garbage-collection",
+                "local-integrity-scrub")) {
+            assertThat(backendTask(responseBody(), taskId))
+                    .containsEntry("outcome", "PENDING_FIRST_RUN")
+                    .containsEntry("scanned", 0)
+                    .containsEntry("repaired", 0)
+                    .containsEntry("deleted", 0)
+                    .containsEntry("skipped", 0)
+                    .containsEntry("blocked", 0)
+                    .containsEntry("failed", 0)
+                    .containsEntry("lastFailureCategory", failureCategory)
+                    .containsEntry("exhaustedBudget", exhaustedBudget);
+        }
+    }
+
+    @Then("the backend response contains no bucket, object, manifest, artifact, credential, signature, key-material, or filesystem-root identity in maintenance status")
+    public void pendingHealthStatusIsSanitized() {
+        Map<String, Object> maintenance = JsonPath.read(
+                responseBody(), "$.maintenance");
+        assertThat(maintenance.toString()).doesNotContain(
+                configuredStorageRoot.toString(),
+                "00000000-0000-0000-0000-000000000201",
+                "objectKey", "manifestId", "artifactId", "credential",
+                "signature", "Authorization", "keyMaterial", "/tmp/", "/data/");
+    }
+
+    @Then("the Admin read leaves calendar counters, task invocations, durable cursor bytes, and the next due instant unchanged")
+    public void pendingHealthReadDoesNotActivateTasks() {
+        assertThat(taskCatalogSnapshot()).isEqualTo(taskCatalogBeforeRead);
+        assertThat(taskCatalogCursorPath).hasBinaryContent(taskCatalogCursorBytes);
+        assertThat(scrubTask.cursorPresent()).isTrue();
     }
 
     @Then("the Admin response status is {int} with system-health component {string}, reason {string}, and an overdue-since instant")
@@ -659,11 +764,11 @@ public class PhaseEp7AdminServerBoundarySteps {
                 "--storage.engine.devices.dir=" + productionCatalogDirectory("storage-devices"),
                 "--storage.engine.disksets.dir=" + productionCatalogDirectory("disk-sets"),
                 "--storage.engine.integrity.scrub.enabled=" + scrubReportEnabled,
-                "--storage.health.enabled=" + overdueReadinessEnabled,
+                "--storage.health.enabled=" + systemHealthEnabled,
                 "--storage.health.cron=" + healthCron,
                 "--storage.health.jitter=0s",
                 "--storage.health.overdue-tolerance=" + healthOverdueTolerance,
-                "--storage.health.readiness-required=" + overdueReadinessEnabled,
+                "--storage.health.readiness-required=" + systemHealthEnabled,
                 "--spring.main.banner-mode=off",
                 "--logging.level.root=ERROR");
         if (standaloneAdmin) {
@@ -817,6 +922,17 @@ public class PhaseEp7AdminServerBoundarySteps {
         return Duration.between(Instant.now(), Instant.parse(value));
     }
 
+    private TaskCatalogReadSnapshot taskCatalogSnapshot() {
+        Map<String, Object> status = healthCoordinator.status();
+        return new TaskCatalogReadSnapshot(
+                ((Number) status.get("cyclesStarted")).longValue(),
+                ((Number) status.get("cyclesCompleted")).longValue(),
+                ((Number) status.get("cyclesFailed")).longValue(),
+                scrubTask.invocationCount(),
+                scrubTask.cursorPresent(),
+                (String) status.get("nextDue"));
+    }
+
     private HealthReadSnapshot healthSnapshot() {
         Map<String, Object> status = healthCoordinator.status();
         return new HealthReadSnapshot(
@@ -825,6 +941,18 @@ public class PhaseEp7AdminServerBoundarySteps {
                 ((Number) status.get("cyclesFailed")).longValue(),
                 controlledHealthTask.invocations(),
                 (String) status.get("nextDue"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> backendTask(
+            String body, String taskId) {
+        Map<String, Object> tasks = JsonPath.read(body, "$.maintenance.tasks");
+        Map<String, Object> task = (Map<String, Object>) tasks.get(taskId);
+        if (task == null) {
+            throw new AssertionError(
+                    "system-health task is absent: " + taskId + " in " + body);
+        }
+        return task;
     }
 
     @SuppressWarnings("unchecked")
@@ -843,6 +971,14 @@ public class PhaseEp7AdminServerBoundarySteps {
             long cyclesCompleted,
             long cyclesFailed,
             long taskInvocations,
+            String nextDue) {}
+
+    private record TaskCatalogReadSnapshot(
+            long cyclesStarted,
+            long cyclesCompleted,
+            long cyclesFailed,
+            long scrubInvocations,
+            boolean cursorPresent,
             String nextDue) {}
 
     @TestConfiguration(proxyBeanMethods = false)

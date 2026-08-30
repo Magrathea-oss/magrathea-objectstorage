@@ -14,6 +14,14 @@ public interface SystemHealthTask {
 
     default int order() { return 0; }
 
+    /**
+     * Constant or atomic-only provider evidence. Implementations must not perform I/O,
+     * activate work, advance a cursor, or allocate an execution resource.
+     */
+    default ProviderSnapshot providerSnapshot() {
+        return ProviderSnapshot.available(false, false);
+    }
+
     Mono<Result> run(Context context);
 
     record Context(
@@ -44,6 +52,35 @@ public interface SystemHealthTask {
         }
     }
 
+    record ProviderSnapshot(
+            String availability,
+            boolean cursorSupported,
+            boolean cursorPresent,
+            long backlogEstimate) {
+        public ProviderSnapshot {
+            availability = requireText(availability, "availability");
+            if (!availability.equals("available")
+                    && !availability.equals("unavailable")) {
+                throw new IllegalArgumentException(
+                        "provider availability must be available or unavailable");
+            }
+            if (cursorPresent && !cursorSupported) {
+                throw new IllegalArgumentException(
+                        "cursor cannot be present when cursor support is false");
+            }
+            if (backlogEstimate < -1) {
+                throw new IllegalArgumentException(
+                        "backlog estimate must be non-negative or -1 for not-estimated");
+            }
+        }
+
+        public static ProviderSnapshot available(
+                boolean cursorSupported, boolean cursorPresent) {
+            return new ProviderSnapshot(
+                    "available", cursorSupported, cursorPresent, -1);
+        }
+    }
+
     record Result(
             String taskId,
             String outcome,
@@ -54,28 +91,58 @@ public interface SystemHealthTask {
             long blocked,
             long failed,
             boolean incomplete,
-            String failureCategory) {
+            String failureCategory,
+            String exhaustedBudget) {
         public Result {
             taskId = requireText(taskId, "taskId");
             outcome = requireText(outcome, "outcome");
-            failureCategory = failureCategory == null ? "NONE" : failureCategory;
+            failureCategory = failureCategory == null ? "NONE"
+                    : requireText(failureCategory, "failureCategory");
+            exhaustedBudget = exhaustedBudget == null ? "NONE"
+                    : requireText(exhaustedBudget, "exhaustedBudget");
             if (scanned < 0 || repaired < 0 || deleted < 0 || skipped < 0
                     || blocked < 0 || failed < 0) {
                 throw new IllegalArgumentException("system-health result counters must be non-negative");
             }
+            if ((incomplete && "NONE".equals(exhaustedBudget))
+                    || (!incomplete && !"NONE".equals(exhaustedBudget))) {
+                throw new IllegalArgumentException(
+                        "incomplete result and exhausted budget must agree");
+            }
+            if (failed > 0 && "NONE".equals(failureCategory)) {
+                throw new IllegalArgumentException(
+                        "failed result requires a failure category");
+            }
+        }
+
+        public Result(
+                String taskId,
+                String outcome,
+                long scanned,
+                long repaired,
+                long deleted,
+                long skipped,
+                long blocked,
+                long failed,
+                boolean incomplete,
+                String failureCategory) {
+            this(taskId, outcome, scanned, repaired, deleted, skipped, blocked,
+                    failed, incomplete, failureCategory,
+                    incomplete ? "UNSPECIFIED_BOUND" : "NONE");
         }
 
         public static Result failure(String taskId, Throwable failure) {
             String category = failure == null ? "UnknownFailure"
                     : failure.getClass().getSimpleName();
-            return new Result(taskId, "FAILED", 0, 0, 0, 0, 0, 1, true, category);
+            return new Result(taskId, "FAILED", 0, 0, 0, 0, 0, 1,
+                    true, category, "FAILURE");
         }
+    }
 
-        private static String requireText(String value, String name) {
-            if (value == null || value.isBlank()) {
-                throw new IllegalArgumentException(name + " must not be blank");
-            }
-            return value;
+    private static String requireText(String value, String name) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(name + " must not be blank");
         }
+        return value;
     }
 }
