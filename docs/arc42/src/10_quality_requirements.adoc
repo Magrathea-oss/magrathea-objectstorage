@@ -92,7 +92,7 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Reliability / Integrity / Restart safety / Resource bounds / Observability
 |Calendar-owned bounded local integrity scrub
 |Hash final persisted artifact representations in finite pages under shared record, payload-byte, repair, deadline, and foreground-pressure bounds; durably resume the next candidate after restart and expose only a read-only sanitized latest-page summary
-|`REQ-SCRUB-002` and `REQ-ADMIN-050` are `implemented-and-validated` for the single-node storage-engine profile. EP-4 passes 13/13 with exact two-page cursor resume, strict byte/deadline/pressure stops, report-only unchanged bytes, and sanitized categories; coordinator tests pass 4/4 with actual calendar invocation; the secured real-Admin-listener runner passes its one selected scenario with 44 filtered and proves GET changes no invocation, cursor, report identity, or artifact. Cluster-local scrub, automatic repair, readiness policy, and other health providers remain separate
+|`REQ-SCRUB-002` and `REQ-ADMIN-050` are `implemented-and-validated` at exact clean revision `8b26d858` for the single-node storage-engine profile. EP-4 passes 13/13 with exact two-page cursor resume, strict byte/deadline/pressure stops, report-only unchanged bytes, and sanitized categories; coordinator tests pass 4/4 with actual calendar invocation; the secured real-Admin-listener runner passes its one selected scenario with 44 filtered and proves GET changes no invocation, cursor, report identity, or artifact. Cluster-local scrub, automatic repair, readiness policy, and other health providers remain separate
 
 |Performance / Durability / Concurrency
 |Deferred generation-batched same-directory force

@@ -79,7 +79,7 @@ Observed authorized-host evidence at the implementation checkpoint:
 
 - complete Java test compilation through `bootstrap-application`: PASS;
 - repository module: 45/45 PASS, including 10/10 repository tests;
-- EP-4 reclamation/scrub specs: 13/13 PASS; current `REQ-SCRUB-002` adds exact bounded-page, durable-cursor restart, strict byte/deadline/pressure stop, unchanged-byte, and sanitized-summary evidence;
+- exact clean revision `8b26d858`: EP-4 reclamation/scrub specs 13/13 PASS; `REQ-SCRUB-002` adds bounded-page, durable-cursor restart, strict byte/deadline/pressure stop, unchanged-byte, and sanitized-summary evidence;
 - coordinator lifecycle/pressure/scrub-adapter tests: 4/4 PASS;
 - secured real-listener `REQ-ADMIN-050`: 1 selected scenario PASS, 44 source scenarios tag-filtered; reading the sanitized scrub report changes no invocation, cursor, report identity, or artifact;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
