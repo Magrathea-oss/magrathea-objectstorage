@@ -794,6 +794,24 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 "discovery did not remain under one stable leader term");
     }
 
+    @Then("leader Admin convergence reports exactly {int} named targets inspected, {int} exact remote targets, {int} missing local target, {int} corrupt targets, and {int} repair obligation ensured")
+    public void leaderAdminReportsExactTargetProbes(
+            int inspected,
+            int exact,
+            int missing,
+            int corrupt,
+            int ensured) throws Exception {
+        String convergence = adminObject(
+                clusterStatus(healthTarget), "convergence");
+        require(numberField(convergence, "targetsInspected") == inspected
+                        && numberField(convergence, "exactTargetsObserved") == exact
+                        && numberField(convergence, "missingTargetsObserved") == missing
+                        && numberField(convergence, "corruptTargetsObserved") == corrupt
+                        && numberField(convergence, "repairObligationsEnsured") == ensured,
+                "leader Admin convergence counters do not prove exact named-target probes: "
+                        + convergence);
+    }
+
     @Then("both follower Admin task observations report outcome {string} without inspecting a reference or invoking target repair for another node")
     public void followersSkipLeaderDiscovery(String outcome) throws Exception {
         require("SKIPPED_NOT_LEADER".equals(outcome),

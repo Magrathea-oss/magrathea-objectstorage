@@ -115,7 +115,10 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
             convergenceStatus.put("placementScanComplete", placementScanComplete);
             convergenceStatus.put("completedCycles", convergence.completedCycles());
             convergenceStatus.put("referencesInspected", convergence.records());
+            convergenceStatus.put("targetsInspected", convergence.records());
+            convergenceStatus.put("exactTargetsObserved", convergence.exactTargets());
             convergenceStatus.put("missingTargetsObserved", convergence.missingTargets());
+            convergenceStatus.put("corruptTargetsObserved", convergence.corruptTargets());
             convergenceStatus.put("repairObligationsEnsured", convergence.ensures());
             convergenceStatus.put("queryFailures", convergence.queryFailures());
             convergenceStatus.put("probeFailures", convergence.probeFailures());
