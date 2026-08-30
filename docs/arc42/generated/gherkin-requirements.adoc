@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 763
+* Scenarios discovered: 764
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |445
+|`@implemented-and-validated` |444
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |31
-|`@partial` |11
+|`@not-implemented` |32
+|`@partial` |12
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -81,7 +81,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |321
-|`unknown/not-tagged` |231
+|`unknown/not-tagged` |232
 |===
 
 ==== Classification tag counts
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |488
-|`@non-functional-requirement` |414
+|`@functional-requirement` |489
+|`@non-functional-requirement` |415
 |`unknown/not-tagged` |205
 |===
 
@@ -27335,9 +27335,9 @@ configured calendar becomes due.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@resource-bounds`, `@durability`
 |Validation mode tags |`@real-listener-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@partial`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-010`, `@functional-requirement`, `@non-functional-requirement`, `@resource-bounds`, `@durability`, `@real-listener-required`, `@implemented-and-validated`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-010`, `@functional-requirement`, `@non-functional-requirement`, `@resource-bounds`, `@durability`, `@real-listener-required`, `@partial`
 |===
 
 .Gherkin steps
@@ -27350,10 +27350,54 @@ configured calendar becomes due.
   Then the coordinator still reports 0 started, completed, and failed cycles and the local garbage-collection task remains "pending-first-run"
   And no system-health calendar or worker thread, maintenance marker, scrub cursor, task invocation, or request-fed repair, healing, cleanup, or retirement record was created
   And all 128 committed manifests and their persisted representations remain physically present while 0 current references remain
-  When foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and a 64-record page bound
+  When foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and 64-record and 64-charged-deletion page bounds
   Then independently scheduled bounded pages reach 0 references, manifests, payloads, pending markers, temporary files, and task failures within 120 seconds
-  And at least 3 admitted cycles prove two finite reclamation pages plus one independently discovered empty convergence page
+  And at least 7 admitted cycles prove six 64-deletion reclamation pages plus one independently discovered empty convergence page
+  And every non-empty reclamation page reports exactly 64 charged deletions and exhausted budget "DELETION_LIMIT"
   And no S3 or Admin request is issued to start, wake, advance, or complete that maintenance
+----
+
+===== REQ-HEALTH-011
+
+====== Scenario: A partial obsolete-generation retirement resumes after reconstruction without exceeding its physical deletion limit
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:171`
+|Rule |Local obsolete-generation collection charges every physical deletion
+|Requirement ID(s) |`REQ-HEALTH-011`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@resource-bounds`, `@restart-safety`, `@durability`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-011`, `@functional-requirement`, `@non-functional-requirement`, `@resource-bounds`, `@restart-safety`, `@durability`, `@not-implemented`
+|===
+
+.Rule description
+----
+One charged deletion is one successful removal of a retirement-owned regular file: payload,
+chunk, shard, checksum sidecar, content-address index entry, committed manifest, or legacy
+pending marker. Missing-path probes and directory-force operations are not deletions. The
+obsolete manifest remains the durable retry record until every owned persisted representation
+has been removed and forced; reaching the deletion limit before that point leaves the page
+incomplete and restart-safe.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "timer-free production local-GC entry point, filesystem inspection, and repository reconstruction" is selected for requirement "REQ-HEALTH-011"
+  And one unreachable PLAIN generation consists of one payload, one checksum sidecar, and one committed manifest with no current reference or pending marker
+  When one local garbage-collection page runs with limits of 64 records and 1 charged deletion
+  Then the page reports 1 scanned record, 1 charged deletion, 0 reclaimed manifests, outcome incomplete, and exhausted budget "DELETION_LIMIT"
+  And only the payload is absent while its checksum sidecar and durable obsolete manifest remain
+  When the repository is reconstructed over the same root without an S3 or Admin request
+  Then a second page with the same limits removes only the checksum sidecar and retains the obsolete manifest with exhausted budget "DELETION_LIMIT"
+  And a third page with the same limits removes only the manifest, reports 1 reclaimed manifest, and still checkpoints exhausted budget "DELETION_LIMIT"
+  And a fourth independently discovered page reports 0 scanned records, 0 charged deletions, 0 failures, complete outcome, and exhausted budget "NONE"
+  And every page reports at most 1 charged deletion and no request, timer, detached subscription, or foreground filesystem worker activates collection
 ----
 
 ===== REQ-HEALTH-007
@@ -27363,7 +27407,7 @@ configured calendar becomes due.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:164`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:186`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`
