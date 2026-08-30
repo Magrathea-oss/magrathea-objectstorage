@@ -234,9 +234,9 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
   Rule: Calendar-owned whole-replica recovery survives discovery-leader process loss
     This focused workflow uses the current Ratis leader-ready term as discovery admission for one stable
     observation window. The discovered repair job is consensus authority, not the process-local leader
-    observation. Target execution remains independently filtered by the committed target UUID. Broader
-    in-flight lease expiry, EC discovery, cleanup, and cluster-wide numeric budgeting remain governed by
-    the partial/not-implemented REQ-HEALTH-005 Ability contract.
+    observation. Target execution remains independently filtered by the committed target UUID. Live
+    higher-term fencing and explicit expired-page recovery are separate focused rules below; EC discovery,
+    cleanup, and cluster-wide numeric budgeting remain governed by the partial REQ-HEALTH-005 Ability.
 
     @REQ-HEALTH-005 @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @restart-safety @admin-api @webclient-required @awscli-required @real-process-required @implemented-and-validated
     Scenario Outline: A target-local repair resumes from consensus after its discovery leader process exits
@@ -276,9 +276,9 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
 
   Rule: A higher Ratis term fences an old discovery leader that remains alive mid-page
     This focused workflow adds one consensus-backed whole-replica discovery lease and validates its
-    term/token fence while all three JVMs remain alive. It does not claim renewal, wall-clock expiry
-    takeover, EC or cleanup discovery leases, cluster-wide numeric budgets, dynamic membership, or
-    generalized recovery.
+    term/token fence while all three JVMs remain alive. Non-renewable explicit expired-page recovery is
+    covered by the next focused rule; EC or cleanup discovery leases, cluster-wide numeric budgets,
+    dynamic membership, and generalized recovery remain outside this rule.
 
     @REQ-HEALTH-005 @inflight-lease @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @consensus @fencing @admin-api @webclient-required @awscli-required @real-process-required @implemented-and-validated
     Scenario Outline: A later-term lease rejects an old leader ensure and still repairs the missing target
