@@ -9,9 +9,12 @@ Ability: Phase 2 filesystem reliability for the storage-engine backend
   recovery scanner) plus S3-visible integrity and concurrent-write outcomes. It distinguishes
   normal restart persistence from stable-media or power-loss durability, which is deferred.
 
-  REQ-FS-003 and REQ-FS-004 produce directly observable S3 client outcomes: clients detect
-  corrupted payload artifacts through committed checksum/ETag metadata, while a corrupted
-  manifest is rejected before it can guide a read. These are classified as @functional-requirement and validated in both
+  REQ-FS-003 and REQ-FS-004 produce directly observable S3 client outcomes. REQ-FS-003
+  deliberately selects the non-transformed, non-EC `PLAIN` storage class: the server streams that
+  committed representation once and the client detects post-commit payload corruption through the
+  unchanged ETag. A corrupted manifest is rejected before it can guide a read under REQ-FS-004.
+  EC survivor validation, reconstruction, and typed server-side shard failure are separate
+  requirements and must not be inferred from the PLAIN client-detection scenario. These are classified as @functional-requirement and validated in both
   required webclient and awscli validation modes.
 
   REQ-FS-001, REQ-FS-002, and REQ-FS-005 are internal filesystem reliability abilities:
@@ -133,33 +136,38 @@ Ability: Phase 2 filesystem reliability for the storage-engine backend
 
   Rule: Every stored artifact carries client-visible integrity metadata
     The storage engine MUST compute and persist a checksum for each artifact at write time and
-    verify temporary-file bytes before atomic publication. GetObject MUST remain single-pass
-    and return the committed checksum or ETag so clients can detect corruption introduced after
-    commit. Periodic server-side detection and repair belongs to the EP-4 scrubber.
+    verify temporary-file bytes before atomic publication. For the explicitly selected `PLAIN`
+    storage class, GetObject MUST remain one payload pass and return HTTP 200 with the committed
+    ETag so the client can detect same-length corruption introduced after commit. The server MUST
+    NOT pre-read the complete PLAIN payload merely to change that response into a server-side
+    checksum error. Periodic server-side detection and repair belongs to the EP-4 scrubber. This
+    rule does not require an EC or transformed read to serve corrupt bytes.
 
-    @REQ-FS-003 @functional-requirement @non-functional-requirement @checksum @integrity @webclient-required @awscli-required @implemented-and-validated
-    Scenario Outline: Client detects post-commit artifact corruption through committed integrity metadata
+    @REQ-FS-003 @functional-requirement @non-functional-requirement @checksum @integrity @streaming @webclient-required @awscli-required @partial
+    Scenario Outline: Client detects post-commit PLAIN artifact corruption through the committed ETag
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
       And bucket "<bucket>" exists
+      And PutObject selects storage class "<storage_class>" whose committed representation has one whole-object artifact with compression, encryption, and erasure coding disabled
       And an S3 client has object content from fixture file "<fixture_file>" for bucket "<bucket>" and key "<object_key>"
       When the S3 client uploads fixture file "<fixture_file>" to bucket "<bucket>" and key "<object_key>" through the S3 HTTP PutObject API
-      Then the upload is committed and every artifact file in filesystem root "<storage_root>" for bucket "<bucket>" and key "<object_key>" carries a verifiable checksum
+      Then the committed manifest records storage class "<storage_class>" and exactly one whole-object artifact
+      And the upload is committed and every artifact file in filesystem root "<storage_root>" for bucket "<bucket>" and key "<object_key>" carries a verifiable checksum
       And the S3 client can immediately read bucket "<bucket>" and key "<object_key>" and receive the exact original bytes from fixture file "<fixture_file>"
       When the corruption injector overwrites bytes inside a committed artifact file in filesystem root "<storage_root>" for bucket "<bucket>" and key "<object_key>" outside the running application
       And the S3 client reads bucket "<bucket>" and key "<object_key>" through the single-pass S3 HTTP GetObject API
-      Then the GetObject result exposes the committed checksum or ETag without a complete payload preflight
-      And the S3 client detects that the received bytes do not match the committed integrity metadata
+      Then the GetObject returns HTTP 200 with the committed ETag without a complete payload preflight
+      And the received body differs from fixture file "<fixture_file>" and its MD5 differs from the committed ETag
 
       @webclient
       Examples: WebTestClient validation
-        | requirement_id | validation_mode | bucket                   | object_key                               | fixture_file                           | storage_root                                  |
-        | REQ-FS-003     | webclient       | fs-checksum-chunk-bucket | integrity/2026/chunk-checksum/object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-FS-003-webclient |
+        | requirement_id | validation_mode | storage_class | bucket                   | object_key                               | fixture_file                           | storage_root                                  |
+        | REQ-FS-003     | webclient       | PLAIN         | fs-checksum-chunk-bucket | integrity/2026/chunk-checksum/object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-FS-003-webclient |
 
       @awscli
       Examples: AWS CLI validation
-        | requirement_id | validation_mode | bucket                   | object_key                               | fixture_file                           | storage_root                               |
-        | REQ-FS-003     | awscli          | fs-checksum-chunk-bucket | integrity/2026/chunk-checksum/object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-FS-003-awscli |
+        | requirement_id | validation_mode | storage_class | bucket                   | object_key                               | fixture_file                           | storage_root                               |
+        | REQ-FS-003     | awscli          | PLAIN         | fs-checksum-chunk-bucket | integrity/2026/chunk-checksum/object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-FS-003-awscli |
 
   Rule: Committed manifests carry a checksum or digest over their content
     The storage engine MUST compute and persist a checksum or content digest for each
