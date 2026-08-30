@@ -777,6 +777,22 @@ Ability: Phase 3 staged reactive read and write pipeline
       And focused tests retain same-key consistency, unrelated-key concurrency, restart reconstruction, cancellation, and asynchronous error behavior
       But completion and atomic visibility make no power-loss or stable-media durability claim
 
+  Rule: Same-key reactive lease depth is bounded by active registrations rather than operation history
+    Sustained same-key writers MUST retain FIFO read-compose-write ordering without representing every
+    predecessor as a recursively nested Mono chain. Cancelled waiters MUST preserve predecessor order,
+    finite per-stripe registration admission MUST remain explicit, and releasing a long queue MUST use
+    stack-safe iterative turn handoff. Completed operation history MUST become unreachable once drained.
+
+    @REQ-PERF-043 @functional-requirement @non-functional-requirement @performance @reactive @concurrency @resource-bounds @integrity @static-architecture-required @not-implemented
+    Scenario: Sixteen same-key callers drain sixteen hundred serialized commits without recursive subscription
+      Given validation mode "focused real-filesystem concurrency plus static architecture" is selected for requirement "REQ-PERF-043"
+      And 16 callers each submit 100 read-compose-write increments to one latest-reference coordinate
+      When the bounded reactive striped lease serializes all 1600 committed mutations
+      Then each registration waits on one stack-safe turn signal rather than a recursively nested predecessor completion chain
+      And iterative handoff preserves FIFO order when active or cancelled predecessors release
+      And no StackOverflowError, lost increment, saturation rejection, parked worker, or retained registration remains
+      And the final committed and cached size is exactly 1600
+
   Rule: Exact signed payload verification hashes bounded zero-copy views
     Exact SigV4 PutObject verification MUST hash the same bounded DataBuffers consumed by storage
     without allocating a second payload-sized direct or heap buffer. Each readable ByteBuffer view
