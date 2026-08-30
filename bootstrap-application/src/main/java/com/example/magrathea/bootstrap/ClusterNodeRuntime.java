@@ -332,6 +332,16 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
         return voter.running();
     }
 
+    /** Constant-time local Ratis role observation used only to admit cluster discovery. */
+    public synchronized boolean localVoterLeaderReady() {
+        return voter.leader();
+    }
+
+    /** Current local Ratis term accompanying {@link #localVoterLeaderReady()}. */
+    public synchronized long localVoterTerm() {
+        return voter.currentTerm();
+    }
+
     public synchronized boolean dataServerRunning() {
         return dataServer != null;
     }

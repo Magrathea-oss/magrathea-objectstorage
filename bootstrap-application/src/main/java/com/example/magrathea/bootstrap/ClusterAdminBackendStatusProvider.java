@@ -105,6 +105,12 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
             repairs.put("scanFailures", dispatch.scanFailures());
             repairs.put("active", dispatch.active());
 
+            Map<String, Object> discoveryAuthority = new LinkedHashMap<>();
+            discoveryAuthority.put("kind", "ratis-leader-ready-term");
+            discoveryAuthority.put("leaderReady", runtime.localVoterLeaderReady());
+            discoveryAuthority.put("term", runtime.localVoterTerm());
+            discoveryAuthority.put("localNodeId", runtime.localIdentity().toString());
+
             Map<String, Object> convergenceStatus = new LinkedHashMap<>();
             convergenceStatus.put("placementScanComplete", placementScanComplete);
             convergenceStatus.put("completedCycles", convergence.completedCycles());
@@ -127,6 +133,7 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
             status.put("members", memberDetails(membership, nodes));
             status.put("quorum", quorum);
             status.put("repairs", repairs);
+            status.put("discoveryAuthority", Map.copyOf(discoveryAuthority));
             status.put("convergence", convergenceStatus);
             status.put("readyForSupportedReads", ready);
             status.put("readyForSupportedWrites", ready);

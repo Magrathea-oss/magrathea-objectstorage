@@ -692,8 +692,8 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         healthEnsuresBeforeRequest = numberField(targetStatus, "ensures");
         healthFetchesBeforeRequest = numberField(targetStatus, "fetches");
         healthPublicationsBeforeRequest = numberField(targetStatus, "publications");
-        healthMaintenanceBeforeRequest = adminObject(
-                adminStatus(healthTarget), "maintenance");
+        healthMaintenanceBeforeRequest = maintenanceSignature(adminObject(
+                adminStatus(healthTarget), "maintenance"));
     }
 
     @Given("that artifact is missing only from the leader-ready node while the other two nodes retain checksum-valid copies")
@@ -750,7 +750,8 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                         && numberField(status, "publications")
                                 == healthPublicationsBeforeRequest,
                 "GET activated repair execution metrics");
-        require(adminObject(adminStatus(healthTarget), "maintenance")
+        require(maintenanceSignature(adminObject(
+                        adminStatus(healthTarget), "maintenance"))
                         .equals(healthMaintenanceBeforeRequest),
                 "GET changed paused calendar state");
         healthFirstRequestIsolated = true;
@@ -1891,6 +1892,19 @@ public class PhaseEp10CreateBucketRealProcessSteps {
             count++;
         }
         return count;
+    }
+
+    private static String maintenanceSignature(String maintenance) {
+        return booleanField(maintenance, "running", false)
+                + "|" + numberField(maintenance, "cyclesStarted")
+                + "|" + numberField(maintenance, "cyclesCompleted")
+                + "|" + numberField(maintenance, "cyclesFailed")
+                + "|" + numberField(maintenance, "overlapsSkipped")
+                + "|" + numberField(maintenance, "foregroundPressureSkips")
+                + "|" + stringField(maintenance, "nextDue")
+                + "|" + stringField(maintenance, "lastDue")
+                + "|" + stringField(maintenance, "lastStarted")
+                + "|" + stringField(maintenance, "lastCompleted");
     }
 
     private static String adminObject(String json, String field) {

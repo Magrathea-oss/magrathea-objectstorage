@@ -111,6 +111,12 @@ public class SystemHealthMaintenanceConfig {
 
             @Override
             public reactor.core.publisher.Mono<Result> run(Context context) {
+                if (!runtime.localVoterLeaderReady()) {
+                    return reactor.core.publisher.Mono.just(new Result(
+                            id(), "SKIPPED_NOT_LEADER",
+                            0, 0, 0, 0, 0, 0, false,
+                            "NONE", "NONE"));
+                }
                 var before = runtime.antiEntropyStatus();
                 return runtime.antiEntropyTask()
                         .runCycle(context.maintenanceScheduler())
