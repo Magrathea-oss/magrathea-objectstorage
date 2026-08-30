@@ -92,7 +92,8 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact revision `f0533834` clean MinIO-first matched profile: 2 executed / 16 filtered PASS,
   zero functional/resource failure, and exact post-phase bounded-GC convergence in 45.204 seconds.
   Under equal 4-CPU/768-MiB/512-PID limits, Magrathea led 5/8 GET phases and 1/8 PUT phases;
-  this closes current `REQ-PERF-022` bounded capacity characterization only; imposed caps and mixed operations cannot substitute for the host-unrestricted PUT-only `REQ-HEALTH-007` ABBA gate or establish Java's natural footprint.
+  this closes current `REQ-PERF-022` bounded capacity characterization only; imposed caps and mixed operations cannot substitute for the host-unrestricted PUT-only gate or establish Java's natural footprint;
+- exact revision `e26af4f9` host-unrestricted product-order ABBA profile: selected `REQ-PERF-042` scenario PASS in 28:20 with Magrathea–MinIO–MinIO–Magrathea order, zero CPU/memory/swap/PID/heap/GC/processor caps, zero request/integrity/OOM/restart failure, and exact signed-cleanup plus bounded post-foreground physical convergence. Magrathea led 6/6 matched observations at c1, c4, c8, and c16; geometric throughput ratios were 2.683×, 2.834×, 2.035×, and 1.502×. Resource cost remained materially higher and p99 split 12/24, so the result establishes only the declared signed one-MiB PUT throughput scope.
 
 `REQ-HEALTH-001` remains `@partial` because its complete multi-operation/10,000-request evidence is
 not yet run. `REQ-HEALTH-002..007` remain conservative: device/certificate health, bounded scrub,
@@ -295,7 +296,7 @@ No Maven or backend process was used to create this ADR. Implementation acceptan
 5. an explicit tick that discovers and converges the accumulated single-node and cluster work;
 6. concurrent foreground load proving requests never wait for a maintenance lock and recording p99;
 7. restart and leader-change validation with persisted jobs/cursors and no request needed to resume;
-8. the authorized-host ABBA/MinIO performance gate described by `REQ-HEALTH-007`.
+8. the authorized-host product-order Magrathea/MinIO gate described by `REQ-PERF-042`, followed separately by the candidate-versus-baseline non-inferiority gate described by `REQ-HEALTH-007`.
 
 ## Consequences
 
@@ -310,5 +311,6 @@ No Maven or backend process was used to create this ADR. Implementation acceptan
 - ADR 0093 remains historical evidence that the foreground path can operate without retirement
   workers. Its decision that production retirement stays request-fed and enabled by default is
   superseded by this target.
-- The accepted 2026-08-11 MinIO result remains revision- and envelope-specific. Current performance
-  must be revalidated; it is neither silently discarded nor generalized.
+- The accepted 2026-08-11 MinIO result remains revision- and envelope-specific. Current `REQ-PERF-042`
+  product-order ABBA evidence supersedes it for the declared workload, but neither result is generalized
+  beyond signed unique-key one-MiB PUT throughput; candidate-versus-baseline `REQ-HEALTH-007` remains open.

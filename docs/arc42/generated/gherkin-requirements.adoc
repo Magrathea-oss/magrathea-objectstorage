@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 755
+* Scenarios discovered: 756
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |436
+|`@implemented-and-validated` |437
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |32
 |`@partial` |11
@@ -59,6 +59,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@frontend-contract-required` |5
 |`@frontend-e2e-required` |26
 |`@full-process-restart-required` |1
+|`@host-unrestricted-put-abba-required` |1
 |`@live-monitoring-required` |1
 |`@log-inspection-required` |3
 |`@matched-minio-comparison-required` |2
@@ -87,7 +88,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@functional-requirement` |480
-|`@non-functional-requirement` |407
+|`@non-functional-requirement` |408
 |`unknown/not-tagged` |205
 |===
 
@@ -24738,6 +24739,53 @@ GET reader sizing and cluster healing semantics are outside this requirement.
   And the result reports phase throughput and latency without claiming production sizing, general superiority, GET behavior, EC behavior, or causal improvement
 ----
 
+===== REQ-PERF-042
+
+====== Scenario: Counterbalanced host-unrestricted signed PUT curves establish workload-specific throughput superiority
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:122`
+|Rule |Signed PLAIN PutObject does not activate unrelated execution resources
+|Requirement ID(s) |`REQ-PERF-042`
+|Classification |`@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`, `@put-only`
+|Validation mode tags |`@host-unrestricted-put-abba-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-042`, `@non-functional-requirement`, `@comparative`, `@minio`, `@same-host`, `@sigv4`, `@real-process`, `@opt-in`, `@put-only`, `@host-unrestricted-put-abba-required`
+|===
+
+.Rule description
+----
+The single-node PLAIN write path MUST NOT eagerly construct maintenance or EC-reconstruction
+schedulers that perform no work for that storage policy. Request deadlines MAY use one shared
+timer, but MUST NOT initialize Reactor's processor-sized parallel scheduler. The signed SigV4
+chain is stateless and MUST NOT create or persist a WebSession-backed security context.
+Filesystem asynchronous channels used by payload, manifest, latest-reference, and security-audit writes
+MUST share one lifecycle-owned bounded executor; opening one channel or accepting one request
+MUST NOT create an executor. Calendar maintenance is disabled outside timed diagnostic phases.
+GET reader sizing and cluster healing semantics are outside this requirement.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the exact Magrathea candidate and pinned MinIO run sequentially alone from clean roots on the same authorized host and filesystem
+  And neither product has a CPU, memory, swap, PID, heap, garbage-collector, or JVM active-processor limit while host interference is sampled
+  And Magrathea calendar maintenance is disabled during timing without changing foreground PutObject durability
+  When the same signed client executes products in Magrathea, MinIO, MinIO, Magrathea order
+  And each product execution uses a 10 second warm-up followed by three 12 second unique-key one-MiB PUT repetitions at concurrency 1, 4, 8, and 16
+  Then every phase remains byte-exact with zero unexpected response, timeout, admission rejection, corruption, OOM, or restart
+  And Magrathea leads all six matched repetition ratios at each concurrency, giving a one-sided exact sign probability no greater than 0.015625 per concurrency
+  And phase and concurrency reports include throughput, p50, p95, p99, maximum latency, CPU, RSS, operating-system tasks, block I/O, and CPU per successful PUT
+  And resource observations remain separate from the throughput criterion and make no resource-efficiency, lower-footprint, saturation, Rust-parity, or production-sizing claim
+  And signed cleanup runs only after timing, Magrathea bounded production maintenance reaches exact physical convergence, and both disposable roots are removed
+  And checksummed evidence records the exact revisions, pinned image digest, product order, host-interference samples, all phase observations, the predeclared verdict, and cleanup
+  But superiority is limited to this signed one-MiB PUT-only workload and is not a universal product-performance claim
+----
+
 ===== REQ-PERF-022
 
 ====== Scenario: Magrathea and pinned standalone MinIO expose a phase-by-phase matched one-MiB curve
@@ -24745,7 +24793,7 @@ GET reader sizing and cluster healing semantics are outside this requirement.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:127`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:142`
 |Rule |Same-host MinIO observations use one matched signed workload
 |Requirement ID(s) |`REQ-PERF-022`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -24786,7 +24834,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:141`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:156`
 |Rule |Same-host MinIO observations use one matched signed workload
 |Requirement ID(s) |`REQ-PERF-026`
 |Classification |`@non-functional-requirement`
@@ -24823,7 +24871,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:153`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:168`
 |Rule |Performance evidence excludes scenario-only event capture
 |Requirement ID(s) |`REQ-PERF-017`
 |Classification |`@non-functional-requirement`
@@ -24851,7 +24899,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:163`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:178`
 |Rule |Plain PutObject does not duplicate payload measurement or reference publication
 |Requirement ID(s) |`REQ-PERF-015`
 |Classification |`@non-functional-requirement`
@@ -24879,7 +24927,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:173`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:188`
 |Rule |Capacity controls expose useful metrics without leaking client data
 |Requirement ID(s) |`REQ-PERF-011`
 |Classification |`@non-functional-requirement`
@@ -24907,7 +24955,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:183`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:198`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-001`
 |Classification |unknown/not-tagged
@@ -24934,7 +24982,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:190`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:205`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-002`
 |Classification |unknown/not-tagged
@@ -24963,7 +25011,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:199`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:214`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -24995,7 +25043,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:213`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:228`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -25038,7 +25086,7 @@ schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:232`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:247`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`

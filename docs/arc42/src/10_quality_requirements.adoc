@@ -79,6 +79,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Run both products sequentially on one host/filesystem under equal cgroup limits with one scoped SigV4 client, payload set, phase order, integrity checks, physical-mode inspection, redaction, and phase-specific ratios
 |`REQ-PERF-022` is `implemented-and-validated` at exact revision `f0533834`: the clean MinIO-first equal-resource profile passes 2 executed / 16 filtered with zero failures/corruptions/OOMs/restarts and exact bounded post-phase GC convergence in 45.204 seconds. Magrathea/MinIO complete 184,424 / 193,334 operations; MinIO/Magrathea PUT ratios are 0.764–2.824 (Magrathea leads 1/8) and GET 0.710–1.107 (Magrathea leads 5/8). Peak memory is 579,652,812 / 795,974,041 bytes under identical 4-CPU/768-MiB/512-PID limits. This is equal-resource mixed-operation capacity characterization, not the host-unrestricted PUT-only fast-path gate, Java natural-footprint evidence, ABBA non-inferiority, parity, saturation, Rust evidence, or production sizing
 
+|Performance / Reproducibility / Comparative evidence
+|Host-unrestricted signed PutObject product-order ABBA
+|Run current Magrathea and pinned MinIO sequentially in counterbalanced Magrathea–MinIO–MinIO–Magrathea order with the same signed unique-key one-MiB PUT curve, natural resource envelopes, phase telemetry, exact cleanup, and a predeclared per-concurrency sign criterion
+|`REQ-PERF-042` is `implemented-and-validated` at exact revision `e26af4f9`: Magrathea leads all 6/6 paired observations at c1/c4/c8/c16, with exact one-sided sign probability 0.015625 per concurrency and geometric throughput ratios 2.683×/2.834×/2.035×/1.502×. The selected scenario passes in 28:20 with zero request, integrity, OOM, restart, cleanup, convergence, redaction, or checksum failure. p99 splits 12/24; peak CPU/RSS/tasks and CPU per PUT are materially higher for Magrathea. This proves only the declared workload-specific throughput result, not resource efficiency, lower footprint, universal superiority, saturation, Rust parity, or sizing
+
 |Performance / Durability / Restart safety
 |Manifest-backed unmarked calendar collection
 |Use the obsolete unreferenced manifest as the durable retry record; force payload/checksum deletion before manifest deletion, create no new routine marker, retain bounded legacy-marker discovery, and require no request notification

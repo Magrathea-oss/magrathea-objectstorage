@@ -118,7 +118,7 @@ Ability: Reproducible EP-6 resource-bound validation
       And raw JVM thread dumps, credentials, roots, containers, and authorization data are removed before checksummed evidence publication
       And the result reports phase throughput and latency without claiming production sizing, general superiority, GET behavior, EC behavior, or causal improvement
 
-    @implemented-not-e2e-validated @REQ-PERF-042 @non-functional-requirement @performance @comparative @minio @same-host @sigv4 @real-process @opt-in @put-only @host-unrestricted-put-abba-required
+    @implemented-and-validated @REQ-PERF-042 @non-functional-requirement @performance @comparative @minio @same-host @sigv4 @real-process @opt-in @put-only @host-unrestricted-put-abba-required
     Scenario: Counterbalanced host-unrestricted signed PUT curves establish workload-specific throughput superiority
       Given the exact Magrathea candidate and pinned MinIO run sequentially alone from clean roots on the same authorized host and filesystem
       And neither product has a CPU, memory, swap, PID, heap, garbage-collector, or JVM active-processor limit while host interference is sampled

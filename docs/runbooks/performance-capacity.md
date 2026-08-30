@@ -1037,6 +1037,49 @@ lead nor establishes ABBA non-inferiority, Rust parity, saturation, or sizing.
 - Summary SHA-256: `5f62bb2b406c253b335d8231c672201866056b2ecc7200675689baa7b1aca9dc`
 - External sanitized packet: `/home/paperboy/workspace/.tmp/objectstorage-f0533834-minio-evidence`
 
+#### Current host-unrestricted signed PUT product-order ABBA gate
+
+`REQ-PERF-042` is the current cross-product PUT throughput gate. Exact revision
+`e26af4f961da25d28e29738a449567733645bcc9` passed on authorized `.161` with Maven 3.9.16 in
+28:20. The runner used pinned MinIO digest
+`sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e`, fresh roots, one
+compiled SigV4 client, never-reused one-MiB keys, a 10-second warm-up, and three 12-second phases at
+each concurrency. Products ran sequentially in counterbalanced Magrathea–MinIO–MinIO–Magrathea
+order. Docker and JVM inspection confirmed zero CPU, memory, swap, PID, heap, collector, or active-
+processor cap; 1,635 full-run host samples contained zero llama, and each published pair observed no
+background container.
+
+The criterion was declared before execution: Magrathea must lead all six matched repetitions at each
+concurrency. All four independent per-concurrency sign checks passed:
+
+| Concurrency | Magrathea wins | Exact one-sided sign probability | Geomean Magrathea/MinIO | Observed range |
+|---:|---:|---:|---:|---:|
+| 1 | 6/6 | 0.015625 | 2.683× | 1.166–3.449× |
+| 4 | 6/6 | 0.015625 | 2.834× | 1.307–3.831× |
+| 8 | 6/6 | 0.015625 | 2.035× | 1.177–2.933× |
+| 16 | 6/6 | 0.015625 | 1.502× | 1.003–2.018× |
+
+Measured PUTs totaled 169,280 / 84,731 descriptively. Latency does not support an unqualified “better
+in every dimension” statement: Magrathea p99 was lower in 12/24 phases and higher in 12/24. Peak
+sampled CPU/RSS/tasks were 965.29% / 3,832,184,569 B / 90 for Magrathea and 399.15% /
+1,916,629,155 B / 44 for MinIO. Measured CPU cost was 6,951.1 / 4,587.2 µs per PUT. Keep these
+resource observations separate from the throughput verdict.
+
+After timing, signed S3 cleanup deleted all 180,925 / 92,276 created objects. Magrathea had 169
+out-of-timing cleanup retries and zero terminal failure. With the foreground server stopped, the exact
+timer-free production maintenance task ran in bounded 4,096-record pages and reached zero physical
+object artifacts in both pairs. Request, integrity, OOM, restart, redaction, and checksum checks all
+passed. The four pre-existing services and `llama-router` were restored.
+
+- Result SHA-256: `3cdd8cb02dc37f0587bf024453a2a83c29e8885bf77a07142f959dfd17260d16`
+- Summary SHA-256: `ed4281ff878b709ce9371dde5ab53fe76efcbca79cd0aade4c5d1966cbf2f010`
+- External packet-manifest SHA-256: `231f04721caea95f6e4b05943117abf6cdbae52cafaf4216acc5ccd7f351262a`
+- Sanitized packet: `/home/paperboy/workspace/.tmp/objectstorage-e26af4f9-abba-evidence`
+
+This establishes workload-specific signed unique-key one-MiB PUT throughput superiority. It does not
+establish resource efficiency, a lower natural footprint, universal product superiority, saturation,
+Rust parity, production sizing, or candidate-versus-baseline causal non-regression.
+
 ### Separate container-GC ergonomics inspection
 
 Do not infer the collector used by the unrestricted PUT census from the production compose policy.
