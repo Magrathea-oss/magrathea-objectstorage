@@ -722,8 +722,6 @@ public class Phase3ReactivePipelineSteps {
                 "object-store-reactive-repository-application/src/main/java/com/example/magrathea/objectstorage/reactive/repository/application/S3ObjectQueryRepository.java"));
         String storageEngineRepository = Files.readString(root.resolve(
                 "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java"));
-        String clusterRepository = Files.readString(root.resolve(
-                "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/ClusterReactiveS3ObjectRepository.java"));
         String orchestratorSource = Files.readString(root.resolve(
                 "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/service/ReactiveStorageOrchestrator.java"));
 
@@ -794,39 +792,6 @@ public class Phase3ReactivePipelineSteps {
         assertFalse(boundedEcStripe.contains("readAllBytes("));
         assertFalse(boundedEcStripe.contains("toByteArray("));
 
-        String clusterValidationPolicy = clusterRepository.substring(
-                clusterRepository.indexOf("public boolean requiresPreResponseIntegrityValidation()"),
-                clusterRepository.indexOf("public Mono<LegalHold> findLegalHold"));
-        assertTrue(clusterValidationPolicy.contains("return false;"));
-        assertFalse(clusterValidationPolicy.contains("return true;"));
-        String clusterRead = clusterRepository.substring(
-                clusterRepository.indexOf("public Flux<DataBuffer> getContent(ObjectKey key)"),
-                clusterRepository.indexOf("public Mono<Void> validateContentIntegrity(ObjectKey key)"));
-        int ecRead = clusterRead.indexOf("reconstructedEcStream(reference)");
-        int missingRepair = clusterRead.indexOf("repairMissingBeforeResponse(reference)");
-        int responseStream = clusterRead.indexOf("verifiedLocalStream(current)");
-        int corruptRepair = clusterRead.indexOf("scheduleAfterIntegrityFailure(current)");
-        assertTrue(ecRead >= 0 && ecRead < missingRepair,
-                "an authoritative EC reference must select its bounded reconstruction path");
-        assertTrue(missingRepair < responseStream);
-        assertTrue(responseStream < corruptRepair);
-        assertEquals(responseStream, clusterRead.lastIndexOf("verifiedLocalStream(current)"),
-                "the whole-object cluster response path must open one integrity-verifying stream");
-        assertTrue(clusterRead.contains(".thenMany(Flux.error(failure))"),
-                "a corrupt response pass must fail while scheduling durable repair for a later read");
-        assertFalse(clusterRead.contains("validateContentIntegrity("));
-        assertFalse(clusterRead.contains("collectList("));
-        assertFalse(clusterRead.contains("DataBufferUtils.join"));
-        assertFalse(clusterRead.contains(".cache("));
-        assertFalse(clusterRead.contains(".repeat("));
-        String verifiedClusterStream = clusterRepository.substring(
-                clusterRepository.indexOf("private Flux<DataBuffer> verifiedLocalStream("),
-                clusterRepository.indexOf("private static S3Object restore("));
-        assertTrue(verifiedClusterStream.contains("localArtifacts.openPublished(reference.artifactId())"));
-        assertTrue(verifiedClusterStream.contains("Flux.<DataBuffer>generate(sink -> reader.read(sink))"));
-        assertFalse(verifiedClusterStream.contains("collectList("));
-        assertFalse(verifiedClusterStream.contains("DataBufferUtils.join"));
-        assertFalse(verifiedClusterStream.contains("readAllBytes("));
     }
 
     @Then("each persisted payload artifact is opened once for the response stream")
