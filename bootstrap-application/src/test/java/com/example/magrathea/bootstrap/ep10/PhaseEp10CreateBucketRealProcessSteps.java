@@ -1110,6 +1110,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
             command.add("--storage.health.jitter=0s");
         } else {
             command.add("--storage.health.enabled=false");
+            command.add("--storage.health.readiness-required=false");
         }
         command.add("--server.port=" + S3_PORTS[index]);
         command.add("--server.ssl.enabled=true");

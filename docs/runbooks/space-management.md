@@ -13,6 +13,8 @@ storage.health.maximum-records=64
 storage.health.maximum-repairs=16
 storage.health.maximum-inspected-bytes=268435456
 storage.health.maximum-cycle-duration=30s
+storage.health.readiness-required=true
+storage.health.overdue-tolerance=5m
 storage.engine.integrity.scrub.enabled=true
 storage.engine.integrity.scrub.repair-policy=REPORT_ONLY
 ```
@@ -38,6 +40,30 @@ Before the first page the configured provider reports `pending-first-run`. After
 sanitized timestamps, outcome, record/byte/finding counts, cursor presence, stop reason, and failure-
 category counts. It never returns bucket/object names, artifact/manifest identifiers, filesystem roots,
 payloads, credentials, signatures, or key material.
+
+## Calendar freshness and readiness
+
+The production default treats the system-health calendar as required. `/admin/ready` adds component
+`system-health-calendar` after the required storage catalogs. Before the first due instant and through
+the configured tolerance it reports `CALENDAR_FRESH`. If a due cycle is skipped, fails, or times out
+and no matching due identity succeeds by `lastDue + overdueTolerance`, readiness returns HTTP 503
+with reason `DUE_CYCLE_NOT_SUCCESSFUL`. A later independently scheduled successful due clears the
+condition; calling readiness or backend status never runs a task or changes `nextDue`.
+
+Use authorized backend status to inspect sanitized `lastDue`, `lastSuccessfulDue`, `overdueSince`,
+cycle counters, and the explicit policy:
+
+```http
+GET /admin/backend-status
+GET /admin/ready
+```
+
+A disabled required calendar reports `CALENDAR_DISABLED`; an enabled calendar that is no longer
+running reports `CALENDAR_NOT_RUNNING`. If maintenance is deliberately disabled for a controlled
+foreground-only experiment, set both `STORAGE_HEALTH_ENABLED=false` and
+`STORAGE_HEALTH_READINESS_REQUIRED=false`, and record that readiness no longer enforces maintenance
+freshness. Do not use a zero tolerance outside deterministic validation; it intentionally makes the
+probe not-ready between a due instant and successful cycle completion.
 
 ## Garbage collection
 

@@ -3,6 +3,8 @@ package com.example.magrathea.bootstrap.admin;
 import com.example.magrathea.admin.AdminApiApplication;
 import com.example.magrathea.bootstrap.AdminServerConfig;
 import com.example.magrathea.bootstrap.MagratheaApplication;
+import com.example.magrathea.bootstrap.SystemHealthMaintenanceCoordinator;
+import com.example.magrathea.bootstrap.SystemHealthTask;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKind;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
@@ -16,7 +18,9 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
@@ -33,6 +37,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -41,6 +46,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +68,9 @@ public class PhaseEp7AdminServerBoundarySteps {
     private EntityExchangeResult<byte[]> response;
     private boolean includeTestJwtDecoder = true;
     private boolean scrubReportEnabled;
+    private boolean overdueReadinessEnabled;
+    private String healthCron = "0 */5 * * * *";
+    private Duration healthOverdueTolerance = Duration.ofMinutes(5);
     private Path configuredStorageRoot;
     private FileSystemIntegrityScrubTask scrubTask;
     private FileSystemIntegrityScrubTask.ScrubSummary scrubSummaryBeforeRead;
@@ -68,6 +79,14 @@ public class PhaseEp7AdminServerBoundarySteps {
     private final Map<Path, byte[]> scrubFilesBeforeRead = new LinkedHashMap<>();
     private final List<String> scrubSensitiveValues = new java.util.ArrayList<>();
     private Throwable startupFailure;
+    private ControlledSystemHealthTask controlledHealthTask;
+    private SystemHealthMaintenanceCoordinator healthCoordinator;
+    private HealthReadSnapshot healthBeforeAdminReads;
+    private long recoveredInvocationsBeforeRead;
+    private String overdueDueInstant;
+    private String overdueReason;
+    private EntityExchangeResult<byte[]> overdueReadinessResponse;
+    private EntityExchangeResult<byte[]> overdueBackendResponse;
 
     @After
     public void stopApplication() {
@@ -134,6 +153,32 @@ public class PhaseEp7AdminServerBoundarySteps {
         scrubReportEnabled = true;
         configuredStorageRoot = Path.of(root);
         deleteRecursively(configuredStorageRoot);
+    }
+
+    @Given("the storage-engine profile requires system-health readiness on UTC calendar {string} with overdue tolerance {string}")
+    public void requireSystemHealthReadiness(
+            String calendar, String overdueTolerance) {
+        enableSecuredAdminBoundary();
+        overdueReadinessEnabled = true;
+        healthCron = calendar;
+        healthOverdueTolerance = Duration.parse(overdueTolerance);
+        configuredStorageRoot = Path.of(
+                "target/ep7-admin-api/system-health-readiness");
+        deleteRecursively(configuredStorageRoot);
+    }
+
+    @Given("a bounded health provider reports one calendar-owned task failure after the first due instant")
+    public void boundedHealthProviderFailsFirstDue() {
+        assertThat(overdueReadinessEnabled).isTrue();
+        startApplication();
+        controlledHealthTask = context.getBean(ControlledSystemHealthTask.class);
+        healthCoordinator = context.getBean(
+                SystemHealthMaintenanceCoordinator.class);
+        awaitHealthState(false, 1, 0);
+        healthBeforeAdminReads = healthSnapshot();
+        overdueDueInstant = (String) healthCoordinator.status().get("lastDue");
+        overdueReason = (String) healthCoordinator.status().get("overdueReason");
+        assertThat(overdueReason).isEqualTo("DUE_CYCLE_NOT_SUCCESSFUL");
     }
 
     @Given("an admitted report-only page has inspected two committed whole-object artifacts and found one final-checksum mismatch")
@@ -245,6 +290,24 @@ public class PhaseEp7AdminServerBoundarySteps {
         response = adminClient().get().uri(path).exchange().expectBody().returnResult();
     }
 
+    @When("an anonymous client requests GET {string} on the Admin port before another due instant")
+    public void anonymousAdminGetBeforeNextDue(String path) {
+        ensureStarted();
+        assertHealthWindow(Duration.ofMillis(800));
+        boolean recovering = healthCoordinator.readiness().ready();
+        if (recovering) {
+            recoveredInvocationsBeforeRead = controlledHealthTask.invocations();
+        }
+        response = adminClient().get().uri(path)
+                .exchange().expectBody().returnResult();
+        if (recovering) {
+            assertThat(controlledHealthTask.invocations())
+                    .isEqualTo(recoveredInvocationsBeforeRead);
+        } else {
+            overdueReadinessResponse = response;
+        }
+    }
+
     @When("an anonymous client requests GET {string} on the S3 port")
     public void anonymousS3Get(String path) {
         ensureStarted();
@@ -257,6 +320,22 @@ public class PhaseEp7AdminServerBoundarySteps {
         response = adminClient().get().uri(path)
             .header(HttpHeaders.AUTHORIZATION, bearer(principal))
             .exchange().expectBody().returnResult();
+    }
+
+    @When("principal {string} requests GET {string} on the Admin port before another due instant")
+    public void principalAdminGetBeforeNextDue(String principal, String path) {
+        ensureStarted();
+        assertHealthWindow(Duration.ofMillis(350));
+        response = adminClient().get().uri(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(principal))
+                .exchange().expectBody().returnResult();
+        overdueBackendResponse = response;
+    }
+
+    @When("the bounded provider recovers and the next independently scheduled cycle succeeds")
+    public void boundedHealthProviderRecovers() {
+        controlledHealthTask.recover();
+        awaitHealthState(true, 1, 1);
     }
 
     @When("principal {string} requests PUT {string} with quota bytes {long} on the Admin port")
@@ -395,6 +474,64 @@ public class PhaseEp7AdminServerBoundarySteps {
         assertThat(response.getStatus().value()).isEqualTo(status);
     }
 
+    @Then("the Admin response status is {int} with system-health component {string}, reason {string}, and an overdue-since instant")
+    public void overdueReadinessStatus(
+            int status, String componentStatus, String reason) {
+        assertThat(response).isSameAs(overdueReadinessResponse);
+        assertThat(response.getStatus().value()).isEqualTo(status);
+        Map<String, Object> component = readinessComponent(responseBody());
+        assertThat(component)
+                .containsEntry("name", "system-health-calendar")
+                .containsEntry("status", componentStatus)
+                .containsEntry("reason", reason)
+                .containsEntry("overdue", true)
+                .containsEntry("overdueReason", reason);
+        assertThat((String) component.get("overdueSince"))
+                .isNotBlank()
+                .isNotEqualTo("never");
+    }
+
+    @Then("backend maintenance status reports the same due instant, overdue reason, failed cycle, and explicit readiness policy without client or storage identity")
+    public void backendReportsSameSanitizedOverdueState() {
+        assertThat(response).isSameAs(overdueBackendResponse);
+        assertThat(response.getStatus().value()).isEqualTo(200);
+        String body = responseBody();
+        Map<String, Object> maintenance = JsonPath.read(body, "$.maintenance");
+        assertThat(maintenance)
+                .containsEntry("lastDue", overdueDueInstant)
+                .containsEntry("overdue", true)
+                .containsEntry("overdueReason", overdueReason)
+                .containsEntry("readinessRequired", true)
+                .containsEntry("readiness", "not-ready");
+        assertThat(((Number) maintenance.get("cyclesFailed")).longValue())
+                .isGreaterThanOrEqualTo(1);
+        assertThat(maintenance.toString()).doesNotContain(
+                configuredStorageRoot.toString(), "bucket", "objectKey",
+                "credential", "signature", "Authorization", "keyMaterial");
+    }
+
+    @Then("both Admin reads leave cycle counters, task invocations, and the next due instant unchanged")
+    public void adminReadinessReadsDoNotActivateMaintenance() {
+        HealthReadSnapshot after = healthSnapshot();
+        assertThat(after).isEqualTo(healthBeforeAdminReads);
+    }
+
+    @Then("the Admin response status is {int} with system-health component {string}, reason {string}, and no overdue-since instant")
+    public void recoveredReadinessStatus(
+            int status, String componentStatus, String reason) {
+        assertThat(response.getStatus().value()).isEqualTo(status);
+        Map<String, Object> component = readinessComponent(responseBody());
+        assertThat(component)
+                .containsEntry("name", "system-health-calendar")
+                .containsEntry("status", componentStatus)
+                .containsEntry("reason", reason)
+                .containsEntry("overdue", false)
+                .containsEntry("overdueSince", "never")
+                .containsEntry("overdueReason", "NONE");
+        assertThat(controlledHealthTask.invocations())
+                .isEqualTo(recoveredInvocationsBeforeRead);
+    }
+
     @Then("the Admin response status is {int} with scrub availability {string}, outcome {string}, {int} inspected records, {int} finding, and an incomplete cursor")
     public void adminScrubReportStatus(
             int status, String availability, String outcome, int records, int findings) {
@@ -493,9 +630,15 @@ public class PhaseEp7AdminServerBoundarySteps {
                 : configuredStorageRoot;
         Class<?> applicationSource = standaloneAdmin
             ? AdminApiApplication.class : MagratheaApplication.class;
-        Class<?>[] sources = includeTestJwtDecoder
-            ? new Class<?>[] {applicationSource, AdminJwtTestConfiguration.class}
-            : new Class<?>[] {applicationSource};
+        List<Class<?>> sourceList = new java.util.ArrayList<>();
+        sourceList.add(applicationSource);
+        if (includeTestJwtDecoder) {
+            sourceList.add(AdminJwtTestConfiguration.class);
+        }
+        if (overdueReadinessEnabled) {
+            sourceList.add(ControlledSystemHealthConfiguration.class);
+        }
+        Class<?>[] sources = sourceList.toArray(Class<?>[]::new);
         SpringApplication application = standaloneAdmin
             ? new SpringApplicationBuilder(sources)
                 .web(WebApplicationType.REACTIVE)
@@ -516,7 +659,11 @@ public class PhaseEp7AdminServerBoundarySteps {
                 "--storage.engine.devices.dir=" + productionCatalogDirectory("storage-devices"),
                 "--storage.engine.disksets.dir=" + productionCatalogDirectory("disk-sets"),
                 "--storage.engine.integrity.scrub.enabled=" + scrubReportEnabled,
-                "--storage.health.enabled=false",
+                "--storage.health.enabled=" + overdueReadinessEnabled,
+                "--storage.health.cron=" + healthCron,
+                "--storage.health.jitter=0s",
+                "--storage.health.overdue-tolerance=" + healthOverdueTolerance,
+                "--storage.health.readiness-required=" + overdueReadinessEnabled,
                 "--spring.main.banner-mode=off",
                 "--logging.level.root=ERROR");
         if (standaloneAdmin) {
@@ -627,6 +774,107 @@ public class PhaseEp7AdminServerBoundarySteps {
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+    }
+
+    private void awaitHealthState(
+            boolean expectedReady,
+            long minimumFailedCycles,
+            long minimumCompletedCycles) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        Map<String, Object> last = Map.of();
+        while (System.nanoTime() < deadline) {
+            last = healthCoordinator.status();
+            long failed = ((Number) last.get("cyclesFailed")).longValue();
+            long completed = ((Number) last.get("cyclesCompleted")).longValue();
+            boolean ready = "ready".equals(last.get("readiness"));
+            if (ready == expectedReady
+                    && failed >= minimumFailedCycles
+                    && completed >= minimumCompletedCycles
+                    && healthWindow().compareTo(Duration.ofMillis(900)) > 0) {
+                return;
+            }
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("interrupted while awaiting system health", interrupted);
+            }
+        }
+        throw new AssertionError("system-health state did not converge: " + last);
+    }
+
+    private void assertHealthWindow(Duration minimum) {
+        assertThat(healthWindow())
+                .as("time remaining before next system-health due instant")
+                .isGreaterThan(minimum);
+    }
+
+    private Duration healthWindow() {
+        Object due = healthCoordinator.status().get("nextDue");
+        if (!(due instanceof String value) || "never".equals(value)) {
+            return Duration.ZERO;
+        }
+        return Duration.between(Instant.now(), Instant.parse(value));
+    }
+
+    private HealthReadSnapshot healthSnapshot() {
+        Map<String, Object> status = healthCoordinator.status();
+        return new HealthReadSnapshot(
+                ((Number) status.get("cyclesStarted")).longValue(),
+                ((Number) status.get("cyclesCompleted")).longValue(),
+                ((Number) status.get("cyclesFailed")).longValue(),
+                controlledHealthTask.invocations(),
+                (String) status.get("nextDue"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> readinessComponent(String body) {
+        List<Map<String, Object>> components = JsonPath.read(body, "$.components");
+        return components.stream()
+                .filter(component -> "system-health-calendar".equals(
+                        component.get("name")))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(
+                        "system-health readiness component is absent: " + body));
+    }
+
+    private record HealthReadSnapshot(
+            long cyclesStarted,
+            long cyclesCompleted,
+            long cyclesFailed,
+            long taskInvocations,
+            String nextDue) {}
+
+    @TestConfiguration(proxyBeanMethods = false)
+    public static class ControlledSystemHealthConfiguration {
+        @Bean
+        ControlledSystemHealthTask controlledSystemHealthTask() {
+            return new ControlledSystemHealthTask();
+        }
+    }
+
+    public static final class ControlledSystemHealthTask
+            implements SystemHealthTask {
+        private final AtomicBoolean failing = new AtomicBoolean(true);
+        private final AtomicLong invocations = new AtomicLong();
+
+        @Override public String id() { return "controlled-readiness-provider"; }
+        @Override public int order() { return Integer.MIN_VALUE; }
+
+        @Override
+        public reactor.core.publisher.Mono<Result> run(Context context) {
+            return reactor.core.publisher.Mono.fromSupplier(() -> {
+                invocations.incrementAndGet();
+                return failing.get()
+                        ? new Result(id(), "FAILED", 1, 0, 0,
+                                0, 0, 1, true, "CONTROLLED_FAILURE")
+                        : new Result(id(), "COMPLETED", 1, 0, 0,
+                                0, 0, 0, false, "NONE");
+            });
+        }
+
+        long invocations() { return invocations.get(); }
+        void recover() { failing.set(false); }
     }
 
     private void assertKeyStatus(int status, long generation, int decryptKeyCount) {

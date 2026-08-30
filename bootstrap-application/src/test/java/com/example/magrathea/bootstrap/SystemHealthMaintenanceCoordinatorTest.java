@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,7 +38,9 @@ class SystemHealthMaintenanceCoordinatorTest {
         assertThat(coordinator.status())
                 .containsEntry("enabled", false)
                 .containsEntry("nextDue", "never")
-                .containsEntry("active", false);
+                .containsEntry("active", false)
+                .containsEntry("readiness", "not-ready")
+                .containsEntry("readinessReason", "CALENDAR_DISABLED");
         coordinator.close();
     }
 
@@ -100,6 +104,59 @@ class SystemHealthMaintenanceCoordinatorTest {
     }
 
     @Test
+    void failedDueBecomesOverdueAndAnIndependentSuccessfulDueRecovers()
+            throws Exception {
+        SystemHealthProperties properties = properties();
+        properties.setOverdueTolerance(Duration.ZERO);
+        properties.setReadinessRequired(true);
+        AtomicBoolean fail = new AtomicBoolean(true);
+        AtomicLong invocations = new AtomicLong();
+        SystemHealthTask controlled = new SystemHealthTask() {
+            @Override public String id() { return "controlled-health-task"; }
+
+            @Override
+            public Mono<Result> run(Context context) {
+                return Mono.fromSupplier(() -> {
+                    invocations.incrementAndGet();
+                    return fail.get()
+                            ? new Result(id(), "FAILED", 1, 0, 0,
+                                    0, 0, 1, true, "CONTROLLED_FAILURE")
+                            : new Result(id(), "COMPLETED", 1, 0, 0,
+                                    0, 0, 0, false, "NONE");
+                });
+            }
+        };
+        SystemHealthMaintenanceCoordinator coordinator =
+                new SystemHealthMaintenanceCoordinator(
+                        properties, List.of(controlled), "single-node");
+        try {
+            coordinator.start();
+            awaitCounter(coordinator, "cyclesFailed", 1, Duration.ofSeconds(3));
+            assertThat(coordinator.readiness().ready()).isFalse();
+            assertThat(coordinator.readiness().reason())
+                    .isEqualTo("DUE_CYCLE_NOT_SUCCESSFUL");
+            assertThat(coordinator.status())
+                    .containsEntry("overdue", true)
+                    .containsEntry("readinessRequired", true);
+
+            long afterFailure = invocations.get();
+            coordinator.status();
+            coordinator.readiness();
+            assertThat(invocations.get()).isEqualTo(afterFailure);
+
+            fail.set(false);
+            awaitCounter(coordinator, "cyclesCompleted", 1, Duration.ofSeconds(3));
+            assertThat(coordinator.readiness().ready()).isTrue();
+            assertThat(coordinator.readiness().reason()).isEqualTo("CALENDAR_FRESH");
+            assertThat(coordinator.status())
+                    .containsEntry("overdue", false)
+                    .containsEntry("overdueSince", "never");
+        } finally {
+            coordinator.close();
+        }
+    }
+
+    @Test
     void oneCalendarOwnsOneWorkerAndPublishesSanitizedTaskStatus() throws Exception {
         SystemHealthProperties properties = properties();
         CountDownLatch invoked = new CountDownLatch(1);
@@ -128,6 +185,20 @@ class SystemHealthMaintenanceCoordinatorTest {
         }
         assertThat(coordinator.isRunning()).isFalse();
         assertThat(coordinator.status()).containsEntry("active", false);
+    }
+
+    private static void awaitCounter(
+            SystemHealthMaintenanceCoordinator coordinator,
+            String counter,
+            long expected,
+            Duration timeout) throws InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (((Number) coordinator.status().get(counter)).longValue() < expected
+                && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertThat(((Number) coordinator.status().get(counter)).longValue())
+                .isGreaterThanOrEqualTo(expected);
     }
 
     private static SystemHealthTask task(

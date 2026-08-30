@@ -2,6 +2,7 @@ package com.example.magrathea.admin.web;
 
 import com.example.magrathea.admin.application.port.AdminBackendStatusProvider;
 import com.example.magrathea.admin.application.port.AdminOperationalReportProvider;
+import com.example.magrathea.admin.application.port.AdminReadinessContributor;
 import com.example.magrathea.admin.application.port.AdminS3KeyManagementProvider;
 import com.example.magrathea.storageengine.application.port.BucketCapacityPort;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
@@ -17,8 +18,10 @@ import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,12 +47,14 @@ public class AdminRouter {
     private final ObjectProvider<AdminBackendStatusProvider> backendStatusProvider;
     private final ObjectProvider<AdminOperationalReportProvider> reportProviders;
     private final ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider;
+    private final ObjectProvider<AdminReadinessContributor> readinessContributors;
 
     public AdminRouter(
             ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
             ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
             ObjectProvider<DiskSetCatalog> diskSetCatalog) {
-        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, null, null, null, null);
+        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog,
+            null, null, null, null, null);
     }
 
     public AdminRouter(
@@ -57,7 +62,8 @@ public class AdminRouter {
             ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
             ObjectProvider<DiskSetCatalog> diskSetCatalog,
             ObjectProvider<BucketCapacityPort> bucketCapacity) {
-        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity, null, null, null);
+        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog,
+            bucketCapacity, null, null, null, null);
     }
 
     public AdminRouter(
@@ -68,7 +74,19 @@ public class AdminRouter {
             ObjectProvider<AdminBackendStatusProvider> backendStatusProvider,
             ObjectProvider<AdminOperationalReportProvider> reportProviders) {
         this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity,
-            backendStatusProvider, reportProviders, null);
+            backendStatusProvider, reportProviders, null, null);
+    }
+
+    public AdminRouter(
+            ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
+            ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
+            ObjectProvider<DiskSetCatalog> diskSetCatalog,
+            ObjectProvider<BucketCapacityPort> bucketCapacity,
+            ObjectProvider<AdminBackendStatusProvider> backendStatusProvider,
+            ObjectProvider<AdminOperationalReportProvider> reportProviders,
+            ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider) {
+        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity,
+            backendStatusProvider, reportProviders, keyManagementProvider, null);
     }
 
     @Autowired
@@ -79,7 +97,8 @@ public class AdminRouter {
             ObjectProvider<BucketCapacityPort> bucketCapacity,
             ObjectProvider<AdminBackendStatusProvider> backendStatusProvider,
             ObjectProvider<AdminOperationalReportProvider> reportProviders,
-            ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider) {
+            ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider,
+            ObjectProvider<AdminReadinessContributor> readinessContributors) {
         this.storagePolicyCatalog = storagePolicyCatalog;
         this.storageDeviceCatalog = storageDeviceCatalog;
         this.diskSetCatalog = diskSetCatalog;
@@ -87,6 +106,7 @@ public class AdminRouter {
         this.backendStatusProvider = backendStatusProvider;
         this.reportProviders = reportProviders;
         this.keyManagementProvider = keyManagementProvider;
+        this.readinessContributors = readinessContributors;
     }
 
     public RouterFunction<ServerResponse> adminRoutes() {
@@ -242,26 +262,49 @@ public class AdminRouter {
         StorageDeviceCatalog devices = storageDeviceCatalog.getIfAvailable();
         DiskSetCatalog diskSets = diskSetCatalog.getIfAvailable();
 
-        return Mono.zip(
-                readinessComponent(STORAGE_POLICY_CATALOG, policies,
-                    policies == null ? Mono.empty() : policies.findAll().count()),
-                readinessComponent(STORAGE_DEVICE_CATALOG, devices,
-                    devices == null ? Mono.empty() : devices.findAll().count()),
-                readinessComponent(DISK_SET_CATALOG, diskSets,
-                    diskSets == null ? Mono.empty() : diskSets.findAll().count()))
-            .flatMap(tuple -> {
-                List<Map<String, Object>> components = List.of(tuple.getT1(), tuple.getT2(), tuple.getT3());
-                boolean ready = components.stream().allMatch(component -> "ready".equals(component.get("status")));
-                Map<String, Object> body = new LinkedHashMap<>();
-                body.put("status", ready ? "ready" : "not-ready");
-                body.put("probe", "readiness");
-                body.put("mode", "configuration-as-code");
-                body.put("components", components);
-                body.put("_links", adminLinks());
-                return ServerResponse.status(ready ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .bodyValue(body);
-            });
+        List<Mono<Map<String, Object>>> checks = new ArrayList<>();
+        checks.add(readinessComponent(STORAGE_POLICY_CATALOG, policies,
+                policies == null ? Mono.empty() : policies.findAll().count()));
+        checks.add(readinessComponent(STORAGE_DEVICE_CATALOG, devices,
+                devices == null ? Mono.empty() : devices.findAll().count()));
+        checks.add(readinessComponent(DISK_SET_CATALOG, diskSets,
+                diskSets == null ? Mono.empty() : diskSets.findAll().count()));
+        if (readinessContributors != null) {
+            readinessContributors.orderedStream()
+                    .map(this::readinessContribution)
+                    .forEach(checks::add);
+        }
+
+        return Flux.concat(checks).collectList().flatMap(components -> {
+            boolean ready = components.stream()
+                    .allMatch(component -> "ready".equals(component.get("status")));
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("status", ready ? "ready" : "not-ready");
+            body.put("probe", "readiness");
+            body.put("mode", "configuration-as-code");
+            body.put("components", components);
+            body.put("_links", adminLinks());
+            return ServerResponse.status(ready ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(body);
+        });
+    }
+
+    private Mono<Map<String, Object>> readinessContribution(
+            AdminReadinessContributor contributor) {
+        return Mono.defer(contributor::readiness)
+                .map(assessment -> {
+                    Map<String, Object> component = new LinkedHashMap<>();
+                    component.putAll(assessment.evidence());
+                    component.put("name", contributor.componentName());
+                    component.put("status", assessment.status());
+                    component.put("reason", assessment.reason());
+                    return Map.copyOf(component);
+                })
+                .onErrorReturn(Map.of(
+                        "name", contributor.componentName(),
+                        "status", "unavailable",
+                        "reason", "READINESS_CONTRIBUTOR_UNAVAILABLE"));
     }
 
     private Mono<Map<String, Object>> readinessComponent(String name, Object catalog, Mono<Long> itemCount) {

@@ -73,7 +73,7 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       And bucket names, object keys, artifact or manifest identifiers, filesystem roots, payloads, credentials, signatures, and key material are absent
       And the Admin request leaves the scrub invocation count, cursor, report identity, and every artifact unchanged
 
-    @REQ-ADMIN-051 @functional-requirement @non-functional-requirement @admin-api @readiness @system-health @request-isolation @admin-real-listener-required @not-implemented
+    @REQ-ADMIN-051 @functional-requirement @non-functional-requirement @admin-api @readiness @system-health @request-isolation @admin-real-listener-required @implemented-and-validated
     Scenario: Required overdue maintenance degrades readiness without an Admin request activating work
       Given the storage-engine profile requires system-health readiness on UTC calendar "*/2 * * * * *" with overdue tolerance "PT0S"
       And a bounded health provider reports one calendar-owned task failure after the first due instant

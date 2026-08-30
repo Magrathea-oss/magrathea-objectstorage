@@ -2,7 +2,7 @@
 
 - Status: Accepted; core request isolation and one calendar implemented and validated, wider task catalog partial
 - Date: 2026-08-29
-- Requirements: `REQ-HEALTH-001..007`
+- Requirements: `REQ-HEALTH-001..008`, `REQ-ADMIN-050/051`
 - Supersedes for production dispatch: request-triggered local retirement in ADR 0073/0093, request-facing repair activation in ADR 0029, and the independent timer ownership in ADR 0031/0035/0038/0046
 - Preserves: consensus repair/retirement/cleanup authority and fencing, foreground write durability, mandatory security audit, bounded request deadlines, and the accepted stateless-SigV4/shared-AIO result in ADR 0094
 
@@ -82,6 +82,9 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact clean revision `8b26d858`: EP-4 reclamation/scrub specs 13/13 PASS; `REQ-SCRUB-002` adds bounded-page, durable-cursor restart, strict byte/deadline/pressure stop, unchanged-byte, and sanitized-summary evidence;
 - coordinator lifecycle/pressure/scrub-adapter tests: 4/4 PASS;
 - secured real-listener `REQ-ADMIN-050`: 1 selected scenario PASS, 44 source scenarios tag-filtered; reading the sanitized scrub report changes no invocation, cursor, report identity, or artifact;
+- `REQ-HEALTH-008` deterministic freshness-policy scenario PASS, including the inclusive tolerance boundary, later-clock overdue transition, successful-due recovery, distinct disabled/stopped reasons, and status redaction;
+- secured real-listener `REQ-ADMIN-051`: 1 selected scenario PASS, 45 source scenarios tag-filtered, repeated three times without failure; a failed due cycle produces public-readiness HTTP 503 and sanitized authorized backend evidence, a later independently scheduled successful cycle restores HTTP 200, and both Admin reads leave cycle counters, provider invocations, and `nextDue` unchanged;
+- Admin readiness composition 12/12, coordinator/timeliness 8/8, existing Admin-boundary 8 selected, and scrub-report regression PASS;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
 - `REQ-CLUSTER-027`: 2/2 selected scenarios PASS;
 - `REQ-CLUSTER-029`: 4/4 selected scenarios PASS;
@@ -99,9 +102,13 @@ Observed authorized-host evidence at the implementation checkpoint:
 `REQ-HEALTH-001` remains `@partial` because its complete multi-operation/10,000-request evidence is
 not yet run. Single-node bounded scrub and its read-only Admin report are closed by `REQ-SCRUB-002`
 and `REQ-ADMIN-050`; this does not upgrade the broader `REQ-HEALTH-003/004/006` catalogs.
-`REQ-HEALTH-002..007` remain conservative: device/certificate health, multipart expiry, capacity
-correction, audit rotation, observability retention, cluster-wide lease, complete overdue/readiness
-policy, and candidate-versus-baseline ABBA non-inferiority remain open.
+`REQ-HEALTH-008` and `REQ-ADMIN-051` close only explicit process-local calendar-freshness readiness:
+a required enabled/running calendar is fresh before its first due instant, remains fresh through the
+configured tolerance, degrades after a due instant lacks a successful cycle, and recovers only when a
+later independently scheduled due cycle succeeds. `REQ-HEALTH-002..007` remain conservative:
+device/certificate health, multipart expiry, capacity correction, audit rotation, observability
+retention, cluster-wide lease, per-provider availability/backlog/integrity policy, and
+candidate-versus-baseline ABBA non-inferiority remain open.
 
 ## Decision
 
@@ -225,7 +232,7 @@ and exact completion rules remain authoritative.
 
 ### 7. Maintenance status is an operator contract
 
-The Admin backend-status provider will expose a sanitized `maintenance` section containing:
+The Admin backend-status provider exposes a sanitized `maintenance` section containing:
 
 - configured calendar/time zone and next due instant;
 - last start, completion, and successful completion;
@@ -234,10 +241,21 @@ The Admin backend-status provider will expose a sanitized `maintenance` section 
 - bounded backlog estimate, scanned/fixed/deleted/skipped/blocked/failed counts;
 - exhausted budget and last failure category.
 
-Readiness degradation requires explicit policy for overdue cycles, critical backlog, integrity,
-capacity, or missing required providers. Liveness is not failed merely because maintenance reports a
-recoverable task error. Bucket/object names, payloads, credentials, signatures, key material, and
-filesystem roots never enter status, labels, or logs.
+`REQ-HEALTH-008` implements the first explicit policy: when
+`storage.health.readiness-required=true`, a disabled or stopped calendar is immediately not-ready; an
+enabled calendar becomes overdue only after `lastDue + overdueTolerance` lacks a matching successful
+due identity. Completion timestamps alone cannot clear a later skipped due instant. A pure UTC policy
+uses strict later-than boundary semantics, and a subsequent independently scheduled successful due
+clears the condition. The default required policy uses five minutes; an intentionally disabled
+calendar must explicitly set readiness enforcement false if the process is still intended to serve.
+`AdminReadinessContributor` composes this atomic state into public `/admin/ready`; it performs no
+filesystem access and cannot call, queue, signal, or advance a task. Backend status carries the same
+sanitized fields.
+
+Critical backlog, integrity, capacity, and missing-provider readiness policies remain separate and
+unimplemented under broad `REQ-HEALTH-006`. Liveness is not failed merely because maintenance reports
+a recoverable task error. Bucket/object names, payloads, credentials, signatures, key material, and
+filesystem roots never enter maintenance status, readiness labels, or logs.
 
 ## Migration plan
 
@@ -272,8 +290,10 @@ Refresh `REQ-CLUSTER-019/020/027/029/035/039` before implementation. Then:
 ### Outcome 3: complete health catalog and operator evidence
 
 The single-node integrity scrub is now timer-free, bounded, restart-resumable, calendar-owned, and
-connected to a sanitized read-only Admin provider. Add bounded temporary/multipart, capacity, audit,
-certificate/device, and observability-retention providers one at a time. An absent provider remains
+connected to a sanitized read-only Admin provider. Required calendar freshness now degrades and
+recovers Admin readiness through atomic coordinator state without request activation. Add bounded
+temporary/multipart, capacity, audit, certificate/device, and observability-retention providers one at
+a time. An absent provider remains
 explicitly unavailable. Connect each additional real report and the Admin UI only after its provider
 has semantic evidence.
 

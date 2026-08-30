@@ -55,9 +55,11 @@ public final class SystemHealthMaintenanceCoordinator
 
     private volatile boolean running;
     private volatile Instant nextDue;
+    private volatile Instant lastDue;
     private volatile Instant lastStarted;
     private volatile Instant lastCompleted;
     private volatile Instant lastSuccessful;
+    private volatile Instant lastSuccessfulDue;
     private volatile String lastFailureCategory = "NONE";
     private volatile ScheduledThreadPoolExecutor timer;
     private volatile ThreadPoolExecutor worker;
@@ -143,9 +145,14 @@ public final class SystemHealthMaintenanceCoordinator
     }
 
     private void onCalendarDue() {
+        Instant due;
         synchronized (this) {
             if (!running) return;
-            scheduleNext(clock.instant());
+            due = nextDue == null ? clock.instant() : nextDue;
+            lastDue = due;
+            Instant schedulingReference = clock.instant();
+            scheduleNext(schedulingReference.isBefore(due)
+                    ? due : schedulingReference);
         }
         if (foregroundPressure.getAsBoolean()) {
             foregroundPressureSkips.incrementAndGet();
@@ -155,10 +162,10 @@ public final class SystemHealthMaintenanceCoordinator
             overlapsSkipped.incrementAndGet();
             return;
         }
-        beginCycle();
+        beginCycle(due);
     }
 
-    private void beginCycle() {
+    private void beginCycle(Instant due) {
         Instant started = clock.instant();
         lastStarted = started;
         cyclesStarted.incrementAndGet();
@@ -183,15 +190,17 @@ public final class SystemHealthMaintenanceCoordinator
                     .collectList()
                     .timeout(properties.getMaximumCycleDuration())
                     .subscribeOn(maintenanceScheduler)
-                    .subscribe(this::completeCycle, this::failCycle);
+                    .subscribe(results -> completeCycle(due, results),
+                            failure -> failCycle(due, failure));
             activeCycle = subscription;
             if (subscription.isDisposed()) activeCycle = null;
         } catch (RejectedExecutionException saturated) {
-            failCycle(saturated);
+            failCycle(due, saturated);
         }
     }
 
-    private void completeCycle(List<SystemHealthTask.Result> results) {
+    private void completeCycle(
+            Instant due, List<SystemHealthTask.Result> results) {
         Map<String, SystemHealthTask.Result> byTask = new LinkedHashMap<>();
         boolean failed = false;
         for (SystemHealthTask.Result result : results) {
@@ -207,12 +216,13 @@ public final class SystemHealthMaintenanceCoordinator
         } else {
             cyclesCompleted.incrementAndGet();
             lastSuccessful = completed;
+            lastSuccessfulDue = due;
             lastFailureCategory = "NONE";
         }
         finishCycle();
     }
 
-    private void failCycle(Throwable failure) {
+    private void failCycle(Instant due, Throwable failure) {
         cyclesFailed.incrementAndGet();
         lastCompleted = clock.instant();
         lastFailureCategory = failure == null ? "UnknownFailure"
@@ -238,14 +248,25 @@ public final class SystemHealthMaintenanceCoordinator
                 Map.entry("failed", result.failed()),
                 Map.entry("incomplete", result.incomplete()),
                 Map.entry("failureCategory", result.failureCategory()))));
+        Readiness readiness = readiness();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("enabled", properties.isEnabled());
+        result.put("running", running);
         result.put("calendar", properties.getCron());
         result.put("timeZone", properties.getZone());
         result.put("nextDue", instant(nextDue));
+        result.put("lastDue", instant(lastDue));
         result.put("lastStarted", instant(lastStarted));
         result.put("lastCompleted", instant(lastCompleted));
         result.put("lastSuccessful", instant(lastSuccessful));
+        result.put("lastSuccessfulDue", instant(lastSuccessfulDue));
+        result.put("readinessRequired", properties.isReadinessRequired());
+        result.put("overdueTolerance", properties.getOverdueTolerance().toString());
+        result.put("overdue", readiness.overdue());
+        result.put("overdueSince", instant(readiness.overdueSince()));
+        result.put("overdueReason", readiness.overdueReason());
+        result.put("readiness", readiness.ready() ? "ready" : "not-ready");
+        result.put("readinessReason", readiness.reason());
         result.put("active", cycleActive.get());
         result.put("cyclesStarted", cyclesStarted.get());
         result.put("cyclesCompleted", cyclesCompleted.get());
@@ -258,9 +279,49 @@ public final class SystemHealthMaintenanceCoordinator
         return Map.copyOf(result);
     }
 
+    /** Atomic-only freshness assessment; evaluating readiness never activates a task. */
+    public Readiness readiness() {
+        SystemHealthTimelinessPolicy.Assessment timeliness =
+                timeliness(clock.instant());
+        if (!properties.isReadinessRequired()) {
+            return new Readiness(true, "POLICY_NOT_REQUIRED",
+                    timeliness.overdue(), timeliness.overdueSince(),
+                    timeliness.reason());
+        }
+        if (!properties.isEnabled()) {
+            return new Readiness(false, "CALENDAR_DISABLED",
+                    timeliness.overdue(), timeliness.overdueSince(),
+                    timeliness.reason());
+        }
+        if (!running) {
+            return new Readiness(false, "CALENDAR_NOT_RUNNING",
+                    timeliness.overdue(), timeliness.overdueSince(),
+                    timeliness.reason());
+        }
+        if (timeliness.overdue()) {
+            return new Readiness(false, timeliness.reason(), true,
+                    timeliness.overdueSince(), timeliness.reason());
+        }
+        return new Readiness(true, "CALENDAR_FRESH", false, null, "NONE");
+    }
+
+    SystemHealthTimelinessPolicy.Assessment timeliness(Instant now) {
+        return SystemHealthTimelinessPolicy.assess(
+                now, nextDue, lastDue, lastSuccessfulDue,
+                properties.getOverdueTolerance());
+    }
+
     private static String instant(Instant value) {
         return value == null ? "never" : value.toString();
     }
+
+    public record Readiness(
+            boolean ready,
+            String reason,
+            boolean overdue,
+            Instant overdueSince,
+            String overdueReason) {}
+
 
     @Override
     public synchronized void stop() {

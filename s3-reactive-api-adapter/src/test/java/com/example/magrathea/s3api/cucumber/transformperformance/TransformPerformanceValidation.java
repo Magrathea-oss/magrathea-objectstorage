@@ -549,6 +549,7 @@ final class TransformPerformanceValidation {
             "--storage.engine.filesystem.read-threads=4",
             "--storage.engine.filesystem.read-queue-capacity=128",
             "--storage.health.enabled=false",
+            "--storage.health.readiness-required=false",
             "--server.port=" + port,
             "--spring.main.banner-mode=off",
             "--test.phase3.storage-event-recorder.enabled=false",

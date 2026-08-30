@@ -1,5 +1,10 @@
 package com.example.magrathea.admin.web;
 
+import com.example.magrathea.admin.application.port.AdminBackendStatusProvider;
+import com.example.magrathea.admin.application.port.AdminOperationalReportProvider;
+import com.example.magrathea.admin.application.port.AdminReadinessContributor;
+import com.example.magrathea.admin.application.port.AdminS3KeyManagementProvider;
+import com.example.magrathea.storageengine.application.port.BucketCapacityPort;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.application.port.PolicyIdentity;
@@ -74,6 +79,37 @@ class AdminRouterTest {
             .jsonPath("$.components[2].name").isEqualTo("disk-set-catalog")
             .jsonPath("$.components[2].status").isEqualTo("ready")
             .jsonPath("$._links.live.href").isEqualTo("/admin/live");
+    }
+
+    @Test
+    void runtimeReadinessContributorCanDegradeOtherwiseReadyCatalogs() {
+        AdminReadinessContributor contributor = new AdminReadinessContributor() {
+            @Override public String componentName() {
+                return "system-health-calendar";
+            }
+
+            @Override
+            public Mono<Assessment> readiness() {
+                return Mono.just(Assessment.notReady(
+                        "DUE_CYCLE_NOT_SUCCESSFUL",
+                        Map.of("overdue", true,
+                                "overdueSince", "2026-09-01T02:00:00Z")));
+            }
+        };
+        WebTestClient client = clientWithReadiness(contributor);
+
+        client.get().uri("/admin/ready")
+            .exchange()
+            .expectStatus().isEqualTo(503)
+            .expectBody()
+            .jsonPath("$.status").isEqualTo("not-ready")
+            .jsonPath("$.components[3].name").isEqualTo("system-health-calendar")
+            .jsonPath("$.components[3].status").isEqualTo("not-ready")
+            .jsonPath("$.components[3].reason")
+                .isEqualTo("DUE_CYCLE_NOT_SUCCESSFUL")
+            .jsonPath("$.components[3].overdue").isEqualTo(true)
+            .jsonPath("$.components[3].overdueSince")
+                .isEqualTo("2026-09-01T02:00:00Z");
     }
 
     @Test
@@ -291,6 +327,20 @@ class AdminRouterTest {
             provider(StoragePolicyCatalog.class, policyCatalog),
             provider(StorageDeviceCatalog.class, deviceCatalog),
             provider(DiskSetCatalog.class, diskSetCatalog));
+        return WebTestClient.bindToRouterFunction(router.adminRoutes()).build();
+    }
+
+    private static WebTestClient clientWithReadiness(
+            AdminReadinessContributor contributor) {
+        AdminRouter router = new AdminRouter(
+                provider(StoragePolicyCatalog.class, fakePolicyCatalog()),
+                provider(StorageDeviceCatalog.class, fakeDeviceCatalog()),
+                provider(DiskSetCatalog.class, fakeDiskSetCatalog()),
+                provider(BucketCapacityPort.class, null),
+                provider(AdminBackendStatusProvider.class, null),
+                provider(AdminOperationalReportProvider.class, null),
+                provider(AdminS3KeyManagementProvider.class, null),
+                provider(AdminReadinessContributor.class, contributor));
         return WebTestClient.bindToRouterFunction(router.adminRoutes()).build();
     }
 

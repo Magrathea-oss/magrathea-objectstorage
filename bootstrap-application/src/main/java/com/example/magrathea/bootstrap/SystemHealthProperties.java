@@ -13,6 +13,8 @@ public class SystemHealthProperties {
     private String zone = "UTC";
     private Duration jitter = Duration.ofSeconds(30);
     private Duration maximumCycleDuration = Duration.ofSeconds(30);
+    private Duration overdueTolerance = Duration.ofMinutes(5);
+    private boolean readinessRequired = true;
     private int maximumRecords = 64;
     private int maximumRepairs = 16;
     private int maximumDeletions = 64;
@@ -29,6 +31,14 @@ public class SystemHealthProperties {
     public Duration getMaximumCycleDuration() { return maximumCycleDuration; }
     public void setMaximumCycleDuration(Duration maximumCycleDuration) {
         this.maximumCycleDuration = maximumCycleDuration;
+    }
+    public Duration getOverdueTolerance() { return overdueTolerance; }
+    public void setOverdueTolerance(Duration overdueTolerance) {
+        this.overdueTolerance = overdueTolerance;
+    }
+    public boolean isReadinessRequired() { return readinessRequired; }
+    public void setReadinessRequired(boolean readinessRequired) {
+        this.readinessRequired = readinessRequired;
     }
     public int getMaximumRecords() { return maximumRecords; }
     public void setMaximumRecords(int maximumRecords) { this.maximumRecords = maximumRecords; }
@@ -52,6 +62,7 @@ public class SystemHealthProperties {
         zoneId();
         positiveOrZero(jitter, "storage.health.jitter");
         positive(maximumCycleDuration, "storage.health.maximum-cycle-duration");
+        positiveOrZero(overdueTolerance, "storage.health.overdue-tolerance");
         positive(maximumRecords, "storage.health.maximum-records");
         positive(maximumRepairs, "storage.health.maximum-repairs");
         positive(maximumDeletions, "storage.health.maximum-deletions");

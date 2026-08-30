@@ -108,9 +108,9 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
 
   Rule: Readiness degradation follows an explicit calendar-freshness policy
 
-    @REQ-HEALTH-008 @functional-requirement @non-functional-requirement @readiness @observability @request-isolation @not-implemented
+    @REQ-HEALTH-008 @functional-requirement @non-functional-requirement @readiness @observability @request-isolation @implemented-and-validated
     Scenario: Required calendar freshness becomes overdue only after a due cycle misses its success tolerance
-      Given validation mode "deterministic UTC clock with real coordinator lifecycle and atomic status inspection" is selected for requirement "REQ-HEALTH-008"
+      Given validation mode "deterministic UTC policy clock plus real coordinator lifecycle and atomic status inspection" is selected for requirement "REQ-HEALTH-008"
       And system-health readiness is required with overdue tolerance "PT30S"
       And no system-health due instant has occurred since process start
       When the first due instant is admitted and its bounded task cycle succeeds

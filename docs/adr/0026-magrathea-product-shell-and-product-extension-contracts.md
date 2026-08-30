@@ -6,7 +6,7 @@ Date: 2026-07-12
 
 Accepted — implemented and semantically validated for the EP-7 scope defined by `REQ-ADMIN-001` through `REQ-ADMIN-031`.
 
-This status covers the Product Shell and Product Extension contracts, the Object Storage Admin Application behavior described by those requirements, and the Admin Control Plane contracts exercised by the EP-7 tests. It does not assert that credential or tenant administration exists. It also does not assert that real recovery, garbage-collection, scrub, audit, metrics, or traces report providers exist: their implemented contract intentionally returns HTTP 503 with `report-provider-not-configured` and availability `not-configured` when no provider is configured.
+This status covers the Product Shell and Product Extension contracts, the Object Storage Admin Application behavior described by those requirements, and the Admin Control Plane contracts exercised by the EP-7 tests. It does not assert that credential or tenant administration exists. It asserts only the real bounded single-node scrub provider and request-isolated calendar-freshness readiness now validated by `REQ-ADMIN-050/051`. It does not assert that real recovery, garbage-collection reporting, audit, metrics, or traces providers exist: their implemented contract intentionally returns HTTP 503 with `report-provider-not-configured` and availability `not-configured` when no provider is configured.
 
 ## Context
 
@@ -16,7 +16,7 @@ The former embryonic `magrathea-ui` mixed shell layout, localization, routing, a
 
 The Object Storage Admin Application now presents Admin Control Plane evidence for liveness/readiness, backend and catalog status, read-only configuration catalogs, non-persistent policy validation, storage devices, disk-set topology, capacity/quota accounting, and operational-report availability. Its S3 HeadObject diagnostic uses a separately configured S3 Data Plane client boundary rather than an Admin or storage-engine object route.
 
-The Admin Control Plane exposes administrative contracts but remains intentionally narrower than the planned operational ambitions sometimes associated with EP-7. The repository has no demonstrated credential-administration or tenant-administration capability. Operational-report routes are availability contracts, not evidence that recovery, garbage collection, scrub, audit, metrics, or tracing providers have been implemented.
+The Admin Control Plane exposes administrative contracts but remains intentionally narrower than the planned operational ambitions sometimes associated with EP-7. The repository has no demonstrated credential-administration or tenant-administration capability. Operational-report routes are availability contracts, not evidence that recovery, garbage-collection reporting, audit, metrics, or tracing providers have been implemented; bounded single-node scrub is the one separately validated exception.
 
 ## Decision
 
@@ -55,7 +55,7 @@ Frontend distributions are composed from one Product Shell artifact and product-
 - Design-token, shell-state, localization, responsive-navigation, keyboard, and accessibility behavior are shared without making Object Storage semantics shell defaults.
 - Read-only catalog and non-persistent validation behavior remain visibly configuration-as-code; the UI does not imply unsupported mutation.
 - Admin-side S3 diagnostics retain S3 authentication, authorization, protocol, and availability constraints and do not create a privileged object path.
-- Operational-report panels may legitimately remain unavailable. An implemented 503 not-configured contract is not an implemented recovery, GC, scrub, audit, metrics, or traces provider.
+- Operational-report panels may legitimately remain unavailable. An implemented 503 not-configured contract is not an implemented recovery, GC, audit, metrics, or traces provider; bounded single-node scrub is separately backed by real evidence.
 - Credential and tenant administration remain outside the evidenced implementation and must not be inferred from EP-7 requirement status.
 - Product and documentation assets are regenerated through a reproducible Docker-driven path rather than committed or host-generated frontend output.
 
@@ -94,7 +94,7 @@ Late EP-7 repository and validation evidence observed on 2026-07-12:
 - `scripts/validate-frontend-packaging.sh` builds both product distributions and documentation assets twice and compares path-sorted SHA-256 inventories. The canonical `docker build --network=host --target frontend-packaging-validation -t magrathea-frontend-packaging-validation:local .` validation passed.
 - `admin-api-adapter/src/main/java/com/example/magrathea/admin/web/AdminRouter.java` and its EP-7 application/infrastructure ports implement backend-status, read-only catalog, non-persistent validation, capacity/quota, route-inventory, and operational-report availability contracts without adding an Admin object API.
 - The focused Maven EP-7 Admin API Cucumber run passed. `PhaseEp7AdminApiRequirementsCucumberTest` executed **18 scenarios and 132 steps** for `REQ-ADMIN-023` through `REQ-ADMIN-031` with no failures; the Surefire report records 35 discovered scenarios, 17 intentionally excluded by the Admin API tag filter, and zero failures or errors.
-- The operational-report scenarios validate six HTTP 503 responses with `report-provider-not-configured` and `availability: not-configured`. They validate truthful absence of providers; they are not evidence of real recovery, garbage-collection, scrub, audit, metrics, or traces implementations.
+- The operational-report scenarios validate six HTTP 503 responses with `report-provider-not-configured` and `availability: not-configured`. They validate truthful absence for that provider-free adapter composition; they are not evidence of real recovery, garbage-collection, audit, metrics, or traces implementations, while real single-node scrub is validated separately by `REQ-ADMIN-050`.
 - The focused frontend, Admin API, deterministic extension-removal, reproducible dual-product packaging, and canonical Docker packaging-validation gates passed for the declared EP-7 requirement scope.
 - The 2026-08-30 `REQ-ADMIN-049` candidate maps authoritative template commit `2da9a07a88a9766bb0b29fd8f26d7d49505f7c99` into Product Shell: chromatic teal night surfaces, pale primary/muted copy, appearance-adaptive CSS defaults, and no page-local override. Vitest passes 94/94 and Playwright passes 81/81 with zero axe violations and 15 stable PNGs. Exact revision `4604298e` also passes canonical Docker `frontend-packaging-validation` on authorized `.157`, producing two byte-identical normalized builds (`sha256:d1bc8eeed253d2ecd0372f8d2e45791392782831d4b318c30f2548b9eb43d52e`). The requirement remains partial because user visual acceptance is authoritative.
 

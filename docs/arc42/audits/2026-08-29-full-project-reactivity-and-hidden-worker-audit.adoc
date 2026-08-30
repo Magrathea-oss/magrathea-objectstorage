@@ -199,7 +199,7 @@ The optional `FileSystemIntegrityScrubJob` keeps a `lastReport`, but no producti
 
 Required action: expose sanitized status/backlog/failure/last-success fields for every enabled worker; wire real report providers where implementation exists; include them in readiness and Admin UI without inventing evidence.
 
-Remediation update, 2026-08-30: the scrub sub-finding is closed for the single-node storage-engine profile by `REQ-SCRUB-002` and `REQ-ADMIN-050`. Scrub now runs as bounded restart-resumable pages under the one health calendar, and the secured Admin listener reads a sanitized atomic summary without activating work. Readiness integration, cluster-local scrub, the other report providers, and wider worker observability remain open.
+Remediation update, 2026-08-30: the scrub sub-finding is closed for the single-node storage-engine profile by `REQ-SCRUB-002` and `REQ-ADMIN-050`. Scrub now runs as bounded restart-resumable pages under the one health calendar, and the secured Admin listener reads a sanitized atomic summary without activating work. `REQ-HEALTH-008` and real-listener `REQ-ADMIN-051` also close process-local required-calendar freshness: overdue and recovered readiness map atomic due/success identity without invoking or advancing maintenance. Cluster-local scrub, provider availability/backlog/integrity/capacity policy, the other report providers, and wider worker observability remain open.
 
 === HIGH — OpenTelemetry request span retention is unbounded on missing terminal events
 
@@ -277,7 +277,7 @@ Major declared gaps include:
 * cluster multipart, dynamic membership/replacement, broader partition behavior, general rolling maintenance, and several conditional/versioned cluster writes remain outside scope.
 * PARANOID_MODE restart/integrity composition and future deduplication remain deferred.
 * vulnerability/coverage evidence remains partial in the executable quality requirements.
-* real recovery/GC/scrub/audit/metrics/traces Admin report providers are absent even when some internal mechanisms/counters exist.
+* real recovery/GC/audit/metrics/traces Admin report providers are absent even when some internal mechanisms/counters exist; bounded single-node scrub and calendar-freshness readiness are now implemented separately.
 
 The `single-node-backend-*` features still describe an in-memory Spring default and no storage-engine profile, while current runtime defaults to `storage-engine` and in-memory adapters require `legacy-in-memory-test`. This is requirements/documentation drift and should be corrected before using those scenarios as current product evidence.
 

@@ -900,7 +900,9 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
 
 This section records the historical ADR 0093 invocation. ADR 0098 removes the retirement property,
 service, workers, retry timer, and request submissions. Current foreground performance children use
-`storage.health.enabled=false`, which constructs no health timer/worker and retains complete obsolete
+`storage.health.enabled=false` together with explicit
+`storage.health.readiness-required=false`, which constructs no health timer/worker, documents that
+the foreground-only child does not enforce calendar freshness, and retains complete obsolete
 manifest/payload generations until evidence inspection and root removal. Production instead uses one
 calendar-owned bounded GC task. Neither mode is persistent S3 versioning or Object Lock enforcement;
 a current-revision comparative run remains pending.

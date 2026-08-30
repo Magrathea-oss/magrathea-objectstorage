@@ -13,7 +13,8 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
         staticResources = component "Bootstrap static resources" "Bundled UI and documentation resources under bootstrap-application classpath static locations: magrathea-ui dist assets, generated documentation JSON, C4 images, arc42 images, and report assets. This is the target of the staged static asset handoff; admin-api-adapter does not own or serve these files directly." "Static HTML/CSS/JS/JSON/images"
         backendSelection = component "ObjectStoreBackendStatusConfig" "Validates and logs the selected object-store backend. The default storage-engine profile/property selects Storage Engine-backed repositories; legacy in-memory use is explicit and test-isolated." "Spring @Configuration"
         clusterNodeRuntimeLifecycle = component "ClusterNodeRuntime lifecycle" "SmartLifecycle composition authority for one fixed-node JVM. It creates one process-session UUID and assembles the voter, replica server/clients, timer-free maintenance tasks, fenced workers, and process-local metrics. It starts control/data services before the independent health calendar and closes after that calendar stops. Committed Ratis state, never lifecycle memory, owns repair/cleanup authority." "Spring SmartLifecycle, Java 21"
-        systemHealthCoordinator = component "SystemHealthMaintenanceCoordinator" "Sole process maintenance calendar: UTC cron plus deterministic jitter, one worker and one pending slot, serial bounded local-GC/integrity-scrub/cluster tasks, overlap/misfire suppression, cycle deadline, foreground-S3-pressure deferral, lifecycle shutdown, and sanitized Admin status. S3/Admin/gRPC requests cannot submit or wake its work." "Spring SmartLifecycle, Reactor, Java 21"
+        systemHealthCoordinator = component "SystemHealthMaintenanceCoordinator" "Sole process maintenance calendar: UTC cron plus deterministic jitter, one worker and one pending slot, serial bounded local-GC/integrity-scrub/cluster tasks, overlap/misfire suppression, cycle deadline, foreground-S3-pressure deferral, lifecycle shutdown, scheduled-due/success identity, overdue tolerance, and sanitized atomic status. S3/Admin/gRPC requests cannot submit or wake its work." "Spring SmartLifecycle, Reactor, Java 21"
+        systemHealthReadinessContributor = component "SystemHealthAdminReadinessContributor" "Maps only atomic calendar freshness into a bounded AdminReadinessContributor. Required disabled/stopped calendars and overdue unsuccessful due identities are not-ready; a later independently scheduled successful due restores readiness. Probe evaluation performs no filesystem I/O and cannot activate or advance maintenance." "Spring component, Reactor Mono, Java 21"
         systemHealthScrubReportProvider = component "SystemHealthScrubReportProvider" "Single-node read-only Admin provider for the latest atomic bounded scrub summary. It exposes timestamps, policy, counts, cursor presence, stop reason, and sanitized failure categories; reading it performs no filesystem I/O and cannot invoke, queue, signal, or advance scrub." "Spring component, Reactor Mono, Java 21"
       }
 
@@ -28,7 +29,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
       }
 
       adminApiAdapter = container "admin-api-adapter" "Management HTTP adapter that exposes the JSON Admin Control Plane for health/readiness, backend status, read-only catalogs, non-persistent policy validation, capacity/quota, and operational-report availability. Frontend/static documentation assets are handed off to bootstrap-application and served from its classpath static resources." "Spring Boot 4 WebFlux, RouterFunction" {
-        adminRouter = component "AdminRouter" "Defines the /admin JSON route families. Catalog and capacity routes use configured storage-engine ports; backend status uses its configured provider; the scrub route reads the real bounded summary when configured, while every unmatched operational-report type returns explicit provider-not-configured evidence." "Spring @Configuration, RouterFunction"
+        adminRouter = component "AdminRouter" "Defines the /admin JSON route families. Catalog and capacity routes use configured storage-engine ports; backend status uses its configured provider; readiness composes finite runtime contributors after required catalogs; the scrub route reads the real bounded summary when configured, while every unmatched operational-report type returns explicit provider-not-configured evidence." "Spring @Configuration, RouterFunction"
       }
 
       s3ReactiveApiAdapter = container "s3-reactive-api-adapter" "HTTP adapter that exposes the S3-compatible REST API and translates HTTP/XML/binary requests into reactive application use cases." "Spring Boot 4 WebFlux, RouterFunction, Java 21, Jackson XML" {
@@ -194,6 +195,8 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     magrathea.bootstrapApplication.backendSelection -> magrathea.storageEngine.storageEngineRepositoryAdapter "Selects Storage Engine-backed repositories for the default storage-engine profile" "Spring profiles/properties"
     magrathea.adminApiAdapter.adminRouter -> magrathea.storageEngine.storageEngineDomain "Uses storage policy value objects for admin request mapping" "Java calls"
     magrathea.adminApiAdapter.adminRouter -> magrathea.storageEngine.storageEngineReactiveRepositoryApplication "Reads configured policy, device, disk-set, and bucket-capacity ports; reports unavailable when required ports are absent" "Reactive port interfaces"
+    magrathea.adminApiAdapter.adminRouter -> magrathea.bootstrapApplication.systemHealthReadinessContributor "Composes atomic calendar freshness into public readiness; the request cannot activate work" "AdminReadinessContributor"
+    magrathea.bootstrapApplication.systemHealthReadinessContributor -> magrathea.bootstrapApplication.systemHealthCoordinator "Reads sanitized process-local due/success/policy state only" "Java calls"
     magrathea.adminApiAdapter.adminRouter -> magrathea.bootstrapApplication.systemHealthScrubReportProvider "Reads the latest sanitized scrub summary; the request cannot activate work" "AdminOperationalReportProvider"
     magrathea.bootstrapApplication.systemHealthScrubReportProvider -> magrathea.storageEngine.storageEngineReactiveInfrastructure "Reads process-local atomic summary and cursor-presence state only" "Java calls"
 
@@ -336,7 +339,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     component magrathea.bootstrapApplication "BootstrapApplicationComponents" {
       title "C3 Component: bootstrap-application"
-      description "Executable application assembly and runtime composition boundary. It starts the S3 WebFlux application and admin/static Netty server, selects the object-store backend, owns the sole system-health calendar, supplies the read-only scrub-report provider, and serves static UI/docs/report assets copied during generate-resources. bootstrap-application, rather than admin-api-adapter, owns the runtime composition and static assets."
+      description "Executable application assembly and runtime composition boundary. It starts the S3 WebFlux application and admin/static Netty server, selects the object-store backend, owns the sole system-health calendar, supplies atomic readiness plus the read-only scrub-report provider, and serves static UI/docs/report assets copied during generate-resources. bootstrap-application, rather than admin-api-adapter, owns the runtime composition and static assets."
       include administrator
       include user
       include *
@@ -362,7 +365,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     component magrathea.adminApiAdapter "AdminApiAdapterComponents" {
       title "C3 Component: admin-api-adapter"
-      description "JSON Admin Control Plane routes consumed by the browser application and mounted by the bootstrap admin server. Catalog and capacity behavior is backed by configured ports; operational reports return provider-not-configured when no matching provider is configured. Frontend and generated documentation assets are handed off to bootstrap-application static resources."
+      description "JSON Admin Control Plane routes consumed by the browser application and mounted by the bootstrap admin server. Catalog and capacity behavior is backed by configured ports; readiness composes bounded runtime contributors without activating them; operational reports return provider-not-configured when no matching provider is configured. Frontend and generated documentation assets are handed off to bootstrap-application static resources."
       include administrator
       include magrathea.bootstrapApplication
       include *

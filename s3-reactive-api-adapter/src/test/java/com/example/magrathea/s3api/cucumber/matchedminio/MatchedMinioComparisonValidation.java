@@ -269,6 +269,7 @@ final class MatchedMinioComparisonValidation {
             "--storage.engine.filesystem.read-threads=4",
             "--storage.engine.filesystem.read-queue-capacity=128",
             "--storage.health.enabled=" + retirementEnabled,
+            "--storage.health.readiness-required=" + retirementEnabled,
             "--server.port=" + port,
             "--spring.main.banner-mode=off",
             "--test.phase3.storage-event-recorder.enabled=false",

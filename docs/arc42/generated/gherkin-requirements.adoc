@@ -29,9 +29,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |439
+|`@implemented-and-validated` |441
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |33
+|`@not-implemented` |31
 |`@partial` |11
 |`@placeholder` |9
 |`unknown/not-tagged` |178
@@ -4672,9 +4672,9 @@ request path, response, and audit evidence for a diagnostic request.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep7`, `@admin-control-plane`, `@business-need`, `@admin-api`, `@readiness`, `@system-health`, `@request-isolation`
 |Validation mode tags |`@admin-real-listener-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-051`, `@functional-requirement`, `@non-functional-requirement`, `@admin-api`, `@readiness`, `@system-health`, `@request-isolation`, `@admin-real-listener-required`, `@not-implemented`
+|All tags |`@requirement`, `@phase-ep7`, `@admin-control-plane`, `@business-need`, `@REQ-ADMIN-051`, `@functional-requirement`, `@non-functional-requirement`, `@admin-api`, `@readiness`, `@system-health`, `@request-isolation`, `@admin-real-listener-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -27198,15 +27198,15 @@ configured calendar becomes due.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@readiness`, `@observability`
 |Validation mode tags |unknown/not-tagged
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-008`, `@functional-requirement`, `@non-functional-requirement`, `@readiness`, `@observability`, `@not-implemented`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-008`, `@functional-requirement`, `@non-functional-requirement`, `@readiness`, `@observability`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
 [source,gherkin]
 ----
-  Given validation mode "deterministic UTC clock with real coordinator lifecycle and atomic status inspection" is selected for requirement "REQ-HEALTH-008"
+  Given validation mode "deterministic UTC policy clock plus real coordinator lifecycle and atomic status inspection" is selected for requirement "REQ-HEALTH-008"
   And system-health readiness is required with overdue tolerance "PT30S"
   And no system-health due instant has occurred since process start
   When the first due instant is admitted and its bounded task cycle succeeds

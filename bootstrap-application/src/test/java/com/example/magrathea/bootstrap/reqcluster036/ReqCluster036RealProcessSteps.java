@@ -802,6 +802,7 @@ public class ReqCluster036RealProcessSteps {
         command.add("--magrathea.cluster.policy-epoch=policy-34");
         command.add("--magrathea.cluster.deadlines.transfer=750ms");
         command.add("--storage.health.enabled=false");
+        command.add("--storage.health.readiness-required=false");
         command.add("--server.port=" + S3_PORTS[index]);
         command.add("--server.ssl.enabled=true");
         command.add("--server.ssl.certificate=" + certificate);
