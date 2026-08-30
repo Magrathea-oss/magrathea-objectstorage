@@ -41,23 +41,25 @@ The implemented baseline diagrams are:
 
 ## EP-10 bounded current-generation repair slice
 
-The implemented repair slice applies only to a missing or corrupt `WHOLE_OBJECT` replica already named by the current consensus-committed reference on fixed A/B/C. Ratis snapshot version 2 persists canonical repair jobs, lifecycle, attempts, process-session claims, monotonic claim generations, retry state, histories, and command-deduplication results; loading version 1 initializes no invented jobs. Payload bytes and temporary files remain outside Ratis.
+The implemented repair slice applies only to a missing or corrupt `WHOLE_OBJECT` replica already named by the current consensus-committed reference on fixed A/B/C. Ratis snapshot version 2 persists canonical repair jobs and migrates version 1 without invented jobs. Schema 9 additionally persists current discovery lease authority and exact command replays. Payload bytes and temporary files remain outside Ratis.
 
 The implementation-informed repair diagrams are:
 
-- `RepairComponents` — the Storage Engine ACL, `ClusterRepairCoordinator`, `ClusterRepairScheduler`, `ClusterRepairWorker`, Ratis control infrastructure, direct replica infrastructure, and `ClusterNodeRuntime` lifecycle authority;
-- `MissingReplicaRepairRuntime` — known local absence permits durable ensure/deduplication and an inline fenced claim, followed by a completely verified direct transfer, durable publication, and one local filesystem open for the response;
+- `RepairComponents` — the Storage Engine ACL, `ClusterDiscoveryLeaseCoordinator`, `ClusterAntiEntropyTask`, `ClusterRepairCoordinator`, target dispatcher, worker, Ratis control infrastructure, direct replica infrastructure, and `ClusterNodeRuntime` lifecycle authority;
+- `InFlightDiscoveryLeaseFenceRuntime` — the old leader acquires token `f1`, a later committed term replaces it with `f2`, the old ensure is rejected, and successor discovery creates one canonical target job;
+- `MissingReplicaRepairRuntime` — known local absence fails the request without maintenance; a later fenced calendar discovery ensures work and target-local dispatch performs verified transfer/publication before a later GET;
 - `CorruptReplicaRepairRuntime` — a present local artifact is opened once and checked incrementally during the response pass. The reader retains only the pending final frame, not a complete preflight copy. Corruption fails that request without a second full read or transparent alternate-replica retry; a committed repair job may make only a later GET succeed;
 - `RepairRestartRetryRuntime` — versioned snapshot/log recovery, periodic committed-state rediscovery through leader changes, expired-claim reclaim with a newer generation, already-valid-target idempotence, and stale-token rejection; and
-- `FixedThreeNodeRuntimeDeployment` — the implemented scheduler and worker remain co-located in each existing JVM while Ratis carries job metadata and direct mTLS gRPC carries whole-object bytes.
+- `FixedThreeNodeRuntimeDeployment` — the process calendar, timer-free tasks, and workers remain co-located in each existing JVM while Ratis carries lease/job metadata and direct mTLS gRPC carries whole-object bytes.
 
-`ClusterNodeRuntime` starts voter and replica services before the bootstrap-owned system-health calendar. Repair tasks own no timer, immediate wake, committed-work listener, or durable queue. Under focused `REQ-HEALTH-005`, only the leader-ready node pages current whole-object references and checks every named target through local filesystem or a finite status-only UUID-bound-mTLS probe. Every node's target dispatcher later queries at most 16 committed locally targeted jobs sequentially. Ratis job state, not the leader observation or process memory, remains authority.
+`ClusterNodeRuntime` starts voter and replica services before the bootstrap-owned system-health calendar. Repair tasks own no timer, immediate wake, committed-work listener, or durable queue. Under focused `REQ-HEALTH-005`, only the leader-ready node may acquire a finite consensus page lease, page current whole-object references, and check every named target through local filesystem or a finite status-only UUID-bound-mTLS probe. Due identity, owner/session, actual committed Ratis term, deadline, and monotonic token fence ensure/completion. Every node's target dispatcher later queries at most 16 committed locally targeted jobs sequentially. Ratis lease/job state, not the leader observation or process memory, remains authority.
 
 Status remains intentionally bounded:
 
 - `REQ-CLUSTER-019..027` are implemented and semantically validated within their declared repair/request-isolation scopes, including the complete `REQ-CLUSTER-024` interruption matrix.
-- Exact `3b8c629f` implements and validates one `REQ-HEALTH-005` stable-term leader-loss/target-restart workflow through real A/B/C JVMs, S3/Admin listeners, Ratis, and UUID-bound mTLS in WebTestClient and AWS CLI modes.
-- Broad `REQ-CLUSTER-017` and the broad `REQ-HEALTH-005` Ability remain partial/not implemented for consensus maintenance-cycle leases, in-flight leadership fencing, broad rebalance/orphan discovery, EC/cleanup leadership, and distributed budgets.
+- Exact `3b8c629f` implements and validates one `REQ-HEALTH-005` post-commit leader-loss/target-restart workflow through real A/B/C JVMs, S3/Admin listeners, Ratis, and UUID-bound mTLS in both client modes.
+- Exact `5c042950` implements and validates one additional live in-flight outcome: higher-term lease replacement, old-token ensure rejection, successor repair, exact S3 recovery, sanitized Admin evidence, and snapshot-schema-9 restoration.
+- Broad `REQ-CLUSTER-017` and the broad `REQ-HEALTH-005` Ability remain partial/not implemented for renewal, production wall-clock-expiry takeover, broad rebalance/orphan discovery, EC/cleanup leasing, and distributed budgets.
 
 A separate `FutureClusterCapabilities` diagram keeps excluded scope visibly distinct: prepared-artifact intents, broad automated orphan cleanup, broad rebalance, dynamic membership and certificate lifecycle, and broader partition handling. Existing single-node features, PA-6 planning models, and focused calendar recovery are not evidence for those capabilities.
 
