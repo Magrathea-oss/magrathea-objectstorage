@@ -199,6 +199,8 @@ The optional `FileSystemIntegrityScrubJob` keeps a `lastReport`, but no producti
 
 Required action: expose sanitized status/backlog/failure/last-success fields for every enabled worker; wire real report providers where implementation exists; include them in readiness and Admin UI without inventing evidence.
 
+Remediation update, 2026-08-30: the scrub sub-finding is closed for the single-node storage-engine profile by `REQ-SCRUB-002` and `REQ-ADMIN-050`. Scrub now runs as bounded restart-resumable pages under the one health calendar, and the secured Admin listener reads a sanitized atomic summary without activating work. Readiness integration, cluster-local scrub, the other report providers, and wider worker observability remain open.
+
 === HIGH — OpenTelemetry request span retention is unbounded on missing terminal events
 
 `OpenTelemetryStorageEventListener.requestSpans` is an unbounded `ConcurrentHashMap`. Entries are removed only for a recognized terminal event/stage name. A lost event, publisher failure, novel terminal stage, or abnormal cancellation sequence can retain a span forever. `RequestSpan.startedAt` is stored but not used for eviction.

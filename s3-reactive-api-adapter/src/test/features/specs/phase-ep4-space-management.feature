@@ -123,7 +123,7 @@ Ability: Type-aware storage reclamation and integrity hygiene
         | multipart-part | CRYPT           |
         | ec-data-shard  | COMPRESS,CRYPT  |
 
-    @REQ-SCRUB-002 @functional-requirement @non-functional-requirement @integrity @scrubbing @scheduling @restart-safety @resource-bounds @not-implemented
+    @REQ-SCRUB-002 @functional-requirement @non-functional-requirement @integrity @scrubbing @scheduling @restart-safety @resource-bounds @implemented-and-validated
     Scenario: The one system-health calendar resumes bounded scrub pages and retains sanitized findings
       Given integrity scrub is registered as a system-health task without its own timer
       And storage root "target/storage-engine-it/REQ-SCRUB-002-<scenario-id>" contains these lexically ordered committed whole-object artifacts:
@@ -139,4 +139,8 @@ Ability: Type-aware storage reclamation and integrity hygiene
       And each completed page atomically replaces the latest operator-readable scrub report with counts and failure categories rather than client or filesystem identities
       When foreground pressure is present before another page
       Then scrub inspects zero records, leaves the pass incomplete, and does not change any artifact or cursor
+      When a new pass has an 8-byte budget smaller than its first 16-byte artifact
+      Then scrub inspects zero bytes, reports one byte-limit block, and checkpoints the uninspected first candidate
+      When the task is recreated with that cursor and an already elapsed deadline
+      Then scrub inspects zero records and leaves the same cursor and every artifact unchanged
       And no Scheduled annotation, Reactor interval, task-owned executor, listener, request signal, or Admin request activates scrub

@@ -7,6 +7,7 @@ import com.example.magrathea.objectstorage.repository.storageengine.adapter.File
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
+import io.cucumber.datatable.DataTable;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
@@ -25,7 +26,10 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
 
@@ -51,6 +55,22 @@ public class PhaseEp4SpaceManagementSteps {
     private FileSystemIntegrityScrubber.ScrubReport secondReport;
     private String scrubTaskSource;
     private String healthCoordinatorSource;
+    private String healthConfigSource;
+    private String scrubReportProviderSource;
+    private FileSystemIntegrityScrubTask boundedScrubTask;
+    private FileSystemIntegrityScrubber.ScrubPage firstScrubPage;
+    private FileSystemIntegrityScrubber.ScrubPage secondScrubPage;
+    private FileSystemIntegrityScrubber.ScrubPage pressuredScrubPage;
+    private FileSystemIntegrityScrubber.ScrubPage byteLimitedScrubPage;
+    private FileSystemIntegrityScrubber.ScrubPage expiredDeadlineScrubPage;
+    private FileSystemIntegrityScrubTask.ScrubSummary firstScrubSummary;
+    private final Map<Path, byte[]> boundedScrubFiles = new LinkedHashMap<>();
+    private Optional<FileSystemIntegrityScrubber.ScrubCursor> cursorBeforePressure = Optional.empty();
+    private Optional<FileSystemIntegrityScrubber.ScrubCursor> cursorBeforeExpiredDeadline = Optional.empty();
+    private int scrubMaximumRecords;
+    private long scrubMaximumBytes;
+    private int scrubMaximumRepairs;
+    private int scrubMaximumSeconds;
     private FileSystemArtifactGarbageCollector garbageCollector;
     private final List<UUID> gcManifests = new java.util.ArrayList<>();
     private final List<Path> gcArtifacts = new java.util.ArrayList<>();
@@ -74,6 +94,16 @@ public class PhaseEp4SpaceManagementSteps {
         garbageCollector = new FileSystemArtifactGarbageCollector(storageRoot);
         gcManifests.clear();
         gcArtifacts.clear();
+        boundedScrubFiles.clear();
+        boundedScrubTask = null;
+        firstScrubPage = null;
+        secondScrubPage = null;
+        pressuredScrubPage = null;
+        byteLimitedScrubPage = null;
+        expiredDeadlineScrubPage = null;
+        firstScrubSummary = null;
+        cursorBeforePressure = Optional.empty();
+        cursorBeforeExpiredDeadline = Optional.empty();
         reclamationReport = null;
     }
 
@@ -85,40 +115,182 @@ public class PhaseEp4SpaceManagementSteps {
         healthCoordinatorSource = Files.readString(Path.of(
             "../bootstrap-application/src/main/java/com/example/magrathea/bootstrap/"
                 + "SystemHealthMaintenanceCoordinator.java"));
-        assertFalse(scrubTaskSource.contains("@Scheduled"));
-        assertFalse(scrubTaskSource.contains("Flux.interval"));
-        assertFalse(scrubTaskSource.contains("ScheduledExecutorService"));
+        healthConfigSource = Files.readString(Path.of(
+            "../bootstrap-application/src/main/java/com/example/magrathea/bootstrap/"
+                + "SystemHealthMaintenanceConfig.java"));
+        scrubReportProviderSource = Files.readString(Path.of(
+            "../bootstrap-application/src/main/java/com/example/magrathea/bootstrap/"
+                + "SystemHealthScrubReportProvider.java"));
+        assertTrue(healthConfigSource.contains("localIntegrityScrubTask"));
+        assertTrue(healthConfigSource.contains("scrubTask.runPage(budget)"));
     }
 
-    @When("the configured UTC maintenance calendar admits a bounded scrub page")
-    public void calendarAdmitsBoundedScrubPage() {
+    @Given("storage root {string} contains these lexically ordered committed whole-object artifacts:")
+    public void boundedScrubFixtures(String rootTemplate, DataTable table) throws IOException {
+        assertTrue(rootTemplate.contains("REQ-SCRUB-002-<scenario-id>"));
+        deleteRecursively(storageRoot);
+        storageRoot = Path.of(rootTemplate.replace("<scenario-id>", UUID.randomUUID().toString()));
+        FileSystemStorageCluster cluster = new FileSystemStorageCluster(storageRoot, 1);
+        scrubber = new FileSystemIntegrityScrubber();
+        boundedScrubTask = new FileSystemIntegrityScrubTask(cluster, scrubber, "REPORT_ONLY");
+
+        int index = 0;
+        for (Map<String, String> row : table.asMaps()) {
+            UUID fixtureManifest = UUID.fromString(row.get("manifest UUID"));
+            int length = Integer.parseInt(row.get("persisted bytes"));
+            byte[] expected = new byte[length];
+            Arrays.fill(expected, (byte) ('A' + index));
+            UUID artifactId = UUID.nameUUIDFromBytes(
+                    ("REQ-SCRUB-002-" + fixtureManifest).getBytes(StandardCharsets.UTF_8));
+            Path artifact = artifactPath(StorageArtifactKind.WHOLE_OBJECT, artifactId);
+            writeArtifact(artifact, expected);
+            if ("corrupt".equals(row.get("integrity"))) {
+                byte[] corrupt = expected.clone();
+                corrupt[0] ^= 0x3f;
+                Files.write(artifact, corrupt);
+            } else {
+                assertEquals("valid", row.get("integrity"));
+            }
+            writeBoundedScrubManifest(fixtureManifest, artifactId, expected);
+            index++;
+        }
+        snapshotBoundedScrubFiles();
+    }
+
+    @Given("no scrub cursor exists before the first admitted page")
+    public void noInitialScrubCursor() {
+        assertFalse(boundedScrubTask.cursorPresent());
+        assertEquals(0, boundedScrubTask.invocationCount());
+    }
+
+    @When("the configured UTC maintenance calendar admits a report-only scrub page bounded to {int} records, {long} inspected bytes, {int} repair, {int} seconds, and no foreground pressure")
+    public void calendarAdmitsBoundedScrubPage(
+            int records, long bytes, int repairs, int seconds) {
+        scrubMaximumRecords = records;
+        scrubMaximumBytes = bytes;
+        scrubMaximumRepairs = repairs;
+        scrubMaximumSeconds = seconds;
+        firstScrubPage = boundedScrubTask.runPage(scrubBudget(() -> false));
+        firstScrubSummary = boundedScrubTask.lastSummary().orElseThrow();
+    }
+
+    @Then("the page inspects exactly {int} records and {long} bytes, reports one checksum finding without changing any artifact, and persists an incomplete cursor")
+    public void firstScrubPageIsBounded(int records, long bytes) {
+        assertEquals(records, firstScrubPage.inspectedRecords());
+        assertEquals(bytes, firstScrubPage.inspectedBytes());
+        assertEquals(1, firstScrubPage.findingCount());
+        assertEquals(0, firstScrubPage.quarantinedArtifacts());
+        assertTrue(firstScrubPage.incomplete());
+        assertEquals("RECORD_LIMIT", firstScrubPage.stopReason());
+        assertTrue(boundedScrubTask.cursorPresent());
+        assertEquals(1L,
+                firstScrubPage.failureCategories().get("FINAL_CHECKSUM_MISMATCH"));
+        assertBoundedScrubFilesUnchanged();
+    }
+
+    @When("the task is recreated as after process restart and the next page is admitted with the same bounds")
+    public void boundedScrubResumesAfterRestart() {
+        boundedScrubTask = new FileSystemIntegrityScrubTask(
+                new FileSystemStorageCluster(storageRoot, 1),
+                new FileSystemIntegrityScrubber(),
+                "REPORT_ONLY");
+        assertTrue(boundedScrubTask.cursorPresent());
+        secondScrubPage = boundedScrubTask.runPage(scrubBudget(() -> false));
+    }
+
+    @Then("it resumes without re-inspecting the first two records, inspects the third record, completes the pass, and removes the cursor")
+    public void resumedPageCompletesPass() {
+        assertEquals(1, secondScrubPage.inspectedRecords());
+        assertEquals(16, secondScrubPage.inspectedBytes());
+        assertEquals(0, secondScrubPage.findingCount());
+        assertFalse(secondScrubPage.incomplete());
+        assertEquals("COMPLETE", secondScrubPage.stopReason());
+        assertFalse(boundedScrubTask.cursorPresent());
+        assertBoundedScrubFilesUnchanged();
+    }
+
+    @Then("each completed page atomically replaces the latest operator-readable scrub report with counts and failure categories rather than client or filesystem identities")
+    public void latestScrubSummaryIsSanitized() {
+        FileSystemIntegrityScrubTask.ScrubSummary second =
+                boundedScrubTask.lastSummary().orElseThrow();
+        assertEquals(secondScrubPage.inspectedRecords(), second.inspectedRecords());
+        assertEquals(secondScrubPage.inspectedBytes(), second.inspectedBytes());
+        assertEquals(Map.of(), second.failureCategories());
+        assertFalse(firstScrubSummary == second);
+        String summaries = firstScrubSummary + "\n" + second;
+        assertFalse(summaries.contains(storageRoot.toString()));
+        boundedScrubFiles.keySet().forEach(path ->
+                assertFalse(summaries.contains(path.getFileName().toString())));
+    }
+
+    @When("foreground pressure is present before another page")
+    public void foregroundPressurePausesScrub() {
+        cursorBeforePressure = boundedScrubTask.currentCursor();
+        pressuredScrubPage = boundedScrubTask.runPage(scrubBudget(() -> true));
+    }
+
+    @Then("scrub inspects zero records, leaves the pass incomplete, and does not change any artifact or cursor")
+    public void foregroundPressureChangesNothing() {
+        assertEquals(0, pressuredScrubPage.inspectedRecords());
+        assertEquals(0, pressuredScrubPage.inspectedBytes());
+        assertTrue(pressuredScrubPage.incomplete());
+        assertEquals("FOREGROUND_PRESSURE", pressuredScrubPage.stopReason());
+        assertEquals(cursorBeforePressure, boundedScrubTask.currentCursor());
+        assertBoundedScrubFilesUnchanged();
+    }
+
+    @When("a new pass has an {int}-byte budget smaller than its first {int}-byte artifact")
+    public void byteBudgetBlocksBeforeInspection(int maximumBytes, int artifactBytes) {
+        assertEquals(16, artifactBytes);
+        byteLimitedScrubPage = boundedScrubTask.runPage(
+                new FileSystemIntegrityScrubber.ScrubBudget(
+                        1, maximumBytes, 1, Instant.now().plusSeconds(30), () -> false));
+    }
+
+    @Then("scrub inspects zero bytes, reports one byte-limit block, and checkpoints the uninspected first candidate")
+    public void byteLimitIsStrict() {
+        assertEquals(0, byteLimitedScrubPage.inspectedRecords());
+        assertEquals(0, byteLimitedScrubPage.inspectedBytes());
+        assertEquals(1, byteLimitedScrubPage.blocked());
+        assertEquals("BYTE_LIMIT", byteLimitedScrubPage.stopReason());
+        assertTrue(byteLimitedScrubPage.incomplete());
+        assertTrue(boundedScrubTask.cursorPresent());
+        assertBoundedScrubFilesUnchanged();
+    }
+
+    @When("the task is recreated with that cursor and an already elapsed deadline")
+    public void expiredDeadlineStopsRestartedTask() {
+        boundedScrubTask = new FileSystemIntegrityScrubTask(
+                new FileSystemStorageCluster(storageRoot, 1),
+                new FileSystemIntegrityScrubber(),
+                "REPORT_ONLY");
+        cursorBeforeExpiredDeadline = boundedScrubTask.currentCursor();
+        expiredDeadlineScrubPage = boundedScrubTask.runPage(
+                new FileSystemIntegrityScrubber.ScrubBudget(
+                        2, 64, 1, Instant.now().minusSeconds(1), () -> false));
+    }
+
+    @Then("scrub inspects zero records and leaves the same cursor and every artifact unchanged")
+    public void expiredDeadlineChangesNothing() {
+        assertEquals(0, expiredDeadlineScrubPage.inspectedRecords());
+        assertEquals(0, expiredDeadlineScrubPage.inspectedBytes());
+        assertEquals("DEADLINE", expiredDeadlineScrubPage.stopReason());
+        assertTrue(expiredDeadlineScrubPage.incomplete());
+        assertEquals(cursorBeforeExpiredDeadline, boundedScrubTask.currentCursor());
+        assertBoundedScrubFilesUnchanged();
+    }
+
+    @Then("no Scheduled annotation, Reactor interval, task-owned executor, listener, request signal, or Admin request activates scrub")
+    public void noIndependentScrubActivationExists() {
+        for (String forbidden : List.of(
+                "@Scheduled", "Flux.interval", "ScheduledExecutorService",
+                "ExecutorService", "ApplicationListener", "subscribe()")) {
+            assertFalse(scrubTaskSource.contains(forbidden));
+        }
         assertTrue(healthCoordinatorSource.contains("CronExpression"));
         assertTrue(healthCoordinatorSource.contains("properties.zoneId()"));
-    }
-
-    @Then("no Scheduled annotation, Reactor interval, task-owned executor, listener, or request signal activates scrub")
-    public void noIndependentScrubActivationExists() {
-        assertFalse(scrubTaskSource.contains("@Scheduled"));
-        assertFalse(scrubTaskSource.contains("subscribe()"));
-        assertFalse(scrubTaskSource.contains("ExecutorService"));
-        assertFalse(scrubTaskSource.contains("ApplicationListener"));
-    }
-
-    @Then("the scrub page respects the shared record, byte, time, and foreground-pressure budgets")
-    public void scrubUsesSharedBudgets() {
-        assertTrue(healthCoordinatorSource.contains("getMaximumRecords()"));
-        assertTrue(healthCoordinatorSource.contains("getMaximumInspectedBytes()"));
-        assertTrue(healthCoordinatorSource.contains("getMaximumCycleDuration()"));
-    }
-
-    @Then("each completed page atomically replaces or advances the latest operator-readable scrub report")
-    public void latestReportIsReplaced() {
-        FileSystemIntegrityScrubTask task = new FileSystemIntegrityScrubTask(
-                new FileSystemStorageCluster(storageRoot, 1), scrubber, "REPORT_ONLY");
-        FileSystemIntegrityScrubber.ScrubReport first = task.runOnce();
-        FileSystemIntegrityScrubber.ScrubReport second = task.runOnce();
-        assertEquals(second, task.lastReport().orElseThrow());
-        assertFalse(first == second);
+        assertFalse(scrubReportProviderSource.contains("runPage("));
+        assertFalse(scrubReportProviderSource.contains("runOnce("));
     }
 
     @Given("the storage engine uses filesystem root {string}")
@@ -561,6 +733,51 @@ public class PhaseEp4SpaceManagementSteps {
         secondReport = scrubber.scrub(storageRoot, FileSystemIntegrityScrubber.RepairPolicy.QUARANTINE);
         assertTrue(secondReport.findings().isEmpty());
         assertArrayEquals(healthyBytes, readBytes(healthyArtifact));
+    }
+
+    private FileSystemIntegrityScrubber.ScrubBudget scrubBudget(
+            java.util.function.BooleanSupplier foregroundPressure) {
+        return new FileSystemIntegrityScrubber.ScrubBudget(
+                scrubMaximumRecords,
+                scrubMaximumBytes,
+                scrubMaximumRepairs,
+                Instant.now().plusSeconds(scrubMaximumSeconds),
+                foregroundPressure);
+    }
+
+    private void writeBoundedScrubManifest(
+            UUID fixtureManifest, UUID artifactId, byte[] expectedBytes) throws IOException {
+        Properties properties = new Properties();
+        properties.setProperty("manifest.schemaVersion", "2");
+        properties.setProperty("manifestId", fixtureManifest.toString());
+        properties.setProperty("artifactCount", "1");
+        addArtifact(properties, 0, StorageArtifactKind.WHOLE_OBJECT,
+                artifactId, expectedBytes, List.of());
+        Path manifest = manifestFile(fixtureManifest);
+        Files.createDirectories(manifest.getParent());
+        try (StringWriter writer = new StringWriter()) {
+            properties.store(writer, "REQ-SCRUB-002 bounded page fixture");
+            Files.writeString(manifest, writer.toString());
+        }
+    }
+
+    private void snapshotBoundedScrubFiles() {
+        boundedScrubFiles.clear();
+        try (var paths = Files.walk(storageRoot)) {
+            paths.filter(Files::isRegularFile)
+                    .filter(path -> !path.getFileName().toString().contains("integrity-scrub.cursor"))
+                    .forEach(path -> boundedScrubFiles.put(path, readBytes(path)));
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+    }
+
+    private void assertBoundedScrubFilesUnchanged() {
+        boundedScrubFiles.forEach((path, expected) -> {
+            assertTrue(Files.isRegularFile(path));
+            assertArrayEquals(expected, readBytes(path));
+        });
+        assertFalse(Files.exists(storageRoot.resolve("quarantine")));
     }
 
     private UUID createGcArtifact(StorageArtifactKind kind, String content) throws IOException {

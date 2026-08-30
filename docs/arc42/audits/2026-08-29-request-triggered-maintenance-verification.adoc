@@ -70,6 +70,8 @@ request continuations.
 `ClusterNodeRuntime.start()` starts repair, anti-entropy, EC healing, and EC cleanup independently.
 These timers are lifecycle-owned, but they do not meet the one-calendar/no-task-owned-timer target.
 
+Remediation update, 2026-08-30: ADR 0098 removed the request-fed retirement service and the four cluster task-owned schedulers. `REQ-SCRUB-002` now also replaces the separate whole-root scrub schedule with finite restart-resumable pages invoked only by the one system-health calendar; `REQ-ADMIN-050` proves that reading the scrub report does not invoke or signal it. This update does not close the broader health catalog or readiness policy.
+
 The S3 request deadline timer and gRPC stream idle timer are request-control resources, not
 maintenance. Asynchronous-file workers perform foreground storage I/O and are likewise not
 maintenance merely because they are threads.

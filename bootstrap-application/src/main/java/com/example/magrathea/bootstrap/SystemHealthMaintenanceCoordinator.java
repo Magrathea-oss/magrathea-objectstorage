@@ -164,6 +164,7 @@ public final class SystemHealthMaintenanceCoordinator
         cyclesStarted.incrementAndGet();
         SystemHealthTask.Context context = new SystemHealthTask.Context(
                 started,
+                started.plus(properties.getMaximumCycleDuration()),
                 maintenanceScheduler,
                 properties.getMaximumRecords(),
                 properties.getMaximumRepairs(),

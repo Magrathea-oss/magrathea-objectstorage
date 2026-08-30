@@ -1,8 +1,13 @@
 package com.example.magrathea.bootstrap;
 
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import reactor.core.publisher.Mono;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +56,44 @@ class SystemHealthMaintenanceCoordinatorTest {
             assertThat(((Number) coordinator.status()
                     .get("foregroundPressureSkips")).longValue()).isGreaterThanOrEqualTo(1);
             assertThat(coordinator.status()).containsEntry("pausedForForeground", true);
+        } finally {
+            coordinator.close();
+        }
+    }
+
+    @Test
+    void calendarInvokesTheTimerFreeBoundedIntegrityScrubAdapter(@TempDir Path root)
+            throws Exception {
+        SystemHealthProperties properties = properties();
+        FileSystemIntegrityScrubTask scrubTask = new FileSystemIntegrityScrubTask(
+                new FileSystemStorageCluster(root, 1),
+                new FileSystemIntegrityScrubber(),
+                "REPORT_ONLY");
+        SystemHealthTask adapter = new SystemHealthMaintenanceConfig()
+                .localIntegrityScrubTask(scrubTask);
+        SystemHealthMaintenanceCoordinator coordinator =
+                new SystemHealthMaintenanceCoordinator(
+                        properties, List.of(adapter), "single-node");
+        try {
+            assertThat(scrubTask.invocationCount()).isZero();
+            coordinator.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (scrubTask.invocationCount() == 0 && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+
+            while (((Number) coordinator.status().get("cyclesCompleted")).longValue() == 0
+                    && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertThat(scrubTask.invocationCount()).isGreaterThanOrEqualTo(1);
+            assertThat(scrubTask.lastSummary()).hasValueSatisfying(summary -> {
+                assertThat(summary.outcome()).isEqualTo("COMPLETED");
+                assertThat(summary.inspectedRecords()).isZero();
+                assertThat(summary.cursorPresent()).isFalse();
+            });
+            assertThat(coordinator.status().get("tasks").toString())
+                    .contains("local-integrity-scrub");
         } finally {
             coordinator.close();
         }

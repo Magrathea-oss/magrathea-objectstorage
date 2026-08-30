@@ -63,7 +63,7 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
         | metrics            | /admin/reports/metrics                    |
         | traces             | /admin/reports/traces                     |
 
-    @REQ-ADMIN-050 @functional-requirement @admin-api @operational-report @scrub @integrity @request-isolation @admin-real-listener-required @not-implemented
+    @REQ-ADMIN-050 @functional-requirement @admin-api @operational-report @scrub @integrity @request-isolation @admin-real-listener-required @implemented-and-validated
     Scenario: A read-scoped operator receives the latest real scrub page without activating maintenance
       Given the storage-engine profile enables the timer-free scrub provider for filesystem root "target/ep7-admin-api/scrub-report"
       And an admitted report-only page has inspected two committed whole-object artifacts and found one final-checksum mismatch

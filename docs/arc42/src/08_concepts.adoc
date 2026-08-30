@@ -611,7 +611,7 @@ Per ADR 0026, the implemented Admin UI is a reusable, product-neutral **Magrathe
 
 The **Object Storage Admin Application** is this repository's Product Extension and owns all Object Storage routes, labels, permissions, models, screens, API paths, clients, and response mapping. Implemented views cover health/readiness/backend and catalog evidence, policy validation, devices/topology, capacity/quota, truthful operational-report availability, and the permitted S3 HeadObject diagnostic. The **Admin Control Plane** serves non-S3 administration; object/bucket semantics remain exclusively on the **S3 Data Plane**.
 
-Operational-report provider ports are optional and fail closed. With no recovery, garbage-collection, scrub, audit, metrics, or traces provider configured, HTTP 503 `report-provider-not-configured` is rendered as `not-configured`; no records or healthy defaults are fabricated. Credential/tenant administration is absent. Status: *implementation-informed* for `REQ-ADMIN-001..044`; EP-7 overall remains partial.
+Operational-report provider ports are optional and fail closed. The single-node storage-engine profile now exposes the real bounded calendar scrub summary under `REQ-ADMIN-050`; its secured Admin read cannot activate or advance work and exposes no client/filesystem identity. Recovery, garbage-collection reporting, audit, metrics, and traces remain absent and return HTTP 503 `report-provider-not-configured`; no records or healthy defaults are fabricated. Credential/tenant administration is absent. Status: *implementation-informed* for the bounded Admin scope; EP-7 overall remains partial.
 
 ==== Frontend Presentation and Iconography (EP-7 graphics revision)
 

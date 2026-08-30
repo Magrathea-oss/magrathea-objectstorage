@@ -42,7 +42,7 @@ The **Admin Control Plane** must not become an alternate object API. Object and 
 
 An admin-side S3 diagnostic must call the S3 Data Plane as an ordinary S3 client. It must not bypass that plane through the Admin Control Plane, a storage-engine port, or a private storage-engine route. The validated diagnostic contract does not constitute credential-profile administration or tenant administration.
 
-Operational-report routes must report actual provider evidence. When no real provider is configured, recovery, garbage-collection, scrub, audit, metrics, and traces routes return HTTP 503 with `report-provider-not-configured` and `availability: not-configured`; the UI presents that state without generated records, inferred findings, sample charts, or healthy defaults.
+Operational-report routes must report actual provider evidence. When no real provider is configured, the route returns HTTP 503 with `report-provider-not-configured` and `availability: not-configured`; the UI presents that state without generated records, inferred findings, sample charts, or healthy defaults. The single-node storage-engine scrub route is now backed by the real bounded calendar summary under `REQ-ADMIN-050`; recovery, garbage-collection reporting, audit, metrics, and traces remain absent.
 
 Frontend distributions are composed from one Product Shell artifact and product-specific manifests. Deterministic removal of an extension must remove its routes, navigation, permissions, localization, and screen without changing Product Shell source. Docker remains the canonical frontend and documentation packaging-validation path.
 

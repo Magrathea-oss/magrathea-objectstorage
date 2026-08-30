@@ -2,29 +2,57 @@
 
 ## Integrity scrubbing
 
-Periodic scrubbing is disabled by default. Enable it for the storage-engine profile with:
+The single-node `storage-engine` profile enables integrity scrub by default. Scrub owns no timer or
+executor: the one system-health UTC calendar admits finite pages on its dedicated maintenance worker.
+Configure cadence and page limits with the shared health settings:
 
 ```properties
+storage.health.cron=0 */5 * * * *
+storage.health.zone=UTC
+storage.health.maximum-records=64
+storage.health.maximum-repairs=16
+storage.health.maximum-inspected-bytes=268435456
+storage.health.maximum-cycle-duration=30s
 storage.engine.integrity.scrub.enabled=true
-storage.engine.integrity.scrub.initial-delay-ms=60000
-storage.engine.integrity.scrub.interval-ms=86400000
 storage.engine.integrity.scrub.repair-policy=REPORT_ONLY
 ```
 
-`repair-policy` accepts `REPORT_ONLY` or `QUARANTINE`. Scrubbing hashes the complete final persisted representation incrementally. Compressed and encrypted artifacts are checked as stored bytes; the manifest transformation chain is included in findings without exposing plaintext or encryption keys.
+Environment overrides use the corresponding uppercase names, including
+`STORAGE_ENGINE_INTEGRITY_SCRUB_ENABLED` and `STORAGE_ENGINE_INTEGRITY_SCRUB_REPAIR_POLICY`.
+A page stops before exceeding its record or persisted-payload-byte budget, cooperatively stops at its
+deadline or foreground-pressure signal, and durably checkpoints the next candidate. A restarted task
+resumes that cursor; a completed pass removes it. No S3 or Admin request advances the cursor.
 
-Use `REPORT_ONLY` first. Before selecting `QUARANTINE`, ensure client-visible redundancy or a recovery copy exists: this release detects and isolates corruption but does not reconstruct missing EC shards.
+`repair-policy` accepts `REPORT_ONLY` or `QUARANTINE`. Scrubbing hashes the final persisted
+representation incrementally. Compressed and encrypted artifacts are checked as stored bytes; the
+manifest transformation chain remains internal and plaintext or encryption keys are never required.
+Use `REPORT_ONLY` unless separately authorized recovery evidence justifies quarantine.
+
+A read-scoped operator can inspect the latest page without activating work:
+
+```http
+GET /admin/reports/scrub
+```
+
+Before the first page the configured provider reports `pending-first-run`. Afterwards it returns
+sanitized timestamps, outcome, record/byte/finding counts, cursor presence, stop reason, and failure-
+category counts. It never returns bucket/object names, artifact/manifest identifiers, filesystem roots,
+payloads, credentials, signatures, or key material.
 
 ## Garbage collection
 
-Deleting or overwriting an S3 object prepares a durable reclamation marker before detaching its manifest reference. Reclamation is typed:
+PUT, overwrite, and DELETE update only authoritative latest-reference liveness; they create no
+reclamation marker, submit no worker, and delete no obsolete payload. A later admitted system-health
+calendar page discovers obsolete generations from references and manifests and applies fenced typed
+reclamation:
 
-- plain uploads remove their `WHOLE_OBJECT` unit;
+- plain uploads remove their uniquely owned `WHOLE_OBJECT` unit;
 - deduplicated chunks remain until no live manifest references them;
 - aborted or expired multipart uploads remove their uncommitted parts;
 - EC deletion removes the owning data and parity shard set.
 
-Pending markers are replayed after restart and repeated runs are idempotent. Do not remove files manually from `metadata/gc/pending`.
+Legacy pending markers and unmarked orphan manifests remain bounded restart-discovery inputs.
+Repeated calendar pages are idempotent. Do not remove internal GC or scrub state manually.
 
 ## Bucket quotas
 

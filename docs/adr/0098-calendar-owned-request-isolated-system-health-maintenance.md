@@ -79,8 +79,9 @@ Observed authorized-host evidence at the implementation checkpoint:
 
 - complete Java test compilation through `bootstrap-application`: PASS;
 - repository module: 45/45 PASS, including 10/10 repository tests;
-- coordinator lifecycle/pressure tests: 3/3 PASS;
-- EP-4 reclamation/scrub specs: 13/13 PASS;
+- EP-4 reclamation/scrub specs: 13/13 PASS; current `REQ-SCRUB-002` adds exact bounded-page, durable-cursor restart, strict byte/deadline/pressure stop, unchanged-byte, and sanitized-summary evidence;
+- coordinator lifecycle/pressure/scrub-adapter tests: 4/4 PASS;
+- secured real-listener `REQ-ADMIN-050`: 1 selected scenario PASS, 44 source scenarios tag-filtered; reading the sanitized scrub report changes no invocation, cursor, report identity, or artifact;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
 - `REQ-CLUSTER-027`: 2/2 selected scenarios PASS;
 - `REQ-CLUSTER-029`: 4/4 selected scenarios PASS;
@@ -96,9 +97,11 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact revision `e26af4f9` host-unrestricted product-order ABBA profile: selected `REQ-PERF-042` scenario PASS in 28:20 with Magrathea–MinIO–MinIO–Magrathea order, zero CPU/memory/swap/PID/heap/GC/processor caps, zero request/integrity/OOM/restart failure, and exact signed-cleanup plus bounded post-foreground physical convergence. Magrathea led 6/6 matched observations at c1, c4, c8, and c16; geometric throughput ratios were 2.683×, 2.834×, 2.035×, and 1.502×. Resource cost remained materially higher and p99 split 12/24, so the result establishes only the declared signed one-MiB PUT throughput scope.
 
 `REQ-HEALTH-001` remains `@partial` because its complete multi-operation/10,000-request evidence is
-not yet run. `REQ-HEALTH-002..007` remain conservative: device/certificate health, bounded scrub,
-multipart expiry, capacity correction, audit rotation, observability retention, cluster-wide lease,
-complete overdue/readiness policy, and candidate-versus-baseline ABBA non-inferiority remain open.
+not yet run. Single-node bounded scrub and its read-only Admin report are closed by `REQ-SCRUB-002`
+and `REQ-ADMIN-050`; this does not upgrade the broader `REQ-HEALTH-003/004/006` catalogs.
+`REQ-HEALTH-002..007` remain conservative: device/certificate health, multipart expiry, capacity
+correction, audit rotation, observability retention, cluster-wide lease, complete overdue/readiness
+policy, and candidate-versus-baseline ABBA non-inferiority remain open.
 
 ## Decision
 
@@ -268,10 +271,11 @@ Refresh `REQ-CLUSTER-019/020/027/029/035/039` before implementation. Then:
 
 ### Outcome 3: complete health catalog and operator evidence
 
-Migrate integrity scrub from `@Scheduled`; add bounded temporary/multipart, capacity, audit,
+The single-node integrity scrub is now timer-free, bounded, restart-resumable, calendar-owned, and
+connected to a sanitized read-only Admin provider. Add bounded temporary/multipart, capacity, audit,
 certificate/device, and observability-retention providers one at a time. An absent provider remains
-explicitly unavailable. Connect real sanitized reports and the Admin UI only after each provider has
-semantic evidence.
+explicitly unavailable. Connect each additional real report and the Admin UI only after its provider
+has semantic evidence.
 
 ### Outcome 4: foreground non-regression
 

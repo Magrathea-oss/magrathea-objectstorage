@@ -3,6 +3,9 @@ package com.example.magrathea.bootstrap.admin;
 import com.example.magrathea.admin.AdminApiApplication;
 import com.example.magrathea.bootstrap.AdminServerConfig;
 import com.example.magrathea.bootstrap.MagratheaApplication;
+import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKind;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
 import com.example.magrathea.testfixture.admin.AdminJwtTestConfiguration;
 import com.jayway.jsonpath.JsonPath;
 import io.cucumber.java.After;
@@ -20,11 +23,23 @@ import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import java.io.IOException;
+import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +59,14 @@ public class PhaseEp7AdminServerBoundarySteps {
     private int adminPort;
     private EntityExchangeResult<byte[]> response;
     private boolean includeTestJwtDecoder = true;
+    private boolean scrubReportEnabled;
+    private Path configuredStorageRoot;
+    private FileSystemIntegrityScrubTask scrubTask;
+    private FileSystemIntegrityScrubTask.ScrubSummary scrubSummaryBeforeRead;
+    private Optional<FileSystemIntegrityScrubber.ScrubCursor> scrubCursorBeforeRead = Optional.empty();
+    private long scrubInvocationsBeforeRead;
+    private final Map<Path, byte[]> scrubFilesBeforeRead = new LinkedHashMap<>();
+    private final List<String> scrubSensitiveValues = new java.util.ArrayList<>();
     private Throwable startupFailure;
 
     @After
@@ -103,6 +126,45 @@ public class PhaseEp7AdminServerBoundarySteps {
     public void enableSecuredAdminWithLocalS3KeyManagement() {
         enableSecuredAdminBoundary();
         localS3KeyManagement = true;
+    }
+
+    @Given("the storage-engine profile enables the timer-free scrub provider for filesystem root {string}")
+    public void enableRealScrubReport(String root) {
+        enableSecuredAdminBoundary();
+        scrubReportEnabled = true;
+        configuredStorageRoot = Path.of(root);
+        deleteRecursively(configuredStorageRoot);
+    }
+
+    @Given("an admitted report-only page has inspected two committed whole-object artifacts and found one final-checksum mismatch")
+    public void admittedScrubPageHasOneFinding() {
+        startApplication();
+        scrubTask = context.getBean(FileSystemIntegrityScrubTask.class);
+        try {
+            createScrubFixture(
+                    UUID.fromString("00000000-0000-0000-0000-000000000101"),
+                    UUID.fromString("10000000-0000-0000-0000-000000000101"),
+                    (byte) 'A', false);
+            createScrubFixture(
+                    UUID.fromString("00000000-0000-0000-0000-000000000102"),
+                    UUID.fromString("10000000-0000-0000-0000-000000000102"),
+                    (byte) 'B', true);
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+        FileSystemIntegrityScrubber.ScrubPage page = scrubTask.runPage(
+                new FileSystemIntegrityScrubber.ScrubBudget(
+                        2, 64, 1, Instant.now().plusSeconds(30), () -> false));
+        assertThat(page.inspectedRecords()).isEqualTo(2);
+        assertThat(page.inspectedBytes()).isEqualTo(32);
+        assertThat(page.findingCount()).isOne();
+        assertThat(page.quarantinedArtifacts()).isZero();
+        assertThat(page.incomplete()).isTrue();
+        assertThat(scrubTask.cursorPresent()).isTrue();
+        scrubSummaryBeforeRead = scrubTask.lastSummary().orElseThrow();
+        scrubCursorBeforeRead = scrubTask.currentCursor();
+        scrubInvocationsBeforeRead = scrubTask.invocationCount();
+        snapshotScrubFiles();
     }
 
     @Given("the standalone Admin application is enabled with Spring Security Reactive JWT authentication")
@@ -333,6 +395,59 @@ public class PhaseEp7AdminServerBoundarySteps {
         assertThat(response.getStatus().value()).isEqualTo(status);
     }
 
+    @Then("the Admin response status is {int} with scrub availability {string}, outcome {string}, {int} inspected records, {int} finding, and an incomplete cursor")
+    public void adminScrubReportStatus(
+            int status, String availability, String outcome, int records, int findings) {
+        assertThat(response.getStatus().value()).isEqualTo(status);
+        String body = responseBody();
+        assertThat((String) JsonPath.read(body, "$.reportType")).isEqualTo("scrub");
+        assertThat((String) JsonPath.read(body, "$.availability")).isEqualTo(availability);
+        assertThat((String) JsonPath.read(body, "$.outcome")).isEqualTo(outcome);
+        assertThat(((Number) JsonPath.read(body, "$.inspectedRecords")).intValue())
+                .isEqualTo(records);
+        assertThat(((Number) JsonPath.read(body, "$.findings")).intValue())
+                .isEqualTo(findings);
+        assertThat((Boolean) JsonPath.read(body, "$.incomplete")).isTrue();
+        assertThat((Boolean) JsonPath.read(body, "$.cursorPresent")).isTrue();
+        assertThat((Boolean) JsonPath.read(body, "$.requestTriggered")).isFalse();
+    }
+
+    @Then("the scrub response contains timestamps, configured repair policy, inspected bytes, skipped, blocked, failed, and failure-category counts")
+    public void scrubResponseContainsBoundedEvidence() {
+        String body = responseBody();
+        assertThat((String) JsonPath.read(body, "$.startedAt")).endsWith("Z");
+        assertThat((String) JsonPath.read(body, "$.completedAt")).endsWith("Z");
+        assertThat((String) JsonPath.read(body, "$.repairPolicy")).isEqualTo("REPORT_ONLY");
+        assertThat(((Number) JsonPath.read(body, "$.inspectedBytes")).longValue())
+                .isEqualTo(32L);
+        assertThat(((Number) JsonPath.read(body, "$.skipped")).longValue()).isZero();
+        assertThat(((Number) JsonPath.read(body, "$.blocked")).longValue()).isZero();
+        assertThat(((Number) JsonPath.read(body, "$.failed")).longValue()).isZero();
+        assertThat(((Number) JsonPath.read(
+                body, "$.failureCategories.FINAL_CHECKSUM_MISMATCH")).longValue())
+                .isOne();
+    }
+
+    @Then("bucket names, object keys, artifact or manifest identifiers, filesystem roots, payloads, credentials, signatures, and key material are absent")
+    public void scrubResponseIsSanitized() {
+        String body = responseBody();
+        scrubSensitiveValues.forEach(value -> assertThat(body).doesNotContain(value));
+        assertThat(body).doesNotContain(
+                configuredStorageRoot.toString(), "bucket", "objectKey", "artifactId",
+                "manifestId", "credential", "signature", "Authorization", "keyMaterial");
+    }
+
+    @Then("the Admin request leaves the scrub invocation count, cursor, report identity, and every artifact unchanged")
+    public void adminReadDoesNotActivateScrub() {
+        assertThat(scrubTask.invocationCount()).isEqualTo(scrubInvocationsBeforeRead);
+        assertThat(scrubTask.currentCursor()).isEqualTo(scrubCursorBeforeRead);
+        assertThat(scrubTask.lastSummary().orElseThrow()).isSameAs(scrubSummaryBeforeRead);
+        scrubFilesBeforeRead.forEach((path, bytes) -> {
+            assertThat(path).isRegularFile();
+            assertThat(readBytes(path)).containsExactly(bytes);
+        });
+    }
+
     @Then("the S3 response status is {int} without a WWW-Authenticate header")
     public void s3ResponseStatusWithoutAuthenticationChallenge(int status) {
         assertThat(response.getStatus().value()).isEqualTo(status);
@@ -373,7 +488,9 @@ public class PhaseEp7AdminServerBoundarySteps {
 
     private void startApplication() {
         assertThat(context).isNull();
-        String storageRoot = "target/ep7-admin-server-boundary/" + UUID.randomUUID();
+        Path storageRoot = configuredStorageRoot == null
+                ? Path.of("target/ep7-admin-server-boundary/" + UUID.randomUUID())
+                : configuredStorageRoot;
         Class<?> applicationSource = standaloneAdmin
             ? AdminApiApplication.class : MagratheaApplication.class;
         Class<?>[] sources = includeTestJwtDecoder
@@ -389,12 +506,17 @@ public class PhaseEp7AdminServerBoundarySteps {
                 "--server.port=" + (standaloneAdmin ? configuredAdminPort : configuredS3Port),
                 "--s3.api.enabled=" + s3Enabled,
                 "--s3.security.enabled=" + localS3KeyManagement,
-                "--s3.security.key-file=" + storageRoot + "/security/s3-keyring.key",
+                "--s3.security.key-file=" + storageRoot.resolve("security/s3-keyring.key"),
                 "--admin.api.enabled=" + adminEnabled,
                 "--admin.server.port=" + configuredAdminPort,
                 "--admin.security.enabled=" + adminSecurityEnabled,
                 "--storage.engine.filesystem.root=" + storageRoot,
                 "--storage.engine.filesystem.node-count=1",
+                "--storage.engine.policies.dir=" + productionCatalogDirectory("storage-policies"),
+                "--storage.engine.devices.dir=" + productionCatalogDirectory("storage-devices"),
+                "--storage.engine.disksets.dir=" + productionCatalogDirectory("disk-sets"),
+                "--storage.engine.integrity.scrub.enabled=" + scrubReportEnabled,
+                "--storage.health.enabled=false",
                 "--spring.main.banner-mode=off",
                 "--logging.level.root=ERROR");
         if (standaloneAdmin) {
@@ -416,6 +538,94 @@ public class PhaseEp7AdminServerBoundarySteps {
                 context.getBean(AdminServerConfig.AdminNettyWebServer.class);
             adminPort = admin.getPort();
             assertThat(adminPort).isPositive();
+        }
+    }
+
+    private static Path productionCatalogDirectory(String name) {
+        return Path.of("../storage-engine-reactive-infrastructure/src/main/resources")
+                .toAbsolutePath().normalize().resolve(name);
+    }
+
+    private void createScrubFixture(
+            UUID manifestId, UUID artifactId, byte fill, boolean corrupt) throws IOException {
+        Path artifact = configuredStorageRoot.resolve("nodes/node-001/whole-objects")
+                .resolve(artifactId.toString());
+        byte[] expected = new byte[16];
+        java.util.Arrays.fill(expected, fill);
+        Files.createDirectories(artifact.getParent());
+        Files.write(artifact, expected);
+        Files.writeString(Path.of(artifact + ".sha256"), sha256Hex(expected));
+        if (corrupt) {
+            byte[] changed = expected.clone();
+            changed[0] ^= 0x4f;
+            Files.write(artifact, changed);
+        }
+
+        Properties properties = new Properties();
+        properties.setProperty("manifest.schemaVersion", "2");
+        properties.setProperty("manifestId", manifestId.toString());
+        properties.setProperty("artifactCount", "1");
+        properties.setProperty("artifact.0.kind", StorageArtifactKind.WHOLE_OBJECT.name());
+        properties.setProperty("artifact.0.artifactId", artifactId.toString());
+        properties.setProperty("artifact.0.finalChecksum.algorithm", "SHA256");
+        properties.setProperty("artifact.0.finalChecksum.value", sha256Hex(expected));
+        properties.setProperty("artifact.0.locations", "node-001");
+        properties.setProperty("artifact.0.stepChecksumCount", "0");
+        Path manifest = configuredStorageRoot.resolve("metadata/manifests")
+                .resolve(manifestId + ".properties");
+        Files.createDirectories(manifest.getParent());
+        try (StringWriter writer = new StringWriter()) {
+            properties.store(writer, "REQ-ADMIN-050 scrub fixture");
+            Files.writeString(manifest, writer.toString());
+        }
+        scrubSensitiveValues.add(manifestId.toString());
+        scrubSensitiveValues.add(artifactId.toString());
+    }
+
+    private void snapshotScrubFiles() {
+        scrubFilesBeforeRead.clear();
+        try (var paths = Files.walk(configuredStorageRoot)) {
+            paths.filter(Files::isRegularFile)
+                    .forEach(path -> scrubFilesBeforeRead.put(path, readBytes(path)));
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+    }
+
+    private String responseBody() {
+        assertThat(response).isNotNull();
+        return new String(response.getResponseBody(), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] readBytes(Path path) {
+        try {
+            return Files.readAllBytes(path);
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private static void deleteRecursively(Path root) {
+        if (root == null || !Files.exists(root)) return;
+        try (var paths = Files.walk(root)) {
+            paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException error) {
+                    throw new UncheckedIOException(error);
+                }
+            });
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
         }
     }
 

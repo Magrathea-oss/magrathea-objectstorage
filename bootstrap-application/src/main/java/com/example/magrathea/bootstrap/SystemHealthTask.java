@@ -18,6 +18,7 @@ public interface SystemHealthTask {
 
     record Context(
             Instant cycleStartedAt,
+            Instant cycleDeadline,
             Scheduler maintenanceScheduler,
             int maximumRecords,
             int maximumRepairs,
@@ -26,7 +27,11 @@ public interface SystemHealthTask {
             BooleanSupplier foregroundPressure) {
         public Context {
             Objects.requireNonNull(cycleStartedAt, "cycleStartedAt");
+            Objects.requireNonNull(cycleDeadline, "cycleDeadline");
             Objects.requireNonNull(maintenanceScheduler, "maintenanceScheduler");
+            if (cycleDeadline.isBefore(cycleStartedAt)) {
+                throw new IllegalArgumentException("system-health cycle deadline precedes its start");
+            }
             Objects.requireNonNull(foregroundPressure, "foregroundPressure");
             if (maximumRecords <= 0 || maximumRepairs <= 0
                     || maximumDeletions <= 0 || maximumInspectedBytes <= 0) {

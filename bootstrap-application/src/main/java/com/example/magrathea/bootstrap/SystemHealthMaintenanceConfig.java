@@ -2,9 +2,13 @@ package com.example.magrathea.bootstrap;
 
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveS3ObjectRepository;
 import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
+import com.example.magrathea.storageengine.infrastructure.filesystem.config.StorageEngineIntegrityScrubEnabledCondition;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
@@ -40,6 +44,49 @@ public class SystemHealthMaintenanceConfig {
                                 report.failures(),
                                 report.incomplete(),
                                 report.failures() == 0 ? "NONE" : "ArtifactReclamationFailure"));
+            }
+        };
+    }
+
+    @Bean
+    @Profile("!cluster")
+    @Conditional(StorageEngineIntegrityScrubEnabledCondition.class)
+    SystemHealthTask localIntegrityScrubTask(FileSystemIntegrityScrubTask scrubTask) {
+        return new SystemHealthTask() {
+            @Override public String id() { return "local-integrity-scrub"; }
+            @Override public int order() { return 70; }
+
+            @Override
+            public reactor.core.publisher.Mono<Result> run(Context context) {
+                FileSystemIntegrityScrubber.ScrubBudget budget =
+                        new FileSystemIntegrityScrubber.ScrubBudget(
+                                context.maximumRecords(),
+                                context.maximumInspectedBytes(),
+                                context.maximumRepairs(),
+                                context.cycleDeadline(),
+                                context.foregroundPressure());
+                return reactor.core.publisher.Mono.fromCallable(
+                                () -> scrubTask.runPage(budget))
+                        .map(page -> new Result(
+                                id(),
+                                outcome(page),
+                                page.inspectedRecords(),
+                                page.quarantinedArtifacts(),
+                                0,
+                                page.skipped(),
+                                page.blocked(),
+                                page.failed(),
+                                page.incomplete(),
+                                page.failed() == 0 ? "NONE" : "IntegrityScrubFailure"));
+            }
+
+            private String outcome(FileSystemIntegrityScrubber.ScrubPage page) {
+                if (page.failed() > 0) return "COMPLETED_WITH_FAILURES";
+                if (page.findingCount() > 0) return "COMPLETED_WITH_FINDINGS";
+                if ("FOREGROUND_PRESSURE".equals(page.stopReason())) {
+                    return "PAUSED_FOR_FOREGROUND";
+                }
+                return page.incomplete() ? "INCOMPLETE" : "COMPLETED";
             }
         };
     }
