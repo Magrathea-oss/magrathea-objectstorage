@@ -80,8 +80,11 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
             long backlog = values.getT2();
             boolean ready = quorumAvailable && servingMembers >= 2;
             var convergence = runtime.antiEntropyStatus();
-            boolean placementScanComplete = convergence.completedCycles() > 0;
-            boolean convergenceFailures = convergence.completedCycles() == 0
+            boolean discoveryLeaderReady = runtime.localVoterLeaderReady();
+            boolean placementScanComplete = !discoveryLeaderReady
+                    || convergence.completedCycles() > 0;
+            boolean convergenceFailures = discoveryLeaderReady
+                    && convergence.completedCycles() == 0
                     && (convergence.queryFailures() > 0
                     || convergence.probeFailures() > 0
                     || convergence.ensureFailures() > 0
@@ -107,11 +110,12 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
 
             Map<String, Object> discoveryAuthority = new LinkedHashMap<>();
             discoveryAuthority.put("kind", "ratis-leader-ready-term");
-            discoveryAuthority.put("leaderReady", runtime.localVoterLeaderReady());
+            discoveryAuthority.put("leaderReady", discoveryLeaderReady);
             discoveryAuthority.put("term", runtime.localVoterTerm());
             discoveryAuthority.put("localNodeId", runtime.localIdentity().toString());
 
             Map<String, Object> convergenceStatus = new LinkedHashMap<>();
+            convergenceStatus.put("placementScanRequired", discoveryLeaderReady);
             convergenceStatus.put("placementScanComplete", placementScanComplete);
             convergenceStatus.put("completedCycles", convergence.completedCycles());
             convergenceStatus.put("referencesInspected", convergence.records());
