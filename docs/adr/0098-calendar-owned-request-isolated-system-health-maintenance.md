@@ -82,7 +82,7 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact clean revision `8b26d858`: EP-4 reclamation/scrub specs 13/13 PASS; `REQ-SCRUB-002` adds bounded-page, durable-cursor restart, strict byte/deadline/pressure stop, unchanged-byte, and sanitized-summary evidence;
 - coordinator lifecycle/pressure/scrub-adapter tests: 4/4 PASS;
 - secured real-listener `REQ-ADMIN-050`: 1 selected scenario PASS, 44 source scenarios tag-filtered; reading the sanitized scrub report changes no invocation, cursor, report identity, or artifact;
-- `REQ-HEALTH-008` deterministic freshness-policy scenario PASS, including the inclusive tolerance boundary, later-clock overdue transition, successful-due recovery, distinct disabled/stopped reasons, and status redaction;
+- exact clean revision `d8247822`: `REQ-HEALTH-008` deterministic freshness-policy scenario PASS, including the inclusive tolerance boundary, later-clock overdue transition, successful-due recovery, distinct disabled/stopped reasons, and status redaction;
 - secured real-listener `REQ-ADMIN-051`: 1 selected scenario PASS, 45 source scenarios tag-filtered, repeated three times without failure; a failed due cycle produces public-readiness HTTP 503 and sanitized authorized backend evidence, a later independently scheduled successful cycle restores HTTP 200, and both Admin reads leave cycle counters, provider invocations, and `nextDue` unchanged;
 - Admin readiness composition 12/12, coordinator/timeliness 8/8, existing Admin-boundary 8 selected, and scrub-report regression PASS;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
