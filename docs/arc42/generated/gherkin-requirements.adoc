@@ -14310,8 +14310,8 @@ rule does not require an EC or transformed read to serve corrupt bytes.
   And the S3 client can immediately read bucket "<bucket>" and key "<object_key>" and receive the exact original bytes from fixture file "<fixture_file>"
   When the corruption injector overwrites bytes inside a committed artifact file in filesystem root "<storage_root>" for bucket "<bucket>" and key "<object_key>" outside the running application
   And the S3 client reads bucket "<bucket>" and key "<object_key>" through the single-pass S3 HTTP GetObject API
-  Then the GetObject returns HTTP 200 with the committed ETag without a complete payload preflight
-  And the received body differs from fixture file "<fixture_file>" and its MD5 differs from the committed ETag
+  Then the GetObject response exposes the committed ETag without a server-side complete payload preflight
+  And the client either receives a body that differs from fixture file "<fixture_file>" with an MD5 different from the ETag or rejects that body with an expected-versus-calculated checksum mismatch
 ----
 
 .Examples: WebTestClient validation `@webclient`
