@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |446
+|`@implemented-and-validated` |445
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |31
-|`@partial` |11
+|`@partial` |12
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -14102,9 +14102,12 @@ So that committed objects remain restart-visible and correct under the declared 
 This feature covers internal filesystem reliability abilities (atomic write protocol and
 recovery scanner) plus S3-visible integrity and concurrent-write outcomes. It distinguishes
 normal restart persistence from stable-media or power-loss durability, which is deferred.
-REQ-FS-003 and REQ-FS-004 produce directly observable S3 client outcomes: clients detect
-corrupted payload artifacts through committed checksum/ETag metadata, while a corrupted
-manifest is rejected before it can guide a read. These are classified as @functional-requirement and validated in both
+REQ-FS-003 and REQ-FS-004 produce directly observable S3 client outcomes. REQ-FS-003
+deliberately selects the non-transformed, non-EC `PLAIN` storage class: the server streams that
+committed representation once and the client detects post-commit payload corruption through the
+unchanged ETag. A corrupted manifest is rejected before it can guide a read under REQ-FS-004.
+EC survivor validation, reconstruction, and typed server-side shard failure are separate
+requirements and must not be inferred from the PLAIN client-detection scenario. These are classified as @functional-requirement and validated in both
 required webclient and awscli validation modes.
 REQ-FS-001, REQ-FS-002, and REQ-FS-005 are internal filesystem reliability abilities:
 they are validated by filesystem inspection and process-restart probes using the
@@ -14160,7 +14163,7 @@ And each scenario uses a clean storage-engine filesystem root "target/storage-en
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:80`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:83`
 |Rule |Artifact writes use a temporary-file-then-rename protocol
 |Requirement ID(s) |`REQ-FS-001`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -14215,7 +14218,7 @@ This atomic visibility rule does not claim power-loss survival.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:111`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:114`
 |Rule |Manifest writes use a temporary-file-then-rename protocol
 |Requirement ID(s) |`REQ-FS-002`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -14266,28 +14269,31 @@ storage-cache or power-loss survival.
 
 ===== REQ-FS-003
 
-====== Scenario Outline: Client detects post-commit artifact corruption through committed integrity metadata
+====== Scenario Outline: Client detects post-commit PLAIN artifact corruption through the committed ETag
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:141`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:147`
 |Rule |Every stored artifact carries client-visible integrity metadata
 |Requirement ID(s) |`REQ-FS-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
-|Capability area tags |`@spec`, `@filesystem-reliability`, `@storage-engine`, `@checksum`, `@integrity`
+|Capability area tags |`@spec`, `@filesystem-reliability`, `@storage-engine`, `@checksum`, `@integrity`, `@streaming`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@partial`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-2`, `@filesystem-reliability`, `@storage-engine`, `@implemented-and-validated`, `@REQ-FS-003`, `@functional-requirement`, `@non-functional-requirement`, `@checksum`, `@integrity`, `@webclient-required`, `@awscli-required`
+|All tags |`@spec`, `@phase-2`, `@filesystem-reliability`, `@storage-engine`, `@implemented-and-validated`, `@REQ-FS-003`, `@functional-requirement`, `@non-functional-requirement`, `@checksum`, `@integrity`, `@streaming`, `@webclient-required`, `@awscli-required`, `@partial`
 |===
 
 .Rule description
 ----
 The storage engine MUST compute and persist a checksum for each artifact at write time and
-verify temporary-file bytes before atomic publication. GetObject MUST remain single-pass
-and return the committed checksum or ETag so clients can detect corruption introduced after
-commit. Periodic server-side detection and repair belongs to the EP-4 scrubber.
+verify temporary-file bytes before atomic publication. For the explicitly selected `PLAIN`
+storage class, GetObject MUST remain one payload pass and return HTTP 200 with the committed
+ETag so the client can detect same-length corruption introduced after commit. The server MUST
+NOT pre-read the complete PLAIN payload merely to change that response into a server-side
+checksum error. Periodic server-side detection and repair belongs to the EP-4 scrubber. This
+rule does not require an EC or transformed read to serve corrupt bytes.
 ----
 
 .Gherkin steps
@@ -14296,28 +14302,30 @@ commit. Periodic server-side detection and repair belongs to the EP-4 scrubber.
   Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
   And the storage engine operator uses filesystem root "<storage_root>"
   And bucket "<bucket>" exists
+  And PutObject selects storage class "<storage_class>" whose committed representation has one whole-object artifact with compression, encryption, and erasure coding disabled
   And an S3 client has object content from fixture file "<fixture_file>" for bucket "<bucket>" and key "<object_key>"
   When the S3 client uploads fixture file "<fixture_file>" to bucket "<bucket>" and key "<object_key>" through the S3 HTTP PutObject API
-  Then the upload is committed and every artifact file in filesystem root "<storage_root>" for bucket "<bucket>" and key "<object_key>" carries a verifiable checksum
+  Then the committed manifest records storage class "<storage_class>" and exactly one whole-object artifact
+  And the upload is committed and every artifact file in filesystem root "<storage_root>" for bucket "<bucket>" and key "<object_key>" carries a verifiable checksum
   And the S3 client can immediately read bucket "<bucket>" and key "<object_key>" and receive the exact original bytes from fixture file "<fixture_file>"
   When the corruption injector overwrites bytes inside a committed artifact file in filesystem root "<storage_root>" for bucket "<bucket>" and key "<object_key>" outside the running application
   And the S3 client reads bucket "<bucket>" and key "<object_key>" through the single-pass S3 HTTP GetObject API
-  Then the GetObject result exposes the committed checksum or ETag without a complete payload preflight
-  And the S3 client detects that the received bytes do not match the committed integrity metadata
+  Then the GetObject returns HTTP 200 with the committed ETag without a complete payload preflight
+  And the received body differs from fixture file "<fixture_file>" and its MD5 differs from the committed ETag
 ----
 
 .Examples: WebTestClient validation `@webclient`
-[cols="1,1,1,1,1,1",options="header"]
+[cols="1,1,1,1,1,1,1",options="header"]
 |===
-| requirement_id | validation_mode | bucket | object_key | fixture_file | storage_root
-| REQ-FS-003 | webclient | fs-checksum-chunk-bucket | integrity/2026/chunk-checksum/object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-FS-003-webclient
+| requirement_id | validation_mode | storage_class | bucket | object_key | fixture_file | storage_root
+| REQ-FS-003 | webclient | PLAIN | fs-checksum-chunk-bucket | integrity/2026/chunk-checksum/object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-FS-003-webclient
 |===
 
 .Examples: AWS CLI validation `@awscli`
-[cols="1,1,1,1,1,1",options="header"]
+[cols="1,1,1,1,1,1,1",options="header"]
 |===
-| requirement_id | validation_mode | bucket | object_key | fixture_file | storage_root
-| REQ-FS-003 | awscli | fs-checksum-chunk-bucket | integrity/2026/chunk-checksum/object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-FS-003-awscli
+| requirement_id | validation_mode | storage_class | bucket | object_key | fixture_file | storage_root
+| REQ-FS-003 | awscli | PLAIN | fs-checksum-chunk-bucket | integrity/2026/chunk-checksum/object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-FS-003-awscli
 |===
 
 ===== REQ-FS-004
@@ -14327,7 +14335,7 @@ commit. Periodic server-side detection and repair belongs to the EP-4 scrubber.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:173`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:181`
 |Rule |Committed manifests carry a checksum or digest over their content
 |Requirement ID(s) |`REQ-FS-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -14385,7 +14393,7 @@ failure when a manifest checksum mismatch is detected.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:208`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:216`
 |Rule |Recovery scanner discovers and quarantines all incomplete filesystem artifacts deterministically
 |Requirement ID(s) |`REQ-FS-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -14451,7 +14459,7 @@ and all quarantined or removed artifacts are no longer accessible through the S3
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:248`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:256`
 |Rule |Concurrent PUT requests for different keys are fully isolated; concurrent PUT requests for the same key produce exactly one clean committed winner
 |Requirement ID(s) |`REQ-FS-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -14510,7 +14518,7 @@ without mixing bytes from multiple concurrent uploads.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:274`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature:282`
 |Rule |Concurrent PUT requests for different keys are fully isolated; concurrent PUT requests for the same key produce exactly one clean committed winner
 |Requirement ID(s) |`REQ-FS-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
