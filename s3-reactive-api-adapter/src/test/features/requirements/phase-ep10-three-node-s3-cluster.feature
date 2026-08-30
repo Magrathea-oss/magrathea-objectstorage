@@ -238,7 +238,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
     in-flight lease expiry, EC discovery, cleanup, and cluster-wide numeric budgeting remain governed by
     the partial/not-implemented REQ-HEALTH-005 Ability contract.
 
-    @REQ-HEALTH-005 @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @restart-safety @admin-api @webclient-required @awscli-required @real-process-required @partial
+    @REQ-HEALTH-005 @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @restart-safety @admin-api @webclient-required @awscli-required @real-process-required @implemented-and-validated
     Scenario Outline: A target-local repair resumes from consensus after its discovery leader process exits
       Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
       And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking

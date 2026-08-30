@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |447
+|`@implemented-and-validated` |448
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |30
-|`@partial` |13
+|`@partial` |12
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -2528,9 +2528,9 @@ and degraded writes are disabled.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@restart-safety`, `@admin-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`, `@real-process-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-HEALTH-005`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@restart-safety`, `@admin-api`, `@webclient-required`, `@awscli-required`, `@real-process-required`, `@partial`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-HEALTH-005`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@restart-safety`, `@admin-api`, `@webclient-required`, `@awscli-required`, `@real-process-required`, `@implemented-and-validated`
 |===
 
 .Rule description
