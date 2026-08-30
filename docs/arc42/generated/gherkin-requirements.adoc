@@ -491,7 +491,7 @@ and transformed authenticated decoding are separate requirements.
   Then the upload validates client-supplied integrity headers from profile "<header_profile>" when such headers are present
   And each stored artifact is re-read and checksum-verified before atomic publication
   And the committed manifest records integrity metadata "<expected_integrity_metadata>" for the complete object and each artifact reference
-  And the committed manifest records storage class "<expected_storage_class>" and exactly one whole-object artifact
+  And the upload's committed manifest records storage class "<expected_storage_class>" and exactly one whole-object artifact
   When one committed artifact for bucket "<bucket>" and key "<object_key>" is corrupted outside the application
   And the integrity-checking S3 client reads bucket "<bucket>" and key "<object_key>" through the single-pass S3 HTTP GetObject API
   Then the read response exposes the committed object checksum or ETag without a server-side complete payload preflight
