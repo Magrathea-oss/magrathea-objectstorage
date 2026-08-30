@@ -29,8 +29,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |440
-|`@implemented-not-e2e-validated` |28
+|`@implemented-and-validated` |446
+|`@implemented-not-e2e-validated` |22
 |`@not-implemented` |31
 |`@partial` |11
 |`@placeholder` |9
@@ -14872,9 +14872,9 @@ regression contract.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@integrity`, `@erasure-coding`, `@storage-layout`, `@streaming`
 |Validation mode tags |`@pipeline-unit-required`, `@webclient-required`
-|Declared/validated status |`@implemented-not-e2e-validated`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-015`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@erasure-coding`, `@storage-layout`, `@streaming`, `@pipeline-unit-required`, `@webclient-required`, `@implemented-not-e2e-validated`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-015`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@erasure-coding`, `@storage-layout`, `@streaming`, `@pipeline-unit-required`, `@webclient-required`, `@implemented-and-validated`
 |===
 
 .Rule description
@@ -14927,9 +14927,9 @@ port on a lifecycle-owned finite scheduler; missing decoder wiring MUST fail lou
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@erasure-coding`, `@integrity`, `@bounded-memory`, `@reconstruction`, `@pipeline-unit`
 |Validation mode tags |`@pipeline-unit-required`
-|Declared/validated status |`@implemented-not-e2e-validated`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-017`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@integrity`, `@bounded-memory`, `@reconstruction`, `@pipeline-unit-required`, `@pipeline-unit`, `@implemented-not-e2e-validated`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-017`, `@functional-requirement`, `@non-functional-requirement`, `@erasure-coding`, `@integrity`, `@bounded-memory`, `@reconstruction`, `@pipeline-unit-required`, `@pipeline-unit`, `@implemented-and-validated`
 |===
 
 .Rule description
@@ -16322,9 +16322,9 @@ contribute exactly once to the terminal SHA-256 decision before publication can 
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@streaming`, `@backpressure`, `@bounded-memory`
 |Validation mode tags |`@pipeline-unit-required`, `@webclient-required`
-|Declared/validated status |`@implemented-not-e2e-validated`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PIPELINE-002`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@bounded-memory`, `@pipeline-unit-required`, `@webclient-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PIPELINE-002`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@bounded-memory`, `@pipeline-unit-required`, `@webclient-required`
 |===
 
 .Rule description
@@ -16548,9 +16548,9 @@ before response streaming begins.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@streaming`, `@backpressure`
 |Validation mode tags |`@pipeline-unit-required`
-|Declared/validated status |`@implemented-not-e2e-validated`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PIPELINE-003`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@pipeline-unit-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PIPELINE-003`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@pipeline-unit-required`
 |===
 
 .Rule description
@@ -16598,9 +16598,9 @@ before response streaming begins.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@streaming`, `@backpressure`
 |Validation mode tags |`@webclient-required`
-|Declared/validated status |`@implemented-not-e2e-validated`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PIPELINE-003`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@webclient-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PIPELINE-003`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@backpressure`, `@webclient-required`
 |===
 
 .Rule description
@@ -17184,9 +17184,9 @@ a deterministic S3 error without publishing a readable object.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@streaming`, `@cancellation`, `@cleanup`
 |Validation mode tags |`@pipeline-unit-required`, `@webclient-required`
-|Declared/validated status |`@implemented-not-e2e-validated`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-005`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@cancellation`, `@cleanup`, `@pipeline-unit-required`, `@webclient-required`, `@implemented-not-e2e-validated`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@REQ-PIPELINE-005`, `@functional-requirement`, `@non-functional-requirement`, `@streaming`, `@cancellation`, `@cleanup`, `@pipeline-unit-required`, `@webclient-required`, `@implemented-and-validated`
 |===
 
 .Rule description

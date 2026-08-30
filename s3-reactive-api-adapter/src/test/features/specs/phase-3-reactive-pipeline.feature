@@ -167,7 +167,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     Exact readback of a committed EC manifest MUST use the production bounded reconstruction
     port on a lifecycle-owned finite scheduler; missing decoder wiring MUST fail loudly.
 
-    @REQ-PIPELINE-015 @functional-requirement @non-functional-requirement @integrity @erasure-coding @storage-layout @streaming @pipeline-unit-required @webclient-required @implemented-not-e2e-validated
+    @REQ-PIPELINE-015 @functional-requirement @non-functional-requirement @integrity @erasure-coding @storage-layout @streaming @pipeline-unit-required @webclient-required @implemented-and-validated
     Scenario Outline: EC-enabled PutObject persists policy-derived data and parity shards
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -197,7 +197,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     reconstruction output for one bounded stripe, but it MUST NOT publish artifacts or
     claim any daemon, filesystem, cluster, Ratis, rebalance, cleanup, or chaos behavior.
 
-    @REQ-PIPELINE-017 @functional-requirement @non-functional-requirement @erasure-coding @integrity @bounded-memory @reconstruction @pipeline-unit-required @pipeline-unit @implemented-not-e2e-validated
+    @REQ-PIPELINE-017 @functional-requirement @non-functional-requirement @erasure-coding @integrity @bounded-memory @reconstruction @pipeline-unit-required @pipeline-unit @implemented-and-validated
     Scenario: Schema 3 binds every EC artifact to unambiguous reconstruction facts
       Given validation mode "pipeline-unit" is selected for requirement "REQ-PIPELINE-017"
       And the storage engine operator uses filesystem root "target/storage-engine-it/REQ-PIPELINE-017-unit"
@@ -823,7 +823,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     object body in production object-content paths. This rule does not authorize chunking
     plain uploads.
 
-    @implemented-not-e2e-validated @REQ-PIPELINE-002 @non-functional-requirement @streaming @backpressure @bounded-memory @pipeline-unit-required @webclient-required
+    @implemented-and-validated @REQ-PIPELINE-002 @non-functional-requirement @streaming @backpressure @bounded-memory @pipeline-unit-required @webclient-required
     Scenario Outline: Large PutObject persists chunks with bounded demand and without whole-object aggregation
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -911,7 +911,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       And helper "serveRange" attaches "S3StreamingBody.sliceRange(content, start, effectiveEnd)" to "BodyInserters.fromDataBuffers"
       And shared helper "S3StreamingBody.sliceRange" emits finite-demand per-buffer range slices without building a full-object array
 
-    @implemented-not-e2e-validated @REQ-PIPELINE-003 @functional-requirement @non-functional-requirement @streaming @backpressure @pipeline-unit-required
+    @implemented-and-validated @REQ-PIPELINE-003 @functional-requirement @non-functional-requirement @streaming @backpressure @pipeline-unit-required
     Scenario Outline: Pipeline-unit GetObject streams manifest-ordered chunks under controlled demand
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -1083,7 +1083,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     Periodic at-rest detection and repair belongs to EP-4 scrubbing. Cluster-authoritative EC
     reference selection and repair ordering remain separate cluster requirements and evidence.
 
-    @implemented-not-e2e-validated @REQ-PIPELINE-003 @functional-requirement @non-functional-requirement @streaming @backpressure @webclient-required
+    @implemented-and-validated @REQ-PIPELINE-003 @functional-requirement @non-functional-requirement @streaming @backpressure @webclient-required
     Scenario Outline: WebTestClient GetObject starts after metadata validation and reads payload bytes once
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -1215,7 +1215,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     validation MUST hold a demand-controlled upload open after an exact bounded number of atomic
     chunk publications so cancellation does not depend on host timing or a completed request body.
 
-    @REQ-PIPELINE-005 @functional-requirement @non-functional-requirement @streaming @cancellation @cleanup @pipeline-unit-required @webclient-required @implemented-not-e2e-validated
+    @REQ-PIPELINE-005 @functional-requirement @non-functional-requirement @streaming @cancellation @cleanup @pipeline-unit-required @webclient-required @implemented-and-validated
     Scenario Outline: Cancelled upload releases resources before manifest or object reference publication
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
