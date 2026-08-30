@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 765
+* Scenarios discovered: 766
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -32,7 +32,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@implemented-and-validated` |447
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |30
-|`@partial` |12
+|`@partial` |13
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -45,7 +45,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@admin-api-contract-required` |21
 |`@admin-real-listener-required` |3
 |`@admin-server-contract-required` |8
-|`@awscli-required` |84
+|`@awscli-required` |85
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
@@ -70,7 +70,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@plain-put-thread-diagnostic-required` |1
 |`@pooled-buffer-leak-tracking-required` |2
 |`@real-listener-required` |1
-|`@real-process-required` |2
+|`@real-process-required` |3
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
 |`@single-node-no-ec-performance-required` |1
@@ -80,7 +80,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
-|`@webclient-required` |321
+|`@webclient-required` |322
 |`unknown/not-tagged` |231
 |===
 
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |490
-|`@non-functional-requirement` |416
+|`@functional-requirement` |491
+|`@non-functional-requirement` |417
 |`unknown/not-tagged` |205
 |===
 
@@ -2142,7 +2142,9 @@ implemented-and-validated status applies only to this fixed first slice; it does
 broader EP-10 transfer, lifecycle, or compatibility capabilities. REQ-CLUSTER-019 and REQ-CLUSTER-020
 cover bounded current-generation whole-object repair and are implemented and validated through both
 real-process WebTestClient and AWS CLI modes. They do not authorize orphan cleanup, rebalance, periodic
-anti-entropy, dynamic membership, or erasure coding.
+anti-entropy, dynamic membership, or erasure coding. A focused REQ-HEALTH-005 workflow separately
+requires a calendar-discovered whole-replica repair job to survive discovery-leader process loss and
+target restart; it does not complete the broader cluster lease, EC health, cleanup, or recovery catalog.
 The first-slice object fixture is the repository file
 "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin": it is 134 bytes,
 has SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800",
@@ -2165,7 +2167,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:36`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:38`
 |Rule |The fixed control group orders the bucket namespace through the S3 API
 |Requirement ID(s) |`REQ-CLUSTER-001`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2210,7 +2212,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:59`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:61`
 |Rule |A successful whole-object write remains exactly readable after its coordinator stops
 |Requirement ID(s) |`REQ-CLUSTER-002`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2264,7 +2266,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:91`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:93`
 |Rule |The S3 write path fails rather than publishing below either quorum
 |Requirement ID(s) |`REQ-CLUSTER-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2311,7 +2313,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:114`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:116`
 |Rule |The S3 write path fails rather than publishing below either quorum
 |Requirement ID(s) |`REQ-CLUSTER-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2357,7 +2359,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:138`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:140`
 |Rule |Persisted cluster state survives a complete stop and restart
 |Requirement ID(s) |`REQ-CLUSTER-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2404,7 +2406,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:163`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:165`
 |Rule |A missing local replica fails the request without activating repair
 |Requirement ID(s) |`REQ-CLUSTER-019`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2460,7 +2462,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:197`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:199`
 |Rule |Corruption discovered during a response pass never schedules maintenance
 |Requirement ID(s) |`REQ-CLUSTER-020`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2513,6 +2515,74 @@ and degraded writes are disabled.
 | multi-node-aws-cli
 |===
 
+===== REQ-HEALTH-005
+
+====== Scenario Outline: A target-local repair resumes from consensus after its discovery leader process exits
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:242`
+|Rule |Calendar-owned whole-replica recovery survives discovery-leader process loss
+|Requirement ID(s) |`REQ-HEALTH-005`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@restart-safety`, `@admin-api`
+|Validation mode tags |`@webclient-required`, `@awscli-required`, `@real-process-required`
+|Declared/validated status |`@partial`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-HEALTH-005`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@calendarization`, `@request-isolation`, `@leader-election`, `@restart-safety`, `@admin-api`, `@webclient-required`, `@awscli-required`, `@real-process-required`, `@partial`
+|===
+
+.Rule description
+----
+This focused workflow uses the current Ratis leader-ready term as discovery admission for one stable
+observation window. The discovered repair job is consensus authority, not the process-local leader
+observation. Target execution remains independently filtered by the committed target UUID. Broader
+in-flight lease expiry, EC discovery, cleanup, and cluster-wide numeric budgeting remain governed by
+the partial/not-implemented REQ-HEALTH-005 Ability contract.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
+  And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+  And every system-health calendar is paused before the repair obligation exists
+  And trusted-mode real Admin backend-status listeners identify exactly one leader-ready discovery node and its current Ratis term
+  And current consensus generation 21 for bucket "ep10-health-recovery" and key "evidence/2026/calendar-leader-recovery.bin" names immutable whole-object artifact "whole-health-leader-recovery-21" on A, B, and C with the exact 134-byte fixture facts
+  But that artifact is missing only from the leader-ready node while the other two nodes retain checksum-valid copies
+  And repair execution on that target is paused before any claim can be proposed
+  When the S3 client sends GetObject for that bucket and key to the leader-ready node
+  Then the request fails with typed S3 "ServiceUnavailable" and creates no repair job, claim, transfer, publication, worker wake-up, or calendar-state change
+  When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+  Then only the leader-ready node performs whole-replica discovery in that stable term and consensus-commits one deduplicated READY repair job for its own target UUID
+  And both follower Admin task observations report outcome "SKIPPED_NOT_LEADER" without inspecting a reference or invoking target repair for another node
+  When the discovery-leader JVM stops before that repair job can be claimed
+  Then the remaining two JVMs elect exactly one different leader-ready node in a later Ratis term
+  And the consensus repair job remains READY for the stopped target without an S3 or Admin request recreating it
+  When the stopped target restarts from its original non-empty identity, Ratis, object, and temporary roots with a new process session
+  Then its independently scheduled target-local task claims the persisted job and durably publishes and verifies the exact artifact before consensus completion "SUCCEEDED"
+  When one named source JVM stops and the repaired target plus the remaining JVM retain control quorum
+  And the S3 client sends a later GetObject for the same bucket and key to the repaired target
+  Then the later response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
+  And real Admin status records leader-scoped discovery, target-local execution after restart, and no simultaneous discovery authority in either observed term
+  And no request path signaled maintenance before either independently admitted calendar cycle
+----
+
+.Examples: Multi-node WebTestClient calendar-recovery validation `@webclient`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-webtestclient
+|===
+
+.Examples: Multi-node AWS CLI calendar-recovery validation `@awscli`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-aws-cli
+|===
+
 ===== REQ-CLUSTER-030
 
 ====== Scenario Outline: GET through another node returns the exact current one-stripe EC object after one shard becomes unavailable
@@ -2520,7 +2590,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:235`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:279`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2567,7 +2637,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:260`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:304`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2614,7 +2684,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:285`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:329`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2668,7 +2738,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:317`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:361`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2717,7 +2787,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:344`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:388`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2763,7 +2833,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:373`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:417`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2815,7 +2885,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:403`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:447`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-006`
 |Classification |`@functional-requirement`
@@ -2842,7 +2912,7 @@ and degraded writes are disabled.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:410`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:454`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-007`
 |Classification |`@functional-requirement`

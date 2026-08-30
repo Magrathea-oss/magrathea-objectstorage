@@ -12,7 +12,9 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
   broader EP-10 transfer, lifecycle, or compatibility capabilities. REQ-CLUSTER-019 and REQ-CLUSTER-020
   cover bounded current-generation whole-object repair and are implemented and validated through both
   real-process WebTestClient and AWS CLI modes. They do not authorize orphan cleanup, rebalance, periodic
-  anti-entropy, dynamic membership, or erasure coding.
+  anti-entropy, dynamic membership, or erasure coding. A focused REQ-HEALTH-005 workflow separately
+  requires a calendar-discovered whole-replica repair job to survive discovery-leader process loss and
+  target restart; it does not complete the broader cluster lease, EC health, cleanup, or recovery catalog.
 
   The first-slice object fixture is the repository file
   "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin": it is 134 bytes,
@@ -226,6 +228,48 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
 
       @awscli
       Examples: Multi-node AWS CLI corruption-repair validation
+        | validation_mode     |
+        | multi-node-aws-cli  |
+
+  Rule: Calendar-owned whole-replica recovery survives discovery-leader process loss
+    This focused workflow uses the current Ratis leader-ready term as discovery admission for one stable
+    observation window. The discovered repair job is consensus authority, not the process-local leader
+    observation. Target execution remains independently filtered by the committed target UUID. Broader
+    in-flight lease expiry, EC discovery, cleanup, and cluster-wide numeric budgeting remain governed by
+    the partial/not-implemented REQ-HEALTH-005 Ability contract.
+
+    @REQ-HEALTH-005 @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @leader-election @restart-safety @admin-api @webclient-required @awscli-required @real-process-required @partial
+    Scenario Outline: A target-local repair resumes from consensus after its discovery leader process exits
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
+      And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+      And every system-health calendar is paused before the repair obligation exists
+      And trusted-mode real Admin backend-status listeners identify exactly one leader-ready discovery node and its current Ratis term
+      And current consensus generation 21 for bucket "ep10-health-recovery" and key "evidence/2026/calendar-leader-recovery.bin" names immutable whole-object artifact "whole-health-leader-recovery-21" on A, B, and C with the exact 134-byte fixture facts
+      But that artifact is missing only from the leader-ready node while the other two nodes retain checksum-valid copies
+      And repair execution on that target is paused before any claim can be proposed
+      When the S3 client sends GetObject for that bucket and key to the leader-ready node
+      Then the request fails with typed S3 "ServiceUnavailable" and creates no repair job, claim, transfer, publication, worker wake-up, or calendar-state change
+      When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+      Then only the leader-ready node performs whole-replica discovery in that stable term and consensus-commits one deduplicated READY repair job for its own target UUID
+      And both follower Admin task observations report outcome "SKIPPED_NOT_LEADER" without inspecting a reference or invoking target repair for another node
+      When the discovery-leader JVM stops before that repair job can be claimed
+      Then the remaining two JVMs elect exactly one different leader-ready node in a later Ratis term
+      And the consensus repair job remains READY for the stopped target without an S3 or Admin request recreating it
+      When the stopped target restarts from its original non-empty identity, Ratis, object, and temporary roots with a new process session
+      Then its independently scheduled target-local task claims the persisted job and durably publishes and verifies the exact artifact before consensus completion "SUCCEEDED"
+      When one named source JVM stops and the repaired target plus the remaining JVM retain control quorum
+      And the S3 client sends a later GetObject for the same bucket and key to the repaired target
+      Then the later response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
+      And real Admin status records leader-scoped discovery, target-local execution after restart, and no simultaneous discovery authority in either observed term
+      And no request path signaled maintenance before either independently admitted calendar cycle
+
+      @webclient
+      Examples: Multi-node WebTestClient calendar-recovery validation
+        | validation_mode          |
+        | multi-node-webtestclient |
+
+      @awscli
+      Examples: Multi-node AWS CLI calendar-recovery validation
         | validation_mode     |
         | multi-node-aws-cli  |
 
