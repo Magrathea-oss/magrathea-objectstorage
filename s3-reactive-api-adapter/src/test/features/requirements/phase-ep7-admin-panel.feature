@@ -86,6 +86,17 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       And an anonymous client requests GET "/admin/ready" on the Admin port before another due instant
       Then the Admin response status is 200 with system-health component "ready", reason "CALENDAR_FRESH", and no overdue-since instant
 
+    @REQ-ADMIN-052 @functional-requirement @non-functional-requirement @admin-api @backend-status @system-health @request-isolation @admin-real-listener-required @not-implemented
+    Scenario: Backend status exposes registered pending health tasks without activating them
+      Given the storage-engine profile enables required system-health with no due instant inside the validation window
+      And a durable local integrity-scrub cursor exists before application startup
+      When principal "ops-reader" requests GET "/admin/backend-status" on the Admin port before any calendar cycle
+      Then backend maintenance lists task "local-artifact-garbage-collection" as provider "available", execution "pending-first-run", cursor support false, cursor presence false, and backlog "not-estimated"
+      And backend maintenance lists task "local-integrity-scrub" as provider "available", execution "pending-first-run", cursor support true, cursor presence true, and backlog "not-estimated"
+      And both tasks report zero scanned, repaired, deleted, skipped, blocked, and failed counts, failure category "NONE", and exhausted budget "NONE"
+      And the backend response contains no bucket, object, manifest, artifact, credential, signature, key-material, or filesystem-root identity in maintenance status
+      And the Admin read leaves calendar counters, task invocations, durable cursor bytes, and the next due instant unchanged
+
     @REQ-ADMIN-025 @functional-requirement @admin-api @storage-policy @storage-policy-catalog @admin-api-contract-required @implemented-and-validated
     Scenario: Policy catalog responses preserve configured pipeline semantics
       Given the YAML policy catalog contains "MINIO_STANDARD" with erasure coding 4 data blocks and 2 parity blocks and replication factor 1

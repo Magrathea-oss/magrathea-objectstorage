@@ -123,6 +123,20 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And disabling or stopping a required calendar reports not-ready through a distinct availability reason
       And status contains no bucket, object, credential, signature, key-material, or filesystem-root identity
 
+  Rule: Registered task status is complete before and after its first bounded page
+
+    @REQ-HEALTH-009 @functional-requirement @non-functional-requirement @observability @resource-bounds @request-isolation @not-implemented
+    Scenario: Atomic task catalog status begins pending and publishes exact bounded-page evidence
+      Given validation mode "real coordinator lifecycle with controlled timer-free task and atomic status inspection" is selected for requirement "REQ-HEALTH-009"
+      And the registered task "catalog-proof-task" reports provider availability "available", cursor support true, cursor presence true, and backlog estimate "not-estimated"
+      When task status is inspected twice before the coordinator starts or any due instant occurs
+      Then that task reports execution state "pending-first-run", zero scanned, repaired, deleted, skipped, blocked, and failed counts, failure category "NONE", and exhausted budget "NONE"
+      And neither status inspection invokes the task or changes calendar counters
+      When the real coordinator starts and its next calendar instant admits one incomplete bounded page
+      Then that task reports execution state "observed", outcome "INCOMPLETE", 64 scanned, 2 repaired, 3 deleted, 4 skipped, 5 blocked, 0 failed, failure category "NONE", and exhausted budget "RECORD_LIMIT"
+      And repeated status inspection still cannot invoke the task, mutate its provider snapshot, or schedule another cycle
+      And provider status contains no bucket, object, credential, signature, key-material, or filesystem-root identity
+
   Rule: Fast-path performance remains a release gate
 
     @REQ-HEALTH-007 @non-functional-requirement @performance @regression @minio @real-process-required @not-implemented
