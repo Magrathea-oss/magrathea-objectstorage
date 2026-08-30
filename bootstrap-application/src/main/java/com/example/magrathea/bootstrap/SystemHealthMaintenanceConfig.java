@@ -85,6 +85,7 @@ public class SystemHealthMaintenanceConfig {
                                 page.skipped(),
                                 page.blocked(),
                                 page.failed(),
+                                page.inspectedBytes(),
                                 page.incomplete(),
                                 page.failed() == 0 ? "NONE" : "IntegrityScrubFailure",
                                 page.incomplete() ? page.stopReason() : "NONE"));

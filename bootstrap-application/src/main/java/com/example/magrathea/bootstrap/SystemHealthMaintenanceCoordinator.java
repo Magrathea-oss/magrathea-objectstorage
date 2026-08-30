@@ -50,8 +50,8 @@ public final class SystemHealthMaintenanceCoordinator
     private final AtomicLong cyclesFailed = new AtomicLong();
     private final AtomicLong overlapsSkipped = new AtomicLong();
     private final AtomicLong foregroundPressureSkips = new AtomicLong();
-    private final AtomicReference<Map<String, SystemHealthTask.Result>> lastResults =
-            new AtomicReference<>(Map.of());
+    private final AtomicReference<CycleObservation> lastObservation =
+            new AtomicReference<>(new CycleObservation(Map.of(), null));
 
     private volatile boolean running;
     private volatile Instant nextDue;
@@ -170,38 +170,54 @@ public final class SystemHealthMaintenanceCoordinator
 
     private void beginCycle(Instant due) {
         Instant started = clock.instant();
+        Instant deadline = started.plus(properties.getMaximumCycleDuration());
+        SystemHealthCycleBudget cycleBudget =
+                new SystemHealthCycleBudget(properties);
         lastStarted = started;
         cyclesStarted.incrementAndGet();
-        SystemHealthTask.Context context = new SystemHealthTask.Context(
-                started,
-                started.plus(properties.getMaximumCycleDuration()),
-                maintenanceScheduler,
-                properties.getMaximumRecords(),
-                properties.getMaximumRepairs(),
-                properties.getMaximumDeletions(),
-                properties.getMaximumInspectedBytes(),
-                foregroundPressure);
         try {
             Disposable subscription = Flux.fromIterable(tasks)
-                    .concatMap(task -> Mono.defer(() -> context.foregroundBusy()
-                                    ? Mono.just(new SystemHealthTask.Result(
-                                            task.id(), "PAUSED_FOR_FOREGROUND",
-                                            0, 0, 0, 1, 0, 0, true, "NONE",
-                                            "FOREGROUND_PRESSURE"))
-                                    : task.run(context)
-                                            .map(result -> requireTaskResult(task, result)))
-                            .onErrorResume(failure -> Mono.just(
-                                    SystemHealthTask.Result.failure(task.id(), failure))), 1)
+                    .concatMap(task -> runTask(
+                            task, started, deadline, cycleBudget), 1)
                     .collectList()
                     .timeout(properties.getMaximumCycleDuration())
                     .subscribeOn(maintenanceScheduler)
-                    .subscribe(results -> completeCycle(due, results),
+                    .subscribe(results -> completeCycle(
+                                    due, results, cycleBudget.snapshot()),
                             failure -> failCycle(due, failure));
             activeCycle = subscription;
             if (subscription.isDisposed()) activeCycle = null;
         } catch (RejectedExecutionException saturated) {
             failCycle(due, saturated);
         }
+    }
+
+    private Mono<SystemHealthTask.Result> runTask(
+            SystemHealthTask task,
+            Instant started,
+            Instant deadline,
+            SystemHealthCycleBudget cycleBudget) {
+        return Mono.defer(() -> {
+            if (cycleBudget.exhausted()) {
+                return Mono.just(SystemHealthTask.Result.deferred(
+                        task.id(), cycleBudget.primaryExhaustedBudget()));
+            }
+            SystemHealthTask.Context context = cycleBudget.offer(
+                    started,
+                    deadline,
+                    maintenanceScheduler,
+                    foregroundPressure);
+            if (context.foregroundBusy()) {
+                return Mono.just(new SystemHealthTask.Result(
+                        task.id(), "PAUSED_FOR_FOREGROUND",
+                        0, 0, 0, 1, 0, 0, true, "NONE",
+                        "FOREGROUND_PRESSURE"));
+            }
+            return task.run(context)
+                    .map(result -> requireTaskResult(task, result))
+                    .map(result -> cycleBudget.accept(context, result));
+        }).onErrorResume(failure -> Mono.just(
+                SystemHealthTask.Result.failure(task.id(), failure)));
     }
 
     private static SystemHealthTask.Result requireTaskResult(
@@ -216,14 +232,16 @@ public final class SystemHealthMaintenanceCoordinator
     }
 
     private void completeCycle(
-            Instant due, List<SystemHealthTask.Result> results) {
+            Instant due,
+            List<SystemHealthTask.Result> results,
+            SystemHealthCycleBudget.Snapshot budget) {
         Map<String, SystemHealthTask.Result> byTask = new LinkedHashMap<>();
         boolean failed = false;
         for (SystemHealthTask.Result result : results) {
             byTask.put(result.taskId(), result);
             failed |= result.failed() > 0;
         }
-        lastResults.set(Map.copyOf(byTask));
+        lastObservation.set(new CycleObservation(Map.copyOf(byTask), budget));
         Instant completed = clock.instant();
         lastCompleted = completed;
         if (failed) {
@@ -253,7 +271,8 @@ public final class SystemHealthMaintenanceCoordinator
 
     /** Sanitized process-local status; it contains no client or filesystem identity. */
     public Map<String, Object> status() {
-        Map<String, SystemHealthTask.Result> observed = lastResults.get();
+        CycleObservation observation = lastObservation.get();
+        Map<String, SystemHealthTask.Result> observed = observation.results();
         Map<String, Object> taskStatus = new LinkedHashMap<>();
         for (SystemHealthTask task : tasks) {
             taskStatus.put(task.id(), taskStatus(task, observed.get(task.id())));
@@ -285,6 +304,7 @@ public final class SystemHealthMaintenanceCoordinator
         result.put("foregroundPressureSkips", foregroundPressureSkips.get());
         result.put("pausedForForeground", foregroundPressure.getAsBoolean());
         result.put("lastFailureCategory", lastFailureCategory);
+        result.put("cycleBudget", cycleBudgetStatus(observation.budget()));
         result.put("tasks", Map.copyOf(taskStatus));
         return Map.copyOf(result);
     }
@@ -310,7 +330,9 @@ public final class SystemHealthMaintenanceCoordinator
         status.put("backlogEstimate", provider.backlogEstimate() < 0
                 ? "not-estimated" : provider.backlogEstimate());
         status.put("executionState", observed == null
-                ? "pending-first-run" : "observed");
+                ? "pending-first-run"
+                : "DEFERRED_BY_CYCLE_BUDGET".equals(observed.outcome())
+                        ? "deferred-cycle-budget" : "observed");
         status.put("outcome", observed == null
                 ? "PENDING_FIRST_RUN" : observed.outcome());
         status.put("scanned", observed == null ? 0L : observed.scanned());
@@ -319,6 +341,8 @@ public final class SystemHealthMaintenanceCoordinator
         status.put("skipped", observed == null ? 0L : observed.skipped());
         status.put("blocked", observed == null ? 0L : observed.blocked());
         status.put("failed", observed == null ? 0L : observed.failed());
+        status.put("inspectedBytes", observed == null
+                ? 0L : observed.inspectedBytes());
         status.put("incomplete", observed != null && observed.incomplete());
         String failureCategory = observed == null
                 ? "NONE" : observed.failureCategory();
@@ -326,6 +350,40 @@ public final class SystemHealthMaintenanceCoordinator
         status.put("lastFailureCategory", failureCategory);
         status.put("exhaustedBudget", observed == null
                 ? "NONE" : observed.exhaustedBudget());
+        return Map.copyOf(status);
+    }
+
+    private Map<String, Object> cycleBudgetStatus(
+            SystemHealthCycleBudget.Snapshot observed) {
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put("state", observed == null ? "pending-first-run" : "observed");
+        status.put("maximumRecords", observed == null
+                ? properties.getMaximumRecords() : observed.maximumRecords());
+        status.put("consumedRecords", observed == null ? 0L : observed.consumedRecords());
+        status.put("remainingRecords", observed == null
+                ? properties.getMaximumRecords() : observed.remainingRecords());
+        status.put("maximumInspectedBytes", observed == null
+                ? properties.getMaximumInspectedBytes()
+                : observed.maximumInspectedBytes());
+        status.put("consumedInspectedBytes", observed == null
+                ? 0L : observed.consumedInspectedBytes());
+        status.put("remainingInspectedBytes", observed == null
+                ? properties.getMaximumInspectedBytes()
+                : observed.remainingInspectedBytes());
+        status.put("maximumRepairs", observed == null
+                ? properties.getMaximumRepairs() : observed.maximumRepairs());
+        status.put("consumedRepairs", observed == null ? 0L : observed.consumedRepairs());
+        status.put("remainingRepairs", observed == null
+                ? properties.getMaximumRepairs() : observed.remainingRepairs());
+        status.put("maximumDeletions", observed == null
+                ? properties.getMaximumDeletions() : observed.maximumDeletions());
+        status.put("consumedDeletions", observed == null
+                ? 0L : observed.consumedDeletions());
+        status.put("remainingDeletions", observed == null
+                ? properties.getMaximumDeletions() : observed.remainingDeletions());
+        status.put("incomplete", observed != null && observed.incomplete());
+        status.put("exhaustedBudgets", observed == null
+                ? List.of() : observed.exhaustedBudgets());
         return Map.copyOf(status);
     }
 
@@ -372,6 +430,13 @@ public final class SystemHealthMaintenanceCoordinator
             Instant overdueSince,
             String overdueReason) {}
 
+    private record CycleObservation(
+            Map<String, SystemHealthTask.Result> results,
+            SystemHealthCycleBudget.Snapshot budget) {
+        private CycleObservation {
+            results = Map.copyOf(results);
+        }
+    }
 
     @Override
     public synchronized void stop() {

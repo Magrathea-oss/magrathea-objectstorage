@@ -90,6 +90,7 @@ public interface SystemHealthTask {
             long skipped,
             long blocked,
             long failed,
+            long inspectedBytes,
             boolean incomplete,
             String failureCategory,
             String exhaustedBudget) {
@@ -101,7 +102,7 @@ public interface SystemHealthTask {
             exhaustedBudget = exhaustedBudget == null ? "NONE"
                     : requireText(exhaustedBudget, "exhaustedBudget");
             if (scanned < 0 || repaired < 0 || deleted < 0 || skipped < 0
-                    || blocked < 0 || failed < 0) {
+                    || blocked < 0 || failed < 0 || inspectedBytes < 0) {
                 throw new IllegalArgumentException("system-health result counters must be non-negative");
             }
             if ((incomplete && "NONE".equals(exhaustedBudget))
@@ -125,9 +126,25 @@ public interface SystemHealthTask {
                 long blocked,
                 long failed,
                 boolean incomplete,
+                String failureCategory,
+                String exhaustedBudget) {
+            this(taskId, outcome, scanned, repaired, deleted, skipped, blocked,
+                    failed, 0, incomplete, failureCategory, exhaustedBudget);
+        }
+
+        public Result(
+                String taskId,
+                String outcome,
+                long scanned,
+                long repaired,
+                long deleted,
+                long skipped,
+                long blocked,
+                long failed,
+                boolean incomplete,
                 String failureCategory) {
             this(taskId, outcome, scanned, repaired, deleted, skipped, blocked,
-                    failed, incomplete, failureCategory,
+                    failed, 0, incomplete, failureCategory,
                     incomplete ? "UNSPECIFIED_BOUND" : "NONE");
         }
 
@@ -136,6 +153,11 @@ public interface SystemHealthTask {
                     : failure.getClass().getSimpleName();
             return new Result(taskId, "FAILED", 0, 0, 0, 0, 0, 1,
                     true, category, "FAILURE");
+        }
+
+        public static Result deferred(String taskId, String exhaustedBudget) {
+            return new Result(taskId, "DEFERRED_BY_CYCLE_BUDGET",
+                    0, 0, 0, 0, 0, 0, true, "NONE", exhaustedBudget);
         }
     }
 
