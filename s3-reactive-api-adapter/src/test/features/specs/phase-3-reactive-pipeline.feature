@@ -652,7 +652,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     and CRYPT inverse descriptors. When the verified manifest ID and checksum match a bounded process
     entry, repeated Properties parsing MAY be skipped without hiding deletion or tampering.
 
-    @implemented-not-e2e-validated @REQ-PERF-029 @functional-requirement @non-functional-requirement @performance @integrity @durability @bounded-memory @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-PERF-029 @functional-requirement @non-functional-requirement @performance @integrity @durability @bounded-memory @filesystem @static-architecture-required
     Scenario: Repeated immutable-manifest reads reuse a checksum-keyed bounded snapshot
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-029"
       And the production filesystem manifest repository and atomic-write tests
@@ -684,7 +684,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     existing Properties reader/schema contract, arbitrary UTF-8 values, and escaping semantics without
     allocating a timestamped `Properties.store` writer graph for every PutObject.
 
-    @implemented-not-e2e-validated @REQ-PERF-031 @functional-requirement @non-functional-requirement @performance @durability @compatibility @metadata @static-architecture-required
+    @implemented-and-validated @REQ-PERF-031 @functional-requirement @non-functional-requirement @performance @durability @compatibility @metadata @static-architecture-required
     Scenario: Descriptor-aware manifest and latest-reference writers use deterministic compatible text
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-031"
       And the production manifest and latest-reference serializers plus their compatibility tests
@@ -740,7 +740,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     Manifest publication MUST NOT force the temporary file or parent directory in this baseline.
     Atomic rename provides runtime visibility and normal-restart evidence only, not power-loss durability.
 
-    @implemented-not-e2e-validated @REQ-PERF-034 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @static-architecture-required
+    @implemented-and-validated @REQ-PERF-034 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @static-architecture-required
     Scenario: Descriptor-aware immutable manifest publication owns one asynchronous write lifecycle
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-034"
       And the production filesystem manifest repository and atomic-write lifecycle tests
@@ -763,7 +763,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     executor MAY be injected solely as the JDK AsynchronousFileChannel provider; channel open,
     byte callbacks, atomic replacement, and cleanup remain composed in the owning publisher.
 
-    @implemented-not-e2e-validated @REQ-PERF-035 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @concurrency @static-architecture-required
+    @implemented-and-validated @REQ-PERF-035 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @concurrency @static-architecture-required
     Scenario: Latest-reference replacement composes asynchronous bytes without application dispatch
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-035"
       And the production S3 latest-reference store and focused lifecycle tests
@@ -942,7 +942,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     retain one bounded handle per manifest artifact, but it MUST NOT retain payload bytes, reread inverse
     metadata, or repeat the manifest lookup when the HTTP body subscribes.
 
-    @partial @REQ-PERF-016 @non-functional-requirement @performance @streaming @integrity @bounded-memory @static-architecture-required
+    @implemented-and-validated @REQ-PERF-016 @non-functional-requirement @performance @streaming @integrity @bounded-memory @static-architecture-required
     Scenario: Storage-engine GetObject prepares one committed snapshot and reuses it for response streaming
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-016"
       And the production local GetObject preparation boundary sources
@@ -977,7 +977,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     intermediate payload byte array before creating the response DataBuffer. Cancellation MUST release
     an in-flight buffer and close the channel.
 
-    @implemented-not-e2e-validated @REQ-PERF-019 @non-functional-requirement @performance @streaming @bounded-memory @allocation @cancellation @static-architecture-required
+    @implemented-and-validated @REQ-PERF-019 @non-functional-requirement @performance @streaming @bounded-memory @allocation @cancellation @static-architecture-required
     Scenario: Ordinary storage-engine GetObject fills bounded native response buffers without an intermediate array
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-019"
       And the production local GetObject preparation boundary sources
