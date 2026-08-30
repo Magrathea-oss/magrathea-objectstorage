@@ -63,6 +63,16 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
         | metrics            | /admin/reports/metrics                    |
         | traces             | /admin/reports/traces                     |
 
+    @REQ-ADMIN-050 @functional-requirement @admin-api @operational-report @scrub @integrity @request-isolation @admin-real-listener-required @not-implemented
+    Scenario: A read-scoped operator receives the latest real scrub page without activating maintenance
+      Given the storage-engine profile enables the timer-free scrub provider for filesystem root "target/ep7-admin-api/scrub-report"
+      And an admitted report-only page has inspected two committed whole-object artifacts and found one final-checksum mismatch
+      When principal "ops-reader" requests GET "/admin/reports/scrub" on the Admin port
+      Then the Admin response status is 200 with scrub availability "available", outcome "COMPLETED_WITH_FINDINGS", 2 inspected records, 1 finding, and an incomplete cursor
+      And the scrub response contains timestamps, configured repair policy, inspected bytes, skipped, blocked, failed, and failure-category counts
+      And bucket names, object keys, artifact or manifest identifiers, filesystem roots, payloads, credentials, signatures, and key material are absent
+      And the Admin request leaves the scrub invocation count, cursor, report identity, and every artifact unchanged
+
     @REQ-ADMIN-025 @functional-requirement @admin-api @storage-policy @storage-policy-catalog @admin-api-contract-required @implemented-and-validated
     Scenario: Policy catalog responses preserve configured pipeline semantics
       Given the YAML policy catalog contains "MINIO_STANDARD" with erasure coding 4 data blocks and 2 parity blocks and replication factor 1

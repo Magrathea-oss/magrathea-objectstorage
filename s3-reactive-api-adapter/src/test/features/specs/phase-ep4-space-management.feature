@@ -123,10 +123,20 @@ Ability: Type-aware storage reclamation and integrity hygiene
         | multipart-part | CRYPT           |
         | ec-data-shard  | COMPRESS,CRYPT  |
 
-    @REQ-SCRUB-002 @non-functional-requirement @integrity @scrubbing @scheduling @not-implemented
-    Scenario: The one system-health calendar invokes a timer-free scrub task and retains its latest report
+    @REQ-SCRUB-002 @functional-requirement @non-functional-requirement @integrity @scrubbing @scheduling @restart-safety @resource-bounds @not-implemented
+    Scenario: The one system-health calendar resumes bounded scrub pages and retains sanitized findings
       Given integrity scrub is registered as a system-health task without its own timer
-      When the configured UTC maintenance calendar admits a bounded scrub page
-      Then no Scheduled annotation, Reactor interval, task-owned executor, listener, or request signal activates scrub
-      And the scrub page respects the shared record, byte, time, and foreground-pressure budgets
-      And each completed page atomically replaces or advances the latest operator-readable scrub report
+      And storage root "target/storage-engine-it/REQ-SCRUB-002-<scenario-id>" contains these lexically ordered committed whole-object artifacts:
+        | manifest UUID                        | persisted bytes | integrity |
+        | 00000000-0000-0000-0000-000000000001 | 16              | valid     |
+        | 00000000-0000-0000-0000-000000000002 | 16              | corrupt   |
+        | 00000000-0000-0000-0000-000000000003 | 16              | valid     |
+      And no scrub cursor exists before the first admitted page
+      When the configured UTC maintenance calendar admits a report-only scrub page bounded to 2 records, 64 inspected bytes, 1 repair, 30 seconds, and no foreground pressure
+      Then the page inspects exactly 2 records and 32 bytes, reports one checksum finding without changing any artifact, and persists an incomplete cursor
+      When the task is recreated as after process restart and the next page is admitted with the same bounds
+      Then it resumes without re-inspecting the first two records, inspects the third record, completes the pass, and removes the cursor
+      And each completed page atomically replaces the latest operator-readable scrub report with counts and failure categories rather than client or filesystem identities
+      When foreground pressure is present before another page
+      Then scrub inspects zero records, leaves the pass incomplete, and does not change any artifact or cursor
+      And no Scheduled annotation, Reactor interval, task-owned executor, listener, request signal, or Admin request activates scrub
