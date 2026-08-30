@@ -69,10 +69,45 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And absent task providers are reported as unavailable rather than treated as healthy or successful
       And key rotation, policy mutation, placement change, or destructive repair is never inferred solely from a health observation
 
+  Rule: One admitted cycle shares numeric quotas across ordered task providers
+    The coordinator offers each task only the records, inspected bytes, repairs, and physical
+    deletions left by earlier task results in that same cycle. A task-local page may stop below the
+    offered quota without donating invented work or blocking later providers. Once any shared quota
+    reaches zero, the coordinator records every exhausted dimension, ends the cycle successfully as
+    incomplete, and reports later registered providers as deferred without invoking them. The local
+    physical-deletion unit and restart-safe retry authority remain independently specified by
+    REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace provider fencing.
+
+    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @component-spec-required @not-implemented
+    Scenario: Two ordered providers exhaust one shared cycle budget before a third provider can run
+      Given validation mode "real coordinator lifecycle with ordered timer-free providers and atomic cycle-budget status" is selected for requirement "REQ-HEALTH-004"
+      And one due cycle has these shared limits:
+        | records | inspected bytes | repairs | physical deletions | duration |
+        |       8 |             100 |       3 |                  5 | PT5S     |
+      And the ordered timer-free providers would report:
+        | order | provider        | scanned | inspected bytes | repaired | deleted |
+        |    10 | inventory-proof |       3 |              40 |        1 |       2 |
+        |    20 | scrub-proof     |       5 |              60 |        2 |       3 |
+        |    30 | deferred-proof  |       1 |               1 |        1 |       1 |
+      When the lifecycle owner admits exactly one due cycle and is stopped after its first terminal outcome
+      Then provider "inventory-proof" was offered 8 records, 100 inspected bytes, 3 repairs, and 5 physical deletions
+      And provider "scrub-proof" was offered the exact remainder of 5 records, 60 inspected bytes, 2 repairs, and 3 physical deletions
+      And both providers ran serially on the one dedicated system-health worker
+      And provider "deferred-proof" was never invoked or offered a task budget and reports execution state "deferred-cycle-budget"
+      And atomic cycle-budget status reports:
+        | budget             | maximum | consumed | remaining |
+        | records            |       8 |        8 |         0 |
+        | inspected bytes    |     100 |      100 |         0 |
+        | repairs            |       3 |        3 |         0 |
+        | physical deletions |       5 |        5 |         0 |
+      And the successful cycle is incomplete with exhausted budgets "RECORD_LIMIT,BYTE_LIMIT,REPAIR_LIMIT,DELETION_LIMIT"
+      And each provider status retains only its own reported counters while their sums equal the atomic cycle-budget totals
+      And repeated status inspection neither invokes a provider nor changes any consumed or remaining budget
+
   Rule: Maintenance yields to foreground traffic and has a finite blast radius
 
-    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @not-implemented
-    Scenario: A cycle respects record byte time and foreground-pressure budgets
+    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @partial
+    Scenario: A cycle respects record byte time and foreground-pressure budgets under signed traffic
       Given one cycle is limited to 64 records, 16 repairs, 64 deletions, 268435456 inspected bytes, and 30 seconds
       And sixteen signed one-MiB PutObject clients are active against bucket "health-under-load"
       When the scheduled maintenance cycle evaluates its next bounded page
