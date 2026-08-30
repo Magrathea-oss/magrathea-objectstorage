@@ -817,11 +817,13 @@ Ability: Phase 3 staged reactive read and write pipeline
 
   Rule: Dedup chunk persistence preserves backpressure and bounded memory
     When deduplication is enabled, the write pipeline MUST convert object content into
-    bounded dedup windows and persist them according to downstream demand. It MUST NOT use
-    a global reduce, collectList, or byte array assembly over the complete object body in
-    production object-content paths. This rule does not authorize chunking plain uploads.
+    bounded dedup windows and persist them according to downstream demand. The selected
+    policy's chunk size, not the incoming network-buffer size, owns those window boundaries.
+    It MUST NOT use a global reduce, collectList, or byte array assembly over the complete
+    object body in production object-content paths. This rule does not authorize chunking
+    plain uploads.
 
-    @implemented-and-validated @REQ-PIPELINE-002 @non-functional-requirement @streaming @backpressure @bounded-memory @pipeline-unit-required @webclient-required
+    @implemented-not-e2e-validated @REQ-PIPELINE-002 @non-functional-requirement @streaming @backpressure @bounded-memory @pipeline-unit-required @webclient-required
     Scenario Outline: Large PutObject persists chunks with bounded demand and without whole-object aggregation
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
@@ -831,7 +833,7 @@ Ability: Phase 3 staged reactive read and write pipeline
       And the write pipeline chunk size is "1 MiB" with at most "4" in-flight chunks
       And the upload body is supplied as a demand-controlled stream for bucket "<bucket>" and key "<object_key>"
       When the selected validation runner uploads fixture file "<fixture_file>" through the staged PutObject pipeline
-      Then chunking emits ordered chunks no larger than the configured chunk size
+      Then chunking emits exactly 256 ordered 1 MiB policy windows independently of the 64 KiB upload buffers
       And chunk-persistence requests more chunks only as downstream capacity becomes available
       And the number of payload buffers retained in memory never exceeds the configured in-flight chunk limit
       And the measured payload memory retained by the pipeline remains bounded by the configured chunk window plus codec overhead, not by total object size
