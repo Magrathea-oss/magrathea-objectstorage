@@ -106,6 +106,23 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And readiness becomes degraded only through an explicit overdue, backlog, integrity, capacity, or unavailable-provider policy
       And bucket names, object keys, payloads, credentials, key material, signatures, and filesystem roots are absent from status, metrics, and logs
 
+  Rule: Readiness degradation follows an explicit calendar-freshness policy
+
+    @REQ-HEALTH-008 @functional-requirement @non-functional-requirement @readiness @observability @request-isolation @not-implemented
+    Scenario: Required calendar freshness becomes overdue only after a due cycle misses its success tolerance
+      Given validation mode "deterministic UTC clock with real coordinator lifecycle and atomic status inspection" is selected for requirement "REQ-HEALTH-008"
+      And system-health readiness is required with overdue tolerance "PT30S"
+      And no system-health due instant has occurred since process start
+      When the first due instant is admitted and its bounded task cycle succeeds
+      Then calendar readiness remains ready and records that due instant as successfully completed
+      When a later due instant is skipped for foreground pressure or completes with a task failure
+      Then calendar readiness remains ready through that due instant plus 30 seconds
+      But the first later clock observation makes readiness not-ready with a stable overdue reason and overdue-since instant
+      When a subsequent independently scheduled bounded cycle succeeds
+      Then the overdue condition clears without any S3 or Admin request activating maintenance
+      And disabling or stopping a required calendar reports not-ready through a distinct availability reason
+      And status contains no bucket, object, credential, signature, key-material, or filesystem-root identity
+
   Rule: Fast-path performance remains a release gate
 
     @REQ-HEALTH-007 @non-functional-requirement @performance @regression @minio @real-process-required @not-implemented

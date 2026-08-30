@@ -73,6 +73,19 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       And bucket names, object keys, artifact or manifest identifiers, filesystem roots, payloads, credentials, signatures, and key material are absent
       And the Admin request leaves the scrub invocation count, cursor, report identity, and every artifact unchanged
 
+    @REQ-ADMIN-051 @functional-requirement @non-functional-requirement @admin-api @readiness @system-health @request-isolation @admin-real-listener-required @not-implemented
+    Scenario: Required overdue maintenance degrades readiness without an Admin request activating work
+      Given the storage-engine profile requires system-health readiness on UTC calendar "*/2 * * * * *" with overdue tolerance "PT0S"
+      And a bounded health provider reports one calendar-owned task failure after the first due instant
+      When an anonymous client requests GET "/admin/ready" on the Admin port before another due instant
+      Then the Admin response status is 503 with system-health component "not-ready", reason "DUE_CYCLE_NOT_SUCCESSFUL", and an overdue-since instant
+      When principal "ops-reader" requests GET "/admin/backend-status" on the Admin port before another due instant
+      Then backend maintenance status reports the same due instant, overdue reason, failed cycle, and explicit readiness policy without client or storage identity
+      And both Admin reads leave cycle counters, task invocations, and the next due instant unchanged
+      When the bounded provider recovers and the next independently scheduled cycle succeeds
+      And an anonymous client requests GET "/admin/ready" on the Admin port before another due instant
+      Then the Admin response status is 200 with system-health component "ready", reason "CALENDAR_FRESH", and no overdue-since instant
+
     @REQ-ADMIN-025 @functional-requirement @admin-api @storage-policy @storage-policy-catalog @admin-api-contract-required @implemented-and-validated
     Scenario: Policy catalog responses preserve configured pipeline semantics
       Given the YAML policy catalog contains "MINIO_STANDARD" with erasure coding 4 data blocks and 2 parity blocks and replication factor 1
