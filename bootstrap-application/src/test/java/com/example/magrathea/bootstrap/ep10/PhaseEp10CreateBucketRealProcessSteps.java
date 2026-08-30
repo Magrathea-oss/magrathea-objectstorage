@@ -131,6 +131,21 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     private String leaseRequestIsolationSignature;
     private boolean leaseOldEnsureFenced;
     private boolean leaseTargetRecovered;
+    private String expiryLeader;
+    private String expiryTarget;
+    private String expirySource;
+    private long expiryTerm;
+    private String expiryProcessSession;
+    private long expiryTokenOne;
+    private long expiryTokenTwo;
+    private Instant expiryDeadline;
+    private long expiryCyclesFailedBefore;
+    private long expiryRecoveriesBefore;
+    private String expiryJobsBefore;
+    private boolean expiryTimedOut;
+    private boolean expiryRecoveryObserved;
+    private boolean expiryTargetRecovered;
+    private String expiryRequestIsolationSignature;
 
     @Before
     public void reset() throws Exception {
@@ -200,6 +215,21 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         leaseRequestIsolationSignature = null;
         leaseOldEnsureFenced = false;
         leaseTargetRecovered = false;
+        expiryLeader = null;
+        expiryTarget = null;
+        expirySource = null;
+        expiryTerm = -1;
+        expiryProcessSession = null;
+        expiryTokenOne = 0;
+        expiryTokenTwo = 0;
+        expiryDeadline = null;
+        expiryCyclesFailedBefore = 0;
+        expiryRecoveriesBefore = 0;
+        expiryJobsBefore = null;
+        expiryTimedOut = false;
+        expiryRecoveryObserved = false;
+        expiryTargetRecovered = false;
+        expiryRequestIsolationSignature = null;
         originalIdentities.clear();
     }
 
@@ -217,7 +247,9 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 .contains(selectedRequirement),
                 "unexpected requirement selector");
         require(Set.of("multi-node-webtestclient", "multi-node-aws-cli",
-                        "multi-node-webtestclient-restart", "multi-node-aws-cli-restart").contains(mode),
+                        "multi-node-webtestclient-restart", "multi-node-aws-cli-restart",
+                        "multi-node-webtestclient-expiry", "multi-node-aws-cli-expiry")
+                        .contains(mode),
                 "unexpected validation mode");
         validationMode = mode;
         requirement = selectedRequirement;
@@ -654,6 +686,21 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         }
     }
 
+    @Given("each lifecycle owner uses a one-second UTC calendar and a two-second non-renewable maximum cycle duration")
+    public void verifyExpiryRecoveryCalendarBounds() throws Exception {
+        require(validationMode != null && validationMode.endsWith("-expiry"),
+                "expiry calendar bounds selected outside expiry validation mode");
+        for (String node : NAMES) {
+            String maintenance = adminObject(adminStatus(node), "maintenance");
+            require("*/1 * * * * *".equals(stringField(maintenance, "calendar"))
+                            && "UTC".equals(stringField(maintenance, "timeZone"))
+                            && "PT2S".equals(stringField(
+                                    maintenance, "maximumCycleDuration")),
+                    "expiry lifecycle bounds differ on " + node + ": "
+                            + maintenance);
+        }
+    }
+
     @Given("every system-health calendar is paused before the repair obligation exists")
     public void pauseEveryHealthCalendar() throws Exception {
         for (String node : NAMES) {
@@ -693,7 +740,11 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 && "ep10-health-lease".equals(bucket)
                 && "evidence/2026/calendar-inflight-fence.bin".equals(key)
                 && "whole-health-inflight-fence-22".equals(artifact);
-        require(restartRecovery || inFlightFence,
+        boolean expiryRecovery = generation == 23
+                && "ep10-health-expiry".equals(bucket)
+                && "evidence/2026/calendar-expired-page-recovery.bin".equals(key)
+                && "whole-health-expired-page-23".equals(artifact);
+        require(restartRecovery || inFlightFence || expiryRecovery,
                 "unexpected health-recovery reference facts");
         require(leaderReadyNodes(processes.keySet()).equals(List.of(healthTarget))
                         && numberField(discoveryAuthority(healthTarget), "term")
@@ -711,10 +762,23 @@ public class PhaseEp10CreateBucketRealProcessSteps {
             leaseMissingTarget = followers.get(0);
             leaseSuccessor = followers.get(1);
         }
+        if (expiryRecovery) {
+            expiryLeader = healthTarget;
+            List<String> followers = Arrays.stream(NAMES)
+                    .filter(node -> !node.equals(expiryLeader))
+                    .sorted().toList();
+            expiryTarget = followers.get(0);
+            expirySource = followers.get(1);
+            expiryTerm = healthInitialTerm;
+            expiryProcessSession = stringField(
+                    acceptanceStatus(expiryLeader), "processSession");
+        }
         for (String node : NAMES) {
             boolean missing = restartRecovery
                     ? node.equals(healthTarget)
-                    : node.equals(leaseMissingTarget);
+                    : inFlightFence
+                            ? node.equals(leaseMissingTarget)
+                            : node.equals(expiryTarget);
             acceptancePost(node, "/__acceptance/repair/setup/"
                     + generation + "/" + (missing ? "missing" : "valid"));
         }
@@ -1335,6 +1399,279 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 + " requestTriggeredMaintenance=false");
     }
 
+    @Given("that artifact is missing only from the expiry-recovery follower target while the leader and the other follower retain checksum-valid copies")
+    public void verifyExpiryRecoveryTargetMissing() throws Exception {
+        require(expiryLeader != null && expiryTarget != null
+                        && expirySource != null
+                        && Set.of(expiryLeader, expiryTarget, expirySource).size() == 3,
+                "expiry-recovery roles are not three distinct fixed nodes");
+        for (String node : NAMES) {
+            Path artifact = nodeRoot(node).resolve("objects")
+                    .resolve(repairArtifact + ".artifact");
+            if (node.equals(expiryTarget)) {
+                require(!Files.exists(artifact),
+                        "expiry-recovery target artifact is not missing");
+            } else {
+                byte[] bytes = Files.readAllBytes(artifact);
+                require(Arrays.equals(bytes, fixture)
+                                && sha256(bytes).equals(FIXTURE_SHA),
+                        "expiry-recovery source artifact differs on " + node);
+            }
+        }
+    }
+
+    @Given("repair execution on the expiry-recovery target is paused before any claim can be proposed")
+    public void pauseExpiryRecoveryTargetRepair() throws Exception {
+        String status = acceptancePost(
+                expiryTarget, "/__acceptance/repair/pause");
+        require(status.contains("repairPaused>true"),
+                "expiry-recovery target repair was not paused");
+    }
+
+    @Given("the leader expiry checkpoint is armed after its missing-target probe and before repair ensure")
+    public void armExpiryRecoveryCheckpoint() throws Exception {
+        String status = acceptancePost(
+                expiryLeader, "/__acceptance/discovery/arm");
+        require(status.contains("discoveryArmed>true")
+                        && status.contains("discoveryReached>false"),
+                "expiry-recovery discovery checkpoint was not armed");
+    }
+
+    @Then("consensus grants the leader active discovery token f1 with a finite deadline and no repair job exists")
+    public void observeInitialExpiryToken() throws Exception {
+        waitFor(() -> booleanField(acceptanceStatus(expiryLeader),
+                        "discoveryReached", false),
+                Duration.ofSeconds(30),
+                "expiry-recovery leader did not reach its discovery checkpoint");
+        String checkpoint = acceptanceStatus(expiryLeader);
+        String lease = discoveryLeaseStatus(expiryLeader);
+        expiryTokenOne = numberField(checkpoint, "discoveryFencingToken");
+        expiryDeadline = Instant.parse(stringField(lease, "deadline"));
+        String maintenance = adminObject(adminStatus(expiryLeader), "maintenance");
+        expiryCyclesFailedBefore = numberField(maintenance, "cyclesFailed");
+        expiryRecoveriesBefore = numberField(lease, "expiredRecoveries");
+        expiryJobsBefore = repairJobs(expiryLeader);
+        require(expiryTokenOne > 0
+                        && expiryTerm == numberField(lease, "leaderTerm")
+                        && IDS[index(expiryLeader)].equals(
+                                stringField(lease, "ownerNodeId"))
+                        && "ACTIVE".equals(stringField(lease, "state"))
+                        && expiryDeadline.isAfter(Instant.now())
+                        && expiryJobsBefore.isBlank(),
+                "initial expiry lease facts differ: " + lease);
+    }
+
+    @When("that real deadline passes before the checkpoint is released")
+    public void awaitRealDiscoveryDeadline() throws Exception {
+        waitFor(() -> {
+            String maintenance = adminObject(
+                    adminStatus(expiryLeader), "maintenance");
+            return Instant.now().isAfter(expiryDeadline)
+                    && numberField(maintenance, "cyclesFailed")
+                            > expiryCyclesFailedBefore
+                    && numberField(maintenance, "cyclesTimedOut") >= 1;
+        }, Duration.ofSeconds(15),
+                "real discovery-page deadline did not time out the cycle");
+        acceptancePost(expiryLeader, "/__acceptance/maintenance/pause");
+        expiryTimedOut = true;
+    }
+
+    @Then("the lifecycle coordinator cancels the page, reports one timed-out failed cycle, and leaves token f1 active but expired without a repair job")
+    public void timedOutPageRetainsExpiredAuthority() throws Exception {
+        String maintenance = adminObject(adminStatus(expiryLeader), "maintenance");
+        String lease = discoveryLeaseStatus(expiryLeader);
+        require(expiryTimedOut
+                        && !booleanField(maintenance, "running", true)
+                        && !booleanField(maintenance, "active", true)
+                        && numberField(maintenance, "cyclesFailed")
+                                > expiryCyclesFailedBefore
+                        && numberField(maintenance, "cyclesTimedOut") >= 1
+                        && "ACTIVE".equals(stringField(lease, "state"))
+                        && numberField(lease, "fencingToken") == expiryTokenOne
+                        && Instant.parse(stringField(lease, "deadline"))
+                                .equals(expiryDeadline)
+                        && Instant.now().isAfter(expiryDeadline)
+                        && repairJobs(expiryLeader).equals(expiryJobsBefore),
+                "timed-out page changed lease or repair authority: "
+                        + maintenance + "; lease=" + lease);
+    }
+
+    @When("the checkpoint is released only after that cancellation")
+    public void releaseCancelledExpiryCheckpoint() throws Exception {
+        require(expiryTimedOut
+                        && !booleanField(adminObject(
+                                adminStatus(expiryLeader), "maintenance"),
+                                "running", true),
+                "expiry checkpoint released before lifecycle cancellation");
+        acceptancePost(expiryLeader, "/__acceptance/discovery/release");
+    }
+
+    @Then("the cancelled page creates no repair job and does not complete or renew token f1")
+    public void cancelledExpiryPageHasNoEffects() throws Exception {
+        String lease = discoveryLeaseStatus(expiryLeader);
+        require(repairJobs(expiryLeader).equals(expiryJobsBefore)
+                        && "ACTIVE".equals(stringField(lease, "state"))
+                        && numberField(lease, "fencingToken") == expiryTokenOne
+                        && Instant.parse(stringField(lease, "deadline"))
+                                .equals(expiryDeadline),
+                "cancelled expiry page completed, renewed, or created work");
+    }
+
+    @When("the next independently scheduled page is admitted under the same leader term and process session")
+    public void admitNextPageAfterExpiry() throws Exception {
+        require(leaderReadyNodes(processes.keySet())
+                        .equals(List.of(expiryLeader))
+                        && numberField(discoveryAuthority(expiryLeader), "term")
+                                == expiryTerm
+                        && stringField(acceptanceStatus(expiryLeader),
+                                "processSession").equals(expiryProcessSession),
+                "expiry recovery lost stable leader/session preconditions");
+        acceptancePost(expiryLeader, "/__acceptance/maintenance/resume");
+        waitFor(() -> {
+            String lease = discoveryLeaseStatus(expiryLeader);
+            return numberField(lease, "fencingToken") > expiryTokenOne
+                    && "RECLAIMED_EXPIRED".equals(
+                            stringField(lease, "acquisitionOutcome"));
+        }, Duration.ofSeconds(20),
+                "later calendar page did not explicitly recover expiry");
+        String lease = discoveryLeaseStatus(expiryLeader);
+        expiryTokenTwo = numberField(lease, "fencingToken");
+        expiryRecoveryObserved = true;
+    }
+
+    @Then("its ordinary acquire is refused until explicit recovery cites expired token f1")
+    public void ordinaryAcquireRequiredExplicitRecovery() throws Exception {
+        String lease = discoveryLeaseStatus(expiryLeader);
+        require(expiryRecoveryObserved
+                        && numberField(lease, "expiredRecoveryRequired") >= 1
+                        && numberField(lease, "expiredRecoveries")
+                                > expiryRecoveriesBefore,
+                "production coordinator did not expose explicit expiry recovery");
+    }
+
+    @Then("consensus records acquisition outcome {string} with monotonic token f2 for the later due identity")
+    public void consensusRecordsExpiryRecovery(String outcome) throws Exception {
+        String lease = discoveryLeaseStatus(expiryLeader);
+        require(outcome.equals(stringField(lease, "acquisitionOutcome"))
+                        && expiryTokenTwo > expiryTokenOne
+                        && numberField(lease, "leaderTerm") == expiryTerm
+                        && IDS[index(expiryLeader)].equals(
+                                stringField(lease, "ownerNodeId")),
+                "expiry recovery lease facts differ: " + lease);
+    }
+
+    @Then("the recovered page commits exactly one deduplicated READY repair job for the expiry-recovery target before completing token f2")
+    public void recoveredExpiryPageCreatesOneJob() throws Exception {
+        waitFor(() -> {
+            String jobs = repairJobs(expiryLeader);
+            String lease = discoveryLeaseStatus(expiryLeader);
+            return occurrences(jobs, "generation=23") == 1
+                    && jobs.contains("target=" + IDS[index(expiryTarget)])
+                    && jobs.contains("state=READY")
+                    && "COMPLETED".equals(stringField(lease, "state"))
+                    && numberField(lease, "fencingToken") == expiryTokenTwo;
+        }, Duration.ofSeconds(20),
+                "recovered expiry page did not ensure and complete exactly once");
+        acceptancePost(expiryLeader, "/__acceptance/maintenance/pause");
+        require(occurrences(repairJobs(expiryLeader), "generation=23") == 1,
+                "expiry recovery committed duplicate repair jobs");
+    }
+
+    @When("repair execution on the expiry-recovery target resumes")
+    public void resumeExpiryRecoveryTarget() throws Exception {
+        acceptancePost(expiryTarget, "/__acceptance/repair/release");
+    }
+
+    @Then("its target-local calendar task durably publishes and verifies the expiry-recovered artifact before consensus completion {string}")
+    public void expiryTargetCompletesRepair(String state) throws Exception {
+        require("SUCCEEDED".equals(state),
+                "unexpected expiry-recovery terminal state");
+        waitFor(() -> repairJobs(expiryTarget).contains("state=SUCCEEDED"),
+                Duration.ofSeconds(45),
+                "expiry-recovery target did not complete persisted repair");
+        Path repaired = nodeRoot(expiryTarget).resolve("objects")
+                .resolve(repairArtifact + ".artifact");
+        byte[] bytes = Files.readAllBytes(repaired);
+        String status = acceptanceStatus(expiryTarget);
+        require(Arrays.equals(bytes, fixture)
+                        && sha256(bytes).equals(FIXTURE_SHA)
+                        && numberField(status, "claims") >= 1
+                        && numberField(status, "fetches") >= 1
+                        && numberField(status, "publications") >= 1
+                        && temporaryFileCount() == 0,
+                "expiry-recovery target did not publish exact bytes");
+        expiryTargetRecovered = true;
+    }
+
+    @When("one expiry-recovery source JVM stops and the repaired target plus the remaining JVM retain control quorum")
+    public void stopExpiryRecoverySource() throws Exception {
+        require(!expirySource.equals(expiryTarget),
+                "expiry source is the repaired target");
+        Process process = processes.remove(expirySource);
+        require(process != null, "expiry-recovery source JVM was not running");
+        process.destroy();
+        if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly();
+        clients.remove(expirySource);
+        adminClients.remove(expirySource);
+        waitFor(() -> listBuckets(expiryTarget) == 200
+                        && listBuckets(expiryLeader) == 200,
+                Duration.ofSeconds(30),
+                "expiry-repaired target and leader did not retain quorum");
+        for (String node : List.copyOf(processes.keySet())) {
+            acceptancePost(node, "/__acceptance/maintenance/pause");
+        }
+        expiryRequestIsolationSignature = leaseIsolationSignature(expiryTarget);
+    }
+
+    @When("the S3 client sends GetObject for the expiry-recovered bucket and key to the repaired target")
+    public void getExpiryRecoveredObject() throws Exception {
+        applyGet(getObjectThroughSelectedClient(
+                expiryTarget, currentBucket, currentKey));
+    }
+
+    @Then("real Admin status preserves sanitized evidence of the observed expiry recovery and timed-out cycle without process session, command, workload, secret, or filesystem data")
+    public void adminPreservesSanitizedExpiryEvidence() throws Exception {
+        String lease = discoveryLeaseStatus(expiryTarget);
+        String maintenance = adminObject(adminStatus(expiryTarget), "maintenance");
+        require(expiryRecoveryObserved && expiryTimedOut && expiryTargetRecovered
+                        && "RECLAIMED_EXPIRED".equals(
+                                stringField(lease, "acquisitionOutcome"))
+                        && numberField(lease, "fencingToken") == expiryTokenTwo
+                        && numberField(lease, "expiredRecoveryRequired") >= 1
+                        && numberField(lease, "expiredRecoveries") >= 1
+                        && numberField(maintenance, "cyclesTimedOut") >= 0,
+                "Admin expiry evidence differs: " + lease
+                        + "; maintenance=" + maintenance);
+        require(!lease.contains(currentBucket)
+                        && !lease.contains(currentKey)
+                        && !lease.contains(repairArtifact)
+                        && !lease.contains("processSession")
+                        && !lease.contains("commandId")
+                        && !lease.contains("temporary")
+                        && !lease.contains("objects")
+                        && !lease.contains("secret")
+                        && !lease.contains("credential"),
+                "Admin expiry evidence leaked workload or internal state");
+    }
+
+    @Then("no S3 or Admin request signaled discovery, recovery, repair dispatch, or lease acquisition")
+    public void noRequestSignaledExpiryRecovery() throws Exception {
+        require(expiryTimedOut && expiryRecoveryObserved
+                        && expiryTargetRecovered
+                        && expiryRequestIsolationSignature.equals(
+                                leaseIsolationSignature(expiryTarget)),
+                "final request changed expiry-recovery maintenance state");
+        System.out.println("REQ_HEALTH_005_EXPIRY mode=" + validationMode
+                + " leader=" + expiryLeader
+                + " term=" + expiryTerm
+                + " expiredToken=" + expiryTokenOne
+                + " recoveredToken=" + expiryTokenTwo
+                + " repairedTarget=" + expiryTarget
+                + " jobState=SUCCEEDED length=" + downloaded.length
+                + " sha256=" + sha256(downloaded)
+                + " requestTriggeredMaintenance=false");
+    }
+
     @Given("fixture {string} has length {int}, SHA-{int} {string}, and MD5\\/ETag {string}")
     public void exactRepairFixture(String path, int length, int algorithmBits, String sha, String md5)
             throws Exception {
@@ -1873,6 +2210,9 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 .contains(requirement)) {
             command.add("--storage.health.cron=*/1 * * * * *");
             command.add("--storage.health.jitter=0s");
+            if (validationMode != null && validationMode.endsWith("-expiry")) {
+                command.add("--storage.health.maximum-cycle-duration=2s");
+            }
         } else {
             command.add("--storage.health.enabled=false");
             command.add("--storage.health.readiness-required=false");

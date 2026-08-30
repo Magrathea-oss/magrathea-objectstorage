@@ -297,9 +297,10 @@ class Ep10AcceptanceControlConfiguration {
 
     private Mono<Void> setup(ClusterNodeRuntime runtime, int generation, String localState) {
         if (generation != 7 && generation != 8
-                && generation != 21 && generation != 22) {
+                && generation != 21 && generation != 22
+                && generation != 23) {
             return Mono.error(new IllegalArgumentException(
-                    "only generations 7, 8, 21, and 22 are accepted"));
+                    "only generations 7, 8, 21, 22, and 23 are accepted"));
         }
         if (!Set.of("valid", "missing", "corrupt").contains(localState)) {
             return Mono.error(new IllegalArgumentException("unknown local repair fixture state"));
@@ -388,6 +389,7 @@ class Ep10AcceptanceControlConfiguration {
         return switch (generation) {
             case 21 -> "ep10-health-recovery";
             case 22 -> "ep10-health-lease";
+            case 23 -> "ep10-health-expiry";
             default -> BUCKET;
         };
     }
@@ -398,6 +400,7 @@ class Ep10AcceptanceControlConfiguration {
             case 8 -> "evidence/2026/corrupt-current-generation.bin";
             case 21 -> "evidence/2026/calendar-leader-recovery.bin";
             case 22 -> "evidence/2026/calendar-inflight-fence.bin";
+            case 23 -> "evidence/2026/calendar-expired-page-recovery.bin";
             default -> throw new IllegalArgumentException(
                     "unsupported acceptance generation " + generation);
         };
@@ -409,6 +412,7 @@ class Ep10AcceptanceControlConfiguration {
             case 8 -> "whole-a26f054a-b8c4-48ba-8107-e2140e964202";
             case 21 -> "whole-health-leader-recovery-21";
             case 22 -> "whole-health-inflight-fence-22";
+            case 23 -> "whole-health-expired-page-23";
             default -> throw new IllegalArgumentException(
                     "unsupported acceptance generation " + generation);
         };

@@ -71,6 +71,13 @@ public final class PhaseEp10RepairControlSteps {
     private MaintenanceCycleLease expectedMaintenanceLease;
     private RepairCommandResult maintenanceStaleEnsure;
     private MaintenanceCycleCommandResult maintenanceOverlapResult;
+    private MaintenanceCycleCommands.Acquire maintenanceExpiredOrdinaryAcquire;
+    private MaintenanceCycleCommands.RecoverExpired maintenanceExpiredRecovery;
+    private MaintenanceCycleCommands.Complete maintenanceExpiredComplete;
+    private MaintenanceCycleCommandResult maintenanceExpiredOrdinaryResult;
+    private MaintenanceCycleCommandResult maintenanceExpiredRecoveryResult;
+    private MaintenanceCycleCommandResult maintenanceExpiredCompleteResult;
+    private RepairCommandResult maintenanceExpiredEnsureResult;
 
     @Before
     public void reset() throws Exception {
@@ -82,6 +89,13 @@ public final class PhaseEp10RepairControlSteps {
         maintenanceOldAcquire = null; maintenanceNewAcquire = null;
         maintenanceComplete = null; expectedMaintenanceLease = null;
         maintenanceStaleEnsure = null; maintenanceOverlapResult = null;
+        maintenanceExpiredOrdinaryAcquire = null;
+        maintenanceExpiredRecovery = null;
+        maintenanceExpiredComplete = null;
+        maintenanceExpiredOrdinaryResult = null;
+        maintenanceExpiredRecoveryResult = null;
+        maintenanceExpiredCompleteResult = null;
+        maintenanceExpiredEnsureResult = null;
     }
 
     @After public void close() { if (cluster != null) cluster.close(); cluster = null; }
@@ -214,7 +228,8 @@ public final class PhaseEp10RepairControlSteps {
 
     @Given("fixed voters A, B, and C have current whole-replica generation {int} with one missing target and no repair job")
     public void maintenanceLeaseReference(int generation) throws Exception {
-        require(generation == 22, "unexpected maintenance reference generation");
+        require(generation == 22 || generation == 23,
+                "unexpected maintenance reference generation");
         start();
         NodeIdentity leader = awaitLeader();
         if (!leader.equals(A)) {
@@ -222,10 +237,16 @@ public final class PhaseEp10RepairControlSteps {
         }
         awaitLeader(A);
         maintenanceInitialTerm = cluster.currentTerm(A);
+        String bucket = generation == 22
+                ? "ep10-health-lease" : "ep10-health-expiry";
+        String key = generation == 22
+                ? "evidence/2026/calendar-inflight-fence.bin"
+                : "evidence/2026/calendar-expired-page-recovery.bin";
+        String artifact = generation == 22
+                ? "whole-health-inflight-fence-22"
+                : "whole-health-expired-page-23";
         ObjectReferenceGeneration reference = publishThrough(
-                generation, "ep10-health-lease",
-                "evidence/2026/calendar-inflight-fence.bin",
-                "whole-health-inflight-fence-22", 134, SHA);
+                generation, bucket, key, artifact, 134, SHA);
         specification = new RepairSpecification(
                 reference.bucket(), reference.objectKey(), reference.generation(),
                 reference.artifactId(), B, reference.length(), reference.sha256(),
@@ -425,6 +446,224 @@ public final class PhaseEp10RepairControlSteps {
                     "maintenance transaction contains side effect token "
                             + forbidden);
         }
+    }
+
+    @Given("leader A in its recorded committed term acquires task {string} for due identity {string} with process session {string}, deadline {string}, and fencing token {long}")
+    public void acquireExpiryMaintenanceLease(
+            String taskId, String dueText, String session,
+            String deadlineText, long expectedToken) {
+        Instant due = Instant.parse(dueText);
+        maintenanceOldAcquire = new MaintenanceCycleCommands.Acquire(
+                "maintenance-expiry-acquire-a", taskId, due, A, session,
+                maintenanceInitialTerm, due, Instant.parse(deadlineText));
+        MaintenanceCycleCommandResult result = port.acquireMaintenanceCycle(
+                maintenanceOldAcquire).block(Duration.ofSeconds(8));
+        require(result != null && result.accepted()
+                        && result.code() == MaintenanceCycleCommandResult.Code.APPLIED
+                        && result.lease().state() == MaintenanceCycleLease.State.ACTIVE
+                        && result.lease().fencingToken() == expectedToken
+                        && result.lease().leaderTerm() == maintenanceInitialTerm
+                        && result.lease().acquisitionOutcome()
+                                == MaintenanceCycleLease.AcquisitionOutcome.INITIAL,
+                "initial expiry maintenance lease was not committed exactly");
+    }
+
+    @When("that same owner and session ordinarily acquire later due identity {string} after token 1's deadline in the same committed term")
+    public void ordinaryAcquireAfterMaintenanceExpiry(String dueText) {
+        Instant due = Instant.parse(dueText);
+        maintenanceExpiredOrdinaryAcquire = new MaintenanceCycleCommands.Acquire(
+                "maintenance-expiry-ordinary-acquire",
+                maintenanceOldAcquire.taskId(), due, A,
+                maintenanceOldAcquire.processSession(), maintenanceInitialTerm,
+                due, due.plusSeconds(2));
+        maintenanceExpiredOrdinaryResult = port.acquireMaintenanceCycle(
+                maintenanceExpiredOrdinaryAcquire).block(Duration.ofSeconds(8));
+    }
+
+    @Then("consensus returns {string} and preserves active token {long} without extending its deadline")
+    public void ordinaryExpiredAcquireRequiresRecovery(
+            String code, long expectedToken) {
+        MaintenanceCycleLease current = port.maintenanceCycleLease(
+                maintenanceOldAcquire.taskId()).block(Duration.ofSeconds(8));
+        require("EXPIRED_RECOVERY_REQUIRED".equals(code)
+                        && maintenanceExpiredOrdinaryResult != null
+                        && !maintenanceExpiredOrdinaryResult.accepted()
+                        && maintenanceExpiredOrdinaryResult.code()
+                                == MaintenanceCycleCommandResult.Code
+                                        .EXPIRED_RECOVERY_REQUIRED
+                        && current != null
+                        && current.state() == MaintenanceCycleLease.State.ACTIVE
+                        && current.fencingToken() == expectedToken
+                        && current.deadline().equals(maintenanceOldAcquire.deadline()),
+                "ordinary acquire silently replaced or extended expired authority");
+    }
+
+    @When("explicit recovery cites expired token {long}, the later due identity, the same owner and session, that committed term, and finite deadline {string}")
+    public void explicitlyRecoverExpiredMaintenanceLease(
+            long expiredToken, String deadlineText) {
+        maintenanceExpiredRecovery = new MaintenanceCycleCommands.RecoverExpired(
+                "maintenance-expiry-recover",
+                maintenanceOldAcquire.taskId(),
+                maintenanceExpiredOrdinaryAcquire.cycleDue(), A,
+                maintenanceOldAcquire.processSession(), maintenanceInitialTerm,
+                expiredToken, maintenanceExpiredOrdinaryAcquire.occurredAt(),
+                Instant.parse(deadlineText));
+        maintenanceExpiredRecoveryResult = port.recoverExpiredMaintenanceCycle(
+                maintenanceExpiredRecovery).block(Duration.ofSeconds(8));
+    }
+
+    @Then("consensus commits active token {long} with acquisition outcome {string}")
+    public void expiredRecoveryCommitsNewToken(
+            long expectedToken, String outcome) {
+        MaintenanceCycleLease lease = maintenanceExpiredRecoveryResult == null
+                ? null : maintenanceExpiredRecoveryResult.lease();
+        require(maintenanceExpiredRecoveryResult != null
+                        && maintenanceExpiredRecoveryResult.accepted()
+                        && maintenanceExpiredRecoveryResult.code()
+                                == MaintenanceCycleCommandResult.Code.APPLIED
+                        && lease != null
+                        && lease.state() == MaintenanceCycleLease.State.ACTIVE
+                        && lease.fencingToken() == expectedToken
+                        && lease.acquisitionOutcome().name().equals(outcome)
+                        && lease.cycleDue().equals(
+                                maintenanceExpiredOrdinaryAcquire.cycleDue()),
+                "explicit expiry recovery did not commit exact newer authority");
+    }
+
+    @When("the delayed token-1 page submits repair ensure and completion after recovery")
+    public void expiredPageSubmitsDelayedEffects() {
+        MaintenanceCycleFence staleFence = new MaintenanceCycleFence(
+                maintenanceOldAcquire.taskId(), maintenanceOldAcquire.cycleDue(),
+                A, maintenanceOldAcquire.processSession(), maintenanceInitialTerm, 1);
+        Instant at = maintenanceExpiredRecovery.occurredAt().plusMillis(1);
+        maintenanceExpiredEnsureResult = port.ensureRepair(
+                new RepairCommands.Ensure(
+                        "maintenance-expired-stale-ensure", specification,
+                        at, C, staleFence))
+                .block(Duration.ofSeconds(8));
+        maintenanceExpiredComplete = new MaintenanceCycleCommands.Complete(
+                "maintenance-expired-stale-complete",
+                staleFence.taskId(), staleFence.cycleDue(), staleFence.owner(),
+                staleFence.processSession(), staleFence.leaderTerm(),
+                staleFence.fencingToken(), at.plusMillis(1));
+        maintenanceExpiredCompleteResult = port.completeMaintenanceCycle(
+                maintenanceExpiredComplete).block(Duration.ofSeconds(8));
+    }
+
+    @Then("both stale effects are rejected without creating a repair job or changing token {long}")
+    public void expiredEffectsAreFenced(long expectedToken) {
+        MaintenanceCycleLease current = port.maintenanceCycleLease(
+                maintenanceOldAcquire.taskId()).block(Duration.ofSeconds(8));
+        require(maintenanceExpiredEnsureResult != null
+                        && !maintenanceExpiredEnsureResult.accepted()
+                        && maintenanceExpiredEnsureResult.code()
+                                == RepairCommandResult.Code.STALE_CYCLE_LEASE
+                        && maintenanceExpiredCompleteResult != null
+                        && !maintenanceExpiredCompleteResult.accepted()
+                        && maintenanceExpiredCompleteResult.code()
+                                == MaintenanceCycleCommandResult.Code.STALE_FENCE
+                        && current != null
+                        && current.state() == MaintenanceCycleLease.State.ACTIVE
+                        && current.fencingToken() == expectedToken
+                        && port.repairJobs(RepairJobQuery.all()).collectList()
+                                .block(Duration.ofSeconds(8)).isEmpty(),
+                "expired page retained side-effect authority after recovery");
+    }
+
+    @When("token {long} submits the exact target repair ensure and completion")
+    public void recoveredTokenEnsuresAndCompletes(long token) {
+        MaintenanceCycleFence fence = new MaintenanceCycleFence(
+                maintenanceExpiredRecovery.taskId(),
+                maintenanceExpiredRecovery.cycleDue(), A,
+                maintenanceExpiredRecovery.processSession(),
+                maintenanceInitialTerm, token);
+        Instant at = maintenanceExpiredRecovery.occurredAt().plusMillis(10);
+        lastResult = port.ensureRepair(new RepairCommands.Ensure(
+                "maintenance-expiry-current-ensure", specification,
+                at, C, fence)).block(Duration.ofSeconds(8));
+        maintenanceComplete = new MaintenanceCycleCommands.Complete(
+                "maintenance-expiry-current-complete", fence.taskId(),
+                fence.cycleDue(), fence.owner(), fence.processSession(),
+                fence.leaderTerm(), fence.fencingToken(), at.plusMillis(1));
+        MaintenanceCycleCommandResult result = port.completeMaintenanceCycle(
+                maintenanceComplete).block(Duration.ofSeconds(8));
+        expectedMaintenanceLease = result == null ? null : result.lease();
+    }
+
+    @Then("exactly one canonical READY repair job and one completed token-2 lease are committed")
+    public void recoveredTokenCreatesOneJobAndCompletes() {
+        List<RepairJob> jobs = port.repairJobs(RepairJobQuery.all())
+                .collectList().block(Duration.ofSeconds(8));
+        require(lastResult != null && lastResult.accepted()
+                        && jobs.size() == 1
+                        && jobs.getFirst().jobId().equals(jobId)
+                        && jobs.getFirst().state() == RepairState.READY
+                        && expectedMaintenanceLease != null
+                        && expectedMaintenanceLease.state()
+                                == MaintenanceCycleLease.State.COMPLETED
+                        && expectedMaintenanceLease.fencingToken() == 2,
+                "recovered token did not commit one job and one completion");
+    }
+
+    @Then("duplicate ordinary acquisition and recovery command delivery return their exact committed results without another token")
+    public void expiryCommandsReplayExactly() {
+        MaintenanceCycleCommandResult ordinaryReplay = port
+                .acquireMaintenanceCycle(maintenanceExpiredOrdinaryAcquire)
+                .block(Duration.ofSeconds(8));
+        MaintenanceCycleCommandResult recoveryReplay = port
+                .recoverExpiredMaintenanceCycle(maintenanceExpiredRecovery)
+                .block(Duration.ofSeconds(8));
+        MaintenanceCycleLease current = port.maintenanceCycleLease(
+                maintenanceOldAcquire.taskId()).block(Duration.ofSeconds(8));
+        require(maintenanceExpiredOrdinaryResult.equals(ordinaryReplay)
+                        && maintenanceExpiredRecoveryResult.equals(recoveryReplay)
+                        && current != null
+                        && current.state() == MaintenanceCycleLease.State.COMPLETED
+                        && current.fencingToken() == 2,
+                "expiry command replay minted or changed authority");
+    }
+
+    @Then("snapshot schema {int} restores completed token {long}, the expiry-recovery outcome, exact acquire\/recovery\/completion replays, and one READY repair job")
+    public void expirySnapshotRestores(
+            int schema, long token) {
+        require(schema == 9, "unexpected expiry snapshot schema");
+        MaintenanceCycleLease restored = port.maintenanceCycleLease(
+                maintenanceOldAcquire.taskId()).block(Duration.ofSeconds(8));
+        MaintenanceCycleCommandResult acquireReplay = port
+                .acquireMaintenanceCycle(maintenanceExpiredOrdinaryAcquire)
+                .block(Duration.ofSeconds(8));
+        MaintenanceCycleCommandResult recoveryReplay = port
+                .recoverExpiredMaintenanceCycle(maintenanceExpiredRecovery)
+                .block(Duration.ofSeconds(8));
+        MaintenanceCycleCommandResult completionReplay = port
+                .completeMaintenanceCycle(maintenanceComplete)
+                .block(Duration.ofSeconds(8));
+        List<RepairJob> jobs = port.repairJobs(RepairJobQuery.all())
+                .collectList().block(Duration.ofSeconds(8));
+        require(restored != null
+                        && restored.equals(expectedMaintenanceLease)
+                        && restored.state() == MaintenanceCycleLease.State.COMPLETED
+                        && restored.fencingToken() == token
+                        && restored.acquisitionOutcome()
+                                == MaintenanceCycleLease.AcquisitionOutcome
+                                        .RECLAIMED_EXPIRED
+                        && acquireReplay.equals(maintenanceExpiredOrdinaryResult)
+                        && recoveryReplay.equals(maintenanceExpiredRecoveryResult)
+                        && completionReplay.accepted()
+                        && jobs.size() == 1
+                        && jobs.getFirst().state() == RepairState.READY,
+                "schema 9 did not restore exact expiry-recovery authority");
+    }
+
+    @Then("no renewal command, filesystem, probe, payload, client request, timer, random value, or wall-clock read occurs inside a deterministic lease transaction")
+    public void expiryTransactionHasNoRenewalOrSideEffects() throws Exception {
+        String commands = Files.readString(Path.of(
+                "..", "storage-engine-cluster-application", "src", "main",
+                "java", "com", "example", "magrathea", "storageengine",
+                "cluster", "application", "MaintenanceCycleCommands.java"));
+        require(!commands.contains("record Renew"),
+                "finite maintenance page unexpectedly exposes renewal");
+        maintenanceTransactionHasNoSideEffects();
     }
 
     @Given("job {string} is {string} by stable node UUID {string} and process session {string}")

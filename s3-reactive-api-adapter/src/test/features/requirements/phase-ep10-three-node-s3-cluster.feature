@@ -334,23 +334,23 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
       And every system-health calendar is paused before the repair obligation exists
       And trusted-mode real Admin backend-status listeners identify exactly one leader-ready discovery node and its current Ratis term
       And current consensus generation 23 for bucket "ep10-health-expiry" and key "evidence/2026/calendar-expired-page-recovery.bin" names immutable whole-object artifact "whole-health-expired-page-23" on A, B, and C with the exact 134-byte fixture facts
-      But that artifact is missing only from one follower target while the leader and the other follower retain checksum-valid copies
-      And repair execution on the missing follower target is paused before any claim can be proposed
-      And the leader discovery checkpoint is armed after its missing-target probe and before repair ensure
+      But that artifact is missing only from the expiry-recovery follower target while the leader and the other follower retain checksum-valid copies
+      And repair execution on the expiry-recovery target is paused before any claim can be proposed
+      And the leader expiry checkpoint is armed after its missing-target probe and before repair ensure
       When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
-      Then consensus grants the leader active discovery token 1 with a finite deadline and no repair job exists
+      Then consensus grants the leader active discovery token f1 with a finite deadline and no repair job exists
       When that real deadline passes before the checkpoint is released
-      Then the lifecycle coordinator cancels the page, reports one timed-out failed cycle, and leaves token 1 active but expired without a repair job
+      Then the lifecycle coordinator cancels the page, reports one timed-out failed cycle, and leaves token f1 active but expired without a repair job
       When the checkpoint is released only after that cancellation
-      Then the cancelled page creates no repair job and does not complete or renew token 1
+      Then the cancelled page creates no repair job and does not complete or renew token f1
       When the next independently scheduled page is admitted under the same leader term and process session
-      Then its ordinary acquire is refused until explicit recovery cites expired token 1
-      And consensus records acquisition outcome "RECLAIMED_EXPIRED" with monotonic token 2 for the later due identity
-      And the recovered page commits exactly one deduplicated READY repair job for the missing follower target before completing token 2
-      When repair execution on that target resumes
-      Then its target-local calendar task durably publishes and verifies the exact artifact before consensus completion "SUCCEEDED"
-      When one checksum-valid source JVM stops and the repaired target plus the remaining JVM retain control quorum
-      And the S3 client sends GetObject for that bucket and key to the repaired target
+      Then its ordinary acquire is refused until explicit recovery cites expired token f1
+      And consensus records acquisition outcome "RECLAIMED_EXPIRED" with monotonic token f2 for the later due identity
+      And the recovered page commits exactly one deduplicated READY repair job for the expiry-recovery target before completing token f2
+      When repair execution on the expiry-recovery target resumes
+      Then its target-local calendar task durably publishes and verifies the expiry-recovered artifact before consensus completion "SUCCEEDED"
+      When one expiry-recovery source JVM stops and the repaired target plus the remaining JVM retain control quorum
+      And the S3 client sends GetObject for the expiry-recovered bucket and key to the repaired target
       Then the response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
       And real Admin status preserves sanitized evidence of the observed expiry recovery and timed-out cycle without process session, command, workload, secret, or filesystem data
       And no S3 or Admin request signaled discovery, recovery, repair dispatch, or lease acquisition
