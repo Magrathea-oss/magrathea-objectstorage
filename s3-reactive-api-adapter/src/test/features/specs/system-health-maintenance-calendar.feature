@@ -139,7 +139,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
 
   Rule: Sustained foreground traffic stays isolated and converges only after calendar admission
 
-    @REQ-HEALTH-010 @functional-requirement @non-functional-requirement @request-isolation @resource-bounds @durability @real-listener-required @implemented-and-validated
+    @REQ-HEALTH-010 @functional-requirement @non-functional-requirement @request-isolation @resource-bounds @durability @real-listener-required @partial
     Scenario: Ten thousand signed foreground operations activate no maintenance before bounded post-phase calendar convergence
       Given validation mode "secured real S3 listener, atomic coordinator inspection, thread inspection, and filesystem convergence" is selected for requirement "REQ-HEALTH-010"
       And the single-node storage-engine root is fresh, system-health scheduling is disabled with readiness enforcement explicitly disabled, and no maintenance timer or worker exists
@@ -153,10 +153,32 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       Then the coordinator still reports 0 started, completed, and failed cycles and the local garbage-collection task remains "pending-first-run"
       And no system-health calendar or worker thread, maintenance marker, scrub cursor, task invocation, or request-fed repair, healing, cleanup, or retirement record was created
       And all 128 committed manifests and their persisted representations remain physically present while 0 current references remain
-      When foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and a 64-record page bound
+      When foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and 64-record and 64-charged-deletion page bounds
       Then independently scheduled bounded pages reach 0 references, manifests, payloads, pending markers, temporary files, and task failures within 120 seconds
-      And at least 3 admitted cycles prove two finite reclamation pages plus one independently discovered empty convergence page
+      And at least 7 admitted cycles prove six 64-deletion reclamation pages plus one independently discovered empty convergence page
+      And every non-empty reclamation page reports exactly 64 charged deletions and exhausted budget "DELETION_LIMIT"
       And no S3 or Admin request is issued to start, wake, advance, or complete that maintenance
+
+  Rule: Local obsolete-generation collection charges every physical deletion
+    One charged deletion is one successful removal of a retirement-owned regular file: payload,
+    chunk, shard, checksum sidecar, content-address index entry, committed manifest, or legacy
+    pending marker. Missing-path probes and directory-force operations are not deletions. The
+    obsolete manifest remains the durable retry record until every owned persisted representation
+    has been removed and forced; reaching the deletion limit before that point leaves the page
+    incomplete and restart-safe.
+
+    @REQ-HEALTH-011 @functional-requirement @non-functional-requirement @resource-bounds @restart-safety @durability @not-implemented
+    Scenario: A partial obsolete-generation retirement resumes after reconstruction without exceeding its physical deletion limit
+      Given validation mode "timer-free production local-GC entry point, filesystem inspection, and repository reconstruction" is selected for requirement "REQ-HEALTH-011"
+      And one unreachable PLAIN generation consists of one payload, one checksum sidecar, and one committed manifest with no current reference or pending marker
+      When one local garbage-collection page runs with limits of 64 records and 1 charged deletion
+      Then the page reports 1 scanned record, 1 charged deletion, 0 reclaimed manifests, outcome incomplete, and exhausted budget "DELETION_LIMIT"
+      And only the payload is absent while its checksum sidecar and durable obsolete manifest remain
+      When the repository is reconstructed over the same root without an S3 or Admin request
+      Then a second page with the same limits removes only the checksum sidecar and retains the obsolete manifest with exhausted budget "DELETION_LIMIT"
+      And a third page with the same limits removes only the manifest, reports 1 reclaimed manifest, and still checkpoints exhausted budget "DELETION_LIMIT"
+      And a fourth independently discovered page reports 0 scanned records, 0 charged deletions, 0 failures, complete outcome, and exhausted budget "NONE"
+      And every page reports at most 1 charged deletion and no request, timer, detached subscription, or foreground filesystem worker activates collection
 
   Rule: Fast-path performance remains a release gate
 
