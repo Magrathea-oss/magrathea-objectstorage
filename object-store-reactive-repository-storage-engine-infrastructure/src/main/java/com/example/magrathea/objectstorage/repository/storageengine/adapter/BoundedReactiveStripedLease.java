@@ -6,12 +6,16 @@ import reactor.core.publisher.Sinks;
 import java.util.Objects;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 /**
  * Cancellation-aware non-blocking serialization for latest-reference read-compose-write cycles.
  * A finite number of subscribed operations may wait on each stripe; no worker is parked while a
- * predecessor's asynchronous file write is in flight.
+ * predecessor's asynchronous file write is in flight. Each registration owns one linked turn
+ * signal rather than recursively embedding predecessor publishers. Cancelled waiters retain their
+ * finite admission slot until iterative FIFO unlink, preventing cancellation churn from creating
+ * an unbounded tombstone history behind one active writer.
  */
 final class BoundedReactiveStripedLease {
 
@@ -42,7 +46,7 @@ final class BoundedReactiveStripedLease {
         Objects.requireNonNull(operation, "operation must not be null");
         return Mono.defer(() -> {
             Registration registration = lane(coordinate).register();
-            return registration.predecessor()
+            return registration.turn()
                 .then(Mono.defer(operation))
                 .doFinally(ignored -> registration.release());
         });
@@ -59,6 +63,8 @@ final class BoundedReactiveStripedLease {
 
     private static final class Lane {
         private final int maximumRegistrations;
+        private final AtomicInteger drainWip = new AtomicInteger();
+        private Gate head;
         private Gate tail;
         private int registrations;
 
@@ -66,26 +72,73 @@ final class BoundedReactiveStripedLease {
             this.maximumRegistrations = maximumRegistrations;
         }
 
-        private synchronized Registration register() {
-            if (registrations >= maximumRegistrations) {
-                throw new RejectedExecutionException(
-                    "latest-reference reactive lease stripe is saturated");
+        private Registration register() {
+            Gate current = new Gate();
+            boolean first;
+            synchronized (this) {
+                if (registrations >= maximumRegistrations) {
+                    throw new RejectedExecutionException(
+                        "latest-reference reactive lease stripe is saturated");
+                }
+                first = tail == null;
+                if (first) {
+                    head = current;
+                    current.turnGranted = true;
+                } else {
+                    tail.next = current;
+                }
+                tail = current;
+                registrations++;
             }
-            Gate predecessor = tail;
-            Gate current = new Gate(predecessor);
-            tail = current;
-            registrations++;
-            return new Registration(this, predecessor, current);
+            if (first) {
+                current.grantTurn();
+            }
+            return new Registration(this, current);
         }
 
-        private synchronized void unregister() {
-            registrations--;
+        private void release(Gate current) {
+            synchronized (this) {
+                current.released = true;
+            }
+            drainReleasedHead();
         }
 
-        private synchronized void clearTailIfIdle() {
-            if (registrations == 0) {
-                tail = null;
+        /**
+         * Iterative work-in-progress draining prevents a synchronous sink callback from recursively
+         * subscribing through the complete predecessor history. A release triggered while a turn
+         * signal is being emitted merely increments {@code drainWip}; the current drainer consumes
+         * it in the same bounded-stack loop.
+         */
+        private void drainReleasedHead() {
+            if (drainWip.getAndIncrement() != 0) {
+                return;
             }
+            int missed = 1;
+            do {
+                while (true) {
+                    Gate nextToGrant;
+                    synchronized (this) {
+                        if (head == null || !head.turnGranted || !head.released) {
+                            break;
+                        }
+                        Gate completed = head;
+                        head = completed.next;
+                        registrations--;
+                        completed.next = null;
+                        if (head == null) {
+                            tail = null;
+                            nextToGrant = null;
+                        } else {
+                            head.turnGranted = true;
+                            nextToGrant = head;
+                        }
+                    }
+                    if (nextToGrant != null) {
+                        nextToGrant.grantTurn();
+                    }
+                }
+                missed = drainWip.addAndGet(-missed);
+            } while (missed != 0);
         }
 
         private synchronized int registrations() {
@@ -94,39 +147,38 @@ final class BoundedReactiveStripedLease {
     }
 
     private static final class Gate {
-        private final Sinks.Empty<Void> released = Sinks.empty();
-        private final Mono<Void> completion;
+        private final Sinks.Empty<Void> turn = Sinks.empty();
+        private Gate next;
+        private boolean turnGranted;
+        private boolean released;
 
-        private Gate(Gate predecessor) {
-            completion = (predecessor == null
-                ? Mono.<Void>empty()
-                : predecessor.completion).then(released.asMono());
+        private Mono<Void> awaitTurn() {
+            return turn.asMono();
+        }
+
+        private void grantTurn() {
+            turn.tryEmitEmpty();
         }
     }
 
     private static final class Registration {
         private final Lane lane;
-        private final Gate predecessor;
         private final Gate current;
         private final AtomicBoolean released = new AtomicBoolean();
 
-        private Registration(Lane lane, Gate predecessor, Gate current) {
+        private Registration(Lane lane, Gate current) {
             this.lane = lane;
-            this.predecessor = predecessor;
             this.current = current;
         }
 
-        private Mono<Void> predecessor() {
-            return predecessor == null ? Mono.empty() : predecessor.completion;
+        private Mono<Void> turn() {
+            return current.awaitTurn();
         }
 
         private void release() {
-            if (!released.compareAndSet(false, true)) {
-                return;
+            if (released.compareAndSet(false, true)) {
+                lane.release(current);
             }
-            lane.unregister();
-            current.released.tryEmitEmpty();
-            lane.clearTailIfIdle();
         }
     }
 }

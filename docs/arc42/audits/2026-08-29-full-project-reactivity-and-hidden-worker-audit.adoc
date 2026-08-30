@@ -30,7 +30,7 @@ audit growth, startup index scale, browser authentication, or the other findings
 
 The project is *not uniformly reactive or production-ready*.
 
-The ordinary PLAIN single-node object path has strong positive evidence: the 2026-08-10 static/JFR audit found no successful-path payload, manifest, or latest-reference filesystem syscall on Netty event-loop threads. Production storage-engine wiring also provides finite asynchronous-file and file-read executors.
+The ordinary PLAIN single-node object path has strong positive evidence: the 2026-08-10 static/JFR audit found no successful-path payload, manifest, or latest-reference filesystem syscall on Netty event-loop threads. Production storage-engine wiring also provides finite asynchronous-file and file-read executors. A later exact-revision regression exposed a timing-sensitive `StackOverflowError` in recursively nested same-key lease predecessor Monos; `REQ-PERF-043` replaces that history with finite linked turn nodes and an iterative work-in-progress drain while retaining FIFO cancellation and saturation.
 
 However, strict project-wide claims are blocked by confirmed exceptions:
 

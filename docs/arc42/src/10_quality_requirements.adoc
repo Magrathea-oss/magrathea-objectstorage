@@ -174,6 +174,11 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Reconstruct exact current-reference state at startup; serialize same-key mutations without a parked worker; complete deterministic bytes through one caller-owned asynchronous channel; bound unavoidable namespace calls and cancellation cleanup
 |`REQ-PERF-035` is `implemented-and-validated`: focused asynchronous lifecycle plus concurrency pass 14/14, repository infrastructure 39/39, static Phase 3 22 applicable, shared WebTestClient Phase 1/2 9+7 applicable, and shared AWS CLI Phase 1/2 9+4 applicable. A dedicated-host MinIO-first packet passes 2 applicable scenarios with zero failures, exact convergence, PUT ratios 1.182–4.046, and GET ratios 0.714–1.909. The predecessor packet ran on a different host, so no cross-revision or causal throughput magnitude follows; multipart, capacity rejection/configuration, retirement, and other metadata remain separate scopes
 
+|Performance / Integrity / Reactive filesystem / Concurrency / Resource bounds
+|Stack-safe same-key reactive lease handoff
+|Serialize sustained same-coordinate latest-reference mutations through a finite FIFO without recursively embedding predecessor completion history; preserve cancellation order and bound cancelled tombstones until iterative unlink
+|`REQ-PERF-043` is `implemented-and-validated`. An exact-revision aggregate repository attempt first exposed a timing-sensitive `StackOverflowError` during the existing 16 × 100 same-key increment test; isolated and immediate aggregate reruns passed, confirming flakiness rather than safety. The correction uses one replayable turn sink per linked node and a work-in-progress iterative drain. A deterministic 1,600-queued-turn test plus cancellation/saturation tests pass 3/3, focused reference tests pass 17/17, the selected static Cucumber scenario passes, and the complete 48-test repository module passes five consecutive candidate runs. No throughput magnitude follows
+
 |Performance / Integrity / Streaming / Bounded memory
 |Zero-copy exact payload hashing
 |Hash each eligible signed PutObject `DataBuffer` through scoped readable component views in storage demand order, without a second payload-byte copy, an extra subscription, read-position mutation, or ownership transfer

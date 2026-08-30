@@ -71,6 +71,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     private String observabilityAdaptersTestSource;
     private String referenceConcurrencyTestSource;
     private String referenceLeaseSource;
+    private String referenceLeaseTestSource;
     private String referenceReactiveIoTestSource;
     private String exactPayloadVerifierSource;
     private String exactPayloadVerifierTestSource;
@@ -127,6 +128,7 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         observabilityAdaptersTestSource = null;
         referenceConcurrencyTestSource = null;
         referenceLeaseSource = null;
+        referenceLeaseTestSource = null;
         referenceReactiveIoTestSource = null;
         exactPayloadVerifierSource = null;
         exactPayloadVerifierTestSource = null;
@@ -155,8 +157,12 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
 
     @Given("validation mode {string} is selected for requirement {string}")
     public void validationModeIsSelectedForRequirement(String validationMode, String requirementId) {
-        assertTrue("static-architecture".equals(validationMode),
-                "This runner validates only static-architecture examples, not " + validationMode);
+        assertTrue("static-architecture".equals(validationMode)
+                || ("REQ-PERF-043".equals(requirementId)
+                    && "focused real-filesystem concurrency plus static architecture"
+                        .equals(validationMode)),
+                "This runner validates static architecture and the focused REQ-PERF-043 mechanism, not "
+                    + validationMode);
         assertTrue(requirementId.startsWith("REQ-PIPELINE-")
                 || requirementId.startsWith("REQ-PERF-")
                 || requirementId.startsWith("REQ-FS-"),
@@ -1157,10 +1163,72 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "Mono<Void> commitLatest(String bucket, String key,");
         assertTrue(commit.contains("mutationLeases.<Void>withLease(coordinate"));
         assertTrue(referenceLeaseSource.contains("DEFAULT_MAX_REGISTRATIONS_PER_STRIPE = 1024"));
-        assertTrue(referenceLeaseSource.contains("Sinks.Empty<Void> released"));
+        assertTrue(referenceLeaseSource.contains("Sinks.Empty<Void> turn"));
         assertTrue(referenceLeaseSource.contains(".doFinally(ignored -> registration.release())"));
         assertFalse(referenceStoreSource.contains("ReentrantLock"));
         assertFalse(referenceLeaseSource.contains("Semaphore"));
+    }
+
+    @Given("{int} callers each submit {int} read-compose-write increments to one latest-reference coordinate")
+    public void sustainedSameKeyLeaseInputs(int callers, int incrementsPerCaller) throws IOException {
+        assertTrue(callers == 16 && incrementsPerCaller == 100);
+        referenceLeaseSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BoundedReactiveStripedLease.java"));
+        referenceLeaseTestSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BoundedReactiveStripedLeaseTest.java"));
+        referenceConcurrencyTestSource = Files.readString(sourcePath(
+            "object-store-reactive-repository-storage-engine-infrastructure/src/test/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStoreConcurrencyTest.java"));
+    }
+
+    @When("the bounded reactive striped lease serializes all {int} committed mutations")
+    public void inspectStackSafeLeaseDrain(int mutations) {
+        assertTrue(mutations == 1_600);
+        assertTrue(referenceLeaseSource != null
+            && referenceLeaseTestSource != null
+            && referenceConcurrencyTestSource != null);
+    }
+
+    @Then("each registration waits on one stack-safe turn signal rather than a recursively nested predecessor completion chain")
+    public void registrationUsesOneTurnSignal() {
+        assertTrue(referenceLeaseSource.contains("Sinks.Empty<Void> turn"));
+        assertTrue(referenceLeaseSource.contains("return current.awaitTurn()"));
+        assertFalse(referenceLeaseSource.contains("predecessor.completion"));
+        assertFalse(referenceLeaseSource.contains(".then(released.asMono())"));
+    }
+
+    @Then("iterative handoff preserves FIFO order when active or cancelled predecessors release")
+    public void leaseHandoffIsIterativeAndCancellationAware() {
+        assertTrue(referenceLeaseSource.contains("AtomicInteger drainWip"));
+        assertTrue(referenceLeaseSource.contains("drainReleasedHead()"));
+        assertTrue(referenceLeaseSource.contains("drainWip.getAndIncrement()"));
+        assertTrue(referenceLeaseTestSource.contains(
+            "cancelledWaiterCannotLetItsSuccessorOvertakeTheActiveTurn"));
+    }
+
+    @Then("no StackOverflowError, lost increment, saturation rejection, parked worker, or retained registration remains")
+    public void stackSafeLeaseOutcomesAreCovered() {
+        assertTrue(referenceLeaseTestSource.contains(
+            "sixteenHundredQueuedTurnsDrainIterativelyWithoutRecursiveSubscription"));
+        assertTrue(referenceLeaseTestSource.contains("terminals.await(10, TimeUnit.SECONDS)"));
+        assertTrue(referenceLeaseTestSource.contains("assertTrue(failures.isEmpty()"));
+        assertTrue(referenceLeaseTestSource.contains(
+            "assertEquals(0, lease.registrations(coordinate))"));
+        assertTrue(referenceLeaseTestSource.contains(
+            "finiteStripeAdmissionStillRejectsExcessRegistrations"));
+        assertTrue(referenceLeaseSource.contains("completed.next = null"));
+        assertTrue(referenceLeaseSource.contains("tail = null"));
+        assertFalse(referenceLeaseSource.contains("ReentrantLock"));
+        assertFalse(referenceLeaseSource.contains("Semaphore"));
+    }
+
+    @Then("the final committed and cached size is exactly {int}")
+    public void sustainedSameKeyFinalSizeIsCovered(int expectedSize) {
+        assertTrue(expectedSize == 1_600);
+        assertTrue(referenceConcurrencyTestSource.contains("int increments = 100"));
+        assertTrue(referenceConcurrencyTestSource.contains(
+            "assertEquals((long) THREADS * increments, finalSize"));
+        assertTrue(referenceConcurrencyTestSource.contains(
+            "assertEquals(finalSize, store.committedSize(BUCKET, HOT_KEY))"));
     }
 
     @Then("one reactive-chain-owned AsynchronousFileChannel reuses one ByteBuffer across partial reference writes")

@@ -783,7 +783,7 @@ Ability: Phase 3 staged reactive read and write pipeline
     finite per-stripe registration admission MUST remain explicit, and releasing a long queue MUST use
     stack-safe iterative turn handoff. Completed operation history MUST become unreachable once drained.
 
-    @REQ-PERF-043 @functional-requirement @non-functional-requirement @performance @reactive @concurrency @resource-bounds @integrity @static-architecture-required @not-implemented
+    @REQ-PERF-043 @functional-requirement @non-functional-requirement @performance @reactive @concurrency @resource-bounds @integrity @static-architecture-required @implemented-and-validated
     Scenario: Sixteen same-key callers drain sixteen hundred serialized commits without recursive subscription
       Given validation mode "focused real-filesystem concurrency plus static architecture" is selected for requirement "REQ-PERF-043"
       And 16 callers each submit 100 read-compose-write increments to one latest-reference coordinate

@@ -371,7 +371,7 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 
 |link:../../adr/0091-remove-successful-putobject-scheduler-boundaries.md[0091]
 |Remove successful PutObject scheduler boundaries
-|✅ Accepted / functionally validated — revised `REQ-PERF-035` removes the dedicated latest-reference executor from successful replacement, and `REQ-PERF-037` removes successful process-local capacity scheduler handoffs while preserving durable rejection/configuration paths. Focused, static, WebTestClient, AWS CLI, capacity, restart, concurrency, and cleanup gates pass. The attempted matched run was rejected because an unrelated CPU-active `llama-server` contaminated the authorized host; no quantitative performance claim follows
+|✅ Accepted / functionally validated — revised `REQ-PERF-035` removes the dedicated latest-reference executor from successful replacement, `REQ-PERF-037` removes successful process-local capacity scheduler handoffs, and `REQ-PERF-043` makes sustained same-key lease handoff stack-safe without weakening FIFO cancellation or finite admission. The latter replaces recursively nested predecessor Monos with one turn node plus iterative work-in-progress drain after an observed timing-sensitive `StackOverflowError`; deterministic 1,600-turn, focused 17/17, selected Cucumber, and five complete 48/48 repository candidate runs pass. Other focused/static/WebTestClient/AWS CLI/capacity/restart/cleanup evidence remains scoped as recorded. The attempted matched run was rejected because an unrelated CPU-active `llama-server` contaminated the authorized host; no quantitative performance claim follows
 
 |link:../../adr/0092-provider-owned-asynchronous-security-audit.md[0092]
 |Provider-owned asynchronous security audit append

@@ -2,7 +2,7 @@
 
 - Status: Accepted and functionally validated for the declared local successful-path slice
 - Date: 2026-08-10
-- Requirements: revised `REQ-PERF-035`, new `REQ-PERF-037`
+- Requirements: revised `REQ-PERF-035`, `REQ-PERF-037`, and `REQ-PERF-043`
 - Supersedes: ADR 0089 decision 5 and its latest-reference executor lifecycle/saturation consequences
 - Refines: ADR 0071/0072 process-local capacity coordination
 - Follows: ADR 0090 zero-copy exact payload hashing
@@ -50,6 +50,12 @@ signed `PLAIN` PutObject coordination path, not removal of Netty/JDK implementat
    subscription.
 5. `BoundedReactiveStripedLease` remains the finite cancellation-aware same-key serialization
    boundary. It parks no worker and preserves predecessor ordering when a waiter is cancelled.
+   Each queued registration owns one replayable turn signal and one linked node; it does not embed
+   the complete predecessor `Mono` chain. A work-in-progress guarded iterative drain hands off turns
+   without recursive sink callbacks. Cancelled nodes retain a finite admission slot until the head
+   reaches and unlinks them, so cancellation churn behind one active writer cannot grow an
+   unbounded tombstone chain. Drained nodes clear their successor link and the idle lane clears its
+   head/tail history.
 6. Reference deletion remains outside this successful replacement slice and retains Reactor's
    blocking boundary. At this decision point security audit append, payload/manifest JDK AIO,
    background artifact retirement, GET readers, multipart, EC, and cluster workers were unchanged;
@@ -67,12 +73,20 @@ GREEN evidence passes:
 
 - capacity store: 6/6, including subscriber-thread identity, exact concurrent accounting,
   unchanged successful-path ledger bytes, restart reconstruction, and durable rejection telemetry;
-- latest-reference lifecycle and concurrency: 14/14;
-- complete repository infrastructure module: 47/47;
+- latest-reference stack-safe lease, lifecycle, and concurrency: 17/17 focused, including a deterministic 1,600-registration synchronous drain, cancelled-waiter FIFO order, and retained finite admission while a cancelled tombstone is still queued;
+- complete repository infrastructure module: 48/48 in five consecutive candidate runs;
 - Phase 3 static architecture: 24 applicable scenarios, zero failures;
 - shared WebTestClient upload/filesystem modes: 9 + 7 applicable scenarios;
 - shared AWS CLI upload/filesystem modes: 9 + 4 applicable scenarios; and
 - capacity WebTestClient/AWS CLI modes: 3 + 3 applicable scenarios.
+
+The `REQ-PERF-043` correction followed one exact-revision aggregate repository attempt that exposed
+`StackOverflowError` in `MonoIgnoreThen` / `SinkEmptyMulticast` while 16 callers each completed 100
+same-key increments. The predecessor implementation recursively embedded every prior gate in each
+new gate; continuous registrations could therefore make stack depth depend on operation history
+rather than the finite active count. The isolated predecessor test and an immediate aggregate rerun
+passed, demonstrating timing sensitivity rather than disproving the defect. The new deterministic
+1,600-queued-turn test fails that recursive shape and validates the iterative correction.
 
 A MinIO-first matched run was attempted only on the authorized host `pop@192.168.5.161`. It passed
 its two applicable semantic/evidence scenarios, but the host simultaneously ran an unrelated
@@ -95,8 +109,8 @@ after aggregate extraction; no quantitative performance conclusion follows.
 
 - A successful local signed `PLAIN` PutObject no longer performs three global scheduler handoffs for
   process-local capacity transitions or enters a dedicated latest-reference thread pool.
-- Latest-reference exact-byte, atomic-publication, restart, same-key concurrency, and terminal
-  cleanup semantics remain covered.
+- Latest-reference exact-byte, atomic-publication, restart, same-key concurrency, terminal cleanup,
+  finite cancellation admission, and stack-safe long-history drain semantics remain covered.
 - Four `s3-reference-io-*` workers, their 256-task queue, saturation mode, and shutdown path are
   removed.
 - At this decision revision the JDK asynchronous-file provider owned reference byte workers. This
