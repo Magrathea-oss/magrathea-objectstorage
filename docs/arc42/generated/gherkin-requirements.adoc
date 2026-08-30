@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |446
-|`@implemented-not-e2e-validated` |22
+|`@implemented-and-validated` |440
+|`@implemented-not-e2e-validated` |27
 |`@not-implemented` |31
-|`@partial` |11
+|`@partial` |12
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -15944,27 +15944,28 @@ does not claim this stronger mode for payload publication.
 
 ===== REQ-PERF-029
 
-====== Scenario: Repeated immutable-manifest reads reuse a checksum-keyed bounded parse result
+====== Scenario: Repeated immutable-manifest reads reuse a checksum-keyed bounded snapshot
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:655`
-|Rule |Verified immutable manifest parsing is reused only after current-byte validation
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:656`
+|Rule |Verified immutable manifest snapshots are reused only after current-byte validation
 |Requirement ID(s) |`REQ-PERF-029`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@performance`, `@integrity`, `@durability`, `@bounded-memory`, `@filesystem`
 |Validation mode tags |`@static-architecture-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PERF-029`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@integrity`, `@durability`, `@bounded-memory`, `@filesystem`, `@static-architecture-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PERF-029`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@integrity`, `@durability`, `@bounded-memory`, `@filesystem`, `@static-architecture-required`
 |===
 
 .Rule description
 ----
 Every GetObject MUST still read the current immutable manifest bytes and verify the embedded
-checksum. When the verified manifest ID and checksum match a bounded process entry, repeated
-Properties parsing MAY be skipped without hiding deletion or tampering.
+checksum. The resulting snapshot contains the object manifest and its optional committed COMPRESS
+and CRYPT inverse descriptors. When the verified manifest ID and checksum match a bounded process
+entry, repeated Properties parsing MAY be skipped without hiding deletion or tampering.
 ----
 
 .Gherkin steps
@@ -15972,12 +15973,12 @@ Properties parsing MAY be skipped without hiding deletion or tampering.
 ----
   Given validation mode "static-architecture" is selected for requirement "REQ-PERF-029"
   And the production filesystem manifest repository and atomic-write tests
-  When the static architecture runner inspects save, read, checksum, cache, and deletion ordering
-  Then every read requires a current manifest file and verifies its checksum before consulting parsed state
-  And cached state is keyed by manifest identifier plus the verified checksum
-  And a fixed direct-mapped cache retains at most 1024 immutable manifests without a namespace map
-  And only successful completed atomic publication installs a newly written manifest in the cache
-  And focused tests prove repeated parse reuse while deletion and post-cache tampering still fail closed
+  When the static architecture runner inspects descriptor-aware save, snapshot read, checksum, cache, and deletion ordering
+  Then every committed-snapshot read requires a current manifest file and verifies its checksum before consulting parsed state
+  And cached state is keyed by manifest identifier plus the verified checksum and retains the manifest with optional COMPRESS and CRYPT descriptors
+  And a fixed direct-mapped cache retains at most 1024 immutable manifest snapshots without a namespace map
+  And only successful completed descriptor-aware atomic publication installs a newly written snapshot in the cache
+  And focused tests prove repeated snapshot reuse while deletion and post-cache tampering still fail closed
 ----
 
 ===== REQ-PERF-030
@@ -15987,7 +15988,7 @@ Properties parsing MAY be skipped without hiding deletion or tampering.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:671`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:672`
 |Rule |Manifest integrity verifies current bytes before optional UTF-8 parsing
 |Requirement ID(s) |`REQ-PERF-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16020,27 +16021,27 @@ UTF-8 decoding is required only on a verified cache miss.
 
 ===== REQ-PERF-031
 
-====== Scenario: Manifest and latest-reference writers use deterministic compatible text
+====== Scenario: Descriptor-aware manifest and latest-reference writers use deterministic compatible text
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:687`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:688`
 |Rule |Hot manifest and reference serialization is deterministic and Properties-compatible
 |Requirement ID(s) |`REQ-PERF-031`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@performance`, `@durability`, `@compatibility`, `@metadata`
 |Validation mode tags |`@static-architecture-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PERF-031`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@durability`, `@compatibility`, `@metadata`, `@static-architecture-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PERF-031`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@durability`, `@compatibility`, `@metadata`, `@static-architecture-required`
 |===
 
 .Rule description
 ----
-Production metadata MUST retain the existing Properties reader/schema contract, arbitrary UTF-8
-values, and escaping semantics without allocating a timestamped `Properties.store` writer graph
-for every PutObject.
+Production metadata, including optional COMPRESS and CRYPT inverse descriptors, MUST retain the
+existing Properties reader/schema contract, arbitrary UTF-8 values, and escaping semantics without
+allocating a timestamped `Properties.store` writer graph for every PutObject.
 ----
 
 .Gherkin steps
@@ -16049,9 +16050,9 @@ for every PutObject.
   Given validation mode "static-architecture" is selected for requirement "REQ-PERF-031"
   And the production manifest and latest-reference serializers plus their compatibility tests
   When the static architecture runner inspects hot Properties serialization
-  Then each module sorts property keys and writes escaped key-value lines without a timestamp comment
+  Then the descriptor-aware manifest serializer and latest-reference serializer sort property keys and write escaped key-value lines without a timestamp comment
   And spaces, separators, comment markers, backslashes, controls, and arbitrary UTF-8 values round-trip through Properties load
-  And manifest and latest-reference readers retain schema-version and legacy-file compatibility
+  And manifest snapshot and latest-reference readers retain schema-version and legacy-file compatibility
   And manifest checksum and atomic replacement remain, while latest-reference deterministic bytes, atomic replacement, and commit-uncertain reconciliation remain
   And focused tests prove deterministic output and complete special-character round trips
 ----
@@ -16063,7 +16064,7 @@ for every PutObject.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:705`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:706`
 |Rule |Plain payload persistence composes Spring asynchronous write completion
 |Requirement ID(s) |`REQ-PERF-032`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16105,7 +16106,7 @@ no payload/checksum file force or parent-directory force.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:724`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:725`
 |Rule |Persisted-byte verification reuses one bounded asynchronous buffer
 |Requirement ID(s) |`REQ-PERF-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16139,20 +16140,20 @@ path, and preserve the same length/digest gate before atomic visibility.
 
 ===== REQ-PERF-034
 
-====== Scenario: Immutable manifest publication owns one asynchronous write lifecycle
+====== Scenario: Descriptor-aware immutable manifest publication owns one asynchronous write lifecycle
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:743`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:744`
 |Rule |Immutable manifest bytes complete asynchronously before atomic visibility
 |Requirement ID(s) |`REQ-PERF-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@performance`, `@streaming`, `@integrity`, `@atomicity`, `@reactive`, `@filesystem`
 |Validation mode tags |`@static-architecture-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PERF-034`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@streaming`, `@integrity`, `@atomicity`, `@reactive`, `@filesystem`, `@static-architecture-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PERF-034`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@streaming`, `@integrity`, `@atomicity`, `@reactive`, `@filesystem`, `@static-architecture-required`
 |===
 
 .Rule description
@@ -16170,8 +16171,8 @@ Atomic rename provides runtime visibility and normal-restart evidence only, not 
 ----
   Given validation mode "static-architecture" is selected for requirement "REQ-PERF-034"
   And the production filesystem manifest repository and atomic-write lifecycle tests
-  When the static architecture runner inspects immutable manifest publication
-  Then one caller-owned asynchronous file channel writes the complete manifest bytes
+  When the static architecture runner inspects descriptor-aware immutable manifest publication
+  Then one caller-owned asynchronous file channel writes the complete manifest and inverse-descriptor bytes
   And partial write completions advance and reuse the same ByteBuffer
   And completion, error, or cancellation closes the manifest channel
   And exact byte completion precedes the manifest fault boundary, atomic rename, and cache installation
@@ -16181,20 +16182,20 @@ Atomic rename provides runtime visibility and normal-restart evidence only, not 
 
 ===== REQ-PERF-035
 
-====== Scenario: Latest-reference replacement composes asynchronous bytes without an application executor
+====== Scenario: Latest-reference replacement composes asynchronous bytes without application dispatch
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:765`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:767`
 |Rule |Latest-reference publication is serialized without blocking the WebFlux chain
 |Requirement ID(s) |`REQ-PERF-035`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@performance`, `@streaming`, `@integrity`, `@atomicity`, `@reactive`, `@filesystem`, `@concurrency`
 |Validation mode tags |`@static-architecture-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PERF-035`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@streaming`, `@integrity`, `@atomicity`, `@reactive`, `@filesystem`, `@concurrency`, `@static-architecture-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PERF-035`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@streaming`, `@integrity`, `@atomicity`, `@reactive`, `@filesystem`, `@concurrency`, `@static-architecture-required`
 |===
 
 .Rule description
@@ -16204,9 +16205,10 @@ PutObject MUST NOT reread that file, execute its byte write on boundedElastic, o
 directory descriptors. Startup MUST reconstruct one process snapshot, same-key mutations MUST
 acquire a bounded cancellation-aware reactive lease, and each deterministic replacement MUST
 complete through one reactive-chain-owned AsynchronousFileChannel before atomic visibility.
-Latest-reference publication MUST NOT add an application ThreadPoolExecutor, ExecutorService,
-Scheduler, subscribeOn, or publishOn boundary; asynchronous byte callbacks use the JDK channel
-provider directly and namespace steps remain composed in that continuation.
+Latest-reference publication MUST NOT create or dispatch through an application executor,
+Scheduler, subscribeOn, or publishOn boundary. A named lifecycle-owned finite filesystem AIO
+executor MAY be injected solely as the JDK AsynchronousFileChannel provider; channel open,
+byte callbacks, atomic replacement, and cleanup remain composed in the owning publisher.
 ----
 
 .Gherkin steps
@@ -16219,7 +16221,8 @@ provider directly and namespace steps remain composed in that continuation.
   And same-key read-compose-write uses a bounded cancellation-aware reactive lease without blocking a ReentrantLock
   And one reactive-chain-owned AsynchronousFileChannel reuses one ByteBuffer across partial reference writes
   And the successful replacement publisher is composed without application subscribe, scheduler, or executor dispatch
-  And channel open, atomic replace, and unpublished temporary cleanup remain composed without an application thread pool
+  And the finite shared filesystem AIO executor is passed only to the asynchronous channel provider
+  And channel open, atomic replace, and unpublished temporary cleanup remain composed without a detached thread-pool task
   And exact byte completion precedes atomic replacement and process-snapshot publication
   And completion, error, or cancellation closes the channel, releases the lease, and cleans unpublished temporary files
   And latest-reference request-time publication performs no file force or parent-directory force
@@ -16234,7 +16237,7 @@ provider directly and namespace steps remain composed in that continuation.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:787`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:790`
 |Rule |Same-key reactive lease depth is bounded by active registrations rather than operation history
 |Requirement ID(s) |`REQ-PERF-043`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16272,7 +16275,7 @@ stack-safe iterative turn handoff. Completed operation history MUST become unrea
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:803`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:806`
 |Rule |Exact signed payload verification hashes bounded zero-copy views
 |Requirement ID(s) |`REQ-PERF-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16311,7 +16314,7 @@ contribute exactly once to the terminal SHA-256 decision before publication can 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:820`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:823`
 |Rule |Dedup chunk persistence preserves backpressure and bounded memory
 |Requirement ID(s) |`REQ-PIPELINE-002`
 |Classification |`@non-functional-requirement`
@@ -16371,7 +16374,7 @@ production object-content paths. This rule does not authorize chunking plain upl
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:858`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:861`
 |Rule |Upload ETag computation and dedup windowing preserve streaming request-body paths
 |Requirement ID(s) |`REQ-PIPELINE-007`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16415,7 +16418,7 @@ materializing the complete FileUnit.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:870`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:873`
 |Rule |Upload ETag computation and dedup windowing preserve streaming request-body paths
 |Requirement ID(s) |`REQ-PIPELINE-008`
 |Classification |`@non-functional-requirement`
@@ -16458,7 +16461,7 @@ materializing the complete FileUnit.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:887`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:890`
 |Rule |Read objects stream chunks in manifest order without aggregating the object
 |Requirement ID(s) |`REQ-PIPELINE-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16495,7 +16498,7 @@ before response streaming begins.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:896`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:899`
 |Rule |Read objects stream chunks in manifest order without aggregating the object
 |Requirement ID(s) |`REQ-PIPELINE-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16535,7 +16538,7 @@ before response streaming begins.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:908`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:911`
 |Rule |Read objects stream chunks in manifest order without aggregating the object
 |Requirement ID(s) |`REQ-PIPELINE-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16585,7 +16588,7 @@ before response streaming begins.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1078`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1082`
 |Rule |HTTP reads validate metadata and stream persisted bytes once
 |Requirement ID(s) |`REQ-PIPELINE-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16633,29 +16636,29 @@ Periodic at-rest detection and repair belongs to EP-4 scrubbing.
 
 ===== REQ-PERF-016
 
-====== Scenario: Storage-engine GetObject prepares metadata once and reuses it for response streaming
+====== Scenario: Storage-engine GetObject prepares one committed snapshot and reuses it for response streaming
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:943`
-|Rule |Prepared local reads reuse one verified manifest plan
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:946`
+|Rule |Prepared local reads reuse one verified committed-manifest snapshot
 |Requirement ID(s) |`REQ-PERF-016`
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@performance`, `@streaming`, `@integrity`, `@bounded-memory`
 |Validation mode tags |`@static-architecture-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@partial`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PERF-016`, `@non-functional-requirement`, `@performance`, `@streaming`, `@integrity`, `@bounded-memory`, `@static-architecture-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@partial`, `@REQ-PERF-016`, `@non-functional-requirement`, `@performance`, `@streaming`, `@integrity`, `@bounded-memory`, `@static-architecture-required`
 |===
 
 .Rule description
 ----
-A storage-engine GetObject MUST resolve its current manifest identity once, load and verify
-that committed manifest once before response commitment, and reuse the resulting immutable
-artifact plan for the deferred response stream. Metadata validation may retain one bounded
-handle per manifest artifact, but it MUST NOT retain payload bytes or repeat the manifest
-lookup when the HTTP body subscribes.
+A storage-engine GetObject MUST resolve its current manifest identity once, read and checksum the
+committed manifest bytes once before response commitment, and parse one immutable snapshot containing
+the object manifest plus optional COMPRESS and CRYPT inverse descriptors. Metadata validation may
+retain one bounded handle per manifest artifact, but it MUST NOT retain payload bytes, reread inverse
+metadata, or repeat the manifest lookup when the HTTP body subscribes.
 ----
 
 .Gherkin steps
@@ -16666,9 +16669,10 @@ lookup when the HTTP body subscribes.
   When the static architecture runner inspects the prepared local read lifecycle
   Then the object service asks the query repository for one prepared integrity-verified content stream
   And the storage-engine repository resolves one manifest identity and requests one prepared orchestrator read
-  And the orchestrator loads the committed manifest once and prepares bounded artifact streams before returning the response Flux
-  And filesystem preparation selects each readable artifact once without opening payload bytes
-  And response subscription reuses the prepared manifest descriptors without another manifest or artifact-metadata lookup
+  And the orchestrator requests one committed snapshot containing the manifest plus optional COMPRESS and CRYPT inverse descriptors
+  And the filesystem repository reads one current manifest byte sequence, verifies it once, and parses or reuses one bounded snapshot
+  And ordinary filesystem preparation selects each readable artifact once without opening payload bytes
+  And response subscription reuses the prepared snapshot and artifact handles without another manifest or inverse-metadata lookup
 ----
 
 ===== REQ-PERF-018
@@ -16678,7 +16682,7 @@ lookup when the HTTP body subscribes.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:960`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:964`
 |Rule |Local response buffers do not copy each prepared filesystem block
 |Requirement ID(s) |`REQ-PERF-018`
 |Classification |`@non-functional-requirement`
@@ -16712,28 +16716,28 @@ complete block allocation and copy at response conversion.
 
 ===== REQ-PERF-019
 
-====== Scenario: Storage-engine GetObject fills bounded native response buffers without an intermediate array
+====== Scenario: Ordinary storage-engine GetObject fills bounded native response buffers without an intermediate array
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:977`
-|Rule |Local filesystem reads fill response-native buffers directly
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:981`
+|Rule |Ordinary local filesystem reads fill response-native buffers directly
 |Requirement ID(s) |`REQ-PERF-019`
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@reactive-pipeline`, `@storage-engine`, `@performance`, `@streaming`, `@bounded-memory`, `@allocation`, `@cancellation`
 |Validation mode tags |`@static-architecture-required`
-|Declared/validated status |`@implemented-and-validated`
+|Declared/validated status |`@implemented-not-e2e-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-and-validated`, `@REQ-PERF-019`, `@non-functional-requirement`, `@performance`, `@streaming`, `@bounded-memory`, `@allocation`, `@cancellation`, `@static-architecture-required`
+|All tags |`@spec`, `@phase-3`, `@reactive-pipeline`, `@storage-engine`, `@implemented-not-e2e-validated`, `@REQ-PERF-019`, `@non-functional-requirement`, `@performance`, `@streaming`, `@bounded-memory`, `@allocation`, `@cancellation`, `@static-architecture-required`
 |===
 
 .Rule description
 ----
-The prepared local read port MUST accept the response buffer factory and fill its bounded
-buffers from an asynchronous file channel under downstream demand. It MUST NOT allocate an
-intermediate payload byte array before creating the response DataBuffer. Cancellation MUST
-release an in-flight buffer and close the channel.
+The prepared ordinary non-EC local read port MUST accept the response buffer factory and fill its
+bounded buffers from an asynchronous file channel under downstream demand. It MUST NOT allocate an
+intermediate payload byte array before creating the response DataBuffer. Cancellation MUST release
+an in-flight buffer and close the channel.
 ----
 
 .Gherkin steps
@@ -16744,11 +16748,11 @@ release an in-flight buffer and close the channel.
   When the static architecture runner inspects the filesystem-to-response buffer lifecycle
   Then the prepared chunk-store port accepts a response DataBuffer factory
   And the filesystem node uses demand-driven asynchronous channel reads into 64 KiB DataBuffers
-  And the orchestrator preserves DataBuffer ownership through manifest ordering and artifact limits
+  And the orchestrator ordinary-artifact path preserves DataBuffer ownership through manifest ordering and artifact limits
   And the local repository passes its injected response factory without wrapping payload byte arrays
   And production asynchronous reads use a named finite lifecycle-owned executor with visible rejection
   And cancellation closes the file channel and releases discarded buffers
-  But cluster, range, and legacy byte-array read paths remain separate follow-up scopes
+  But EC reconstruction, cluster, range, and legacy byte-array read paths remain separate bounded contracts
 ----
 
 ===== REQ-FS-007
@@ -16758,7 +16762,7 @@ release an in-flight buffer and close the channel.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:996`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1000`
 |Rule |Power-loss durability remains deferred until controlled evidence exists
 |Requirement ID(s) |`REQ-FS-007`
 |Classification |`@non-functional-requirement`
@@ -16796,7 +16800,7 @@ mode must be requirement-first and validated against real failure evidence.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1013`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1017`
 |Rule |Concurrent directory-force callers share only a completed durability generation
 |Requirement ID(s) |`REQ-FS-008`
 |Classification |`@non-functional-requirement`
@@ -16837,7 +16841,7 @@ no caller may receive success from an earlier or failed generation.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1031`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1035`
 |Rule |Transient logical-capacity reservations remain process-local
 |Requirement ID(s) |`REQ-PERF-020`
 |Classification |`@non-functional-requirement`
@@ -16874,7 +16878,7 @@ restart-safe; the durable-reference authority in REQ-PERF-021 owns how it is rec
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1046`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1050`
 |Rule |Successful capacity bookkeeping adds no scheduler boundary
 |Requirement ID(s) |`REQ-PERF-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16912,7 +16916,7 @@ rejected-admission telemetry remain durable operations outside this successful f
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1061`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1065`
 |Rule |Durable latest references own committed logical usage
 |Requirement ID(s) |`REQ-PERF-021`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16949,7 +16953,7 @@ MUST calculate exact committed usage from durable latest references before admit
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1112`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1116`
 |Rule |Multipart part persistence streams upload and copy inputs without complete-part aggregation
 |Requirement ID(s) |`REQ-PIPELINE-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -16989,7 +16993,7 @@ without loading each part file as one byte array.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1124`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1128`
 |Rule |Multipart part persistence streams upload and copy inputs without complete-part aggregation
 |Requirement ID(s) |`REQ-PIPELINE-012`
 |Classification |`@non-functional-requirement`
@@ -17030,7 +17034,7 @@ without loading each part file as one byte array.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1143`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1147`
 |Rule |Existing S3 streaming boundaries apply a finite runtime demand window
 |Requirement ID(s) |`REQ-PIPELINE-013`
 |Classification |`@non-functional-requirement`
@@ -17070,7 +17074,7 @@ boundary does not validate stage ordering, manifest publication, or StorageEvent
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1160`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1164`
 |Rule |Stage failures propagate deterministically and clean up completed resources
 |Requirement ID(s) |`REQ-PIPELINE-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17128,7 +17132,7 @@ a deterministic S3 error without publishing a readable object.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1189`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1193`
 |Rule |Stage failures propagate deterministically and clean up completed resources
 |Requirement ID(s) |`REQ-PIPELINE-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17169,7 +17173,7 @@ a deterministic S3 error without publishing a readable object.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1208`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1212`
 |Rule |Cancellation before publication cleans up pipeline-owned resources
 |Requirement ID(s) |`REQ-PIPELINE-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -17230,7 +17234,7 @@ unpublished chunks or temporary files, and leave no readable object behind.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1243`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature:1247`
 |Rule |Each pipeline stage emits independent typed instrumentation events
 |Requirement ID(s) |`REQ-PIPELINE-006`
 |Classification |`@non-functional-requirement`

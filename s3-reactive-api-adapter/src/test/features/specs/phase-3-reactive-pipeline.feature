@@ -646,21 +646,22 @@ Ability: Phase 3 staged reactive read and write pipeline
       And a future strict mode retains payload and checksum force, persisted-payload verification, atomic replacement, parent-directory force, and commit-uncertain reconciliation
       And focused durability tests prove complete writes, forced publication, restart visibility, and injected force failure behavior
 
-  Rule: Verified immutable manifest parsing is reused only after current-byte validation
+  Rule: Verified immutable manifest snapshots are reused only after current-byte validation
     Every GetObject MUST still read the current immutable manifest bytes and verify the embedded
-    checksum. When the verified manifest ID and checksum match a bounded process entry, repeated
-    Properties parsing MAY be skipped without hiding deletion or tampering.
+    checksum. The resulting snapshot contains the object manifest and its optional committed COMPRESS
+    and CRYPT inverse descriptors. When the verified manifest ID and checksum match a bounded process
+    entry, repeated Properties parsing MAY be skipped without hiding deletion or tampering.
 
-    @implemented-and-validated @REQ-PERF-029 @functional-requirement @non-functional-requirement @performance @integrity @durability @bounded-memory @filesystem @static-architecture-required
-    Scenario: Repeated immutable-manifest reads reuse a checksum-keyed bounded parse result
+    @implemented-not-e2e-validated @REQ-PERF-029 @functional-requirement @non-functional-requirement @performance @integrity @durability @bounded-memory @filesystem @static-architecture-required
+    Scenario: Repeated immutable-manifest reads reuse a checksum-keyed bounded snapshot
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-029"
       And the production filesystem manifest repository and atomic-write tests
-      When the static architecture runner inspects save, read, checksum, cache, and deletion ordering
-      Then every read requires a current manifest file and verifies its checksum before consulting parsed state
-      And cached state is keyed by manifest identifier plus the verified checksum
-      And a fixed direct-mapped cache retains at most 1024 immutable manifests without a namespace map
-      And only successful completed atomic publication installs a newly written manifest in the cache
-      And focused tests prove repeated parse reuse while deletion and post-cache tampering still fail closed
+      When the static architecture runner inspects descriptor-aware save, snapshot read, checksum, cache, and deletion ordering
+      Then every committed-snapshot read requires a current manifest file and verifies its checksum before consulting parsed state
+      And cached state is keyed by manifest identifier plus the verified checksum and retains the manifest with optional COMPRESS and CRYPT descriptors
+      And a fixed direct-mapped cache retains at most 1024 immutable manifest snapshots without a namespace map
+      And only successful completed descriptor-aware atomic publication installs a newly written snapshot in the cache
+      And focused tests prove repeated snapshot reuse while deletion and post-cache tampering still fail closed
 
   Rule: Manifest integrity verifies current bytes before optional UTF-8 parsing
     A parse-cache hit MUST NOT decode the complete manifest to a String and encode it back to bytes
@@ -679,18 +680,18 @@ Ability: Phase 3 staged reactive read and write pipeline
       And focused tests retain checksum, tamper, deletion, and repeated-read behavior
 
   Rule: Hot manifest and reference serialization is deterministic and Properties-compatible
-    Production metadata MUST retain the existing Properties reader/schema contract, arbitrary UTF-8
-    values, and escaping semantics without allocating a timestamped `Properties.store` writer graph
-    for every PutObject.
+    Production metadata, including optional COMPRESS and CRYPT inverse descriptors, MUST retain the
+    existing Properties reader/schema contract, arbitrary UTF-8 values, and escaping semantics without
+    allocating a timestamped `Properties.store` writer graph for every PutObject.
 
-    @implemented-and-validated @REQ-PERF-031 @functional-requirement @non-functional-requirement @performance @durability @compatibility @metadata @static-architecture-required
-    Scenario: Manifest and latest-reference writers use deterministic compatible text
+    @implemented-not-e2e-validated @REQ-PERF-031 @functional-requirement @non-functional-requirement @performance @durability @compatibility @metadata @static-architecture-required
+    Scenario: Descriptor-aware manifest and latest-reference writers use deterministic compatible text
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-031"
       And the production manifest and latest-reference serializers plus their compatibility tests
       When the static architecture runner inspects hot Properties serialization
-      Then each module sorts property keys and writes escaped key-value lines without a timestamp comment
+      Then the descriptor-aware manifest serializer and latest-reference serializer sort property keys and write escaped key-value lines without a timestamp comment
       And spaces, separators, comment markers, backslashes, controls, and arbitrary UTF-8 values round-trip through Properties load
-      And manifest and latest-reference readers retain schema-version and legacy-file compatibility
+      And manifest snapshot and latest-reference readers retain schema-version and legacy-file compatibility
       And manifest checksum and atomic replacement remain, while latest-reference deterministic bytes, atomic replacement, and commit-uncertain reconciliation remain
       And focused tests prove deterministic output and complete special-character round trips
 
@@ -739,12 +740,12 @@ Ability: Phase 3 staged reactive read and write pipeline
     Manifest publication MUST NOT force the temporary file or parent directory in this baseline.
     Atomic rename provides runtime visibility and normal-restart evidence only, not power-loss durability.
 
-    @implemented-and-validated @REQ-PERF-034 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @static-architecture-required
-    Scenario: Immutable manifest publication owns one asynchronous write lifecycle
+    @implemented-not-e2e-validated @REQ-PERF-034 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @static-architecture-required
+    Scenario: Descriptor-aware immutable manifest publication owns one asynchronous write lifecycle
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-034"
       And the production filesystem manifest repository and atomic-write lifecycle tests
-      When the static architecture runner inspects immutable manifest publication
-      Then one caller-owned asynchronous file channel writes the complete manifest bytes
+      When the static architecture runner inspects descriptor-aware immutable manifest publication
+      Then one caller-owned asynchronous file channel writes the complete manifest and inverse-descriptor bytes
       And partial write completions advance and reuse the same ByteBuffer
       And completion, error, or cancellation closes the manifest channel
       And exact byte completion precedes the manifest fault boundary, atomic rename, and cache installation
@@ -757,12 +758,13 @@ Ability: Phase 3 staged reactive read and write pipeline
     directory descriptors. Startup MUST reconstruct one process snapshot, same-key mutations MUST
     acquire a bounded cancellation-aware reactive lease, and each deterministic replacement MUST
     complete through one reactive-chain-owned AsynchronousFileChannel before atomic visibility.
-    Latest-reference publication MUST NOT add an application ThreadPoolExecutor, ExecutorService,
-    Scheduler, subscribeOn, or publishOn boundary; asynchronous byte callbacks use the JDK channel
-    provider directly and namespace steps remain composed in that continuation.
+    Latest-reference publication MUST NOT create or dispatch through an application executor,
+    Scheduler, subscribeOn, or publishOn boundary. A named lifecycle-owned finite filesystem AIO
+    executor MAY be injected solely as the JDK AsynchronousFileChannel provider; channel open,
+    byte callbacks, atomic replacement, and cleanup remain composed in the owning publisher.
 
-    @implemented-and-validated @REQ-PERF-035 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @concurrency @static-architecture-required
-    Scenario: Latest-reference replacement composes asynchronous bytes without an application executor
+    @implemented-not-e2e-validated @REQ-PERF-035 @functional-requirement @non-functional-requirement @performance @streaming @integrity @atomicity @reactive @filesystem @concurrency @static-architecture-required
+    Scenario: Latest-reference replacement composes asynchronous bytes without application dispatch
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-035"
       And the production S3 latest-reference store and focused lifecycle tests
       When the static architecture runner inspects startup, same-key serialization, byte writing, publication, and cancellation
@@ -770,7 +772,8 @@ Ability: Phase 3 staged reactive read and write pipeline
       And same-key read-compose-write uses a bounded cancellation-aware reactive lease without blocking a ReentrantLock
       And one reactive-chain-owned AsynchronousFileChannel reuses one ByteBuffer across partial reference writes
       And the successful replacement publisher is composed without application subscribe, scheduler, or executor dispatch
-      And channel open, atomic replace, and unpublished temporary cleanup remain composed without an application thread pool
+      And the finite shared filesystem AIO executor is passed only to the asynchronous channel provider
+      And channel open, atomic replace, and unpublished temporary cleanup remain composed without a detached thread-pool task
       And exact byte completion precedes atomic replacement and process-snapshot publication
       And completion, error, or cancellation closes the channel, releases the lease, and cleans unpublished temporary files
       And latest-reference request-time publication performs no file force or parent-directory force
@@ -932,23 +935,24 @@ Ability: Phase 3 staged reactive read and write pipeline
         | requirement_id   | validation_mode | bucket                     | object_key                                      | fixture_file                                       | storage_root                                      |
         | REQ-PIPELINE-003 | pipeline-unit   | pipeline-read-order-bucket | pipeline/2026/read/manifest-ordered-object.bin | target/test-fixtures/pipeline/large-object-256m.bin | target/storage-engine-it/REQ-PIPELINE-003-unit    |
 
-  Rule: Prepared local reads reuse one verified manifest plan
-    A storage-engine GetObject MUST resolve its current manifest identity once, load and verify
-    that committed manifest once before response commitment, and reuse the resulting immutable
-    artifact plan for the deferred response stream. Metadata validation may retain one bounded
-    handle per manifest artifact, but it MUST NOT retain payload bytes or repeat the manifest
-    lookup when the HTTP body subscribes.
+  Rule: Prepared local reads reuse one verified committed-manifest snapshot
+    A storage-engine GetObject MUST resolve its current manifest identity once, read and checksum the
+    committed manifest bytes once before response commitment, and parse one immutable snapshot containing
+    the object manifest plus optional COMPRESS and CRYPT inverse descriptors. Metadata validation may
+    retain one bounded handle per manifest artifact, but it MUST NOT retain payload bytes, reread inverse
+    metadata, or repeat the manifest lookup when the HTTP body subscribes.
 
-    @implemented-and-validated @REQ-PERF-016 @non-functional-requirement @performance @streaming @integrity @bounded-memory @static-architecture-required
-    Scenario: Storage-engine GetObject prepares metadata once and reuses it for response streaming
+    @partial @REQ-PERF-016 @non-functional-requirement @performance @streaming @integrity @bounded-memory @static-architecture-required
+    Scenario: Storage-engine GetObject prepares one committed snapshot and reuses it for response streaming
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-016"
       And the production local GetObject preparation boundary sources
       When the static architecture runner inspects the prepared local read lifecycle
       Then the object service asks the query repository for one prepared integrity-verified content stream
       And the storage-engine repository resolves one manifest identity and requests one prepared orchestrator read
-      And the orchestrator loads the committed manifest once and prepares bounded artifact streams before returning the response Flux
-      And filesystem preparation selects each readable artifact once without opening payload bytes
-      And response subscription reuses the prepared manifest descriptors without another manifest or artifact-metadata lookup
+      And the orchestrator requests one committed snapshot containing the manifest plus optional COMPRESS and CRYPT inverse descriptors
+      And the filesystem repository reads one current manifest byte sequence, verifies it once, and parses or reuses one bounded snapshot
+      And ordinary filesystem preparation selects each readable artifact once without opening payload bytes
+      And response subscription reuses the prepared snapshot and artifact handles without another manifest or inverse-metadata lookup
 
   Rule: Local response buffers do not copy each prepared filesystem block
     The local storage adapter MUST use the response-native WebFlux buffer factory for each
@@ -967,24 +971,24 @@ Ability: Phase 3 staged reactive read and write pipeline
       And conversion of the configured response buffer reuses its native ByteBuf
       But filesystem payload open remains deferred and each read allocation remains bounded to 64 KiB
 
-  Rule: Local filesystem reads fill response-native buffers directly
-    The prepared local read port MUST accept the response buffer factory and fill its bounded
-    buffers from an asynchronous file channel under downstream demand. It MUST NOT allocate an
-    intermediate payload byte array before creating the response DataBuffer. Cancellation MUST
-    release an in-flight buffer and close the channel.
+  Rule: Ordinary local filesystem reads fill response-native buffers directly
+    The prepared ordinary non-EC local read port MUST accept the response buffer factory and fill its
+    bounded buffers from an asynchronous file channel under downstream demand. It MUST NOT allocate an
+    intermediate payload byte array before creating the response DataBuffer. Cancellation MUST release
+    an in-flight buffer and close the channel.
 
-    @implemented-and-validated @REQ-PERF-019 @non-functional-requirement @performance @streaming @bounded-memory @allocation @cancellation @static-architecture-required
-    Scenario: Storage-engine GetObject fills bounded native response buffers without an intermediate array
+    @implemented-not-e2e-validated @REQ-PERF-019 @non-functional-requirement @performance @streaming @bounded-memory @allocation @cancellation @static-architecture-required
+    Scenario: Ordinary storage-engine GetObject fills bounded native response buffers without an intermediate array
       Given validation mode "static-architecture" is selected for requirement "REQ-PERF-019"
       And the production local GetObject preparation boundary sources
       When the static architecture runner inspects the filesystem-to-response buffer lifecycle
       Then the prepared chunk-store port accepts a response DataBuffer factory
       And the filesystem node uses demand-driven asynchronous channel reads into 64 KiB DataBuffers
-      And the orchestrator preserves DataBuffer ownership through manifest ordering and artifact limits
+      And the orchestrator ordinary-artifact path preserves DataBuffer ownership through manifest ordering and artifact limits
       And the local repository passes its injected response factory without wrapping payload byte arrays
       And production asynchronous reads use a named finite lifecycle-owned executor with visible rejection
       And cancellation closes the file channel and releases discarded buffers
-      But cluster, range, and legacy byte-array read paths remain separate follow-up scopes
+      But EC reconstruction, cluster, range, and legacy byte-array read paths remain separate bounded contracts
 
   Rule: Power-loss durability remains deferred until controlled evidence exists
     File and directory force are possible mechanisms, but they are not accepted as product durability
