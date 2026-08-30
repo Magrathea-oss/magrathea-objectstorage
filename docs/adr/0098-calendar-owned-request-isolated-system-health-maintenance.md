@@ -92,7 +92,7 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact revision `f0533834` clean MinIO-first matched profile: 2 executed / 16 filtered PASS,
   zero functional/resource failure, and exact post-phase bounded-GC convergence in 45.204 seconds.
   Under equal 4-CPU/768-MiB/512-PID limits, Magrathea led 5/8 GET phases and 1/8 PUT phases;
-  this closes current `REQ-PERF-022` maintenance-isolation evidence but not ABBA non-inferiority.
+  this closes current `REQ-PERF-022` bounded capacity characterization only; imposed caps and mixed operations cannot substitute for the host-unrestricted PUT-only `REQ-HEALTH-007` ABBA gate or establish Java's natural footprint.
 
 `REQ-HEALTH-001` remains `@partial` because its complete multi-operation/10,000-request evidence is
 not yet run. `REQ-HEALTH-002..007` remain conservative: device/certificate health, bounded scrub,

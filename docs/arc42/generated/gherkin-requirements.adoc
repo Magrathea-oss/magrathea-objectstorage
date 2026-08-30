@@ -27086,9 +27086,11 @@ configured calendar becomes due.
 ----
   Given the accepted unrestricted same-host directional packet at production source revision "51a5560c2e64a92e30c1e916bb0938cf85415ce4" recorded 111040 Magrathea and 39118 pinned-MinIO measured one-MiB PUTs
   And Magrathea led all 12 phases by 1.360 to 5.480 times while using materially different CPU, RSS, and process counts
-  And a fresh current-HEAD baseline and the candidate run use the same authorized host, pinned MinIO digest, signed client, unique keys, warm-up, phase order, filesystem, and interference checks
-  When an ABBA candidate-versus-baseline run executes with the maintenance calendar outside every measured phase
+  And a fresh current-HEAD baseline and the candidate use the same authorized host, pinned MinIO digest, signed client, unique keys, warm-up, phase order, filesystem, and interference checks
+  And both products retain the accepted host-unrestricted absence of CPU, memory, swap, PID, heap, garbage-collector, and JVM active-processor limits while resource use is observed
+  When an ABBA candidate-versus-baseline run executes the same signed PUT-only curve with the maintenance calendar outside every measured phase
   Then measured requests create zero maintenance tasks, worker wakeups, retirement submissions, repair signals, default Reactor parallel workers, or post-warm-up executor growth
+  And an equal-resource or mixed PUT/GET curve remains separate capacity characterization and cannot substitute for this fast-path gate
   And promotion requires a predeclared non-inferiority result for Magrathea throughput and p99 at concurrency 1, 4, 8, and 16
   And the pinned-MinIO phase direction, CPU, RSS, tasks, block I/O, retries, integrity, and cleanup are reported without converting one unrestricted observation into resource-efficiency, statistical-superiority, saturation, or production-sizing claims
 ----

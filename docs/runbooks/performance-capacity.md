@@ -1027,9 +1027,11 @@ Magrathea/MinIO completed 184,424 / 193,334 operations. MinIO/Magrathea PUT rati
 0.764–2.824 (median 2.029, geometric mean 1.799; Magrathea led 1/8). GET ratios were 0.710–1.107
 (median 0.949, geometric mean 0.906; Magrathea led 5/8). Under identical 4-CPU/768-MiB/512-PID
 limits, peak memory was 579,652,812 / 795,974,041 bytes, peak PIDs 62/38, and peak sampled CPU
-429.52% / 416.23%. Current evidence therefore shows competitive/faster cache-hot GET, lower peak
-memory for this pair, and a remaining PUT gap; it neither confirms the earlier unrestricted 12/12
-PUT lead nor establishes ABBA non-inferiority, Rust parity, saturation, or sizing.
+429.52% / 416.23%. Current evidence therefore shows competitive/faster cache-hot GET and lower peak memory only
+inside this imposed equal-resource envelope. It is capacity characterization: the 4-CPU/768-MiB
+cap can itself bottleneck the reactive JVM, so the result is neither the signed PUT-only fast-path
+gate nor Java natural-footprint evidence. It neither confirms the earlier unrestricted 12/12 PUT
+lead nor establishes ABBA non-inferiority, Rust parity, saturation, or sizing.
 
 - Result SHA-256: `2bcb2a49a3e1d6e5cea92969ce43de85a06e3f076e3a5c59fea9045218e5f327`
 - Summary SHA-256: `5f62bb2b406c253b335d8231c672201866056b2ecc7200675689baa7b1aca9dc`
