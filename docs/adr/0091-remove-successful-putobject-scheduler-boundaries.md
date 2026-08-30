@@ -74,7 +74,7 @@ GREEN evidence passes:
 - capacity store: 6/6, including subscriber-thread identity, exact concurrent accounting,
   unchanged successful-path ledger bytes, restart reconstruction, and durable rejection telemetry;
 - latest-reference stack-safe lease, lifecycle, and concurrency: 17/17 focused, including a deterministic 1,600-registration synchronous drain, cancelled-waiter FIFO order, and retained finite admission while a cancelled tombstone is still queued;
-- complete repository infrastructure module: 48/48 in five consecutive candidate runs;
+- exact clean revision `cbec6351`: complete repository infrastructure module 48/48 in five consecutive runs;
 - Phase 3 static architecture: 24 applicable scenarios, zero failures;
 - shared WebTestClient upload/filesystem modes: 9 + 7 applicable scenarios;
 - shared AWS CLI upload/filesystem modes: 9 + 4 applicable scenarios; and
@@ -86,7 +86,16 @@ same-key increments. The predecessor implementation recursively embedded every p
 new gate; continuous registrations could therefore make stack depth depend on operation history
 rather than the finite active count. The isolated predecessor test and an immediate aggregate rerun
 passed, demonstrating timing sensitivity rather than disproving the defect. The new deterministic
-1,600-queued-turn test fails that recursive shape and validates the iterative correction.
+1,600-queued-turn test fails that recursive shape and validates the iterative correction. The
+selected `REQ-PERF-043` Cucumber scenario passes 1 selected / 91 filtered. The complete Phase 3
+static runner is not claimed: exact predecessor `06ccb614` already failed the same six unrelated
+stale scenarios retained in the evidence packet.
+
+Checksummed final/predecessor logs, selected Cucumber JSON, environment, source identities, and scope
+are preserved at `/home/paperboy/workspace/.tmp/objectstorage-cbec6351-health-stack-evidence`;
+evidence-manifest and compressed-packet SHA-256 are
+`42866552a13becc5ce9f7fd2652af1ccd1c25adfef8b2cf43dfeae22cfe374a3` and
+`a68ad33e145fc9a7d0bb758af7e982b250a21e98b1c88aa2f8f15f5fbb65d5c5`.
 
 A MinIO-first matched run was attempted only on the authorized host `pop@192.168.5.161`. It passed
 its two applicable semantic/evidence scenarios, but the host simultaneously ran an unrelated
