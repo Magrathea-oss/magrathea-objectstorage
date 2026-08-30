@@ -65,6 +65,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
 
     private final Map<String, Process> processes = new LinkedHashMap<>();
     private final Map<String, WebTestClient> clients = new HashMap<>();
+    private final Map<String, WebTestClient> adminClients = new HashMap<>();
     private final Map<String, String> originalIdentities = new HashMap<>();
     private String validationMode;
     private String requirement;
@@ -100,6 +101,25 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     private String ecReferenceEvidence;
     private int ecResponseFrames;
     private int ecMaximumResponseFrame;
+    private String healthTarget;
+    private String postLossLeader;
+    private String stoppedSource;
+    private String healthInitialSession;
+    private long healthInitialTerm;
+    private long healthPostLossTerm;
+    private long healthEnsuresBeforeRequest;
+    private long healthFetchesBeforeRequest;
+    private long healthPublicationsBeforeRequest;
+    private String healthJobsBeforeRequest;
+    private String healthMaintenanceBeforeRequest;
+    private long healthFetchesBeforeLaterGet;
+    private long healthPublicationsBeforeLaterGet;
+    private String healthJobsBeforeLaterGet;
+    private boolean healthInitialAuthorityUnique;
+    private boolean healthPostLossAuthorityUnique;
+    private boolean healthTargetRecovered;
+    private boolean healthFirstRequestIsolated;
+    private boolean healthLaterRequestIsolated;
 
     @Before
     public void reset() throws Exception {
@@ -140,6 +160,25 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         ecReferenceEvidence = null;
         ecResponseFrames = 0;
         ecMaximumResponseFrame = 0;
+        healthTarget = null;
+        postLossLeader = null;
+        stoppedSource = null;
+        healthInitialSession = null;
+        healthInitialTerm = -1;
+        healthPostLossTerm = -1;
+        healthEnsuresBeforeRequest = 0;
+        healthFetchesBeforeRequest = 0;
+        healthPublicationsBeforeRequest = 0;
+        healthJobsBeforeRequest = null;
+        healthMaintenanceBeforeRequest = null;
+        healthFetchesBeforeLaterGet = 0;
+        healthPublicationsBeforeLaterGet = 0;
+        healthJobsBeforeLaterGet = null;
+        healthInitialAuthorityUnique = false;
+        healthPostLossAuthorityUnique = false;
+        healthTargetRecovered = false;
+        healthFirstRequestIsolated = false;
+        healthLaterRequestIsolated = false;
         originalIdentities.clear();
     }
 
@@ -153,7 +192,8 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     public void validationMode(String mode, String selectedRequirement) {
         require(Set.of("REQ-CLUSTER-001", "REQ-CLUSTER-002", "REQ-CLUSTER-003",
                         "REQ-CLUSTER-004", "REQ-CLUSTER-005", "REQ-CLUSTER-019",
-                        "REQ-CLUSTER-020", "REQ-CLUSTER-030").contains(selectedRequirement),
+                        "REQ-CLUSTER-020", "REQ-CLUSTER-030", "REQ-HEALTH-005")
+                .contains(selectedRequirement),
                 "unexpected requirement selector");
         require(Set.of("multi-node-webtestclient", "multi-node-aws-cli",
                         "multi-node-webtestclient-restart", "multi-node-aws-cli-restart").contains(mode),
@@ -574,6 +614,379 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 + " jvms=3 fullStop=true restartOrder=C,A,B identities=" + originalIdentities
                 + " rootsReused=true getNode=B length=" + downloaded.length
                 + " sha256=" + sha256(downloaded) + " etag=" + unquote(getEtag));
+    }
+
+    @Given("clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking")
+    public void startIsolatedHealthRecoveryCluster() throws Exception {
+        ensureCleanCluster(List.of("A", "B", "C"));
+        waitForControlQuorum();
+        loadFixture();
+        require(processes.size() == 3
+                        && processes.values().stream().map(Process::pid).distinct().count() == 3,
+                "health recovery did not start three isolated JVMs");
+        for (String node : NAMES) {
+            require(Files.isDirectory(nodeRoot(node).resolve("identity"))
+                            && Files.isDirectory(nodeRoot(node).resolve("ratis"))
+                            && Files.isDirectory(nodeRoot(node).resolve("objects"))
+                            && Files.isDirectory(nodeRoot(node).resolve("temporary")),
+                    "health recovery roots are not isolated for " + node);
+        }
+    }
+
+    @Given("every system-health calendar is paused before the repair obligation exists")
+    public void pauseEveryHealthCalendar() throws Exception {
+        for (String node : NAMES) {
+            acceptancePost(node, "/__acceptance/maintenance/pause");
+        }
+        for (String node : NAMES) {
+            require(!booleanField(adminObject(adminStatus(node), "maintenance"),
+                            "running", true),
+                    "system-health calendar remained running on " + node);
+        }
+    }
+
+    @Given("trusted-mode real Admin backend-status listeners identify exactly one leader-ready discovery node and its current Ratis term")
+    public void identifyOneLeaderReadyDiscoveryNode() throws Exception {
+        waitFor(() -> leaderReadyNodes(processes.keySet()).size() == 1,
+                Duration.ofSeconds(30),
+                "real Admin status did not identify exactly one leader-ready node");
+        List<String> leaders = leaderReadyNodes(processes.keySet());
+        healthTarget = leaders.get(0);
+        String authority = discoveryAuthority(healthTarget);
+        healthInitialTerm = numberField(authority, "term");
+        require(healthInitialTerm > 0
+                        && "ratis-leader-ready-term".equals(
+                                stringField(authority, "kind")),
+                "Admin discovery authority lacks a positive Ratis term");
+        healthInitialAuthorityUnique = true;
+    }
+
+    @Given("current consensus generation {int} for bucket {string} and key {string} names immutable whole-object artifact {string} on A, B, and C with the exact 134-byte fixture facts")
+    public void setupHealthRecoveryReference(
+            int generation, String bucket, String key, String artifact) throws Exception {
+        require(generation == 21
+                        && "ep10-health-recovery".equals(bucket)
+                        && "evidence/2026/calendar-leader-recovery.bin".equals(key)
+                        && "whole-health-leader-recovery-21".equals(artifact),
+                "unexpected health-recovery reference facts");
+        require(leaderReadyNodes(processes.keySet()).equals(List.of(healthTarget))
+                        && numberField(discoveryAuthority(healthTarget), "term")
+                                == healthInitialTerm,
+                "discovery leadership changed before fixture preparation");
+        repairGeneration = generation;
+        repairArtifact = artifact;
+        currentBucket = bucket;
+        currentKey = key;
+        for (String node : NAMES) {
+            if (!node.equals(healthTarget)) {
+                acceptancePost(node, "/__acceptance/repair/setup/21/valid");
+            }
+        }
+        acceptancePost(healthTarget, "/__acceptance/repair/setup/21/missing");
+        healthJobsBeforeRequest = repairJobs(healthTarget);
+        require(healthJobsBeforeRequest.isBlank(),
+                "repair authority existed before calendar discovery: "
+                        + healthJobsBeforeRequest);
+        String targetStatus = acceptanceStatus(healthTarget);
+        healthInitialSession = stringField(targetStatus, "processSession");
+        healthEnsuresBeforeRequest = numberField(targetStatus, "ensures");
+        healthFetchesBeforeRequest = numberField(targetStatus, "fetches");
+        healthPublicationsBeforeRequest = numberField(targetStatus, "publications");
+        healthMaintenanceBeforeRequest = adminObject(
+                adminStatus(healthTarget), "maintenance");
+    }
+
+    @Given("that artifact is missing only from the leader-ready node while the other two nodes retain checksum-valid copies")
+    public void verifyLeaderTargetMissingAndFollowersExact() throws Exception {
+        for (String node : NAMES) {
+            Path artifact = nodeRoot(node).resolve("objects")
+                    .resolve(repairArtifact + ".artifact");
+            if (node.equals(healthTarget)) {
+                require(!Files.exists(artifact),
+                        "leader-ready target artifact is not missing");
+            } else {
+                byte[] bytes = Files.readAllBytes(artifact);
+                require(Arrays.equals(bytes, fixture)
+                                && sha256(bytes).equals(FIXTURE_SHA),
+                        "follower source artifact differs on " + node);
+            }
+        }
+    }
+
+    @Given("repair execution on that target is paused before any claim can be proposed")
+    public void pauseLeaderTargetRepairExecution() throws Exception {
+        String status = acceptancePost(
+                healthTarget, "/__acceptance/repair/pause");
+        require(status.contains("repairPaused>true"),
+                "target repair execution was not paused");
+    }
+
+    @When("the S3 client sends GetObject for that bucket and key to the leader-ready node")
+    public void getMissingHealthArtifactFromLeader() throws Exception {
+        try {
+            applyGet(getObjectThroughSelectedClient(
+                    healthTarget, currentBucket, currentKey));
+            semanticGetFailure = getStatus != 200;
+        } catch (Exception failure) {
+            semanticGetFailure = true;
+            getStatus = 0;
+            downloaded = null;
+        }
+    }
+
+    @Then("the request fails with typed S3 {string} and creates no repair job, claim, transfer, publication, worker wake-up, or calendar-state change")
+    public void healthGetFailsWithoutMaintenance(String code) throws Exception {
+        boolean typed = getStatus == 503
+                || (awsMode() && lastAwsOutput.contains("ServiceUnavailable"));
+        String status = acceptanceStatus(healthTarget);
+        require("ServiceUnavailable".equals(code) && semanticGetFailure && typed
+                        && !Arrays.equals(downloaded, fixture),
+                "missing leader-local replica was not a typed unsuccessful GET");
+        require(repairJobs(healthTarget).equals(healthJobsBeforeRequest),
+                "GET created consensus repair authority");
+        require(numberField(status, "ensures") == healthEnsuresBeforeRequest
+                        && numberField(status, "fetches")
+                                == healthFetchesBeforeRequest
+                        && numberField(status, "publications")
+                                == healthPublicationsBeforeRequest,
+                "GET activated repair execution metrics");
+        require(adminObject(adminStatus(healthTarget), "maintenance")
+                        .equals(healthMaintenanceBeforeRequest),
+                "GET changed paused calendar state");
+        healthFirstRequestIsolated = true;
+    }
+
+    @When("all three lifecycle owners resume for their next independently scheduled UTC calendar instant")
+    public void resumeAllHealthCalendars() throws Exception {
+        for (String node : NAMES) {
+            acceptancePost(node, "/__acceptance/maintenance/resume");
+        }
+        waitFor(() -> NAMES.length == Arrays.stream(NAMES)
+                        .filter(node -> {
+                            try {
+                                return booleanField(adminObject(
+                                        adminStatus(node), "maintenance"),
+                                        "running", false);
+                            } catch (Exception unavailable) {
+                                return false;
+                            }
+                        }).count(),
+                Duration.ofSeconds(20), "not every lifecycle owner resumed");
+    }
+
+    @Then("only the leader-ready node performs whole-replica discovery in that stable term and consensus-commits one deduplicated READY repair job for its own target UUID")
+    public void onlyLeaderDiscoversHealthObligation() throws Exception {
+        waitFor(() -> {
+            String jobs = repairJobs(healthTarget);
+            return occurrences(jobs, "generation=21") == 1
+                    && jobs.contains("target=" + IDS[index(healthTarget)])
+                    && jobs.contains("state=READY");
+        }, Duration.ofSeconds(30),
+                "leader calendar did not commit one target-local READY repair job");
+        waitFor(() -> numberField(adminObject(clusterStatus(healthTarget),
+                        "convergence"), "referencesInspected") >= 1,
+                Duration.ofSeconds(20),
+                "leader Admin convergence status did not observe discovery");
+        require(leaderReadyNodes(processes.keySet()).equals(List.of(healthTarget))
+                        && numberField(discoveryAuthority(healthTarget), "term")
+                                == healthInitialTerm,
+                "discovery did not remain under one stable leader term");
+    }
+
+    @Then("both follower Admin task observations report outcome {string} without inspecting a reference or invoking target repair for another node")
+    public void followersSkipLeaderDiscovery(String outcome) throws Exception {
+        require("SKIPPED_NOT_LEADER".equals(outcome),
+                "unexpected follower discovery outcome");
+        for (String node : NAMES) {
+            if (node.equals(healthTarget)) continue;
+            waitFor(() -> outcome.equals(stringField(
+                            discoveryTaskStatus(node), "outcome")),
+                    Duration.ofSeconds(20),
+                    "follower did not report leader-scoped discovery skip: " + node);
+            String cluster = clusterStatus(node);
+            require(numberField(adminObject(cluster, "convergence"),
+                            "referencesInspected") == 0,
+                    "follower inspected a whole-object reference: " + node);
+            require(numberField(adminObject(cluster, "repairs"),
+                            "published") == 0,
+                    "follower executed another node's repair: " + node);
+        }
+    }
+
+    @When("the discovery-leader JVM stops before that repair job can be claimed")
+    public void stopDiscoveryLeaderBeforeRepairClaim() throws Exception {
+        String jobs = repairJobs(healthTarget);
+        require(jobs.contains("state=READY") && !jobs.contains("state=CLAIMED")
+                        && numberField(acceptanceStatus(healthTarget), "claims") == 0,
+                "repair job was claimed before discovery-leader loss");
+        Process process = processes.remove(healthTarget);
+        require(process != null, "discovery-leader JVM was not running");
+        process.destroy();
+        if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly();
+        clients.remove(healthTarget);
+        adminClients.remove(healthTarget);
+        require(!process.isAlive(), "discovery-leader JVM did not stop");
+    }
+
+    @Then("the remaining two JVMs elect exactly one different leader-ready node in a later Ratis term")
+    public void remainingNodesElectLaterLeader() throws Exception {
+        waitFor(() -> leaderReadyNodes(processes.keySet()).size() == 1,
+                Duration.ofSeconds(30),
+                "surviving JVMs did not elect exactly one leader-ready node");
+        postLossLeader = leaderReadyNodes(processes.keySet()).get(0);
+        healthPostLossTerm = numberField(
+                discoveryAuthority(postLossLeader), "term");
+        require(!postLossLeader.equals(healthTarget)
+                        && healthPostLossTerm > healthInitialTerm,
+                "leader loss did not produce a different later-term leader");
+        healthPostLossAuthorityUnique = true;
+    }
+
+    @Then("the consensus repair job remains READY for the stopped target without an S3 or Admin request recreating it")
+    public void repairAuthoritySurvivesLeaderLoss() throws Exception {
+        String jobs = repairJobs(postLossLeader);
+        require(occurrences(jobs, "generation=21") == 1
+                        && jobs.contains("target=" + IDS[index(healthTarget)])
+                        && jobs.contains("state=READY"),
+                "persisted repair authority did not survive leader loss: " + jobs);
+    }
+
+    @When("the stopped target restarts from its original non-empty identity, Ratis, object, and temporary roots with a new process session")
+    public void restartHealthTargetFromPersistentRoots() throws Exception {
+        Path identity = nodeRoot(healthTarget).resolve("identity/node.uuid");
+        Path ratis = nodeRoot(healthTarget).resolve("ratis");
+        require(Files.isRegularFile(identity)
+                        && Files.readString(identity).trim()
+                                .equals(IDS[index(healthTarget)])
+                        && Files.isDirectory(ratis),
+                "target identity or Ratis root was not persistent");
+        try (Stream<Path> files = Files.walk(ratis)) {
+            require(files.anyMatch(Files::isRegularFile),
+                    "target Ratis root was empty before restart");
+        }
+        processes.put(healthTarget,
+                startNode(index(healthTarget), "A,B,C"));
+        waitFor(() -> {
+            try {
+                return processes.get(healthTarget).isAlive()
+                        && acceptanceStatus(healthTarget)
+                                .contains("dataServerRunning>true");
+            } catch (Exception notReady) {
+                return false;
+            }
+        }, Duration.ofSeconds(30), "target JVM did not restart");
+        String restartedSession = stringField(
+                acceptanceStatus(healthTarget), "processSession");
+        require(!restartedSession.equals(healthInitialSession),
+                "target restart reused its process session");
+    }
+
+    @Then("its independently scheduled target-local task claims the persisted job and durably publishes and verifies the exact artifact before consensus completion {string}")
+    public void restartedTargetCompletesPersistedRepair(String state) throws Exception {
+        require("SUCCEEDED".equals(state), "unexpected repair terminal state");
+        waitFor(() -> repairJobs(postLossLeader).contains("state=SUCCEEDED"),
+                Duration.ofSeconds(45),
+                "restarted target did not complete persisted repair authority");
+        Path repaired = nodeRoot(healthTarget).resolve("objects")
+                .resolve(repairArtifact + ".artifact");
+        byte[] bytes = Files.readAllBytes(repaired);
+        String targetStatus = acceptanceStatus(healthTarget);
+        require(bytes.length == 134 && Arrays.equals(bytes, fixture)
+                        && sha256(bytes).equals(FIXTURE_SHA)
+                        && numberField(targetStatus, "claims") >= 1
+                        && numberField(targetStatus, "fetches") >= 1
+                        && numberField(targetStatus, "publications") >= 1
+                        && temporaryFileCount() == 0,
+                "target-local restarted repair did not publish exact durable bytes");
+        waitFor(() -> numberField(adminObject(clusterStatus(healthTarget),
+                        "repairs"), "published") >= 1,
+                Duration.ofSeconds(20),
+                "real Admin status did not observe target-local publication");
+        healthTargetRecovered = true;
+    }
+
+    @When("one named source JVM stops and the repaired target plus the remaining JVM retain control quorum")
+    public void stopOneNamedHealthRepairSource() throws Exception {
+        String jobs = repairJobs(healthTarget);
+        stoppedSource = Arrays.stream(NAMES)
+                .filter(node -> !node.equals(healthTarget))
+                .filter(node -> jobs.contains(IDS[index(node)]))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(
+                        "repair history names no different source: " + jobs));
+        Process source = processes.remove(stoppedSource);
+        require(source != null, "named repair source was not running");
+        source.destroy();
+        if (!source.waitFor(10, TimeUnit.SECONDS)) source.destroyForcibly();
+        clients.remove(stoppedSource);
+        adminClients.remove(stoppedSource);
+        String remaining = processes.keySet().stream()
+                .filter(node -> !node.equals(healthTarget))
+                .findFirst().orElseThrow();
+        waitFor(() -> listBuckets(healthTarget) == 200
+                        && listBuckets(remaining) == 200,
+                Duration.ofSeconds(30),
+                "repaired target and remaining JVM did not retain quorum");
+        String targetStatus = acceptanceStatus(healthTarget);
+        healthFetchesBeforeLaterGet = numberField(targetStatus, "fetches");
+        healthPublicationsBeforeLaterGet = numberField(
+                targetStatus, "publications");
+        healthJobsBeforeLaterGet = repairJobs(healthTarget);
+    }
+
+    @When("the S3 client sends a later GetObject for the same bucket and key to the repaired target")
+    public void laterGetFromRestartedHealthTarget() throws Exception {
+        applyGet(getObjectThroughSelectedClient(
+                healthTarget, currentBucket, currentKey));
+    }
+
+    @Then("the later response body is byte-for-byte equal to the fixture with length {int}, SHA-{int} {string}, and ETag {string}")
+    public void exactHealthRecoveryResponse(
+            int length, int algorithmBits, String sha, String etag) {
+        require(getStatus == 200 && algorithmBits == 256
+                        && downloaded != null && downloaded.length == length
+                        && Arrays.equals(downloaded, fixture)
+                        && sha256(downloaded).equals(sha)
+                        && unquote(getEtag).equals(etag),
+                "post-restart health recovery GET differs from committed facts");
+    }
+
+    @Then("real Admin status records leader-scoped discovery, target-local execution after restart, and no simultaneous discovery authority in either observed term")
+    public void adminRecordsLeaderAndTargetRecovery() throws Exception {
+        List<String> currentLeaders = leaderReadyNodes(processes.keySet());
+        String targetCluster = clusterStatus(healthTarget);
+        require(healthInitialAuthorityUnique && healthPostLossAuthorityUnique
+                        && healthTargetRecovered && currentLeaders.size() == 1
+                        && numberField(adminObject(targetCluster, "repairs"),
+                                "published") >= 1
+                        && repairJobs(healthTarget).contains("state=SUCCEEDED"),
+                "Admin evidence does not preserve leader and target-local recovery facts");
+    }
+
+    @Then("no request path signaled maintenance before either independently admitted calendar cycle")
+    public void noHealthRequestSignaledMaintenance() throws Exception {
+        String status = acceptanceStatus(healthTarget);
+        require(healthFirstRequestIsolated
+                        && numberField(status, "fetches")
+                                == healthFetchesBeforeLaterGet
+                        && numberField(status, "publications")
+                                == healthPublicationsBeforeLaterGet
+                        && repairJobs(healthTarget).equals(
+                                healthJobsBeforeLaterGet),
+                "later GET changed repair authority or execution metrics");
+        healthLaterRequestIsolated = true;
+        require(healthLaterRequestIsolated,
+                "later request isolation evidence was not recorded");
+        System.out.println("REQ_HEALTH_005 mode=" + validationMode
+                + " isolatedJvms=3 initialLeader=" + healthTarget
+                + " initialTerm=" + healthInitialTerm
+                + " laterLeader=" + postLossLeader
+                + " laterTerm=" + healthPostLossTerm
+                + " restartedTarget=" + healthTarget
+                + " stoppedSource=" + stoppedSource
+                + " jobState=SUCCEEDED length=" + downloaded.length
+                + " sha256=" + sha256(downloaded)
+                + " requestTriggeredMaintenance=false");
     }
 
     @Given("fixture {string} has length {int}, SHA-{int} {string}, and MD5\\/ETag {string}")
@@ -1104,7 +1517,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         command.add("--magrathea.acceptance.enabled=true");
         command.add("--magrathea.acceptance.seed-order=" + seedOrder);
         command.add("--magrathea.cluster.deadlines.transfer=750ms");
-        if (Set.of("REQ-CLUSTER-019", "REQ-CLUSTER-020")
+        if (Set.of("REQ-CLUSTER-019", "REQ-CLUSTER-020", "REQ-HEALTH-005")
                 .contains(requirement)) {
             command.add("--storage.health.cron=*/1 * * * * *");
             command.add("--storage.health.jitter=0s");
@@ -1230,6 +1643,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         }
         processes.clear();
         clients.clear();
+        adminClients.clear();
     }
 
     private boolean awsMode() {
@@ -1346,6 +1760,53 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         return body == null ? "" : new String(body, StandardCharsets.UTF_8);
     }
 
+    private String adminStatus(String node) throws Exception {
+        EntityExchangeResult<byte[]> response = adminClient(node).get()
+                .uri("/admin/backend-status")
+                .exchange().expectBody().returnResult();
+        require(response.getStatus().value() == 200,
+                "real Admin backend-status failed on " + node + ": "
+                        + response.getStatus());
+        byte[] body = response.getResponseBody();
+        require(body != null && body.length > 0,
+                "real Admin backend-status body is empty on " + node);
+        return new String(body, StandardCharsets.UTF_8);
+    }
+
+    private WebTestClient adminClient(String node) {
+        WebTestClient existing = adminClients.get(node);
+        if (existing != null) return existing;
+        WebTestClient created = WebTestClient.bindToServer()
+                .responseTimeout(Duration.ofSeconds(15))
+                .baseUrl("http://127.0.0.1:" + ADMIN_PORTS[index(node)])
+                .build();
+        adminClients.put(node, created);
+        return created;
+    }
+
+    private List<String> leaderReadyNodes(Iterable<String> nodes) throws Exception {
+        List<String> leaders = new ArrayList<>();
+        for (String node : nodes) {
+            if (booleanField(discoveryAuthority(node),
+                    "leaderReady", false)) leaders.add(node);
+        }
+        return leaders;
+    }
+
+    private String clusterStatus(String node) throws Exception {
+        return adminObject(adminStatus(node), "cluster");
+    }
+
+    private String discoveryAuthority(String node) throws Exception {
+        return adminObject(clusterStatus(node), "discoveryAuthority");
+    }
+
+    private String discoveryTaskStatus(String node) throws Exception {
+        String maintenance = adminObject(adminStatus(node), "maintenance");
+        String tasks = adminObject(maintenance, "tasks");
+        return adminObject(tasks, "cluster-whole-replica-discovery");
+    }
+
     private void loadFixture() throws Exception {
         try (var input = PhaseEp10CreateBucketRealProcessSteps.class.getClassLoader()
                 .getResourceAsStream("fixtures/upload/large-object.bin")) {
@@ -1432,11 +1893,63 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         return count;
     }
 
+    private static String adminObject(String json, String field) {
+        String token = "\"" + field + "\"";
+        int fieldOffset = json.indexOf(token);
+        require(fieldOffset >= 0,
+                "object field " + field + " is absent from " + json);
+        int colon = json.indexOf(':', fieldOffset + token.length());
+        int start = colon < 0 ? -1 : json.indexOf('{', colon + 1);
+        require(start >= 0,
+                "object field " + field + " has no object value in " + json);
+        int depth = 0;
+        boolean quoted = false;
+        boolean escaped = false;
+        for (int offset = start; offset < json.length(); offset++) {
+            char character = json.charAt(offset);
+            if (quoted) {
+                if (escaped) {
+                    escaped = false;
+                } else if (character == '\\') {
+                    escaped = true;
+                } else if (character == '"') {
+                    quoted = false;
+                }
+                continue;
+            }
+            if (character == '"') {
+                quoted = true;
+            } else if (character == '{') {
+                depth++;
+            } else if (character == '}' && --depth == 0) {
+                return json.substring(start, offset + 1);
+            }
+        }
+        throw new AssertionError(
+                "object field " + field + " is not closed in " + json);
+    }
+
+    private static boolean booleanField(
+            String json, String field, boolean defaultValue) {
+        Matcher matcher = Pattern.compile("\\\"" + Pattern.quote(field)
+                + "\\\"\\s*:\\s*(true|false)").matcher(json);
+        return matcher.find() ? Boolean.parseBoolean(matcher.group(1))
+                : defaultValue;
+    }
+
     private static long numberField(String json, String field) {
         Matcher matcher = Pattern.compile("(?:\\\"" + Pattern.quote(field)
                 + "\\\"\\s*:\\s*|<" + Pattern.quote(field) + ">)(\\d+)").matcher(json);
         require(matcher.find(), "numeric field " + field + " is absent from " + json);
         return Long.parseLong(matcher.group(1));
+    }
+
+    private static String stringField(String json, String field) {
+        Matcher matcher = Pattern.compile("(?:\\\"" + Pattern.quote(field)
+                + "\\\"\\s*:\\s*\\\"|<" + Pattern.quote(field) + ">)([^\\\"<]+)")
+                .matcher(json);
+        require(matcher.find(), "string field " + field + " is absent from " + json);
+        return matcher.group(1);
     }
 
     private static String extractEtag(String output) {

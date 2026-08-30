@@ -219,8 +219,9 @@ class Ep10AcceptanceControlConfiguration {
     }
 
     private Mono<Void> setup(ClusterNodeRuntime runtime, int generation, String localState) {
-        if (generation != 7 && generation != 8) {
-            return Mono.error(new IllegalArgumentException("only generations 7 and 8 are accepted"));
+        if (generation != 7 && generation != 8 && generation != 21) {
+            return Mono.error(new IllegalArgumentException(
+                    "only generations 7, 8, and 21 are accepted"));
         }
         if (!Set.of("valid", "missing", "corrupt").contains(localState)) {
             return Mono.error(new IllegalArgumentException("unknown local repair fixture state"));
@@ -293,13 +294,23 @@ class Ep10AcceptanceControlConfiguration {
     }
 
     private static String key(int generation) {
-        return generation == 7 ? "evidence/2026/current-generation-repair.bin"
-                : "evidence/2026/corrupt-current-generation.bin";
+        return switch (generation) {
+            case 7 -> "evidence/2026/current-generation-repair.bin";
+            case 8 -> "evidence/2026/corrupt-current-generation.bin";
+            case 21 -> "evidence/2026/calendar-leader-recovery.bin";
+            default -> throw new IllegalArgumentException(
+                    "unsupported acceptance generation " + generation);
+        };
     }
 
     private static String artifact(int generation) {
-        return generation == 7 ? "whole-7f351d76-50d8-4f48-9b86-6f94e777a101"
-                : "whole-a26f054a-b8c4-48ba-8107-e2140e964202";
+        return switch (generation) {
+            case 7 -> "whole-7f351d76-50d8-4f48-9b86-6f94e777a101";
+            case 8 -> "whole-a26f054a-b8c4-48ba-8107-e2140e964202";
+            case 21 -> "whole-health-leader-recovery-21";
+            default -> throw new IllegalArgumentException(
+                    "unsupported acceptance generation " + generation);
+        };
     }
 
     private Mono<ServerResponse> status(
