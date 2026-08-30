@@ -281,10 +281,10 @@ ifndef::imagesdir[:imagesdir: ../images]
 |ADR 0031 bounded read-only Ratis result containing only current object-reference generations in canonical bucket/object-key order. Its size is caller-bounded with hard maximum 256; it is one applied-state read, not part of a frozen multi-page snapshot
 
 |Exclusive discovery cursor
-|Process-local ADR 0031 identity of the last reference in a completed page. The next query begins strictly after it; it advances only after page inspection/ensures, resets at terminal, and restarts from the first page after scheduler reconstruction. It is never consensus/log/snapshot state
+|Process-local ADR 0031 identity of the last reference in a completed page. The next query begins strictly after it; it advances only after page inspection/ensures, resets at terminal, and restarts from the first page after task reconstruction or leader change. It is never consensus/log/snapshot state
 
-|Periodic current-reference anti-entropy
-|Implemented fixed A/B/C process-local scheduler that serially pages current references, probes only obligations naming the local node, and delegates missing/corrupt targets to ADR 0029's consensus-owned fenced repair path. It is not wider healing/topology coverage, rebalance, cleanup, PA-6 planner execution, or production readiness
+|Leader-scoped current-reference anti-entropy
+|ADR 0098 composition in which one calendar invokes a timer-free page task only on the Ratis leader-ready node. That leader serially checks all whole-replica targets named by current authority through local filesystem or bounded internal UUID-bound-mTLS status probes; followers report `SKIPPED_NOT_LEADER`. Missing/corrupt targets become ADR 0029 consensus jobs, and every node separately dispatches only its local target. Exact `3b8c629f` covers a stable term followed by post-commit leader loss/restart, not in-flight lease expiry/fencing, EC/cleanup leadership, or broad recovery
 
 |Replica observation
 |ADR 0029 repair term: point-in-time evidence that a replica named by the current reference is missing, unavailable, corrupt, or checksum-valid. An observation is not durable work ownership or completion

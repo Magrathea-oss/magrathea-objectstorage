@@ -91,6 +91,7 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact clean revision `cbec6351`: focused real-listener `REQ-HEALTH-010` executes exactly 10,000 successful signed PLAIN operations (64 initial PUTs, 64 overwrite PUTs, 9,808 byte-exact GETs, and 64 DELETEs) while health scheduling/readiness enforcement are explicitly disabled. Coordinator cycles, task invocations, health threads, pending markers, temp files, and scrub cursor remain zero/absent while all 128 manifest/payload/checksum generations remain and current references reach zero. Its historical post-phase evidence used two 64-record/192-deletion pages plus an empty page and is retained only as pre-`REQ-HEALTH-011` isolation evidence. Three consecutive exact-revision runs pass (counted foreground phases 7.135, 7.212, and 7.344 seconds); checksummed final/predecessor logs and selected JSON are preserved at `/home/paperboy/workspace/.tmp/objectstorage-cbec6351-health-stack-evidence` with evidence-manifest / packet SHA-256 `42866552a13becc5ce9f7fd2652af1ccd1c25adfef8b2cf43dfeae22cfe374a3` / `a68ad33e145fc9a7d0bb758af7e982b250a21e98b1c88aa2f8f15f5fbb65d5c5`;
 - exact clean revision `3532b9af`: `REQ-HEALTH-011` focused repository 19/19, complete repository 52/52 in three consecutive runs, dedicated Cucumber 1 selected / 10 filtered, EP-4 13/13, 184-result health selection, and three refreshed real-listener `REQ-HEALTH-010` repetitions PASS. Each isolation run converges all 384 retirement-owned files through six exact 64-deletion `DELETION_LIMIT` pages (22 candidates scanned per page) plus one empty page. Checksummed evidence is preserved at `/home/paperboy/workspace/.tmp/objectstorage-3532b9af-deletion-budget-evidence`; evidence-manifest / packet SHA-256 are `0743a5f2270f25a9c77d749b224f38c0badfd5909650f9413e31f61226a11386` / `639044376fb845e9401bd1e69b33675f1e2db3fd9c7a776858cd32e190a4ff60`;
 - exact authorized-host revision `30116c9d`: the focused `REQ-HEALTH-004` component scenario passes 1/1 and proves one cycle-local budget shared across ordered timer-free providers. The first provider retains its own `PROVIDER_PAGE_LIMIT` incomplete result, the second receives only the exact numeric remainder, and the third is published as `deferred-cycle-budget` without invocation after all shared dimensions reach zero. One immutable status observation binds provider-local counters to aggregate maximum/consumed/remaining records, inspected bytes, repairs, and physical deletions plus every exhausted shared dimension. Full 19-project Java test compilation, coordinator/readiness/catalog regressions, Admin health regressions, repository 52/52, storage infrastructure 133/133, EP-4 13/13, `REQ-HEALTH-011` 1/1, and refreshed `REQ-HEALTH-010` 1/1 pass. Checksummed evidence is preserved at `/home/paperboy/workspace/.tmp/objectstorage-30116c9d-cycle-budget-evidence`; evidence-manifest / packet SHA-256 are `2e69188ecbfcc079f7c08d0b1d2173e8424aa208fd61c7a2fe8cab1c03f82716` / `0490b1de2c023f8c44050277e81eb52a33a172e1ca81b543592bdc81c9da5650`;
+- exact authorized-host revision `3b8c629f`: the focused `REQ-HEALTH-005` Business Need passes both real-process WebTestClient and AWS CLI examples. One stable Ratis leader probes three named whole-replica targets (two exact remote, one missing local) through a finite UUID-bound-mTLS internal RPC and commits one target-specific READY repair job. Both followers report `SKIPPED_NOT_LEADER`. The leader/target JVM exits before claim, the two survivors elect a different leader in a later term, and the job remains READY. Restarting the target from the same non-empty roots with a new process session leads its own calendar dispatch to verify and publish the exact 134 bytes before `SUCCEEDED`; after one source exits, exact S3 readback still passes. Existing `REQ-CLUSTER-019/020` pass in both client modes, cluster data and 51 selected repair/EC control scenarios pass, and health regressions pass. Checksummed evidence is preserved at `/home/paperboy/workspace/.tmp/objectstorage-3b8c629f-health-cluster-recovery-evidence`; evidence-manifest / packet SHA-256 are `a961b563c08456fda242b5ea5d8f52b08dbec51f82cd601ac28d5912a0bf2ec8` / `f63a85f6648a6699a289e319236917ad51efc95487ef00336c48acdd8e744326`;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
 - `REQ-CLUSTER-027`: 2/2 selected scenarios PASS;
 - `REQ-CLUSTER-029`: 4/4 selected scenarios PASS;
@@ -112,12 +113,15 @@ and `REQ-ADMIN-050`; this does not upgrade the broader `REQ-HEALTH-003/004/006` 
 `REQ-HEALTH-008` and `REQ-ADMIN-051` close only explicit process-local calendar-freshness readiness:
 a required enabled/running calendar is fresh before its first due instant, remains fresh through the
 configured tolerance, degrades after a due instant lacks a successful cycle, and recovers only when a
-later independently scheduled due cycle succeeds. `REQ-HEALTH-002/003/005..007` remain conservative. `REQ-HEALTH-004` now has one
+later independently scheduled due cycle succeeds. `REQ-HEALTH-002/003/006/007` remain conservative. `REQ-HEALTH-004` now has one
 `@implemented-and-validated` coordinator component scenario for shared numeric quotas, while its
 signed foreground-contention, deadline/pressure, locking, active-reader/publication/epoch/fence, and
-cluster-authority scenario remains `@partial`. Device/certificate health, multipart expiry, capacity
-correction, audit rotation, observability retention, cluster-wide lease, per-provider
-availability/backlog/integrity policy, and candidate-versus-baseline ABBA non-inferiority remain open. `REQ-HEALTH-009` and `REQ-ADMIN-052`
+cluster-authority scenario remains `@partial`. `REQ-HEALTH-005` now also has one focused
+`@implemented-and-validated` real-process whole-replica leader-loss/restart scenario. It does not
+implement the broad Ability's consensus maintenance-cycle lease, in-flight leadership-loss fence,
+EC/cleanup leadership, or cluster-wide numeric budget. Device/certificate health, multipart expiry,
+capacity correction, audit rotation, observability retention, per-provider availability/backlog/
+integrity policy, and candidate-versus-baseline ABBA non-inferiority remain open. `REQ-HEALTH-009` and `REQ-ADMIN-052`
 separately close the status contract for tasks that are actually registered: pending state is visible
 before the first cycle, latest-page counters and exhausted budget are explicit afterwards, and scrub
 cursor presence comes from startup/maintenance-owned atomic state. They do not declare absent future
@@ -257,12 +261,17 @@ foreground-admission and filesystem-pressure gauges and defers work above config
 ### 6. Cluster work avoids a thundering herd
 
 Every process has one calendar owner. Cluster-wide discovery requires a consensus-backed cycle
-lease or current leader-scoped authority. Target-local probes, repair, and cleanup execute only on
-the committed target node. Stable per-node jitter prevents simultaneous root scans. Lease expiry,
-leader change, or node restart leaves persisted jobs eligible for a later cycle and never requires
-client traffic to resume progress.
+lease or current leader-scoped authority. The focused whole-replica implementation admits only the
+local Ratis leader-ready term; that leader checks named remote targets through a finite one-worker/
+16-queue UUID-bound-mTLS artifact-probe RPC that returns status and committed identity evidence but
+no payload. Followers publish `SKIPPED_NOT_LEADER` without scanning. Repair and cleanup execution
+remain filtered by the committed target UUID. Stable per-node jitter prevents simultaneous root
+scans. A committed job survives leader change or node restart and never requires client traffic to
+resume progress.
 
-This changes dispatch ownership, not consensus safety. Existing canonical repair identities, claim
+Exact `3b8c629f` validates only a stable discovery term followed by leader loss after job commit.
+Consensus maintenance-cycle lease acquisition/renewal/expiry and fencing of leadership loss during
+an in-flight page remain unimplemented. This changes dispatch ownership, not consensus safety. Existing canonical repair identities, claim
 generations, process-session fencing, topology/policy epochs, retirement records, deletion tokens,
 and exact completion rules remain authoritative.
 
@@ -332,6 +341,11 @@ Refresh `REQ-CLUSTER-019/020/027/029/035/039` before implementation. Then:
    retry, and target-local authority;
 6. validate node loss, restart, leader change, overdue cycles, and recovery with real isolated JVMs,
    real mTLS, S3 listeners, Admin status, and filesystem inspection.
+
+The focused whole-replica subset of item 6 is complete at `3b8c629f`: three isolated JVMs validate
+stable-term discovery, persisted READY authority, later-term election, target restart, target-local
+completion, source loss, and exact S3 readback in both client modes. In-flight lease expiry/fencing,
+EC and cleanup leadership, overdue cluster policy, and generalized recovery remain future outcomes.
 
 ### Outcome 3: complete health catalog and operator evidence
 

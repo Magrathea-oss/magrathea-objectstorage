@@ -641,26 +641,26 @@ image::../../c4/images/RepairRestartRetryRuntime.png[Repair Restart Retry Runtim
 
 1. Ratis commits one deterministic job and claim generation `g1`; the worker may crash before transfer, during transfer, or after durable publication but before completion commits.
 2. Versioned snapshot plus log replay retains identity, specification, state, attempt/dedup history, owner session, claim generation, retry timing, and last-applied metadata. Object bytes and staging files are not snapshot content.
-3. Restart or leader-ready notification only wakes a scheduler. A replacement process has a new session; reclaim is a committed transition that increments the token to `g2`.
+3. Restart creates no wake-up or notification. A replacement process has a new session; a later independently due system-health cycle rediscovers the committed job, and reclaim is a committed transition that increments the token to `g2`.
 4. The `g2` worker rechecks that the bound generation remains current. If the target is already exact and durable, it treats that as idempotent success; otherwise it retries bounded verified transfer.
 5. Completion for `g2` may commit. A late `g1` renew/fail/succeed command is rejected with no state effect. If the reference changed, the old job becomes terminal `OBSOLETE` and is never rewritten to the newer generation.
 
-Prepared-artifact intents, orphan cleanup, rebalance, periodic discovery, dynamic membership, distributed erasure coding, multipart, and broader partition handling are outside these three request/repair-triggered flows. Bounded periodic current-reference discovery is the separate flow below; broad `REQ-CLUSTER-017` remains partial.
+Prepared-artifact intents, orphan cleanup, rebalance, dynamic membership, distributed erasure coding, multipart, and broader partition handling are outside these request-isolated repair flows. Bounded periodic current-reference discovery is the separate flow below; broad `REQ-CLUSTER-017` remains partial.
 
 === Scenario 6k — Bounded Periodic Current-reference Discovery and Repair (accepted ADR 0031)
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated for bounded `REQ-CLUSTER-027`*. The focused 2026-07-14 gate passes 2 scenarios / 36 steps. No rebalance, automated orphan cleanup, wider healing/topology, ADR 0030 generalized-chaos, scale, or production-readiness behavior is implied.
+Status: *implementation-informed / implemented-and-validated for bounded `REQ-CLUSTER-027` plus focused `REQ-HEALTH-005`*. Exact `3b8c629f` adds two real-process leader-loss/restart examples. No consensus maintenance-cycle lease expiry, in-flight leadership fence, EC/cleanup leadership, rebalance, automated orphan cleanup, wider topology, scale, or production-readiness behavior is implied.
 ====
 
-1. `ClusterNodeRuntime` starts one process-local discovery scheduler for each fixed node. A cycle issues one bounded read-only Ratis query using its current exclusive cursor; the state machine returns only current references in canonical bucket/object-key order.
-2. The scheduler serially considers page records and ignores any reference whose replica UUID set does not name that local node. For a named obligation, a `boundedElastic` filesystem probe verifies existence and committed length/SHA-256.
-3. An exact target completes inspection without repair work. A missing or corrupt target delegates a durable ensure to ADR 0029's canonical consensus job, then signals the existing bounded repair scheduler. PA-6 plans do not count as execution.
-4. Existing repair claim generation/process-session fencing selects a different named verified source, transfers over grpc-java with UUID-bound mTLS, rechecks the current generation before publication, and publishes only exact fsynced bytes. Payload never enters Ratis and discovery never rewrites the reference.
-5. Only after every page record and required durable ensure completes does the cursor advance to the page's exclusive last-record cursor. Query/probe/ensure failure leaves it unadvanced for a later cycle. Repair execution failure remains explicit consensus retry state rather than discovery success.
-6. A terminal page resets the next cycle to the first page. Closing and reconstructing the process-local scheduler also begins at the first page; repeated observations deduplicate through the consensus repair identity. Shutdown cancels active delayed discovery and leaves no active page/target probe.
-7. Process-local counters expose cycles, pages, records, target states, failure stages, repair failures, retries, resets, stale references, deduplication, overlap, and replica reads without payloads or credentials.
+1. Every fixed node owns one process-level UTC system-health calendar, but only the Ratis leader-ready node admits the whole-replica discovery task. Followers publish `SKIPPED_NOT_LEADER` without issuing a page query. The leader issues one bounded canonical current-reference query using its process-local exclusive cursor.
+2. The leader serially considers every target UUID named by each non-EC current reference. Its own target uses the dedicated maintenance scheduler for filesystem inspection; remote targets use a UUID-bound-mTLS unary probe backed by one lazy worker and a 16-entry queue. The probe returns missing/exact/invalid plus length/checksum evidence and no payload.
+3. Exact targets produce no work. A missing or corrupt target commits ADR 0029's canonical target-specific job. No dispatcher is signaled: each node's later calendar-owned target task queries consensus and filters strictly to its local UUID. PA-6 plans do not count as execution.
+4. Existing repair claim generation/process-session fencing selects a different named verified source, transfers over grpc-java with UUID-bound mTLS, rechecks current authority before publication, and publishes only exact fsynced bytes. Payload never enters Ratis and discovery never rewrites the reference.
+5. Only after every page target and required durable ensure completes does the cursor advance to the page's exclusive last-record cursor. Query/probe/ensure failure leaves it unadvanced for a later cycle. Repair execution failure remains explicit consensus retry state rather than discovery success.
+6. A terminal page resets the next cycle to the first page. Task reconstruction or leader change also begins safely at the first page; repeated observations deduplicate through consensus repair identity. Shutdown cancels the active task and leaves no authoritative process-local work.
+7. Exact `3b8c629f` observes three targets (two exact remote, one missing local), one READY job, discovery-leader/target exit, a different later-term leader, target restart with a new session, target-local `SUCCEEDED`, named-source loss, and exact WebTestClient/AWS CLI readback. Both GETs leave maintenance authority and counters unchanged.
 
 This is an eventually repeated sequence of bounded current-state pages, not a frozen consensus snapshot spanning the sweep. The cursor is neither logged nor snapshotted. Broad `REQ-CLUSTER-017` remains partial because wider healing/topologies, scheduled/capacity-driven broad rebalance and broad/legacy orphan collection remain absent; ADR 0037/0038 separately validate one request-scoped swap and its exact old-source cleanup.
 

@@ -87,9 +87,12 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
       clusterNode = container "Cluster Node Runtime" "Fixed A/B/C voter/storage runtime for authoritative whole-object and bounded EC behavior. Each JVM co-locates one Ratis voter, one replica data server, timer-free discovery/repair/healing/cleanup tasks, and fenced workers. One bootstrap-owned health calendar supplies cadence and one maintenance bulkhead; S3 requests never signal maintenance. Ratis owns durable repair/cleanup identity, lifecycle, claims, results, and snapshot recovery; payload remains on direct replica/filesystem paths. It exposes no separate object API and still excludes dynamic membership and broad production-scale healing/cleanup." "Java 21, Apache Ratis 3.2.2, grpc-java 1.82.2, protobuf 3.25.8, mTLS" {
         tags "FixedClusterRuntime"
         storageEngineClusterApplication = component "storage-engine-cluster-application" "Transport-neutral CreateBucket and whole-object write/read coordination, pure storage placement, authoritative metadata and local-artifact ports, acknowledgement fencing, replica-transfer/read ports, and bounded repair use cases. Reactor-facing where needed; contains no Ratis, protobuf, generated-stub, or gRPC types." "Java 21 application module"
-        clusterProtocol = component "cluster-protocol" "Versioned internal protobuf contracts and generated messages/stubs for health plus immutable-artifact stage and repair-read transfer. It contains no S3 facade, Spring application behavior, storage-policy decisions, or domain logic." "protobuf/protoc 3.25.8 module"
+        clusterProtocol = component "cluster-protocol" "Versioned internal protobuf contracts and generated messages/stubs for health, status-only immutable-artifact probing, stage, and repair-read transfer. It contains no S3 facade, Spring application behavior, storage-policy decisions, or domain logic." "protobuf/protoc 3.25.8 module"
         clusterControlRatisInfrastructure = component "cluster-control-ratis-infrastructure" "Deterministic Ratis state machine and adapter for bucket/object references plus canonical repair jobs, lifecycle transitions, command deduplication, process-session and claim-generation fences, and generation obsolescence. It uses a fixed A/B/C bootstrap manifest, stable UUID identity recovery, persisted log/snapshots, and identity-bound control mTLS. Snapshot version 2 persists repair state and migrates version 1 with an empty job map. The state machine performs no filesystem or replica-network side effects; dynamic membership is outside its fixed-node control scope." "Apache Ratis 3.2.2, ratis-grpc"
-        clusterDataGrpcInfrastructure = component "cluster-data-grpc-infrastructure" "Independent replica gRPC server/clients and filesystem artifact adapter: peer identity checks, bounded 64 KiB manual-flow-control reads, deadlines/cancellation, token-specific repair staging, incremental length/SHA-256 verification, file fsync, atomic replacement, and strict parent-directory fsync." "grpc-java 1.82.2, grpc-netty-shaded"
+        clusterDataGrpcInfrastructure = component "cluster-data-grpc-infrastructure" "Independent replica gRPC server/clients and filesystem artifact adapter: peer identity checks, bounded 64 KiB manual-flow-control reads, finite one-worker/16-queue status-only probes, deadlines/cancellation, token-specific repair staging, incremental length/SHA-256 verification, file fsync, atomic replacement, and strict parent-directory fsync." "grpc-java 1.82.2, grpc-netty-shaded"
+        wholeReplicaDiscoveryTask = component "ClusterAntiEntropyTask" "Timer-free bounded whole-replica discovery. The process calendar invokes it only on the local Ratis leader-ready term; it pages current references, serially probes every named local/remote target, and delegates missing/corrupt targets to canonical consensus repair authority. Followers skip without scanning; the cursor is process-local and safely repeats after restart or leader change." "Java 21, Reactor" {
+          tags "FixedClusterRuntime"
+        }
         repairCoordinator = component "ClusterRepairCoordinator" "Timer-free maintenance use case. A calendar discovery task uses it to ensure or re-evaluate canonical current-generation repair authority. S3 GET never invokes it: missing bytes return ServiceUnavailable and corruption remains a failed response until a later cycle." "Java 21, Reactor" {
           tags "FixedClusterRuntime"
         }
@@ -121,7 +124,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     deploymentEnvironment "Fixed Three-Node Runtime" {
       deploymentNode "Independent failure domains" "Nodes A, B, and C occupy independent failure domains. Each JVM co-locates its SmartLifecycle runtime and timer-free health tasks with its Ratis voter and replica data server; one process calendar invokes them through one maintenance worker. Consensus owns durable job state; direct mTLS gRPC and token-specific filesystem staging own payload side effects. The topology excludes dynamic membership and production certificate lifecycle." "Deployment infrastructure" {
         tags "FixedClusterRuntime"
-        deploymentNode "Node A JVM" "One fixed JVM hosts the S3 composition, ClusterNodeRuntime lifecycle, one Ratis voter, one replica server/client set, and one local-target repair scheduler/worker. The scheduler starts after control and data services and stops before them; no process-local queue survives restart or overrides committed repair state." "Java 21 JVM" {
+        deploymentNode "Node A JVM" "One fixed JVM hosts the S3 composition, ClusterNodeRuntime lifecycle, one Ratis voter, one replica server/client set, timer-free discovery/target tasks, and fenced workers. The process calendar starts after control/data services and stops before them; only a leader-ready node performs global discovery, and no process-local queue overrides committed repair state." "Java 21 JVM" {
           tags "FixedClusterRuntime"
           containerInstance magrathea.bootstrapApplication
           containerInstance magrathea.s3ReactiveApiAdapter
@@ -181,10 +184,15 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     magrathea.bootstrapApplication.magratheaApplication -> magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle "Creates the fixed-node SmartLifecycle composition only for the storage-engine plus cluster profiles" "Spring bean lifecycle"
     magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.clusterControlRatisInfrastructure "Starts and stops one embedded voter and its persisted control state" "SmartLifecycle"
     magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.clusterDataGrpcInfrastructure "Starts the replica server, owns peer clients, and closes data transport after the health calendar stops" "SmartLifecycle"
+    magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.wholeReplicaDiscoveryTask "Assembles leader-scoped timer-free discovery with local and remote probe ports" "In-process composition"
     magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.repairCoordinator "Assembles the maintenance-only repair authority use case with process-local metrics" "In-process composition"
     magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle -> magrathea.clusterNode.repairDispatchTask "Assembles a timer-free bounded dispatch task" "In-process composition"
     magrathea.bootstrapApplication.magratheaApplication -> magrathea.bootstrapApplication.systemHealthCoordinator "Creates the sole process calendar after storage and cluster runtime composition" "Spring SmartLifecycle"
-    magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairCoordinator "Invokes discovery-owned canonical repair ensure; requests have no relationship" "In-process Reactor calls"
+    magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.wholeReplicaDiscoveryTask "Invokes one page only when local Ratis leadership is ready; followers skip" "In-process Reactor calls"
+    magrathea.clusterNode.wholeReplicaDiscoveryTask -> magrathea.clusterNode.clusterControlRatisInfrastructure "Reads one bounded canonical page and commits target-specific repair authority through application ports" "Transport-neutral control ports"
+    magrathea.clusterNode.wholeReplicaDiscoveryTask -> magrathea.clusterNode.clusterDataGrpcInfrastructure "Probes named remote immutable artifacts over finite UUID-bound mTLS without payload return" "Transport-neutral artifact-probe port"
+    magrathea.clusterNode.wholeReplicaDiscoveryTask -> magrathea.clusterNode.repairCoordinator "Delegates only observed missing/corrupt named targets" "In-process Reactor calls"
+    magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairCoordinator "Calendar discovery reaches canonical repair ensure through the timer-free task; requests have no relationship" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.clusterNode.repairDispatchTask "Invokes one bounded target-local repair page on the maintenance worker" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.storageEngineReactiveInfrastructure "Invokes bounded local GC and restart-resumable integrity-scrub pages on the maintenance worker" "In-process calls"
     magrathea.bootstrapApplication.magratheaApplication -> magrathea.reactiveObjectStore.reactiveObjectService "Component-scans object-store services" "Spring component scan"
@@ -301,7 +309,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     magrathea.clusterNode.clusterControlRatisInfrastructure -> magrathea.clusterNode.futureMembershipLifecycle "Outside static bootstrap scope: membership and certificate lifecycle transitions" "Excluded control-plane scope" {
       tags "ExcludedScope"
     }
-    magrathea.clusterNode.storageEngineClusterApplication -> magrathea.clusterNode.deferredRepairAdjacentOperations "Outside bounded repair scope: prepared-artifact intents, automated orphan cleanup, rebalance, and broad or periodic anti-entropy discovery" "Excluded operations scope" {
+    magrathea.clusterNode.storageEngineClusterApplication -> magrathea.clusterNode.deferredRepairAdjacentOperations "Outside bounded repair scope: prepared-artifact intents, automated orphan cleanup, rebalance, and anti-entropy beyond the focused current-reference leader page" "Excluded operations scope" {
       tags "ExcludedScope"
     }
     magrathea.clusterNode.clusterControlRatisInfrastructure -> magrathea.clusterNode.futurePartitionResilience "Outside fixed-node control scope: asymmetric partitions, message faults, stale leaders, duplicate identities, and repeated coordinator changes" "Excluded resilience scope" {
@@ -324,7 +332,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     container magrathea "Container" {
       title "C2 Container: Magrathea ObjectStore"
-      description "bootstrap-application assembles the S3 and Admin runtimes, the browser uses only those interfaces, and storage-engine remains behind the Object Store ACL. The Cluster Node Runtime uses fixed co-located A/B/C JVMs for unconditional CreateBucket, single-part whole-object PUT/GET, and bounded repair of a missing or corrupt replica named by the current committed generation. Ratis owns repair identity, lifecycle, claims, fencing, results, and snapshot v1-to-v2 recovery; direct mTLS gRPC and token-specific filesystem staging own verified bytes. A missing-local GET repairs before response streaming; corruption found during the single local response pass fails that request and can benefit only a later GET after repair. The cluster scope excludes dynamic membership, clustered multipart/versioning, erasure coding, rebalance, broad or periodic anti-entropy discovery, and automated orphan cleanup."
+      description "bootstrap-application assembles the S3 and Admin runtimes, the browser uses only those interfaces, and storage-engine remains behind the Object Store ACL. The Cluster Node Runtime uses fixed co-located A/B/C JVMs for unconditional CreateBucket, single-part whole-object PUT/GET, and bounded repair of a missing or corrupt replica named by the current committed generation. Ratis owns repair identity, lifecycle, claims, fencing, results, and snapshot recovery; direct mTLS gRPC and token-specific filesystem staging own verified bytes. Missing/corrupt GETs create no work. A later calendar admits global discovery only on the leader-ready node, while target-local dispatch resumes persisted jobs after restart. The cluster scope excludes dynamic membership, in-flight maintenance-lease expiry/fencing, clustered versioning, broad production-scale anti-entropy, and automated orphan cleanup."
       include user
       include administrator
       include magrathea.bootstrapApplication
@@ -451,6 +459,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
       include magrathea.clusterNode.clusterProtocol
       include magrathea.clusterNode.clusterControlRatisInfrastructure
       include magrathea.clusterNode.clusterDataGrpcInfrastructure
+      include magrathea.clusterNode.wholeReplicaDiscoveryTask
       include magrathea.clusterNode.repairCoordinator
       include magrathea.clusterNode.repairDispatchTask
       include magrathea.clusterNode.repairWorker
@@ -459,10 +468,11 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     component magrathea.clusterNode "RepairComponents" {
       title "C3 Component: Bounded Consensus-Owned Current-Generation Repair"
-      description "The Storage Engine ACL fails missing local bytes as ServiceUnavailable and streamed corruption as integrity failure without maintenance side effects. A later calendar discovery invokes ClusterRepairCoordinator; ClusterRepairDispatchTask is timer-free and has no durable queue; ClusterRepairWorker executes fenced claims through Ratis control and direct replica/filesystem ports. The repair scope excludes broad production-scale anti-entropy and general rebalance."
+      description "The Storage Engine ACL fails missing local bytes as ServiceUnavailable and streamed corruption as integrity failure without maintenance side effects. A later calendar invokes leader-scoped ClusterAntiEntropyTask discovery; ClusterRepairDispatchTask remains target-local, timer-free, and has no durable queue; ClusterRepairWorker executes fenced claims through Ratis control and direct replica/filesystem ports. The focused stable-term flow excludes in-flight cycle-lease expiry/fencing, broad anti-entropy, and general rebalance."
       include magrathea.bootstrapApplication.clusterNodeRuntimeLifecycle
       include magrathea.bootstrapApplication.systemHealthCoordinator
       include magrathea.storageEngine.storageEngineRepositoryAdapter
+      include magrathea.clusterNode.wholeReplicaDiscoveryTask
       include magrathea.clusterNode.repairCoordinator
       include magrathea.clusterNode.repairDispatchTask
       include magrathea.clusterNode.repairWorker
@@ -474,7 +484,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     component magrathea.clusterNode "FutureClusterCapabilities" {
       title "C3 Component: Excluded Cluster Capabilities"
-      description "The fixed A/B/C cluster scope excludes clustered multipart and conditional/versioned writes, erasure-coded transfer/reconstruction, dynamic membership and certificate lifecycle, prepared-artifact intents, automated orphan cleanup, rebalance, broad or periodic anti-entropy discovery, and broader partition behavior. Single-node features and pure placement planning do not supply these cluster behaviors."
+      description "The fixed A/B/C cluster scope excludes conditional/versioned writes, dynamic membership and certificate lifecycle, prepared-artifact intents, broad automated orphan cleanup/rebalance, anti-entropy beyond the focused leader-scoped current-reference page, in-flight cycle-lease expiry/fencing, and broader partition behavior. Single-node features and pure placement planning do not supply these cluster behaviors."
       include magrathea.clusterNode.storageEngineClusterApplication
       include magrathea.clusterNode.clusterControlRatisInfrastructure
       include magrathea.clusterNode.clusterDataGrpcInfrastructure

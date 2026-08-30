@@ -51,17 +51,17 @@ The implementation-informed repair diagrams are:
 - `RepairRestartRetryRuntime` — versioned snapshot/log recovery, periodic committed-state rediscovery through leader changes, expired-claim reclaim with a newer generation, already-valid-target idempotence, and stale-token rejection; and
 - `FixedThreeNodeRuntimeDeployment` — the implemented scheduler and worker remain co-located in each existing JVM while Ratis carries job metadata and direct mTLS gRPC carries whole-object bytes.
 
-`ClusterNodeRuntime` starts the scheduler only after its voter and replica server and closes the scheduler before transport shutdown. The scheduler's immediate wake contains no job data, and its 250 ms scan queries only committed locally targeted `READY`, due `RETRY_WAIT`, and expired `CLAIMED` work, at most 16 jobs sequentially. It is repair-job reconciliation, not broad periodic anti-entropy discovery.
+`ClusterNodeRuntime` starts voter and replica services before the bootstrap-owned system-health calendar. Repair tasks own no timer, immediate wake, committed-work listener, or durable queue. Under focused `REQ-HEALTH-005`, only the leader-ready node pages current whole-object references and checks every named target through local filesystem or a finite status-only UUID-bound-mTLS probe. Every node's target dispatcher later queries at most 16 committed locally targeted jobs sequentially. Ratis job state, not the leader observation or process memory, remains authority.
 
 Status remains intentionally bounded:
 
-- `REQ-CLUSTER-019`, `REQ-CLUSTER-020`, `REQ-CLUSTER-021`, `REQ-CLUSTER-022`, `REQ-CLUSTER-023`, `REQ-CLUSTER-025`, and `REQ-CLUSTER-026` are modeled as implemented and semantically validated within their declared scopes.
-- `REQ-CLUSTER-024` remains **partial** because the complete seven interruption-point matrix did not execute real filesystem and gRPC repair side effects at every crash point.
-- Broad `REQ-CLUSTER-017` remains **partial** because broad or periodic anti-entropy discovery, rebalance execution, and automated orphan cleanup remain absent.
+- `REQ-CLUSTER-019..027` are implemented and semantically validated within their declared repair/request-isolation scopes, including the complete `REQ-CLUSTER-024` interruption matrix.
+- Exact `3b8c629f` implements and validates one `REQ-HEALTH-005` stable-term leader-loss/target-restart workflow through real A/B/C JVMs, S3/Admin listeners, Ratis, and UUID-bound mTLS in WebTestClient and AWS CLI modes.
+- Broad `REQ-CLUSTER-017` and the broad `REQ-HEALTH-005` Ability remain partial/not implemented for consensus maintenance-cycle leases, in-flight leadership fencing, broad rebalance/orphan discovery, EC/cleanup leadership, and distributed budgets.
 
-A separate `FutureClusterCapabilities` diagram keeps excluded scope visibly distinct: prepared-artifact intents, automated orphan cleanup, rebalance, broad or periodic anti-entropy, clustered multipart, conditional/versioned and chunked writes, erasure-coded transfer/reconstruction, dynamic membership and certificate lifecycle, and broader partition handling. Existing single-node features, PA-6 planning models, and the bounded repair scheduler are not evidence for those capabilities.
+A separate `FutureClusterCapabilities` diagram keeps excluded scope visibly distinct: prepared-artifact intents, broad automated orphan cleanup, broad rebalance, dynamic membership and certificate lifecycle, and broader partition handling. Existing single-node features, PA-6 planning models, and focused calendar recovery are not evidence for those capabilities.
 
-None of these diagrams claims production PKI, dynamic membership, rolling upgrades, the full crash matrix, general partition tolerance, two-node-loss tolerance, broader S3 cluster support, or distributed production readiness.
+None of these diagrams claims production PKI, dynamic membership, rolling upgrades, general partition tolerance, two-node-loss tolerance, generalized recovery, broader S3 cluster support, or distributed production readiness.
 
 This project uses **Structurizr local** through the official `docker.io/structurizr/structurizr` container image, following the current Structurizr local workflow. The helper scripts are compatible with both **Podman** and **Docker**; Podman is preferred when both are available.
 

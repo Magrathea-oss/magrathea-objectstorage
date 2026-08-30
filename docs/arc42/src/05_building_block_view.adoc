@@ -810,8 +810,8 @@ The implementation adds no C2 container. It composes these responsibilities insi
 |===
 |Component |Implemented responsibility
 
-|**Durable Repair Coordinator and Scheduler**
-|The coordinator ensures bounded missing/corrupt current-generation work. The scheduler stores no authoritative job data: startup and committed-work signals only trigger bounded consensus queries, and serial dispatch is limited to committed work for the local target. `ClusterNodeRuntime` owns scheduler start/stop with process lifecycle.
+|**Calendar-owned Discovery and Target Dispatcher**
+|The one process-level system-health calendar invokes timer-free tasks. Under focused `REQ-HEALTH-005`, only the Ratis leader-ready node pages current references and probes all named targets; followers report `SKIPPED_NOT_LEADER`. Ensured jobs are consensus-owned. Every node's serial dispatcher queries and executes only jobs committed for its local target; startup, requests, and committed-work events never signal it.
 
 |**Fenced Repair Worker**
 |Executes only an exact committed `(jobId, claimGeneration)` assignment owned by its stable node and process session. It rechecks currentness, transfers from another named replica, verifies complete length/SHA-256, durably publishes the target, and proposes an idempotent result.
@@ -820,7 +820,7 @@ The implementation adds no C2 container. It composes these responsibilities insi
 |Persists repair identity, immutable specification, lifecycle, attempt/deduplication history, claim generations, owner sessions, retry eligibility, and terminal reasons in version-2 snapshots/log state. Its deterministic state machine owns lifecycle but performs no RPC or filesystem side effect.
 
 |**Replica Data Infrastructure**
-|Keeps verified whole-object bytes on the existing direct mTLS path. Token-specific staging, fsync, atomic publication/replacement, and directory fsync make repeated exact-content effects safe; bytes never enter the Ratis log or snapshot.
+|Keeps verified whole-object bytes on the existing direct mTLS path. A finite one-worker/16-queue internal UUID-bound probe returns only missing/exact/invalid identity evidence and no payload for leader discovery. Token-specific staging, fsync, atomic publication/replacement, and directory fsync make repeated exact-content repair safe; bytes never enter the Ratis log or snapshot.
 |===
 
 PA-6 `AntiEntropyPlanner` remains pure planning policy; its `HealingTask` is neither durable ownership nor proof of copied data. `RebalancePlanner` is not used. The repair target must already be named by the current committed reference, so this building-block change does not add placement or alter C2 boundaries.
