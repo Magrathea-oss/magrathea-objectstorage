@@ -154,7 +154,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       Then the coordinator still reports 0 started, completed, and failed cycles and the local garbage-collection task remains "pending-first-run"
       And no system-health calendar or worker thread, maintenance marker, scrub cursor, task invocation, or request-fed repair, healing, cleanup, or retirement record was created
       And all 128 committed manifests and their persisted representations remain physically present while 0 current references remain
-      When foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and a 64-record, 64-deletion page bound
+      When foreground execution has stopped and the exact production coordinator is explicitly enabled with a one-second UTC calendar and a 64-record page bound
       Then independently scheduled bounded pages reach 0 references, manifests, payloads, pending markers, temporary files, and task failures within 120 seconds
       And at least three admitted cycles prove two finite reclamation pages plus one independently discovered empty convergence page
       And no S3 or Admin request is issued to start, wake, advance, or complete that maintenance
