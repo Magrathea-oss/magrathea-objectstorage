@@ -65,7 +65,7 @@ clustered single-pass corruption/repair path.
   both modes: WebTestClient receives HTTP 200 with the unchanged ETag and detects corrupt
   body/MD5 mismatch, while AWS CLI rejects the received body with expected-versus-calculated
   checksum evidence and confirms the committed ETag through `head-object`. `REQ-FS-004` retains
-  pre-response manifest rejection. Focused and complete Phase 2 runners pass in both modes. `REQ-UPLOAD-006` applies the same PLAIN boundary to default, SHA-256, and Content-MD5 upload profiles; focused and complete Phase 1 runners pass all three variants in both modes.
+  pre-response manifest rejection. At exact clean revision `25bfb3f5`, focused and complete Phase 2 runners pass in both modes. `REQ-UPLOAD-006` applies the same PLAIN boundary to default, SHA-256, and Content-MD5 upload profiles; focused and complete Phase 1 runners pass all three variants in both modes. Checksummed evidence is preserved at `/home/paperboy/workspace/.tmp/objectstorage-25bfb3f5-plain-integrity-evidence` with evidence-manifest / packet SHA-256 `7bae2775b97bdde5fb94a7eef9f26686c6d68d6b41a8f68f4f5265b858c04400` / `01657b01753de0cbdfcd9550c422a8cb2cc6f93ebea00c3eb8720a37f6d2a627`.
 - The 260-execution single-node WebTestClient requirement runner remains green, including exact
   Content-MD5 metadata and hexadecimal ETag behavior.
 - Its clean `REQ-PERF-014` packet passed request, integrity, representation, and cleanup

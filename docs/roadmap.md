@@ -12,8 +12,8 @@
 | Object CRUD (Put/Get/Head/Delete) | ✅ Stateful + WebTestClient-validated | Read-after-write, slash keys, metadata, ETag, CopyObject |
 | Bucket lifecycle | ✅ Stateful + WebTestClient-validated | Create/Head/Delete/List, ListObjects V1/V2 |
 | Multipart upload lifecycle | ✅ Stateful and restart-safe for the declared scope | Initiate, UploadPart, UploadPartCopy, ListParts, completion/abort, persisted part bodies, ordered assembly, ETags, XML errors, and full-process restart completion |
-| Upload durability & restart safety | ✅ `@implemented-and-validated` | REQ-UPLOAD-001/002/004/005/006 — object bytes, manifests, and object references survive restart |
-| Filesystem reliability | ✅ `@implemented-and-validated` | Atomic publication, SHA-256 checksums, recovery scanner, SHA-256 sidecar/trailer checksums |
+| Upload durability, restart safety, and PLAIN client integrity | ✅ `@implemented-and-validated` | REQ-UPLOAD-001/002/004/005 cover committed bytes/manifests/references and declared restart modes; exact revision `25bfb3f5` validates REQ-UPLOAD-006 PLAIN post-commit corruption detection through WebTestClient and AWS CLI |
+| Filesystem reliability | ✅ `@implemented-and-validated` | Atomic publication, SHA-256 sidecar/trailer checksums, recovery scanner, and exact revision `25bfb3f5` PLAIN one-pass client corruption detection under REQ-FS-003 |
 | Storage-engine backend | ✅ Wired with declared metadata durability | Object bytes, manifests, references, bucket registry/configuration, multipart state, object tags/ACLs, and per-object configuration survive the validated restart modes |
 | Admin API (read-only catalogs) | ✅ Delivered | Storage policies, devices, disk sets — YAML-backed, read-only, non-persistent validation |
 | MIT License | ✅ Delivered | [`LICENSE`](../LICENSE), ADR 0019 |
