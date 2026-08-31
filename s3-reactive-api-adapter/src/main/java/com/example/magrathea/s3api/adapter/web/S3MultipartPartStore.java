@@ -70,7 +70,7 @@ public class S3MultipartPartStore {
     public S3MultipartPartStore(Path root) {
         this(root,
                 Objects.requireNonNull(root, "root must not be null")
-                        .resolveSibling("multipart-part-provenance"),
+                        .resolveSibling("s3-multipart-part-provenance"),
                 Clock.systemUTC(),
                 UUID.randomUUID().toString().replace("-", ""));
     }

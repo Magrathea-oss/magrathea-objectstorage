@@ -160,7 +160,7 @@ public class S3ApiConfig {
         Path root = Path.of(storageRoot);
         return new S3MultipartPartStore(
                 root.resolve("metadata/s3-multipart-parts"),
-                root.resolve("metadata/system-health/multipart-part-provenance"),
+                root.resolve("metadata/s3-multipart-part-provenance"),
                 java.time.Clock.systemUTC(),
                 java.util.UUID.randomUUID().toString().replace("-", ""));
     }

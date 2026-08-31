@@ -100,7 +100,7 @@ public class SystemHealthMultipartOrphanSteps {
         storageRoot = fixtureRoot.resolve("storage-engine");
         partRoot = storageRoot.resolve("metadata/s3-multipart-parts");
         provenanceRoot = storageRoot.resolve(
-                "metadata/system-health/multipart-part-provenance");
+                "metadata/s3-multipart-part-provenance");
         stateRoot = storageRoot.resolve("metadata/multipart-uploads");
         cursorPath = storageRoot.resolve(
                 "metadata/system-health/orphan-multipart-cleanup.cursor");
@@ -384,6 +384,8 @@ public class SystemHealthMultipartOrphanSteps {
                 "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/maintenance/LocalMultipartOrphanCleanupTask.java"));
         String partStore = Files.readString(root.resolve(
                 "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3MultipartPartStore.java"));
+        String apiConfig = Files.readString(root.resolve(
+                "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/config/S3ApiConfig.java"));
 
         assertThat(count(handler, "withForegroundFence(uploadId"))
                 .isGreaterThanOrEqualTo(5);
@@ -393,6 +395,9 @@ public class SystemHealthMultipartOrphanSteps {
         assertThat(partStore)
                 .doesNotContain("getLastModifiedTime", "reclaimExpired(Instant")
                 .contains("multipart-part-provenance");
+        assertThat(apiConfig)
+                .contains("metadata/s3-multipart-part-provenance")
+                .doesNotContain("metadata/system-health/multipart-part-provenance");
         assertThat(liveThreadNames())
                 .noneMatch(name -> name.startsWith("multipart-orphan-"));
     }
