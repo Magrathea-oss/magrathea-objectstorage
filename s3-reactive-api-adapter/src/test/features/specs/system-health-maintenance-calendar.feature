@@ -217,6 +217,49 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And every fault and recovery status remains free of request metadata, source path, chain hash, credential, or secret material
       And no source observation acquires the foreground audit append monitor or creates a provider-owned executor, timer, queue, listener, subscription, retry, rotation, retention, truncation, audit-record deletion, upload, or repair path
 
+  Rule: Process-local storage metric identities remain finitely admitted and health observes overflow without retention authority
+    This focused process-local slice bounds only the Micrometer identities retained by the storage
+    pipeline listener. It admits at most 256 timer identities and 256 counter identities; unseen
+    identities after either bound reuse one fixed overflow timer or counter instead of registering
+    another original identity. Already-admitted meters continue to record. A timer-free health task
+    reads one immutable aggregate snapshot only on a calendar due and never enumerates, evicts,
+    clears, closes, or exports the meter registry. Status contains counts only, never metric tags,
+    stage names, correlation identifiers, object identities, or exporter details. Process restart
+    begins a new registry without replay. OpenTelemetry in-flight spans, external backends, durable
+    telemetry, cross-node aggregation, automatic retention/deletion, and readiness policy are outside
+    this slice.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @metrics @micrometer @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Finite metric-identity admission reports overflow without deleting admitted meters
+      Given validation mode "real lifecycle coordinator, production Micrometer storage listener, simple meter registry, immutable aggregate registry snapshot, and sanitized atomic task status" is selected for the metrics-retention slice of requirement "REQ-HEALTH-003"
+      And the listener admits at most 256 timer identities and 256 counter identities plus one fixed overflow meter for each category
+      When 257 sequential foreground stage-success events offer one distinct timer identity and one distinct counter identity each before the first calendar due
+      Then all 257 foreground metric events complete without invoking the health task
+      And exactly 256 timer identities, 256 counter identities, one overflow timer, and one overflow counter remain registered
+      And exactly 2 identity offers use the fixed overflow meters while every admitted identity remains usable
+      When one real independent calendar due observes the metrics registry
+      Then the task scans one atomic registry snapshot, reports 2 blocked identity offers and no failure, and removes no meter
+      When one already-admitted identity records again and 257 unseen identities are offered after that due
+      Then the admitted timer and counter advance, retained managed meters remain exactly 514, cumulative blocked identity offers become 516, and no health task runs again
+      When a later independently scheduled due observes the registry
+      Then task status reports one scanned source, 516 blocked offers, zero bytes, no cursor, no backlog estimate, no failure, and a sanitized finding outcome
+      And status exposes no metric name, tag, stage, correlation id, request id, bucket, object key, manifest, credential, exporter endpoint, or secret
+      And neither metric events nor status reads enqueue, wake, retry, or wait for maintenance
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @metrics @micrometer @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Concurrent metric identities cannot overshoot bounds or fabricate retained state after restart
+      Given validation mode "production Micrometer listener, 16 concurrent callers, real lifecycle coordinator, process reconstruction, and sanitized atomic task status" is selected for the concurrent metrics-retention slice of requirement "REQ-HEALTH-003"
+      And a fresh process-local listener and meter registry have no retained storage metric identity
+      When 512 distinct stage-success events are concurrently recorded through 16 foreground callers
+      Then all 512 events complete without error or maintenance invocation
+      And retained timer and counter identities never exceed 256 each, exactly two fixed overflow meters exist, and exactly 512 identity offers are blocked
+      And an already-admitted identity still records its next timer sample and counter increment after saturation
+      When task adapter and coordinator reconstruct around that unchanged listener and one real due runs
+      Then one aggregate source is observed with 512 blocked offers and no registry enumeration, eviction, clearing, closure, or exporter call
+      When a fresh listener, meter registry, task adapter, and coordinator represent a new process with no telemetry replay
+      Then its next independent due truthfully reports zero retained identities and zero blocked offers without a cursor or fabricated prior-process backlog
+      And the prior registry remains unchanged and no provider-owned timer, scheduler, executor, thread, queue, listener, subscription, retry, retention deletion, request callback, or readiness transition exists
+
   Rule: Expired multipart cleanup commits terminal authority before deleting local part artifacts
     This focused process-local slice does not claim orphan-directory cleanup or cluster-wide expiry.
     An active upload is expired only when its latest committed activity — initiation or persisted part
