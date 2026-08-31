@@ -144,6 +144,27 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And task status exposes only provider availability, cursor presence, aggregate counters, byte counts, and sanitized outcomes without role, path, subject, issuer, serial, SAN, fingerprint, certificate bytes, private-key identity, credential, or secret
       And the provider owns no timer, scheduler, thread, subscription, listener, retry, rotation, reload, trust mutation, request callback, or automatic readiness transition
 
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @certificate-health @pki @mtls @filesystem @failure-handling @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Missing, non-regular, oversized, and byte-starved certificate sources fail closed within finite pages
+      Given validation mode "real lifecycle coordinator, configured certificate filesystem failures, durable cursor, exact byte budget, component restart boundary, and sanitized atomic status" is selected for the certificate-health bounds slice of requirement "REQ-HEALTH-003"
+      And controlled process-local UTC clock "2026-09-01T00:00:00Z" applies certificate-expiry warning horizon "P14D"
+      And fixed node certificate roles resolve in canonical order to:
+        | role                  | authoritative filesystem fact                                  |
+        | cluster-control-leaf  | absent configured file                                         |
+        | cluster-control-trust | directory instead of regular file                              |
+        | cluster-data-leaf     | regular file of exactly 1048577 bytes                          |
+        | cluster-data-trust    | valid fixture fixtures/health-certificates/data-trust-rotated.pem |
+      And the first certificate-health process admits 3 records, 1 inspected byte, one continuation lookahead, and a hard one-mebibyte certificate-file ceiling
+      When its first real calendar due runs
+      Then the page scans the first 3 canonical roles, reads 0 certificate bytes, reports 3 sanitized inspection failures, stops at "RECORD_LIMIT", and durably records a cursor after "cluster-data-leaf"
+      When fresh components reconstruct with that cursor and the same one-byte cycle budget
+      Then the next independent due offers only "cluster-data-trust", stops at "BYTE_LIMIT" before opening it, scans 0 records, reads 0 certificate bytes, and retains the unchanged cursor
+      When components reconstruct with an 8192-byte cycle budget without a request or filesystem change
+      Then the next independent due scans only "cluster-data-trust", reports it valid, completes, and removes the cursor
+      And the 3 pages read exactly "4,1,1" canonical catalog entries including lookahead while scanning exactly 4 roles and 627 certificate bytes
+      And all missing, directory, oversized, and valid filesystem facts remain byte-for-byte or structurally unchanged
+      And task status reports only aggregate provider, cursor, record, byte, blocked, failed, incomplete, and exhausted-budget evidence without role, path, certificate, key, credential, or secret material
+
   Rule: Expired multipart cleanup commits terminal authority before deleting local part artifacts
     This focused process-local slice does not claim orphan-directory cleanup or cluster-wide expiry.
     An active upload is expired only when its latest committed activity — initiation or persisted part
