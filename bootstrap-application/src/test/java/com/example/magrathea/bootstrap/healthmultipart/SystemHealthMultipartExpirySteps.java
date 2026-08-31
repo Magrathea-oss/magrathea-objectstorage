@@ -137,7 +137,7 @@ public class SystemHealthMultipartExpirySteps {
         }
         assertThat(documentedActivity)
                 .containsEntry(UPLOAD_A.value(), Instant.parse("2026-08-31T01:59:59Z"))
-                .containsEntry(UPLOAD_B.value(), Instant.parse("2026-09-07T02:00:00Z"));
+                .containsEntry(UPLOAD_B.value(), Instant.parse("2026-09-01T02:00:00Z"));
         assertThat(regularPartArtifactCount()).isEqualTo(4);
         assertThat(stateDocumentCount()).isEqualTo(2);
     }
