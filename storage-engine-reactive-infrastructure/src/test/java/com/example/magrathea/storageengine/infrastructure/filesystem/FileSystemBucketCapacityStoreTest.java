@@ -171,6 +171,36 @@ class FileSystemBucketCapacityStoreTest {
     }
 
     @Test
+    void lockFreeMaintenanceSnapshotTracksForegroundCapacityTransitions() {
+        FileSystemBucketCapacityStore store =
+            new FileSystemBucketCapacityStore(storageRoot);
+        assertEquals(java.util.Optional.empty(),
+            store.maintenanceSnapshot("bucket"));
+
+        store.configureQuota("bucket", 1_000).block();
+        assertEquals(0,
+            store.maintenanceSnapshot("bucket").orElseThrow().reservedBytes());
+
+        var reservation = store.reserve("bucket", "key", 100, 0).block();
+        assertEquals(100,
+            store.maintenanceSnapshot("bucket").orElseThrow().reservedBytes());
+        var resized = store.resize(reservation, 120).block();
+        assertEquals(120,
+            store.maintenanceSnapshot("bucket").orElseThrow().reservedBytes());
+        store.commit(resized, 120).block();
+        var committed = store.maintenanceSnapshot("bucket").orElseThrow();
+        assertEquals(120, committed.usedBytes());
+        assertEquals(0, committed.reservedBytes());
+        assertEquals(1_000, committed.quotaBytes());
+
+        assertThrows(BucketQuotaExceededException.class,
+            () -> store.reserve("bucket", "rejected", 900, 0).block());
+        var rejected = store.maintenanceSnapshot("bucket").orElseThrow();
+        assertEquals(1, rejected.rejectedReservations());
+        assertEquals(900, rejected.lastRejectedBytes());
+    }
+
+    @Test
     void rejectionCountersRemainDurableWithoutPersistingOtherReservations() {
         FileSystemBucketCapacityStore store = new FileSystemBucketCapacityStore(storageRoot);
         store.configureQuota("bucket", 100).block();

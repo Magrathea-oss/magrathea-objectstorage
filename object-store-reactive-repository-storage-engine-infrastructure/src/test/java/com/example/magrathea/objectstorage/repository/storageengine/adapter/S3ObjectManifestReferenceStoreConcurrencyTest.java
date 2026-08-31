@@ -339,6 +339,61 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
     }
 
     @Test
+    void capacityAuditPagesSeekCanonicallyAndFenceLogicalLengthChanges() {
+        S3ObjectManifestReferenceStore store = newStore();
+        var aAlpha = withSize(
+            selfConsistentReference("archive-a", "objects/alpha", 1, 1), 40);
+        var aCharlie = withSize(
+            selfConsistentReference("archive-a", "objects/charlie", 1, 2), 80);
+        var bBravo = withSize(
+            selfConsistentReference("archive-b", "objects/bravo", 1, 3), 60);
+        store.commitLatest("archive-b", "objects/bravo",
+            ignored -> Optional.of(bBravo)).block();
+        store.commitLatest("archive-a", "objects/charlie",
+            ignored -> Optional.of(aCharlie)).block();
+        store.commitLatest("archive-a", "objects/alpha",
+            ignored -> Optional.of(aAlpha)).block();
+
+        var first = store.findCapacityAuditPageAfter(Optional.empty(), 3);
+        assertTrue(first.stable());
+        assertEquals(List.of(
+                new S3ObjectManifestReferenceStore.CapacityAuditCoordinate(
+                    "archive-a", "objects/alpha"),
+                new S3ObjectManifestReferenceStore.CapacityAuditCoordinate(
+                    "archive-a", "objects/charlie"),
+                new S3ObjectManifestReferenceStore.CapacityAuditCoordinate(
+                    "archive-b", "objects/bravo")),
+            first.records().stream().map(
+                S3ObjectManifestReferenceStore.CapacityAuditLength::coordinate).toList());
+
+        var afterAlpha = store.findCapacityAuditPageAfter(Optional.of(
+            new S3ObjectManifestReferenceStore.CapacityAuditCoordinate(
+                "archive-a", "objects/alpha")), 2);
+        assertEquals(List.of(80L, 60L), afterAlpha.records().stream()
+            .map(S3ObjectManifestReferenceStore.CapacityAuditLength::length).toList());
+
+        long generationBeforeMetadata = afterAlpha.generation();
+        var sameLengthNewManifest = withSize(
+            selfConsistentReference("archive-a", "objects/charlie", 2, 2), 80);
+        store.commitLatest("archive-a", "objects/charlie",
+            ignored -> Optional.of(sameLengthNewManifest)).block();
+        assertEquals(generationBeforeMetadata,
+            store.findCapacityAuditPageAfter(Optional.empty(), 1).generation(),
+            "same-length metadata replacement cannot invalidate logical usage");
+
+        var changedLength = withSize(sameLengthNewManifest, 90);
+        store.commitLatest("archive-a", "objects/charlie",
+            ignored -> Optional.of(changedLength)).block();
+        assertEquals(generationBeforeMetadata + 1,
+            store.findCapacityAuditPageAfter(Optional.empty(), 1).generation(),
+            "logical length replacement must invalidate partial capacity accumulators");
+
+        S3ObjectManifestReferenceStore restarted = newStore();
+        assertFalse(first.processEpoch().equals(
+            restarted.findCapacityAuditPageAfter(Optional.empty(), 1).processEpoch()));
+    }
+
+    @Test
     void visibleReferenceIsReconciledWhenAtomicReplacementReportsUncertainty() {
         AtomicBoolean failAfterMove = new AtomicBoolean();
         S3ObjectManifestReferenceStore.ReferencePublication atomic =
