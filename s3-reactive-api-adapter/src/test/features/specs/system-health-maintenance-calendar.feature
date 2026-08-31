@@ -83,6 +83,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And absent task providers are reported as unavailable rather than treated as healthy or successful
       And key rotation, policy mutation, placement change, or destructive repair is never inferred solely from a health observation
 
+  Rule: Device health observation remains read-only authority evidence
     The focused device-health slice below adds one real provider without claiming the complete
     catalog above. Its YAML device identifiers and filesystem paths are discovery inputs only;
     operator status retains aggregate counters and cursor presence, never either identity. A lost
