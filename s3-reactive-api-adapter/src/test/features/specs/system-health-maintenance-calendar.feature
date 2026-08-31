@@ -83,6 +83,30 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And absent task providers are reported as unavailable rather than treated as healthy or successful
       And key rotation, policy mutation, placement change, or destructive repair is never inferred solely from a health observation
 
+    The focused device-health slice below adds one real provider without claiming the complete
+    catalog above. Its YAML device identifiers and filesystem paths are discovery inputs only;
+    operator status retains aggregate counters and cursor presence, never either identity. A lost
+    cursor may repeat a bounded read-only page, but it cannot create a path or mutate catalog health.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @device-health @filesystem @component-spec-required @partial
+    Scenario: Restarted bounded device-health pages rediscover YAML devices without changing their authority
+      Given validation mode "real lifecycle coordinator, filesystem YAML catalog, durable cursor, component restart boundary, and sanitized atomic status" is selected for the device-health slice of requirement "REQ-HEALTH-003"
+      And filesystem-backed YAML catalog "target/health-device-catalog/catalog" declares:
+        | device id | storage path relative to target/health-device-catalog/storage-root | configured health | authoritative filesystem fact |
+        | device-a  | devices/alpha                                                    | HEALTHY           | readable directory            |
+        | device-b  | devices/bravo                                                    | DEGRADED          | readable directory            |
+        | device-c  | devices/missing                                                  | HEALTHY           | absent                        |
+      And each device-health page admits at most 2 records with no foreground pressure and no request notification
+      When the first coordinator starts between due instants and one real calendar due runs
+      Then its first device-health page scans "device-a,device-b", reports 1 blocked device and no failure, stops at "RECORD_LIMIT", and durably records cursor "device-b"
+      When that coordinator stops, the cursor is lost, and fresh production components reconstruct from the same YAML catalog and storage root
+      Then the next real calendar due safely repeats only "device-a,device-b" with the same bounded result and no catalog or filesystem mutation
+      When those components stop and reconstruct again with their second cursor intact
+      Then the next independent real calendar due scans only "device-c", reports 1 blocked device and no failure, completes the catalog page, and removes the cursor
+      And the three pages cumulatively scan exactly 5 records while the configured health values and readable or absent filesystem facts remain unchanged
+      And task status exposes provider availability, cursor presence, aggregate counters, and sanitized finding categories without a device identifier or filesystem path
+      And no inspection creates a storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry
+
   Rule: One admitted cycle shares numeric quotas across ordered task providers
     The coordinator offers each task only the records, inspected bytes, repairs, and physical
     deletions left by earlier task results in that same cycle. A task-local page may stop below the
