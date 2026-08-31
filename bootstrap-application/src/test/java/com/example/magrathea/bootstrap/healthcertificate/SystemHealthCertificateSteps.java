@@ -351,7 +351,8 @@ public class SystemHealthCertificateSteps {
                 healthProperties, List.of(task), "certificate-health-proof");
         awaitStartWindow();
         coordinator.start();
-        await(() -> cycleCount("cyclesCompleted") == 1, Duration.ofSeconds(3));
+        await(() -> cycleCount("cyclesCompleted") + cycleCount("cyclesFailed") == 1,
+                Duration.ofSeconds(3));
         Map<String, Object> status = coordinator.status();
         FileSystemCertificateHealthTask.CertificateHealthPage page =
                 provider.lastPage().orElseThrow();
