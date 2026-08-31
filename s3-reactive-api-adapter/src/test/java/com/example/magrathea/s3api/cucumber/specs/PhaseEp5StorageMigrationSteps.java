@@ -363,9 +363,8 @@ public class PhaseEp5StorageMigrationSteps {
             "reference\\.schemaVersion=1", "reference.schemaVersion=" + unsupportedVersion);
         Files.writeString(objectReferenceStateFile, unsupported);
 
-        StorageEngineReactiveS3ObjectRepository unsupportedRepository =
-            new StorageEngineReactiveS3ObjectRepository(null, null, objectReferenceRoot.toString());
-        assertThatThrownBy(() -> unsupportedRepository.findByBucketAndKey(objectReferenceKey).block())
+        assertThatThrownBy(() -> new StorageEngineReactiveS3ObjectRepository(
+                null, null, objectReferenceRoot.toString()))
             .hasMessageContaining("Unsupported object manifest reference schema version")
             .hasMessageContaining(unsupportedVersion);
     }
