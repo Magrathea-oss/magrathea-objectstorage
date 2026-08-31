@@ -73,26 +73,30 @@ public final class OpenTelemetryStorageEventListener
         }
 
         RequestSpan requestSpan = requestSpans.get(event.correlationId());
-        Span stageSpan = stageSpan(event, requestSpan);
         try {
-            StorageObservabilityFields.safeFields(event)
-                    .forEach((key, value) ->
-                            stageSpan.setAttribute(AttributeKey.stringKey(key), value));
-            event.duration().ifPresent(duration ->
-                    stageSpan.setAttribute(
-                            AttributeKey.longKey("stage.duration.ms"),
-                            duration.toMillis()));
-            if (event.type() == StorageEventType.STAGE_FAILED) {
-                stageSpan.setStatus(
-                        StatusCode.ERROR,
-                        StorageObservabilityFields.failureClassification(event));
+            Span stageSpan = stageSpan(event, requestSpan);
+            try {
+                StorageObservabilityFields.safeFields(event)
+                        .forEach((key, value) -> stageSpan.setAttribute(
+                                AttributeKey.stringKey(key), value));
+                event.duration().ifPresent(duration ->
+                        stageSpan.setAttribute(
+                                AttributeKey.longKey("stage.duration.ms"),
+                                duration.toMillis()));
+                if (event.type() == StorageEventType.STAGE_FAILED) {
+                    stageSpan.setStatus(
+                            StatusCode.ERROR,
+                            StorageObservabilityFields.failureClassification(event));
+                }
+            } finally {
+                stageSpan.end(
+                        event.occurredAt().toEpochMilli(),
+                        TimeUnit.MILLISECONDS);
             }
         } finally {
-            stageSpan.end(event.occurredAt().toEpochMilli(), TimeUnit.MILLISECONDS);
-        }
-
-        if (isTerminal(event)) {
-            finishAdmittedRequestSpan(event);
+            if (isTerminal(event)) {
+                finishAdmittedRequestSpan(event);
+            }
         }
     }
 
