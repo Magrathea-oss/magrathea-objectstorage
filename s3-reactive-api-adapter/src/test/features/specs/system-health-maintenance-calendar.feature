@@ -109,6 +109,41 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And task status exposes provider availability, cursor presence, aggregate counters, and a sanitized outcome without a device identifier or filesystem path
       And no inspection creates a configured device storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry
 
+  Rule: Mounted cluster certificate validity is observed without reading keys or changing trust authority
+    This focused process-local slice observes only the four certificate files already configured for
+    the node's control and replica-data mTLS roles. It checks bounded file readability, X.509 parsing,
+    and the half-open validity interval using a process-local UTC clock. It does not read private keys,
+    build or replace trust, verify revocation or hostname policy, rotate material, reload a listener,
+    or claim signed/distributed time. A durable opaque cursor binds to the canonical role-and-path
+    configuration fingerprint so a restart with changed mounted paths restarts at a safe bounded page.
+    Equality at not-after is expired; equality at the warning horizon is expiring.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @certificate-health @pki @mtls @filesystem @observability @restart-safety @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Restarted bounded pages report mounted certificate validity without exposing or mutating PKI material
+      Given validation mode "real lifecycle coordinator, mounted cluster X.509 files, controlled process-local UTC clock, configuration-bound durable cursor, component restart boundary, and sanitized atomic status" is selected for the certificate-health slice of requirement "REQ-HEALTH-003"
+      And controlled process-local UTC clock "2026-09-01T00:00:00Z" applies inclusive certificate-expiry warning horizon "P14D"
+      And fixed node mTLS configuration declares these canonical certificate roles:
+        | role                  | mounted public certificate fixture                                      | half-open validity interval                         | initial observation |
+        | cluster-control-leaf  | fixtures/health-certificates/control-leaf.pem                            | [2026-08-01T00:00:00Z,2027-08-01T00:00:00Z)       | valid               |
+        | cluster-control-trust | fixtures/health-certificates/control-trust.pem                           | [2025-01-01T00:00:00Z,2035-01-01T00:00:00Z)       | valid               |
+        | cluster-data-leaf     | fixtures/health-certificates/data-leaf-expiring.pem                      | [2026-08-01T00:00:00Z,2026-09-15T00:00:00Z)       | expiring            |
+        | cluster-data-trust    | fixtures/health-certificates/data-trust-expired-at-observation.pem       | [2025-01-01T00:00:00Z,2026-09-01T00:00:00Z)       | expired             |
+      And each certificate-health page admits at most 2 configured roles, 8192 inspected bytes, one continuation lookahead, and one mebibyte per certificate file with no request notification
+      When the first coordinator starts between due instants and one real calendar due runs
+      Then its first certificate-health page scans "cluster-control-leaf,cluster-control-trust", reports no finding or failure, stops at "RECORD_LIMIT", and durably records an opaque cursor after "cluster-control-trust"
+      When those components stop and the configured control-leaf path changes to equally valid fixture "fixtures/health-certificates/control-leaf-rotated.pem" before reconstruction
+      Then the next real due invalidates the old configuration fingerprint before inspection, safely rescans only "cluster-control-leaf,cluster-control-trust", and records a new opaque cursor after "cluster-control-trust"
+      When provider, task adapter, and coordinator reconstruct again with that cursor intact
+      Then the next independent due scans only "cluster-data-leaf,cluster-data-trust", reports one expiring and one expired finding at the inclusive boundaries, completes, and removes the cursor
+      When an operator replaces the mounted data-leaf bytes with valid fixture "fixtures/health-certificates/data-leaf-rotated.pem" and the data-trust bytes with malformed public fixture "fixtures/health-certificates/malformed-certificate.pem" without an S3, Admin, or maintenance signal
+      Then the next 2 independent due pages scan the control roles followed by the data roles, report the rotated leaf as valid and the malformed trust as one sanitized inspection failure, and leave every mounted byte unchanged
+      When the operator replaces only that malformed trust with valid fixture "fixtures/health-certificates/data-trust-rotated.pem" without signalling maintenance
+      Then the final 2 independent due pages scan the control roles followed by the data roles, report all 4 configured roles valid, complete, and retain no cursor
+      And the 7 pages cumulatively scan exactly 14 configured roles without reading or changing any private key, certificate, trust, listener, or cluster identity authority
+      And no page reads or retains more than 3 canonical role entries, 8192 certificate bytes, or one certificate file at a time including its continuation lookahead
+      And task status exposes only provider availability, cursor presence, aggregate counters, byte counts, and sanitized outcomes without role, path, subject, issuer, serial, SAN, fingerprint, certificate bytes, private-key identity, credential, or secret
+      And the provider owns no timer, scheduler, thread, subscription, listener, retry, rotation, reload, trust mutation, request callback, or automatic readiness transition
+
   Rule: Expired multipart cleanup commits terminal authority before deleting local part artifacts
     This focused process-local slice does not claim orphan-directory cleanup or cluster-wide expiry.
     An active upload is expired only when its latest committed activity — initiation or persisted part
