@@ -716,6 +716,24 @@ image::../../c4/images/MultipartExpiryRuntime.png[Multipart Expiry Runtime, widt
 5. Reconstructed due `d5` seeks after the cursor, claims `uploadbcurrent` as aborted, removes its one file, completes, and durably removes the cursor. Both terminal state documents remain; six upload records and five files were charged cumulatively.
 6. Task status maps no bucket/key/upload/part/path identity. All mutating multipart routes use the sibling foreground fence; the provider owns no timer, scheduler, thread, subscription, listener, or retry.
 
+=== Scenario 6j.4 — Stable-generation bounded referenced-bucket capacity audit (accepted ADR 0098)
+
+[NOTE]
+====
+Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-003` referenced-bucket observation outcome at exact `bf55bd05`*. Configured empty buckets, automatic correction, cluster accounting, signed/distributed time, Admin e2e findings, performance, packaging, and production readiness are not implied.
+====
+
+.Runtime — reference epoch/generation fencing precedes non-mutating drift evidence
+image::../../c4/images/CapacityAuditRuntime.png[Capacity Audit Runtime, width=600]
+
+1. Due `d1` reads three canonical entries—two offered `capacity-archive-a` references plus one lookahead—and persists an opaque cursor with a 100-byte one-bucket accumulator. It reports no finding before the bucket is complete.
+2. Repository/provider/task/coordinator reconstruction rotates the process epoch. Due `d2` reads at most three entries after the old coordinate, detects identity mismatch before comparison, removes the cursor, scans zero accepted records, and reports `REFERENCE_CHANGED`.
+3. Independent due `d3` safely repeats only the first two records and recreates bounded progress. No request signals this retry.
+4. The committed `charlie` reference changes from 80 to 90 bytes. Due `d4` detects the changed logical generation before comparison and again removes stale progress without a finding.
+5. Due `d5` independently rescans the first two records. Due `d6` scans `charlie` plus the first `capacity-archive-b` record, proves archive A complete through its lookahead, revalidates the reference identity after reading lock-free capacity evidence, and reports one aggregate blocked drift: authoritative 190 versus observed 170. It retains one-bucket progress within archive B.
+6. Due `d7` scans the final archive-B reference, revalidates the same epoch/generation, confirms authoritative and observed usage 150, completes, and removes the cursor.
+7. Across seven pages nine records are accepted and no page retains more than three. Used, reserved, quota, rejection count, and last-rejected bytes remain unchanged. Status maps no bucket/key/manifest/root identity and the provider owns no timer, scheduler, thread, subscription, listener, retry, mutation, or request callback.
+
 === Scenario 6k — Bounded Periodic Current-reference Discovery and Repair (accepted ADR 0031)
 
 [NOTE]

@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 772
+* Scenarios discovered: 773
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |456
+|`@implemented-and-validated` |457
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |29
 |`@partial` |11
@@ -49,7 +49,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |38
+|`@component-spec-required` |39
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |497
-|`@non-functional-requirement` |423
+|`@functional-requirement` |498
+|`@non-functional-requirement` |424
 |`unknown/not-tagged` |205
 |===
 
@@ -27577,6 +27577,55 @@ physical-deletion unit; directory removal is uncharged, and terminal upload stat
   And every mutating multipart route uses the same non-waiting foreground fence while the cleanup provider owns no timer, scheduler, thread, subscription, listener, or retry
 ----
 
+====== Scenario: Restart and reference changes invalidate partial capacity audits before an exact drift report
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:155`
+|Rule |Bounded referenced-bucket capacity audit reports drift without mutating admission authority
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@capacity`, `@quota`, `@observability`, `@restart-safety`, `@idempotence`, `@resource-bounds`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@capacity`, `@quota`, `@observability`, `@restart-safety`, `@idempotence`, `@resource-bounds`, `@bounded-memory`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This focused process-local slice audits only buckets present in committed latest-object references;
+configured empty buckets and cluster accounting remain outside its scope. Reference coordinates and
+committed logical lengths are canonical authority. The provider compares one stable process-local
+reference epoch and generation with a lock-free capacity observation. Process reconstruction or any
+intervening reference mutation invalidates a partial accumulator before it can report a finding. A
+mismatch is a visible blocked finding, never automatic quota, reservation, rejection, or usage mutation.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "real lifecycle coordinator, storage-engine current-reference snapshot, lock-free capacity observation, durable opaque cursor, component restart boundary, and sanitized atomic status" is selected for the capacity-audit slice of requirement "REQ-HEALTH-003"
+  And durable latest-object references contain these committed logical lengths:
+  And lock-free capacity observations report:
+  And each capacity-audit page admits at most 2 committed-reference records with no request notification
+  When the first coordinator starts between due instants and one real calendar due runs
+  Then the first page scans only "capacity-archive-a/objects/alpha.bin,capacity-archive-a/objects/bravo.bin", reports no finding before that bucket is complete, and durably records a partial opaque cursor
+  When repository, provider, task adapter, and coordinator reconstruct over the same storage root
+  Then the next real due invalidates the prior process epoch before comparison, scans no record, reports "REFERENCE_CHANGED", and removes that cursor
+  And a later independently scheduled due safely repeats only the first 2 canonical reference records and recreates a partial cursor
+  When committed reference "capacity-archive-a/objects/charlie.bin" changes from length 80 to 90 without a maintenance signal
+  Then the next independently scheduled due invalidates the partial generation before comparison, scans no record, reports "REFERENCE_CHANGED", and removes that cursor
+  And the following due safely rescans only the first 2 canonical reference records
+  And one more due scans "capacity-archive-a/objects/charlie.bin,capacity-archive-b/objects/alpha.bin", reports exactly one drift finding with authoritative used bytes 190 and observed used bytes 170, and retains a cursor within the second bucket
+  And the final due scans only "capacity-archive-b/objects/bravo.bin", confirms authoritative and observed used bytes 150, completes, and removes the cursor
+  And the seven pages cumulatively scan exactly 9 committed-reference records without changing used, reserved, quota, rejection-count, or last-rejected capacity authority
+  And no page retains or reads more than 3 canonical reference entries including its one-record continuation lookahead
+  And task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, manifest, credential, or filesystem identity
+  And the audit provider owns no timer, scheduler, thread, subscription, listener, retry, quota mutation, or request callback
+----
+
 ===== REQ-HEALTH-004
 
 ====== Scenario: Two ordered providers exhaust one shared cycle budget before a third provider can run
@@ -27584,7 +27633,7 @@ physical-deletion unit; directory removal is uncharged, and terminal upload stat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:156`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:194`
 |Rule |One admitted cycle shares numeric quotas across ordered task providers
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27629,7 +27678,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:190`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:228`
 |Rule |Maintenance yields to foreground traffic and has a finite blast radius
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27684,7 +27733,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:220`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:258`
 |Rule |Cluster scheduling preserves consensus and target-local ownership
 |Requirement ID(s) |`REQ-HEALTH-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27715,7 +27764,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:233`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:271`
 |Rule |Operators can distinguish healthy idle overdue blocked and unavailable maintenance
 |Requirement ID(s) |`REQ-HEALTH-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27744,7 +27793,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:244`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:282`
 |Rule |Readiness degradation follows an explicit calendar-freshness policy
 |Requirement ID(s) |`REQ-HEALTH-008`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27779,7 +27828,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:261`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:299`
 |Rule |Registered task status is complete before and after its first bounded page
 |Requirement ID(s) |`REQ-HEALTH-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27811,7 +27860,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:275`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:313`
 |Rule |Sustained foreground traffic stays isolated and converges only after calendar admission
 |Requirement ID(s) |`REQ-HEALTH-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27846,7 +27895,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:303`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:341`
 |Rule |Local obsolete-generation collection charges every physical deletion
 |Requirement ID(s) |`REQ-HEALTH-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27889,7 +27938,7 @@ incomplete and restart-safe.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:318`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:356`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`

@@ -854,6 +854,27 @@ Exact `0090b2b4` validates three real due pages across reconstructed components.
 
 Exact `05af4d9f` validates five real due pages across reconstructed components. One held foreground lease causes zero mutation; an exact-cutoff session stays current; later expiry commits abort before exact `2/2/1` file-deletion pages, persists/removes the cursor, and retains both terminal state documents. The provider owns no execution resource. Orphan directories without committed state, cluster expiry, signed/distributed time, and broad `REQ-HEALTH-003` remain partial/open.
 
+==== Bounded referenced-bucket capacity-audit components (accepted ADR 0098)
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|**`BucketCapacityAuditRepository` / `S3ObjectManifestReferenceStore`**
+|Exposes only canonical latest-reference coordinates and committed logical lengths. A `ConcurrentSkipListMap` seek emits at most the requested page; process epoch, active logical mutation count, completed generation, and a second identity read make weakly concurrent pages fail closed before findings.
+
+|**`FileSystemBucketCapacityStore.maintenanceSnapshot`**
+|Publishes immutable per-bucket capacity observations through `AtomicReference`. Foreground reserve/resize/commit/release, quota, rejection, and restart reconstruction update the snapshot; the health read takes no foreground monitor and returns unavailable rather than fabricating an unknown bucket.
+
+|**`LocalBucketCapacityAuditTask`**
+|Accumulates one referenced bucket at a time, retains offered records plus one lookahead, and binds its forced schema-1 opaque cursor to the exact process epoch and logical generation. Reconstruction or mutation deletes stale progress. Stable mismatch becomes an internal finding; no capacity/reference/object authority is mutated.
+
+|**`BucketCapacityAuditSystemTask`**
+|Registers `local-referenced-capacity-audit` at order 60 between multipart cleanup and device health, receives only remaining record/deadline/pressure quota, and maps identity-free aggregate matched/drifted/blocked evidence into task status.
+|===
+
+Exact `bf55bd05` validates seven real due pages. Reconstruction and a committed-length change invalidate two partial accumulators; stable pages scan nine records with at most three retained, report one `190 != 170` blocked finding and one 150-byte match, and preserve all capacity authority. Configured empty buckets, automatic correction, cluster accounting, signed/distributed time, and broad `REQ-HEALTH-003` remain partial/open.
+
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 
 [NOTE]

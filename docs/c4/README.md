@@ -24,6 +24,10 @@ Exact `0090b2b4` changes no C2 or external API boundary. `DeviceHealthDiscoveryR
 
 Exact `05af4d9f` changes no C2 or public endpoint boundary. `MultipartExpiryRuntime` shows UploadPart holding a shared CAS try-lease, the independent calendar deferring without waiting or mutating state/files, and a foreground activity refresh that remains current at the next due. After controlled local-clock advancement, cleanup acquires exclusivity, forces aborted authority before deletion, charges files in `2/2/1` pages across reconstruction, advances/removes an opaque cursor, and retains terminal state. All four mutating multipart routes share the foreground fence; status maps no workload/path identity. Orphan state-free directories, cluster expiry, signed/distributed time, Admin e2e findings, and broad `REQ-HEALTH-003` remain outside the diagram.
 
+## Stable-generation referenced-bucket capacity audit
+
+Exact `bf55bd05` changes no C2 or public endpoint boundary. `CapacityAuditRuntime` shows two-record current-reference pages with one continuation, one-bucket accumulation, process reconstruction and logical-length mutation invalidating stale cursors before comparison, and a post-observation identity recheck. Stable pages compare immutable capacity snapshots, report aggregate `190 != 170` drift plus an exact 150 match, and mutate no used/reserved/quota/rejection authority. Configured empty buckets, automatic correction, cluster accounting, signed/distributed time, and Admin e2e findings remain outside the diagram.
+
 ## Process-local signed maintenance contention
 
 Exact `12f84c03` adds `SystemHealthPressure`, `S3CapacityWebFilter and S3CapacityMetrics`, atomic shared-filesystem-AIO pressure, and the CAS `ManifestAccessFence` responsibilities to the existing containers; it creates no new C2 container or API. `SignedMaintenanceContentionRuntime` shows sixteen held signed PUTs deferring before task activation, independent shared-AIO deferral, held publication and prepared-reader retirement returning without waiting, one hard lifecycle timeout, and later bounded PLAIN reclamation. Requests update only ordinary atomic capacity/AIO evidence and never signal the calendar. Cluster-wide budgets/epochs/tokens, signed-clock authority, throughput, and production readiness remain outside this diagram.
@@ -64,6 +68,7 @@ The implementation-informed repair diagrams are:
 - `LifecycleOwnedCalendarRuntime` — one real calendar/deadline timer, overlap skip without catch-up, independent later due work, and one finite shutdown terminal outcome;
 - `DeviceHealthDiscoveryRuntime` — canonical maximum-plus-one YAML-device pages, opaque cursor loss/reconstruction, unchanged authority, and aggregate redaction;
 - `MultipartExpiryRuntime` — strict committed-activity cutoff, bidirectional non-waiting CAS fencing, abort-before-delete authority, exact charged file pages, and opaque restart cursor;
+- `CapacityAuditRuntime` — canonical reference pages, one-bucket memory, process epoch/generation invalidation, lock-free observation, and non-mutating drift evidence;
 - `SignedMaintenanceContentionRuntime` — process-local signed request/shared-AIO pressure, publication/reader fences, hard lifecycle timeout, and later bounded PLAIN reclamation without request signaling;
 - `RepairComponents` — the Storage Engine ACL, `ClusterDiscoveryLeaseCoordinator`, `ClusterAntiEntropyTask`, `ClusterRepairCoordinator`, target dispatcher, worker, Ratis control infrastructure, direct replica infrastructure, and `ClusterNodeRuntime` lifecycle authority;
 - `InFlightDiscoveryLeaseFenceRuntime` — the old leader acquires token `f1`, a later committed term replaces it with `f2`, the old ensure is rejected, and successor discovery creates one canonical target job;

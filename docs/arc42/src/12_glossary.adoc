@@ -292,6 +292,9 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Local multipart expiry claim
 |Focused process-local ADR 0098 authority validated at exact `05af4d9f`. One calendar page seeks durable upload state by opaque upload-ID cursor, uses a strict latest-committed-activity cutoff, and acquires a non-waiting CAS cleanup lease. An eligible active upload is forced to aborted state before any local regular part/temporary file is removed. Every file consumes one deletion unit; empty directories are uncharged, terminal state remains durable, and a partial upload stays before the cursor. It is not signed/distributed time or cluster authority
 
+|Referenced-bucket capacity audit
+|Focused process-local ADR 0098 observation validated at exact `bf55bd05`. A page seeks committed latest references in canonical bucket/key order, retains offered records plus one continuation and one bucket accumulator, and compares their logical-length sum with an atomic capacity snapshot. Cursor epoch/generation and post-page revalidation discard stale partial sums after reconstruction or mutation. Drift is an identity-free blocked finding; no used/reserved/quota/rejection authority changes. Configured empty buckets, correction, and cluster accounting are excluded
+
 |System-health pressure observation
 |Process-local ADR 0098 snapshot polled only by the calendar/status path from existing atomic active-S3 and shared-filesystem-AIO active/queued counters. Crossing a configured threshold skips before cycle/task/worker activation. Requests update ordinary capacity/AIO counters but never submit, wake, or signal maintenance. Exact `12f84c03` validates `ACTIVE_S3_REQUEST_LIMIT` and `FILESYSTEM_AIO_ACTIVE_LIMIT`; it establishes no cluster or throughput authority
 
