@@ -2,7 +2,6 @@ package com.example.magrathea.s3api.security;
 
 import reactor.core.publisher.Mono;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
@@ -180,8 +179,8 @@ public final class FileS3SecurityAuditIntegrityTask {
         long verifiedOffset = initial.nextOffset();
         long recordStart = initial.nextOffset();
         String previousHash = initial.previousSha256();
-        ByteArrayOutputStream record = new ByteArrayOutputStream(
-                Math.min(1024, MAXIMUM_RECORD_BYTES));
+        byte[] record = new byte[MAXIMUM_RECORD_BYTES];
+        int recordLength = 0;
         ByteBuffer window = ByteBuffer.allocate(READ_WINDOW_BYTES);
 
         while (readPosition < initial.targetBytes() && !page.hasStopped()) {
@@ -204,7 +203,7 @@ public final class FileS3SecurityAuditIntegrityTask {
                 break;
             }
 
-            int untilOversized = MAXIMUM_RECORD_BYTES + 1 - record.size();
+            int untilOversized = MAXIMUM_RECORD_BYTES + 1 - recordLength;
             int requested = (int) Math.min(
                     Math.min(READ_WINDOW_BYTES, remainingBudget),
                     Math.min(initial.targetBytes() - readPosition,
@@ -225,7 +224,7 @@ public final class FileS3SecurityAuditIntegrityTask {
                 if (value == '\n') {
                     page.scanRecord();
                     RecordVerification verified = verifyRecord(
-                            record.toByteArray(), previousHash);
+                            record, recordLength, previousHash);
                     if (!verified.valid()) {
                         page.stopVerification(verified.failureReason());
                         break;
@@ -237,23 +236,22 @@ public final class FileS3SecurityAuditIntegrityTask {
                     verifiedOffset = readPosition + processed;
                     recordStart = verifiedOffset;
                     page.addVerifiedEndOffset(verifiedOffset);
-                    record.reset();
+                    recordLength = 0;
                     if (page.scanned() >= budget.maximumRecords()
                             && verifiedOffset < initial.targetBytes()) {
                         page.stopBound("RECORD_LIMIT");
                     }
+                } else if (recordLength == MAXIMUM_RECORD_BYTES) {
+                    page.scanFailedRecord();
+                    page.stopVerification("RECORD_TOO_LARGE");
                 } else {
-                    record.write(value);
-                    if (record.size() > MAXIMUM_RECORD_BYTES) {
-                        page.scanFailedRecord();
-                        page.stopVerification("RECORD_TOO_LARGE");
-                    }
+                    record[recordLength++] = value;
                 }
             }
             readPosition += read;
         }
 
-        page.setPartialRecordBytes(record.size());
+        page.setPartialRecordBytes(recordLength);
         long checkpointOffset = page.verificationFailure()
                 ? recordStart : verifiedOffset;
         return new VerificationState(
@@ -393,39 +391,74 @@ public final class FileS3SecurityAuditIntegrityTask {
     }
 
     private static RecordVerification verifyRecord(
-            byte[] rawRecord,
+            byte[] record,
+            int recordLength,
             String previousHash) {
-        byte[] normalized = rawRecord;
-        if (rawRecord.length > 0 && rawRecord[rawRecord.length - 1] == '\r') {
-            normalized = java.util.Arrays.copyOf(rawRecord, rawRecord.length - 1);
+        int normalizedLength = recordLength;
+        if (normalizedLength > 0 && record[normalizedLength - 1] == '\r') {
+            normalizedLength--;
         }
-        String line = new String(normalized, StandardCharsets.UTF_8);
-        String[] parts = line.split("\\t", -1);
-        if (parts.length == 10) {
-            return RecordVerification.legacy(chainHash(previousHash, line));
+        int tabCount = 0;
+        int lastTab = -1;
+        for (int index = 0; index < normalizedLength; index++) {
+            if (record[index] == '\t') {
+                tabCount++;
+                lastTab = index;
+            }
         }
-        if (parts.length != 11 || !SHA256.matcher(parts[10]).matches()) {
+        if (tabCount == 9) {
+            return RecordVerification.legacy(chainHash(
+                    previousHash, record, 0, normalizedLength));
+        }
+        if (tabCount != 10 || normalizedLength - lastTab - 1 != 64
+                || !lowercaseSha256(record, lastTab + 1)) {
             return RecordVerification.failure("MALFORMED_RECORD");
         }
-        String fields = String.join(
-                "\t", java.util.Arrays.copyOf(parts, 10));
-        String expected = chainHash(previousHash, fields);
-        if (!constantTimeEquals(expected, parts[10])) {
+        String expected = chainHash(previousHash, record, 0, lastTab);
+        if (!constantTimeAsciiEquals(expected, record, lastTab + 1)) {
             return RecordVerification.failure("CHAIN_MISMATCH");
         }
-        return RecordVerification.valid(parts[10]);
+        return RecordVerification.valid(new String(
+                record, lastTab + 1, 64, StandardCharsets.US_ASCII));
     }
 
-    private static String chainHash(String previousHash, String fields) {
+    private static String chainHash(
+            String previousHash,
+            byte[] fields,
+            int offset,
+            int length) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             digest.update(previousHash.getBytes(StandardCharsets.UTF_8));
             digest.update((byte) '\n');
-            digest.update(fields.getBytes(StandardCharsets.UTF_8));
+            digest.update(fields, offset, length);
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
+    }
+
+    private static boolean lowercaseSha256(byte[] value, int offset) {
+        for (int index = 0; index < 64; index++) {
+            byte candidate = value[offset + index];
+            if (!((candidate >= '0' && candidate <= '9')
+                    || (candidate >= 'a' && candidate <= 'f'))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean constantTimeAsciiEquals(
+            String expected,
+            byte[] actual,
+            int actualOffset) {
+        byte[] expectedAscii = expected.getBytes(StandardCharsets.US_ASCII);
+        int difference = expectedAscii.length ^ 64;
+        for (int index = 0; index < 64; index++) {
+            difference |= expectedAscii[index] ^ actual[actualOffset + index];
+        }
+        return difference == 0;
     }
 
     private static boolean constantTimeEquals(String first, String second) {

@@ -22,6 +22,9 @@ import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemor
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
 import com.example.magrathea.s3api.maintenance.LocalMultipartOrphanCleanupTask;
 import com.example.magrathea.s3api.maintenance.LocalMultipartUploadCleanupTask;
+import com.example.magrathea.s3api.security.FileS3SecurityAuditIntegrityTask;
+import com.example.magrathea.s3api.security.FileS3SecurityAuditSink;
+import com.example.magrathea.s3api.security.S3SecurityAuditSink;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
@@ -56,7 +59,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(properties = {
     "admin.server.port=0",
     "storage.engine.filesystem.root=${java.io.tmpdir}/magrathea-objectstorage/bootstrap-storage-engine-test",
-    "storage.engine.filesystem.node-count=1"
+    "storage.engine.filesystem.node-count=1",
+    "s3.security.enabled=true",
+    "s3.security.key-file=${java.io.tmpdir}/magrathea-objectstorage/bootstrap-storage-engine-test/security/master.key",
+    "s3.security.audit-file=${java.io.tmpdir}/magrathea-objectstorage/bootstrap-storage-engine-test/runtime/security-audit.tsv"
 })
 @ActiveProfiles("storage-engine")
 class StorageEngineBackendContextTest {
@@ -147,11 +153,15 @@ class StorageEngineBackendContextTest {
         assertThat(context.getBeansOfType(LocalMultipartUploadCleanupTask.class)).hasSize(1);
         assertThat(context.getBeansOfType(LocalMultipartOrphanCleanupTask.class)).hasSize(1);
         assertThat(context.getBeansOfType(LocalBucketCapacityAuditTask.class)).hasSize(1);
+        assertThat(context.getBeansOfType(FileS3SecurityAuditIntegrityTask.class)).hasSize(1);
+        assertThat(context.getBean(S3SecurityAuditSink.class))
+            .isInstanceOf(FileS3SecurityAuditSink.class);
         assertThat(context.getBeansOfType(SystemHealthTask.class).values())
             .extracting(SystemHealthTask::id)
             .contains("local-expired-multipart-cleanup",
                 "local-orphan-multipart-cleanup",
-                "local-referenced-capacity-audit");
+                "local-referenced-capacity-audit",
+                AuditIntegritySystemTask.TASK_ID);
 
         assertNoBeans(InMemoryReactiveS3ObjectRepository.class);
         assertNoBeans(InMemoryReactiveBucketRepository.class);

@@ -50,6 +50,46 @@ class FileS3SecurityAuditSinkAsyncTest {
     }
 
     @Test
+    void committedPrefixSnapshotMovesOnlyAfterExactAppendCompletion() throws Exception {
+        ControlledAuditChannel channel = new ControlledAuditChannel();
+        Path file = tempDir.resolve("committed-prefix-audit.tsv");
+        try (FileS3SecurityAuditSink sink = new FileS3SecurityAuditSink(
+                file, 2, ignored -> channel)) {
+            var empty = sink.committedSnapshot();
+            assertThat(empty.file()).isEqualTo(file.toAbsolutePath().normalize());
+            assertThat(empty.committedBytes()).isZero();
+            assertThat(empty.committedTailSha256())
+                    .isEqualTo(S3SecurityAuditCommitSource.GENESIS_SHA256);
+
+            CompletableFuture<Void> append = sink.recordAsync(event(1)).toFuture();
+            channel.awaitWriteStarted();
+            assertThat(sink.committedSnapshot()).isEqualTo(empty);
+
+            channel.completeCurrentWrite(5);
+            channel.awaitWriteStarted();
+            assertThat(sink.committedSnapshot()).isEqualTo(empty);
+
+            channel.completeCurrentWrite();
+            append.get(5, TimeUnit.SECONDS);
+            var committed = sink.committedSnapshot();
+            assertThat(committed.sourceSession()).isEqualTo(empty.sourceSession());
+            assertThat(committed.contentGeneration()).isZero();
+            assertThat(committed.committedBytes()).isEqualTo(channel.size());
+            assertThat(committed.committedBytes()).isPositive();
+            assertThat(committed.committedTailSha256())
+                    .isNotEqualTo(S3SecurityAuditCommitSource.GENESIS_SHA256);
+
+            sink.clear();
+            var cleared = sink.committedSnapshot();
+            assertThat(cleared.sourceSession()).isEqualTo(empty.sourceSession());
+            assertThat(cleared.contentGeneration()).isEqualTo(1);
+            assertThat(cleared.committedBytes()).isZero();
+            assertThat(cleared.committedTailSha256())
+                    .isEqualTo(S3SecurityAuditCommitSource.GENESIS_SHA256);
+        }
+    }
+
+    @Test
     void finiteReactiveQueueRejectsWithoutApplicationExecutor() throws Exception {
         ControlledAuditChannel channel = new ControlledAuditChannel();
         try (FileS3SecurityAuditSink sink = new FileS3SecurityAuditSink(
