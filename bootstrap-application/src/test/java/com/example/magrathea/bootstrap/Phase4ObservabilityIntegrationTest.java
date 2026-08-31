@@ -78,6 +78,9 @@ class Phase4ObservabilityIntegrationTest {
     private InMemorySpanExporter spanExporter;
 
     @Autowired
+    private StorageTraceRetentionSource traceRetentionSource;
+
+    @Autowired
     private FileSystemRecoveryScanner recoveryScanner;
 
     @Autowired
@@ -147,6 +150,10 @@ class Phase4ObservabilityIntegrationTest {
         assertThat(spans).anySatisfy(span -> assertThat(span.getParentSpanContext().isValid()).isTrue());
         assertThat(spans).anySatisfy(span -> assertThat(span.getAttributes().asMap().toString())
                 .contains("correlation.id", "request.id", "backend", "stage.duration.ms"));
+        assertThat(traceRetentionSource.retentionObservation().activeRequestParents()).isZero();
+        assertThat(traceRetentionSource.retentionObservation().blockedRequestParentAdmissions()).isZero();
+        assertThat(traceRetentionSource.retentionObservation().completedRequestParents())
+                .isGreaterThanOrEqualTo(2);
 
         assertNoSensitiveLeak(output, body, "top-secret", "AKIA-MUST-NOT-LEAK");
     }
