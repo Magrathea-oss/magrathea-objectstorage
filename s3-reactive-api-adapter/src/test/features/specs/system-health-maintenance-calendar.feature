@@ -34,17 +34,31 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And unreachable manifests, abandoned temporary bytes, missing replicas, and corrupt shards remain independently discoverable from authoritative state at a later calendar tick
 
   Rule: One lifecycle owner controls every maintenance calendar
+    Production retains the five-minute UTC default and deterministic per-node jitter. The focused
+    validation uses a compressed one-second calendar only to observe consecutive real timer firings;
+    it does not expose a manual tick or frequency-control product API. The coordinator's own finite
+    deadline belongs to the same lifecycle timer. A task owns neither that deadline nor any other
+    timer, subscription, listener, or retry schedule.
 
-    @REQ-HEALTH-002 @functional-requirement @non-functional-requirement @scheduling @lifecycle @bounded-resources @not-implemented
-    Scenario: One coordinator runs due tasks without task-owned timers or overlapping cycles
-      Given production configuration selects UTC calendar "0 */5 * * * *" with deterministic per-node jitter up to 30 seconds
-      And the maintenance execution bulkhead has one worker, one pending-cycle slot, and no unbounded queue
-      When the application starts and three calendar instants become due
-      Then exactly one lifecycle-owned calendar timer exists in that process
-      And health tasks declare work and bounds but own no ScheduledExecutorService, Reactor interval, Spring Scheduled annotation, listener, or detached subscription
-      And at most one maintenance cycle is active in that process
-      And a due instant encountered during an active cycle is recorded as skipped rather than queued for a catch-up storm
-      And graceful shutdown cancels the next due instant, stops new work, and reaches a bounded terminal outcome for the active cycle
+    @REQ-HEALTH-002 @functional-requirement @non-functional-requirement @scheduling @lifecycle @bounded-resources @component-spec-required @partial
+    Scenario: One coordinator skips overlap and terminates active work without a catch-up cycle
+      Given validation mode "real SmartLifecycle coordinator, compressed real UTC calendar, controlled timer-free provider, thread inspection, and atomic status" is selected for requirement "REQ-HEALTH-002"
+      And production configuration retains UTC calendar "0 */5 * * * *", deterministic per-node jitter up to 30 seconds, one timer, one worker, and one pending slot
+      And the validation calendar is "*/1 * * * * *" with zero jitter and a ten-second maximum cycle duration
+      And one controlled provider holds its first invocation until released and holds its second invocation until lifecycle cancellation
+      When the coordinator starts between due instants
+      Then no startup invocation or maintenance worker exists before the first real due instant
+      When the first real due instant starts the controlled provider
+      Then exactly one lifecycle-owned calendar thread and one maintenance worker thread exist
+      And the cycle deadline creates no Reactor parallel timer or task-owned timer thread
+      When the next real due instant occurs while the first invocation remains active
+      Then exactly one overlap is recorded while the provider remains at one invocation and no catch-up work is queued
+      When the first invocation is released
+      Then the first cycle completes exactly once and the next independent real due instant starts the second invocation
+      When lifecycle shutdown occurs while the second invocation is active
+      Then the provider observes cancellation and no later due instant invokes it
+      And shutdown records exactly one bounded terminal category "ShutdownCancellation" for the active cycle without also completing or timing it out
+      And the calendar thread, worker thread, scheduled deadline, next due instant, and pending slot terminate within five seconds
 
   Rule: Authoritative state is the only maintenance discovery source
 
