@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 778
+* Scenarios discovered: 780
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |462
+|`@implemented-and-validated` |464
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |29
 |`@partial` |11
@@ -49,7 +49,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |44
+|`@component-spec-required` |46
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |503
-|`@non-functional-requirement` |429
+|`@functional-requirement` |505
+|`@non-functional-requirement` |431
 |`unknown/not-tagged` |205
 |===
 
@@ -27726,12 +27726,107 @@ delete, compact, upload, repair, or define retention/RPO authority for audit rec
   And no source observation acquires the foreground audit append monitor or creates a provider-owned executor, timer, queue, listener, subscription, retry, rotation, retention, truncation, audit-record deletion, upload, or repair path
 ----
 
+====== Scenario: Finite metric-identity admission reports overflow without deleting admitted meters
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:233`
+|Rule |Process-local storage metric identities remain finitely admitted and health observes overflow without retention authority
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@observability`, `@metrics`, `@micrometer`, `@retention`, `@idempotence`, `@resource-bounds`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@observability`, `@metrics`, `@micrometer`, `@retention`, `@idempotence`, `@resource-bounds`, `@bounded-memory`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This focused process-local slice bounds only the Micrometer identities retained by the storage
+pipeline listener. It admits at most 256 timer identities and 256 counter identities; unseen
+identities after either bound reuse one fixed overflow timer or counter instead of registering
+another original identity. Already-admitted meters continue to record. A timer-free health task
+reads one immutable aggregate snapshot only on a calendar due and never enumerates, evicts,
+clears, closes, or exports the meter registry. Status contains counts only, never metric tags,
+stage names, correlation identifiers, object identities, or exporter details. Process restart
+begins a new registry without replay. OpenTelemetry in-flight spans, external backends, durable
+telemetry, cross-node aggregation, automatic retention/deletion, and readiness policy are outside
+this slice.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "real lifecycle coordinator, production Micrometer storage listener, simple meter registry, immutable aggregate registry snapshot, and sanitized atomic task status" is selected for the metrics-retention slice of requirement "REQ-HEALTH-003"
+  And the listener admits at most 256 timer identities and 256 counter identities plus one fixed overflow meter for each category
+  When 257 sequential foreground stage-success events offer one distinct timer identity and one distinct counter identity each before the first calendar due
+  Then all 257 foreground metric events complete without invoking the health task
+  And exactly 256 timer identities, 256 counter identities, one overflow timer, and one overflow counter remain registered
+  And exactly 2 identity offers use the fixed overflow meters while every admitted identity remains usable
+  When one real independent calendar due observes the metrics registry
+  Then the task scans one atomic registry snapshot, reports 2 blocked identity offers and no failure, and removes no meter
+  When one already-admitted identity records again and 257 unseen identities are offered after that due
+  Then the admitted timer and counter advance, retained managed meters remain exactly 514, cumulative blocked identity offers become 516, and no health task runs again
+  When a later independently scheduled due observes the registry
+  Then task status reports one scanned source, 516 blocked offers, zero bytes, no cursor, no backlog estimate, no failure, and a sanitized finding outcome
+  And status exposes no metric name, tag, stage, correlation id, request id, bucket, object key, manifest, credential, exporter endpoint, or secret
+  And neither metric events nor status reads enqueue, wake, retry, or wait for maintenance
+----
+
+====== Scenario: Concurrent metric identities cannot overshoot bounds or fabricate retained state after restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:250`
+|Rule |Process-local storage metric identities remain finitely admitted and health observes overflow without retention authority
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@observability`, `@metrics`, `@micrometer`, `@retention`, `@concurrency`, `@idempotence`, `@resource-bounds`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@observability`, `@metrics`, `@micrometer`, `@retention`, `@concurrency`, `@idempotence`, `@resource-bounds`, `@bounded-memory`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This focused process-local slice bounds only the Micrometer identities retained by the storage
+pipeline listener. It admits at most 256 timer identities and 256 counter identities; unseen
+identities after either bound reuse one fixed overflow timer or counter instead of registering
+another original identity. Already-admitted meters continue to record. A timer-free health task
+reads one immutable aggregate snapshot only on a calendar due and never enumerates, evicts,
+clears, closes, or exports the meter registry. Status contains counts only, never metric tags,
+stage names, correlation identifiers, object identities, or exporter details. Process restart
+begins a new registry without replay. OpenTelemetry in-flight spans, external backends, durable
+telemetry, cross-node aggregation, automatic retention/deletion, and readiness policy are outside
+this slice.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "production Micrometer listener, 16 concurrent callers, real lifecycle coordinator, process reconstruction, and sanitized atomic task status" is selected for the concurrent metrics-retention slice of requirement "REQ-HEALTH-003"
+  And a fresh process-local listener and meter registry have no retained storage metric identity
+  When 512 distinct stage-success events are concurrently recorded through 16 foreground callers
+  Then all 512 events complete without error or maintenance invocation
+  And retained timer and counter identities never exceed 256 each, exactly two fixed overflow meters exist, and exactly 512 identity offers are blocked
+  And an already-admitted identity still records its next timer sample and counter increment after saturation
+  When task adapter and coordinator reconstruct around that unchanged listener and one real due runs
+  Then one aggregate source is observed with 512 blocked offers and no registry enumeration, eviction, clearing, closure, or exporter call
+  When a fresh listener, meter registry, task adapter, and coordinator represent a new process with no telemetry replay
+  Then its next independent due truthfully reports zero retained identities and zero blocked offers without a cursor or fabricated prior-process backlog
+  And the prior registry remains unchanged and no provider-owned timer, scheduler, executor, thread, queue, listener, subscription, retry, retention deletion, request callback, or readiness transition exists
+----
+
 ====== Scenario: Restarted bounded pages abort expired upload authority before resuming physical part deletion
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:231`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:274`
 |Rule |Expired multipart cleanup commits terminal authority before deleting local part artifacts
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27782,7 +27877,7 @@ physical-deletion unit; directory removal is uncharged, and terminal upload stat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:265`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:308`
 |Rule |State-free multipart artifacts require durable prior-process provenance and exact absence authority
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27840,7 +27935,7 @@ or provenance record consumes one physical-deletion unit; empty-directory remova
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:306`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:349`
 |Rule |Bounded referenced-bucket capacity audit reports drift without mutating admission authority
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27891,7 +27986,7 @@ mismatch is a visible blocked finding, never automatic quota, reservation, rejec
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:345`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:388`
 |Rule |One admitted cycle shares numeric quotas across ordered task providers
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27936,7 +28031,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:379`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:422`
 |Rule |Maintenance yields to foreground traffic and has a finite blast radius
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27991,7 +28086,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:409`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:452`
 |Rule |Cluster scheduling preserves consensus and target-local ownership
 |Requirement ID(s) |`REQ-HEALTH-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28022,7 +28117,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:422`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:465`
 |Rule |Operators can distinguish healthy idle overdue blocked and unavailable maintenance
 |Requirement ID(s) |`REQ-HEALTH-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28051,7 +28146,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:433`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:476`
 |Rule |Readiness degradation follows an explicit calendar-freshness policy
 |Requirement ID(s) |`REQ-HEALTH-008`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28086,7 +28181,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:450`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:493`
 |Rule |Registered task status is complete before and after its first bounded page
 |Requirement ID(s) |`REQ-HEALTH-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28118,7 +28213,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:464`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:507`
 |Rule |Sustained foreground traffic stays isolated and converges only after calendar admission
 |Requirement ID(s) |`REQ-HEALTH-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28153,7 +28248,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:492`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:535`
 |Rule |Local obsolete-generation collection charges every physical deletion
 |Requirement ID(s) |`REQ-HEALTH-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28196,7 +28291,7 @@ incomplete and restart-safe.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:507`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:550`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`

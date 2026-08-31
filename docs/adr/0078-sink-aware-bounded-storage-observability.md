@@ -29,9 +29,11 @@ traces are requirements; work for an absent sink and repeated instrument constru
    Keys contain only metric name where applicable, operation, stage, outcome, optional failure
    classification, or the fixed direction tag. They never contain bucket, key, manifest,
    correlation ID, or failure text.
-4. Timer and counter caches each admit at most 256 identities. Existing registry semantics remain
-   the fallback after the cache bound; production stage/tag values are code-defined rather than
-   request-controlled.
+4. Timer and counter caches each admit at most 256 identities. At this revision, existing registry
+   semantics remained the fallback after the cache bound; production stage/tag values were
+   code-defined rather than request-controlled. **ADR 0099 supersedes only this fallback**: unseen
+   identities after either hard bound now reuse one fixed overflow instrument instead of registering
+   another original identity.
 5. OpenTelemetry's existing no-tracer short circuit and operational failure logging remain
    unchanged. The change removes no configured metric, trace, or safe-field security guarantee.
 
@@ -64,5 +66,6 @@ traces are requirements; work for an absent sink and repeated instrument constru
   Micrometer and operational failure behavior.
 - Deployments with a recorder intentionally retain trace cost and safe resource hashes.
 - Meter lookup still allocates a small immutable key per measured event; instrument builders and
-  registrations are reused. Further allocation work requires new evidence rather than removing
-  observability.
+  registrations are reused. ADR 0099 later makes retained registry identity finite at 514 managed
+  meters and adds calendar-only aggregate health observation. Further allocation work requires new
+  evidence rather than removing observability.

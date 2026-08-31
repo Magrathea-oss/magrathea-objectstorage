@@ -938,6 +938,27 @@ Exact `9a31b632` validates two Abilities / 31 steps three times plus three mecha
 
 Exact `485c550d` validates two Abilities / 26 steps three times plus five snapshot mechanisms. Four normal pages verify seven record observations around an independent fourth append. Six failure pages charge exact `0/0/318/65537/317/1` inspected bytes, six remediations complete, and source-session restart safely rescans from genesis. Security WebTestClient/AWS CLI 15+15, Admin 14, application 16, storage infrastructure 137, repository 56, 31 selected health/context results, Phase 3/EP-6/EP-4, multipart/deletion, and cluster repair/control/data regressions pass. Rotation/retention/compaction/archival, stable-media RPO, external anchoring, signed/distributed time, cross-node aggregation, immediate behind-cursor detection, automatic repair, Admin e2e presentation, performance, packaging, sizing, and production readiness remain open.
 
+==== Finite storage-metric registry components (accepted ADR 0099)
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|**`MicrometerStorageEventListener`**
+|Retains at most 256 original timer keys and 256 original counter keys. A new key after saturation reuses one fixed overflow duration timer or counter; admitted instruments remain usable. Atomic retained/capacity/overflow evidence contains no key or telemetry field, and lifetime counters saturate rather than wrap.
+
+|**`StorageObservabilityRegistrySource`**
+|Defines the constant-time immutable observation boundary: fixed safe source category, retained and maximum counts, overflow-instrument presence, blocked-offer total, and generation only. It exposes no registry, meter identity, tag, stage, correlation/request ID, object identity, exporter, or payload.
+
+|**`MetricsRegistryHealthSystemTask`**
+|Registers `local-storage-metrics-registry-health` at order 68 against an actual registry-backed listener. A calendar invocation reads one atomic source, reports one scan/zero bytes/no cursor, and maps blocked offers into aggregate findings. It cannot enumerate, evict, clear, close, export, compact, or delete metrics.
+
+|**`SystemHealthMaintenanceConfig` conditional composition**
+|Creates the task only when `MeterRegistry` exists and the configured storage listener supplies bounded registry evidence. Storage events and status reads have no task callback or wake path.
+|===
+
+Exact `220346c9` validates two Abilities / 25 steps three times plus six mechanisms. Sequential evidence retains exactly 514 managed meters, reports two blocked offers at pair 257, then reports 516 after 257 further unseen pairs without growth. Sixteen-caller evidence records 512 distinct events with exactly 512 blocked offers and preserves an admitted meter. A new process reports zero. Application 16/16, storage infrastructure 139/139, repository 56/56, five selected current Phase-4 behaviors, 33 health/Admin/context results, Admin 14/14, Phase 3 static 25, security, multipart, deletion, and cluster repair/control/data gates pass. OpenTelemetry active spans, exporter queues/backends, durable/cross-node telemetry, automatic retention, readiness policy, Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
+
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 
 [NOTE]

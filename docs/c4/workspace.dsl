@@ -96,6 +96,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
         certificateHealthProvider = component "ClusterCertificateHealthCatalog / FileSystemCertificateHealthTask / CertificateHealthSystemTask" "Cluster-only timer-free provider registered at order 65. It maps four configured public control/data leaf/trust roles, pages with record/byte/one-mebibyte bounds, binds the opaque cursor to role/path configuration, parses X.509 temporal validity, receives no key path, and maps aggregate evidence without PKI or listener mutation." "Java 21, Reactor Mono, X.509, durable filesystem cursor"
         bucketCapacityStore = component "FileSystemBucketCapacityStore" "Foreground quota/admission ledger plus immutable lock-free maintenance snapshots. References reconstruct used bytes on startup; atomic observations track reservation, quota, rejection, and commit state without making maintenance acquire the foreground monitor." "Java 21, filesystem ledger, AtomicReference"
         capacityAuditProvider = component "LocalBucketCapacityAuditTask / BucketCapacityAuditSystemTask" "Timer-free read-only provider registered at order 60. It retains offered canonical references plus one lookahead and one-bucket accumulator, fences cursors/findings by process epoch and logical generation, and maps only aggregate drift evidence." "Java 21, Reactor Mono, durable filesystem cursor"
+        metricsRegistryHealthProvider = component "MicrometerStorageEventListener / StorageObservabilityRegistrySource / MetricsRegistryHealthSystemTask" "Foreground metrics admit at most 256 timer and 256 counter identities, then reuse two fixed overflow instruments while publishing count-only atomic evidence. The conditional timer-free order-68 task reads one source only on calendar due and has no registry enumeration, eviction, deletion, export, cursor, or request callback authority." "Java 21, Micrometer, Reactor Mono, AtomicReference"
         storageEngineRepositoryAdapter = component "object-store-reactive-repository-storage-engine-infrastructure" "Anti-Corruption Layer + adapter: implements Object Store repository interfaces using the Storage Engine backend. Local garbage collection reads atomic publication state, durable latest-reference liveness, and a finite per-generation CAS ManifestAccessFence; capacity audit reads an ordered current-reference snapshot with active-mutation/generation fencing; foreground readers and retirement use no namespace/process lock." "Spring @Repository, Reactor, atomic fences"
       }
 
@@ -232,6 +233,8 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.multipartCleanupProvider "Invokes one timer-free local multipart-expiry page with remaining records/deletions" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.multipartOrphanCleanupProvider "Invokes one timer-free provenance-marked orphan page with remaining records/deletions" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.capacityAuditProvider "Invokes one timer-free referenced-bucket audit page with remaining records" "In-process Reactor calls"
+    magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.metricsRegistryHealthProvider "Reads one immutable aggregate metrics-registry source only at calendar due" "In-process Reactor calls"
+    magrathea.storageEngine.storageEngineReactiveApplication -> magrathea.storageEngine.metricsRegistryHealthProvider "Publishes safe storage stage measurements without a maintenance signal" "StorageEvent listener call"
     magrathea.storageEngine.capacityAuditProvider -> magrathea.reactiveRepositoryApplication.bucketCapacityAuditRepository "Seeks canonical logical lengths and revalidates epoch/generation around lock-free observation" "Capacity audit observation port"
     magrathea.storageEngine.capacityAuditProvider -> magrathea.storageEngine.bucketCapacityStore "Reads immutable capacity evidence through the observation port without mutation" "Atomic snapshot read"
     magrathea.reactiveRepositoryApplication.bucketCapacityAuditRepository -> magrathea.storageEngine.storageEngineRepositoryAdapter "Implemented by the current-reference snapshot adapter" "Implements"
@@ -494,7 +497,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     component magrathea.storageEngine "StorageEngineComponents" {
       title "C3 Component: storage-engine"
-      description "Storage Engine bounded context: domain model, reactive repository/application ports, reactive orchestration, filesystem/YAML adapters, and the Anti-Corruption Layer that remains the only S3 integration boundary. Request adapters never invoke maintenance. Bootstrap composes timer-free bounded local GC, restart-resumable scrub, mounted public-certificate observation, and cluster repair/healing/cleanup tasks behind the one process calendar; pure planning remains distinct from executed work."
+      description "Storage Engine bounded context: domain model, reactive repository/application ports, reactive orchestration, filesystem/YAML adapters, and the Anti-Corruption Layer that remains the only S3 integration boundary. Request adapters never invoke maintenance. Bootstrap composes timer-free bounded local GC, restart-resumable scrub, mounted public-certificate observation, finite storage-metric registry health, and cluster repair/healing/cleanup tasks behind the one process calendar; pure planning remains distinct from executed work."
       include *
       include magrathea.bootstrapApplication.systemHealthCoordinator
       include magrathea.bootstrapApplication.systemHealthScrubReportProvider
@@ -601,6 +604,18 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
       magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.auditIntegrityProvider "5. Reconstructed d2 verifies only r3 and completes the pinned target; a fresh d3/d4 pass verifies all four" "In-process Reactor calls"
       magrathea.s3ReactiveApiAdapter.auditIntegrityProvider -> magrathea.s3ReactiveApiAdapter.securityAuditSink "6. Separate pages fail closed on missing/directory/tamper/oversize/incomplete/byte-starved facts, then verify six remediations" "Atomic snapshot and bounded filesystem read"
       magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.auditIntegrityProvider "7. After sink reopen changes source session, invalidate the partial cursor and safely restart at genesis" "In-process Reactor calls"
+      autolayout lr
+    }
+
+    dynamic magrathea.storageEngine "MetricsRegistryHealthRuntime" {
+      title "Runtime: Finite Storage-metric Identity Admission and Read-only Health"
+      description "Exact 220346c9 focused REQ-HEALTH-003 flow. Sequential and 16-caller saturation prove 256 timer plus 256 counter identities, two fixed overflow instruments, admitted-meter continuity, one calendar-only count snapshot, truthful process reset, aggregate redaction, and no registry retention authority."
+      magrathea.storageEngine.storageEngineReactiveApplication -> magrathea.storageEngine.metricsRegistryHealthProvider "1. Before any due, 257 foreground stage-success events offer distinct timer/counter identities and all complete" "StorageEvent listener call"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.metricsRegistryHealthProvider "2. At independent d1, read one atomic source: 514 managed meters, two blocked offers, zero bytes, no cursor" "In-process Reactor calls"
+      magrathea.storageEngine.storageEngineReactiveApplication -> magrathea.storageEngine.metricsRegistryHealthProvider "3. Reuse one admitted identity and offer 257 unseen pairs; retain 514 meters and count 516 blocked offers without waking health" "StorageEvent listener call"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.metricsRegistryHealthProvider "4. At independent d2, publish one sanitized aggregate finding without enumerating or mutating the registry" "In-process Reactor calls"
+      magrathea.storageEngine.storageEngineReactiveApplication -> magrathea.storageEngine.metricsRegistryHealthProvider "5. In a fresh fixture, 512 distinct events through 16 callers retain 514 meters and block exactly 512 offers" "StorageEvent listener call"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.metricsRegistryHealthProvider "6. Reconstruct around the same listener, then a new process-local registry; report retained state first and truthful zero state next" "In-process Reactor calls"
       autolayout lr
     }
 

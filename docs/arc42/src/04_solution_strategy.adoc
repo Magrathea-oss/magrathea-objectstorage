@@ -346,7 +346,7 @@ atomically renamed before its atomic presence/result becomes visible. Reconstruc
 that cursor; losing it safely repeats only a bounded read-only page. Operator task status maps no
 device ID or filesystem path and performs no I/O. The provider owns no timer, scheduler,
 subscription, listener, retry, or thread. Configured-empty-bucket audit, automatic capacity correction, broader certificate-chain/lifecycle health,
-audit rotation/retention, observability retention, Admin e2e device-findings presentation, and the broad catalog remain open.
+audit rotation/retention, OpenTelemetry active-span/external-exporter retention, durable/cross-node telemetry, Admin e2e findings presentation, and the broad catalog remain open.
 
 === Fenced bounded local multipart expiry (accepted ADR 0098)
 
@@ -455,6 +455,29 @@ rather than promised immediately. Status maps aggregates only. Rotation, retenti
 archival, truncation, audit-record deletion, stable-media RPO, external anchoring, cross-node
 aggregation, automatic repair, Admin e2e presentation, performance, packaging, sizing, and
 production readiness remain open.
+
+=== Finite storage-metric identity admission and read-only health (accepted ADR 0099)
+
+Exact `220346c9` completes the seventh focused provider under `REQ-HEALTH-003`. The storage
+Micrometer listener admits at most 256 original timer keys and 256 original counter keys. A new key
+after either category fills records through one fixed overflow timer or counter rather than creating
+another original registry identity; admitted instruments continue recording. Saturating lifetime
+counters and an `AtomicReference<RegistryObservation>` publish count/capacity/overflow evidence only.
+No tag, stage, correlation/request ID, object identity, credential, endpoint, or telemetry payload
+enters that snapshot.
+
+Spring composes `local-storage-metrics-registry-health` at order 68 only against an actual
+`MeterRegistry`-backed listener. One due invocation reads one atomic source, scans one record, consumes
+zero bytes, and owns no cursor. Sequential evidence retains exactly 514 managed meters and reports
+blocked-offer counts 2 then 516. A separate 16-caller fixture records 512 distinct identities with
+exactly 512 blocked offers and no overshoot; a previously admitted meter remains usable. A fresh
+process-local registry reports zero without replay or fabricated backlog.
+
+The task never receives `MeterRegistry` and cannot enumerate, evict, clear, close, export, compact,
+or delete metrics. Events and status reads do not signal it. This slice establishes no
+OpenTelemetry active-span policy, exporter queue/backend behavior, durable or cross-node telemetry,
+automated retention, readiness policy, Admin e2e findings, performance, packaging, sizing, or
+production readiness.
 
 === Process-local signed maintenance contention (accepted ADR 0098)
 
