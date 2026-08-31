@@ -20,6 +20,7 @@ import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemor
 import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveMultipartUploadRepository;
 import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveS3ObjectRepository;
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
+import com.example.magrathea.s3api.maintenance.LocalMultipartOrphanCleanupTask;
 import com.example.magrathea.s3api.maintenance.LocalMultipartUploadCleanupTask;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
@@ -144,10 +145,13 @@ class StorageEngineBackendContextTest {
             StorageEngineReactiveMultipartUploadRepository.class);
         assertThat(context.getBeansOfType(MultipartUploadAccessFence.class)).hasSize(1);
         assertThat(context.getBeansOfType(LocalMultipartUploadCleanupTask.class)).hasSize(1);
+        assertThat(context.getBeansOfType(LocalMultipartOrphanCleanupTask.class)).hasSize(1);
         assertThat(context.getBeansOfType(LocalBucketCapacityAuditTask.class)).hasSize(1);
         assertThat(context.getBeansOfType(SystemHealthTask.class).values())
             .extracting(SystemHealthTask::id)
-            .contains("local-expired-multipart-cleanup", "local-referenced-capacity-audit");
+            .contains("local-expired-multipart-cleanup",
+                "local-orphan-multipart-cleanup",
+                "local-referenced-capacity-audit");
 
         assertNoBeans(InMemoryReactiveS3ObjectRepository.class);
         assertNoBeans(InMemoryReactiveBucketRepository.class);
