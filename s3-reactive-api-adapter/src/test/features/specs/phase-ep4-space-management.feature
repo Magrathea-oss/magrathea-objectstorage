@@ -84,7 +84,7 @@ Ability: Type-aware storage reclamation and integrity hygiene
     state; a state-free expired upload must carry an exact production provenance record from a stopped
     process and pass a fail-closed committed-state absence probe under the shared multipart fence.
 
-    @REQ-GC-003 @functional-requirement @durability @multipart @garbage-collection @partial
+    @REQ-GC-003 @functional-requirement @durability @multipart @garbage-collection @implemented-and-validated
     Scenario Outline: Terminal authority or verified prior-process absence reclaims uncommitted parts
       Given a multipart upload has persisted parts without a committed object manifest and authority "<reclamation_authority>"
       When calendar-owned multipart reclamation runs for reason "<reclamation_reason>"

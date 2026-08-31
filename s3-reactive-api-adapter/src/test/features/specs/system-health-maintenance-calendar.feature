@@ -153,7 +153,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     longer current, and only then remove regular artifacts. Every removed regular part, temporary file,
     or provenance record consumes one physical-deletion unit; empty-directory removal is uncharged.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @multipart-orphan @orphan-cleanup @filesystem @fencing @resource-bounds @bounded-memory @component-spec-required @partial
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @multipart-orphan @orphan-cleanup @filesystem @fencing @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Restarted bounded pages reclaim only provenance-verified state-free multipart artifacts
       Given validation mode "real lifecycle coordinator, durable multipart provenance, exact state-presence probe, process-local CAS fence, opaque cursor, component restart boundary, and filesystem inspection" is selected for the state-free multipart slice of requirement "REQ-HEALTH-003"
       And controlled process-local UTC clock "2026-09-16T02:00:00Z" applies state-free multipart expiry age "P7D"
