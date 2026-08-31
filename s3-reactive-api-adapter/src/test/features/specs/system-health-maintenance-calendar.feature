@@ -112,7 +112,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     read/publication fences. Consensus topology/policy epoch changes and destructive cluster tokens
     remain separately governed by REQ-HEALTH-005 and are not inferred from local pressure evidence.
 
-    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @signed-contention @real-listener-required @component-spec-required @partial
+    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @signed-contention @real-listener-required @component-spec-required @implemented-and-validated
     Scenario: Signed foreground work and local generation fences make bounded maintenance yield without blocking requests
       Given validation mode "secured real S3 listener, production pressure gauge and coordinator, shared filesystem AIO inspection, repository fence inspection, and filesystem outcomes" is selected for the signed-contention slice of requirement "REQ-HEALTH-004"
       And one UTC cycle has these finite bounds and pressure thresholds:
