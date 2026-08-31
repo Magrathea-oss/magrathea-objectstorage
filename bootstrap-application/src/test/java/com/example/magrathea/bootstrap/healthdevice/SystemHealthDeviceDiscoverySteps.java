@@ -170,6 +170,16 @@ public class SystemHealthDeviceDiscoverySteps {
         assertCatalogAuthorityUnchanged();
     }
 
+    @Then("no page reads more than {int} canonical catalog entries including its one-record continuation lookahead")
+    public void catalogLookaheadIsBounded(int maximumEntries) {
+        List<Long> reads = outcomes.stream()
+                .map(outcome -> outcome.page().catalogEntriesRead())
+                .toList();
+        assertThat(reads).containsExactly(3L, 3L, 1L)
+                .allSatisfy(entries -> assertThat(entries)
+                        .isLessThanOrEqualTo((long) maximumEntries));
+    }
+
     @Then("task status exposes provider availability, cursor presence, aggregate counters, and a sanitized outcome without a device identifier or filesystem path")
     public void statusIsSanitized() {
         assertTaskStatus(outcomes.get(0), true, 2, 1, "INCOMPLETE_WITH_FINDINGS", true);
