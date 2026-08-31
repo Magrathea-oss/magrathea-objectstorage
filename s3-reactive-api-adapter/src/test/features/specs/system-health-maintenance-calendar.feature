@@ -260,6 +260,53 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       Then its next independent due truthfully reports zero retained identities and zero blocked offers without a cursor or fabricated prior-process backlog
       And the prior registry remains unchanged and no provider-owned timer, scheduler, executor, thread, queue, listener, subscription, retry, retention deletion, request callback, or readiness transition exists
 
+  Rule: Process-local OpenTelemetry request-parent retention is finite and health has no span-lifecycle authority
+    This focused process-local slice bounds only the request-level OpenTelemetry Span handles retained
+    by the storage listener between a stage-start event and its terminal event. At most 256 distinct
+    correlations may retain request parents. A later stage-start offered at capacity is counted but
+    retains no correlation or parent handle; its stage events still finish as standalone spans. A
+    terminal event for an admitted correlation ends and removes exactly that request parent and frees
+    one admission slot. The timer-free health task reads one immutable count-only snapshot only on a
+    calendar due. It receives neither Tracer, Span, SDK provider, processor, nor exporter authority and
+    cannot end, evict, flush, sample, or export spans. An admitted request abandoned without a terminal
+    event remains until process shutdown, but retention cannot exceed the hard bound. Finished-span
+    exporter queues/backends, timeout recovery, durable telemetry, cross-node aggregation, sampling,
+    automatic span expiry, and readiness policy remain outside this slice.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @opentelemetry @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @partial
+    Scenario: Finite request-parent admission releases only on terminal events and calendar health remains read-only
+      Given validation mode "production OpenTelemetry listener, SDK tracer and in-memory exporter, real lifecycle coordinator, immutable count-only retention source, and sanitized atomic task status" is selected for the trace-retention slice of requirement "REQ-HEALTH-003"
+      And the listener admits at most 256 active request-parent spans while the health task receives no tracer, span, SDK, processor, or exporter object
+      When 257 distinct foreground stage-start events are recorded sequentially before the first calendar due
+      Then all 257 foreground trace events complete without invoking the health task
+      And exactly 256 request parents remain active, one request-parent admission is blocked, and no request span has finished
+      When terminal success events arrive for admitted correlation "trace-000" and blocked correlation "trace-256"
+      Then the admitted request parent ends exactly once, the blocked correlation creates no retained request parent, both terminal stage spans finish, active retention becomes 255, and the blocked count remains 1
+      When new correlation "trace-257" starts after that terminal release
+      Then it occupies the freed slot without another blocked admission and active retention returns to 256
+      When one real independent calendar due observes trace retention
+      Then the task scans one atomic source, reports active 256 of 256, one blocked admission, one completed admitted request span, zero bytes, no cursor, no failure, and a sanitized finding outcome
+      And the due ends, evicts, flushes, samples, and exports no span and leaves both listener retention and finished exporter evidence unchanged
+      And status exposes no span name, attribute, trace id, span id, correlation id, request id, stage, bucket, object key, manifest, exporter endpoint, credential, or secret
+      And neither trace events nor status reads enqueue, wake, retry, or wait for maintenance
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @opentelemetry @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @partial
+    Scenario: Concurrent request-parent saturation cannot overshoot and a new process fabricates no prior trace state
+      Given validation mode "production OpenTelemetry listener, SDK tracer and in-memory exporter, 16 concurrent callers, real lifecycle coordinator, process reconstruction, and sanitized atomic task status" is selected for the concurrent trace-retention slice of requirement "REQ-HEALTH-003"
+      And a fresh process-local listener has no active, blocked, or completed retained request-parent evidence
+      When 512 distinct stage-start events are concurrently recorded through 16 foreground callers
+      Then all 512 starts complete without error or maintenance invocation
+      And active request-parent retention never exceeds 256 while exactly 256 admission offers are blocked
+      When terminal cancellation events for all 512 correlations are concurrently recorded through 16 foreground callers
+      Then all 512 terminal stage spans finish, exactly 256 admitted request parents end once, blocked correlations create no hidden parent, and active retention becomes zero
+      When 256 later correlations start after those releases
+      Then all 256 are admitted and the cumulative blocked count remains 256
+      When task adapter and coordinator reconstruct around that unchanged listener and one real due runs
+      Then one aggregate source reports active 256 of 256, 256 blocked admissions, 256 completed admitted request spans, and no listener or exporter mutation
+      When a fresh tracer, exporter, listener, task adapter, and coordinator represent a new process with no telemetry replay
+      Then its next independent due truthfully reports zero active, blocked, and completed retained request-parent evidence without a cursor or fabricated prior-process backlog
+      And the prior listener and exporter remain unchanged and no provider-owned timer, scheduler, executor, thread, queue, subscription, retry, span expiry, exporter flush, request callback, or readiness transition exists
+
   Rule: Expired multipart cleanup commits terminal authority before deleting local part artifacts
     This focused process-local slice does not claim orphan-directory cleanup or cluster-wide expiry.
     An active upload is expired only when its latest committed activity — initiation or persisted part
