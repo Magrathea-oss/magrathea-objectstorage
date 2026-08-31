@@ -139,16 +139,8 @@ public final class LocalBucketCapacityAuditTask {
                 .map(cursor -> !cursor.identity().equals(source.identity()))
                 .orElse(false)) {
             deleteCursor();
-            CapacityAuditPage invalidated = new CapacityAuditPage(
-                    startedAt,
-                    Instant.now(),
-                    List.of(),
-                    source.records().size(),
-                    0, 0, 0, 0, 0, 0,
-                    true,
-                    "REFERENCE_CHANGED",
-                    List.of(),
-                    Optional.empty());
+            CapacityAuditPage invalidated = invalidatedPage(
+                    startedAt, List.of(), source.records().size(), 0);
             lastPage.set(invalidated);
             return invalidated;
         }
@@ -205,6 +197,20 @@ public final class LocalBucketCapacityAuditTask {
             state.stop("RECORD_LIMIT");
         }
 
+        BucketCapacityAuditRepository.SnapshotState terminalSnapshot =
+                repository.currentCapacityAuditSnapshot();
+        if (!terminalSnapshot.stable()
+                || !terminalSnapshot.identity().equals(state.identity)) {
+            deleteCursor();
+            CapacityAuditPage invalidated = invalidatedPage(
+                    startedAt,
+                    state.inspectedCoordinates,
+                    state.catalogEntriesRead,
+                    state.scanned);
+            lastPage.set(invalidated);
+            return invalidated;
+        }
+
         CapacityAuditPage result = finishPage(state, startedAt);
         lastPage.set(result);
         return result;
@@ -256,6 +262,24 @@ public final class LocalBucketCapacityAuditTask {
         state.activeBucket = Optional.empty();
         state.accumulatedBytes = 0;
         state.pendingComparison = false;
+    }
+
+    private static CapacityAuditPage invalidatedPage(
+            Instant startedAt,
+            List<String> inspectedCoordinates,
+            long catalogEntriesRead,
+            long scanned) {
+        return new CapacityAuditPage(
+                startedAt,
+                Instant.now(),
+                List.copyOf(inspectedCoordinates),
+                catalogEntriesRead,
+                scanned,
+                0, 0, 0, 0, 0,
+                true,
+                "REFERENCE_CHANGED",
+                List.of(),
+                Optional.empty());
     }
 
     private CapacityAuditPage finishPage(PageState state, Instant startedAt) {

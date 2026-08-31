@@ -21,6 +21,9 @@ public interface BucketCapacityAuditRepository {
     Mono<ReferencePage> findCapacityAuditPageAfter(
             Optional<ReferenceCoordinate> afterExclusive, long limit);
 
+    /** Revalidates the reference identity after page processing and before publishing a finding. */
+    SnapshotState currentCapacityAuditSnapshot();
+
     /** Returns lock-free process-local admission evidence, if the capacity provider supports it. */
     Optional<CapacityObservation> capacityObservation(String bucket);
 
@@ -65,6 +68,12 @@ public interface BucketCapacityAuditRepository {
                 throw new IllegalArgumentException(
                         "reference generation must be non-negative");
             }
+        }
+    }
+
+    record SnapshotState(SnapshotIdentity identity, boolean stable) {
+        public SnapshotState {
+            Objects.requireNonNull(identity, "identity must not be null");
         }
     }
 

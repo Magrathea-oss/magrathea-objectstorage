@@ -178,6 +178,16 @@ public class StorageEngineReactiveS3ObjectRepository
     }
 
     @Override
+    public SnapshotState currentCapacityAuditSnapshot() {
+        S3ObjectManifestReferenceStore.CapacityAuditIdentity identity =
+            referenceStore.currentCapacityAuditIdentity();
+        return new SnapshotState(
+            new SnapshotIdentity(
+                identity.processEpoch(), identity.generation()),
+            identity.stable());
+    }
+
+    @Override
     public Optional<CapacityObservation> capacityObservation(String bucket) {
         return bucketCapacity.maintenanceSnapshot(bucket)
             .map(observation -> new CapacityObservation(

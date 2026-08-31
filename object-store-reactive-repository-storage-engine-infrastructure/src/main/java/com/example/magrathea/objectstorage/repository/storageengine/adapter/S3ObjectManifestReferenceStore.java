@@ -190,6 +190,23 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         return committedSizesByKey.getOrDefault(indexKey(bucket, key), 0L);
     }
 
+    /** Returns the current logical-reference identity without reading a reference record. */
+    CapacityAuditIdentity currentCapacityAuditIdentity() {
+        String epochBefore = capacityAuditEpoch.get();
+        long generationBefore = completedLogicalMutationGeneration.get();
+        int activeBefore = activeLogicalMutations.get();
+        int activeAfter = activeLogicalMutations.get();
+        long generationAfter = completedLogicalMutationGeneration.get();
+        String epochAfter = capacityAuditEpoch.get();
+        return new CapacityAuditIdentity(
+            epochBefore,
+            generationBefore,
+            activeBefore == 0
+                && activeAfter == 0
+                && generationBefore == generationAfter
+                && epochBefore.equals(epochAfter));
+    }
+
     /** Returns one stable-at-a-point bounded page for referenced-bucket capacity observation. */
     CapacityAuditPage findCapacityAuditPageAfter(
             Optional<CapacityAuditCoordinate> afterExclusive,
@@ -608,6 +625,17 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             if (length < 0) {
                 throw new IllegalArgumentException(
                     "capacity audit length must be non-negative");
+            }
+        }
+    }
+
+    record CapacityAuditIdentity(
+            String processEpoch, long generation, boolean stable) {
+        CapacityAuditIdentity {
+            if (processEpoch == null || processEpoch.isBlank()
+                    || generation < 0) {
+                throw new IllegalArgumentException(
+                    "capacity audit identity is invalid");
             }
         }
     }
