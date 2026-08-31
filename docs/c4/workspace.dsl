@@ -40,7 +40,10 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
         bucketConfigHandler = component "S3BucketConfigHandler" "Handles bucket configuration endpoints using registry/strategy dispatch pattern: CORS, lifecycle, policy, encryption, logging, website, notification, replication, request payment, ownership controls, public access block, accelerate, analytics, inventory, metrics, intelligent-tiering, ABAC, object lock, bucket metadata configuration, metadata table configuration, inventory table configuration, journal table configuration." "Java WebFlux handler, ConfigHandlerRegistry"
         objectOperationsHandler = component "S3ObjectOperationsHandler" "Handles object operations: put, get, head, delete, copy, multi-delete, rename, torrent, restore, select, and Object Lambda response." "Java WebFlux handler"
         objectMetadataHandler = component "S3ObjectMetadataHandler" "Handles object metadata endpoints such as ACL, tagging, attributes, legal hold, retention, and encryption metadata." "Java WebFlux handler"
-        multipartHandler = component "S3MultipartHandler" "Handles multipart upload lifecycle: initiate, upload part, list parts, complete, abort and list uploads." "Java WebFlux handler"
+        multipartHandler = component "S3MultipartHandler" "Handles multipart upload lifecycle: initiate, upload part/copy, list parts, complete, abort and list uploads. Every mutating existing-upload route owns one shared foreground try-lease from authority read through terminal response construction." "Java WebFlux handler"
+        multipartAccessFence = component "MultipartUploadAccessFence" "Per-upload lock-free CAS states provide shared foreground try-leases and one exclusive cleanup try-lease. Either side fails fast rather than waiting; idle state detaches through a tombstone." "Java 21 atomic CAS"
+        multipartPartStore = component "S3MultipartPartStore" "Local non-cluster part bodies plus a timer-free cleanup page that checks pressure/deadline, deletes only regular part/temporary files, charges each removal, forces its parent, and removes empty directories without charging." "Java 21, Reactor Mono, filesystem"
+        multipartCleanupProvider = component "LocalMultipartUploadCleanupTask" "Calendar-only provider registered through MultipartUploadCleanupSystemTask at order 55. It retains offered durable upload states plus one continuation, applies strict latest-activity expiry, claims aborted authority before deletion, and resumes partial work through an opaque cursor." "Java 21, Reactor Mono, durable cursor"
         sessionHandler = component "S3SessionHandler" "Handles CreateSession for session management." "Java WebFlux handler"
         s3ProxyRouter = component "S3ProxyRouter" "Entry point RouterFunction: defines all S3 routes and dispatches requests to handlers based on HTTP method, path, query parameters, and headers." "RouterFunction"
         s3CapacityBoundary = component "S3CapacityWebFilter and S3CapacityMetrics" "Fail-fast finite request admission/deadline/body bounds plus an atomic active-request counter. Requests increment/decrement ordinary capacity evidence only; they never call, enqueue, signal, or wake system-health maintenance." "Spring WebFilter, Micrometer, atomic counter"
@@ -70,6 +73,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
         s3ObjectQueryRepository = component "S3ObjectQueryRepository" "Read-side repository interface for S3Object aggregate queries." "CQS query interface"
         multipartUploadCommandRepository = component "MultipartUploadCommandRepository" "Write-side repository interface for MultipartUpload aggregate persistence." "CQS command interface"
         multipartUploadQueryRepository = component "MultipartUploadQueryRepository" "Read-side repository interface for MultipartUpload aggregate queries." "CQS query interface"
+        multipartUploadMaintenanceRepository = component "MultipartUploadMaintenanceRepository" "Bounded internal port for canonical seek-after state pages and an atomic strict-cutoff expiry claim that persists aborted authority before local part cleanup." "Maintenance repository port"
       }
 
       reactiveInfrastructure = container "reactive-infrastructure" "Reactive in-memory persistence: InMemoryReactiveBucketRepository, InMemoryReactiveS3ObjectRepository, InMemoryReactiveMultipartUploadRepository." "Java 21, Reactor, ConcurrentHashMap" "Database" {
@@ -212,6 +216,13 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.storageEngineRepositoryAdapter "Invokes one timer-free bounded local-GC page under atomic publication/liveness/CAS reader fences" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.storageEngineReactiveInfrastructure "Invokes restart-resumable integrity-scrub pages on the maintenance worker" "In-process calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.storageDeviceHealthProvider "Invokes one canonical bounded read-only device-health page with remaining quota" "In-process Reactor calls"
+    magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.multipartCleanupProvider "Invokes one timer-free local multipart-expiry page with remaining records/deletions" "In-process Reactor calls"
+    magrathea.s3ReactiveApiAdapter.multipartHandler -> magrathea.s3ReactiveApiAdapter.multipartAccessFence "Try-acquires shared foreground admission for every mutating existing-upload route" "Atomic CAS try-lease"
+    magrathea.s3ReactiveApiAdapter.multipartHandler -> magrathea.s3ReactiveApiAdapter.multipartPartStore "Persists, reads, and foreground-deletes local part bodies" "Reactive filesystem calls"
+    magrathea.s3ReactiveApiAdapter.multipartCleanupProvider -> magrathea.s3ReactiveApiAdapter.multipartAccessFence "Try-acquires exclusive cleanup admission without waiting" "Atomic CAS try-lease"
+    magrathea.s3ReactiveApiAdapter.multipartCleanupProvider -> magrathea.reactiveRepositoryApplication.multipartUploadMaintenanceRepository "Seeks bounded state and atomically claims strict-cutoff expiry" "Multipart maintenance port"
+    magrathea.s3ReactiveApiAdapter.multipartCleanupProvider -> magrathea.s3ReactiveApiAdapter.multipartPartStore "Deletes at most the remaining regular-file budget after terminal claim" "Reactive filesystem calls"
+    magrathea.reactiveRepositoryApplication.multipartUploadMaintenanceRepository -> magrathea.storageEngine.storageEngineRepositoryAdapter "Implemented by ordered durable multipart state" "Implements"
     magrathea.storageEngine.storageDeviceHealthProvider -> magrathea.storageEngine.storageDeviceCatalog "Seeks after the opaque cursor for offered records plus one continuation entry" "StorageDeviceCatalog reactive port"
     magrathea.storageEngine.storageEngineReactiveInfrastructure -> magrathea.storageEngine.storageDeviceCatalog "Implements the immutable sorted YAML adapter" "Java implementation"
     magrathea.bootstrapApplication.magratheaApplication -> magrathea.reactiveObjectStore.reactiveObjectService "Component-scans object-store services" "Spring component scan"
@@ -540,6 +551,21 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
       magrathea.storageEngine.storageDeviceHealthProvider -> magrathea.storageEngine.storageDeviceCatalog "4. Seek from start; safely repeat only the same bounded read-only page and republish the cursor" "StorageDeviceCatalog reactive port"
       magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.storageDeviceHealthProvider "5. Reconstruct with cursor intact and admit independent due d3" "In-process Reactor calls"
       magrathea.storageEngine.storageDeviceHealthProvider -> magrathea.storageEngine.storageDeviceCatalog "6. Seek after device-b; read/inspect only absent-path device-c, publish aggregate finding, and remove cursor" "StorageDeviceCatalog reactive port"
+      autolayout lr
+    }
+
+    dynamic magrathea.s3ReactiveApiAdapter "MultipartExpiryRuntime" {
+      title "Runtime: Foreground-first Bounded Local Multipart Expiry"
+      description "Exact 05af4d9f focused REQ-HEALTH-003 flow. Five independent real due pages prove strict latest-activity cutoff, bidirectional non-waiting CAS fencing, abort-before-delete ordering, exact 0/0/2/2/1 file charges, reconstruction, opaque cursor resume, retained terminal state, and aggregate redaction."
+      magrathea.s3ReactiveApiAdapter.multipartHandler -> magrathea.s3ReactiveApiAdapter.multipartAccessFence "1. UploadPart holds the shared foreground try-lease for uploadaexpired" "Atomic CAS try-lease"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.multipartCleanupProvider "2. At d1, offer two states and two deletions without a request signal" "In-process Reactor calls"
+      magrathea.s3ReactiveApiAdapter.multipartCleanupProvider -> magrathea.s3ReactiveApiAdapter.multipartAccessFence "3. Cleanup try-acquisition fails immediately; report one blocked scan and zero mutation" "Atomic CAS try-lease"
+      magrathea.s3ReactiveApiAdapter.multipartHandler -> magrathea.s3ReactiveApiAdapter.multipartPartStore "4. Foreground commits part-4 and refreshed activity, then releases without waking maintenance" "Reactive filesystem calls"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.multipartCleanupProvider "5. Independent d2 observes both sessions current, including equality at the strict cutoff" "In-process Reactor calls"
+      magrathea.s3ReactiveApiAdapter.multipartCleanupProvider -> magrathea.reactiveRepositoryApplication.multipartUploadMaintenanceRepository "6. At d3, acquire cleanup, re-read expiry, and force aborted authority before deletion" "Multipart maintenance port"
+      magrathea.s3ReactiveApiAdapter.multipartCleanupProvider -> magrathea.s3ReactiveApiAdapter.multipartPartStore "7. Delete two files; reconstruct and delete two more; only then advance opaque cursor after upload A" "Reactive filesystem calls"
+      magrathea.s3ReactiveApiAdapter.multipartCleanupProvider -> magrathea.reactiveRepositoryApplication.multipartUploadMaintenanceRepository "8. At reconstructed d5, seek after A and force upload B to aborted authority" "Multipart maintenance port"
+      magrathea.s3ReactiveApiAdapter.multipartCleanupProvider -> magrathea.s3ReactiveApiAdapter.multipartPartStore "9. Delete B's one file, remove cursor, retain both terminal state documents, publish aggregates only" "Reactive filesystem calls"
       autolayout lr
     }
 

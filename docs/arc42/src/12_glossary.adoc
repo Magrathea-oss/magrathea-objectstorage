@@ -289,6 +289,9 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Storage-device health page
 |Focused process-local ADR 0098 provider validated at exact `0090b2b4`. It seeks an immutable YAML catalog after an opaque stable-ID cursor, requests only the offered record count plus one continuation entry, and observes declared health plus read-only filesystem facts. Losing its cursor can repeat a finite page but cannot create a configured device path or mutate health, eligibility, placement, policy, or capacity. Operator task status receives aggregate counts/cursor/sanitized outcome only; the provider owns no execution resource
 
+|Local multipart expiry claim
+|Focused process-local ADR 0098 authority validated at exact `05af4d9f`. One calendar page seeks durable upload state by opaque upload-ID cursor, uses a strict latest-committed-activity cutoff, and acquires a non-waiting CAS cleanup lease. An eligible active upload is forced to aborted state before any local regular part/temporary file is removed. Every file consumes one deletion unit; empty directories are uncharged, terminal state remains durable, and a partial upload stays before the cursor. It is not signed/distributed time or cluster authority
+
 |System-health pressure observation
 |Process-local ADR 0098 snapshot polled only by the calendar/status path from existing atomic active-S3 and shared-filesystem-AIO active/queued counters. Crossing a configured threshold skips before cycle/task/worker activation. Requests update ordinary capacity/AIO counters but never submit, wake, or signal maintenance. Exact `12f84c03` validates `ACTIVE_S3_REQUEST_LIMIT` and `FILESYSTEM_AIO_ACTIVE_LIMIT`; it establishes no cluster or throughput authority
 

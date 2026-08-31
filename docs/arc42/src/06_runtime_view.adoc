@@ -699,6 +699,23 @@ image::../../c4/images/DeviceHealthDiscoveryRuntime.png[Device Health Discovery 
 5. Components reconstruct again with the cursor intact. The final independent due seeks after `device-b`, reads and inspects only absent-path `device-c`, reports one blocked device, completes, and durably removes the cursor.
 6. Across all pages exactly five records are inspected, no page retains more than three catalog entries, status contains only aggregate counters/cursor/sanitized outcome, and the provider owns no timer, scheduler, thread, subscription, listener, or retry.
 
+=== Scenario 6j.3 — Fenced restart-safe local multipart expiry (accepted ADR 0098)
+
+[NOTE]
+====
+Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-003` committed-state multipart-expiry outcome at exact `05af4d9f`*. Orphan directories without state, cluster expiry, signed/distributed time, Admin e2e findings, performance, packaging, and production readiness are not implied.
+====
+
+.Runtime — foreground-first expiry claim precedes bounded local part deletion
+image::../../c4/images/MultipartExpiryRuntime.png[Multipart Expiry Runtime, width=600]
+
+1. A foreground UploadPart try-lease is held for expired candidate `uploadaexpired`. At due `d1`, the cleanup provider reads at most two offered states plus one lookahead but cannot acquire the candidate's CAS cleanup lease. It reports one blocked scan, zero state/file effects, no cursor advance, and returns without waiting.
+2. Still under its foreground lease, UploadPart commits `part-4.bin` and a latest-activity timestamp equal to the controlled local UTC clock. It releases without signalling maintenance. Independent due `d2` re-reads both sessions: the refreshed upload and `uploadbcurrent` at the exact seven-day cutoff are not expired, so no deletion or cursor remains.
+3. The controlled policy clock advances independently. At due `d3`, cleanup acquires exclusivity, rechecks latest committed activity, forces `uploadaexpired` to durable aborted state, and only then removes two regular files. `DELETION_LIMIT` leaves the cursor before that partially cleaned upload.
+4. Repository, part store, fence, provider, task adapter, and coordinator reconstruct over the same roots. Due `d4` sees terminal authority, removes the remaining two files, forces the empty-directory change, advances the opaque cursor after `uploadaexpired`, and stops before the second upload because its deletion offer is exhausted.
+5. Reconstructed due `d5` seeks after the cursor, claims `uploadbcurrent` as aborted, removes its one file, completes, and durably removes the cursor. Both terminal state documents remain; six upload records and five files were charged cumulatively.
+6. Task status maps no bucket/key/upload/part/path identity. All mutating multipart routes use the sibling foreground fence; the provider owns no timer, scheduler, thread, subscription, listener, or retry.
+
 === Scenario 6k — Bounded Periodic Current-reference Discovery and Repair (accepted ADR 0031)
 
 [NOTE]

@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 771
+* Scenarios discovered: 772
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |455
+|`@implemented-and-validated` |456
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |29
 |`@partial` |11
@@ -49,7 +49,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |37
+|`@component-spec-required` |38
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |496
-|`@non-functional-requirement` |422
+|`@functional-requirement` |497
+|`@non-functional-requirement` |423
 |`unknown/not-tagged` |205
 |===
 
@@ -27526,6 +27526,57 @@ cursor may repeat a bounded read-only page, but it cannot create a configured de
   And no inspection creates a configured device storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry
 ----
 
+====== Scenario: Restarted bounded pages abort expired upload authority before resuming physical part deletion
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:123`
+|Rule |Expired multipart cleanup commits terminal authority before deleting local part artifacts
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@durability`, `@restart-safety`, `@idempotence`, `@multipart-expiry`, `@filesystem`, `@fencing`, `@resource-bounds`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@idempotence`, `@multipart-expiry`, `@filesystem`, `@fencing`, `@resource-bounds`, `@bounded-memory`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This focused process-local slice does not claim orphan-directory cleanup or cluster-wide expiry.
+An active upload is expired only when its latest committed activity — initiation or persisted part
+timestamp — is strictly older than the configured cutoff. The local UTC clock used for that decision
+is not signed or distributed time. A maintenance page must atomically acquire the upload's CAS cleanup
+fence, re-read and durably abort eligible authority, and only then remove part or temporary files.
+Foreground UploadPart, UploadPartCopy, CompleteMultipartUpload, and AbortMultipartUpload operations
+acquire the sibling try-lease first and never wait for cleanup. Every removed regular file consumes one
+physical-deletion unit; directory removal is uncharged, and terminal upload state remains durable.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "real lifecycle coordinator, storage-engine multipart state, local part store, process-local CAS fence, durable cursor, component restart boundary, and filesystem inspection" is selected for the multipart-expiry slice of requirement "REQ-HEALTH-003"
+  And controlled process-local UTC clock "2026-09-08T02:00:00Z" applies multipart expiry age "P7D"
+  And durable multipart authority and local part artifacts contain:
+  And each multipart-expiry page admits at most 2 upload records and 2 charged physical deletions with no request notification
+  And one foreground UploadPart operation holds the process-local fence for "uploadaexpired" before the first due instant
+  When the first reconstructed coordinator runs one real calendar due
+  Then its page inspects only "uploadaexpired", reports one foreground-fenced upload, deletes nothing, advances no cursor, and leaves both upload authority and artifacts unchanged
+  When that held foreground operation commits "part-4.bin" with activity "2026-09-08T02:00:00Z" and releases its fence without signalling maintenance
+  Then the next independently scheduled page scans "uploadaexpired,uploadbcurrent" as current, deletes nothing, completes, and retains no cursor
+  When the controlled clock advances to "2026-09-16T02:00:00Z" without an S3 or Admin maintenance signal
+  Then the next independently scheduled page durably aborts "uploadaexpired" before deleting exactly 2 artifacts, stops at "DELETION_LIMIT", and does not advance past that upload
+  When repository, part-store, fence, provider, task adapter, and coordinator components reconstruct over the same roots
+  Then the next real due resumes the terminal "uploadaexpired", deletes its remaining 2 artifacts, stops at "DELETION_LIMIT", and durably records cursor "uploadaexpired"
+  And a final reconstructed due seeks after that cursor, durably aborts "uploadbcurrent", deletes its one artifact, completes, and removes the cursor
+  And the five pages cumulatively inspect exactly 6 upload records and charge exactly 5 regular-file deletions while retaining both terminal state documents
+  And no page reads more than 3 canonical upload-state entries including its one-record continuation lookahead
+  And task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, upload-id, part-path, credential, or filesystem-root identity
+  And every mutating multipart route uses the same non-waiting foreground fence while the cleanup provider owns no timer, scheduler, thread, subscription, listener, or retry
+----
+
 ===== REQ-HEALTH-004
 
 ====== Scenario: Two ordered providers exhaust one shared cycle budget before a third provider can run
@@ -27533,7 +27584,7 @@ cursor may repeat a bounded read-only page, but it cannot create a configured de
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:122`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:156`
 |Rule |One admitted cycle shares numeric quotas across ordered task providers
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27578,7 +27629,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:156`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:190`
 |Rule |Maintenance yields to foreground traffic and has a finite blast radius
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27633,7 +27684,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:186`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:220`
 |Rule |Cluster scheduling preserves consensus and target-local ownership
 |Requirement ID(s) |`REQ-HEALTH-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27664,7 +27715,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:199`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:233`
 |Rule |Operators can distinguish healthy idle overdue blocked and unavailable maintenance
 |Requirement ID(s) |`REQ-HEALTH-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27693,7 +27744,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:210`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:244`
 |Rule |Readiness degradation follows an explicit calendar-freshness policy
 |Requirement ID(s) |`REQ-HEALTH-008`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27728,7 +27779,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:227`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:261`
 |Rule |Registered task status is complete before and after its first bounded page
 |Requirement ID(s) |`REQ-HEALTH-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27760,7 +27811,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:241`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:275`
 |Rule |Sustained foreground traffic stays isolated and converges only after calendar admission
 |Requirement ID(s) |`REQ-HEALTH-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27795,7 +27846,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:269`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:303`
 |Rule |Local obsolete-generation collection charges every physical deletion
 |Requirement ID(s) |`REQ-HEALTH-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27838,7 +27889,7 @@ incomplete and restart-safe.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:284`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:318`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`

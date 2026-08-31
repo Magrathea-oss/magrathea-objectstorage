@@ -345,9 +345,32 @@ health, eligibility, placement, policy, or capacity. A schema-1 opaque cursor is
 atomically renamed before its atomic presence/result becomes visible. Reconstruction resumes after
 that cursor; losing it safely repeats only a bounded read-only page. Operator task status maps no
 device ID or filesystem path and performs no I/O. The provider owns no timer, scheduler,
-subscription, listener, retry, or thread. Multipart/temporary expiry, capacity correction,
-certificate health, audit/observability retention, Admin e2e device-findings presentation, and the
-broad catalog remain open.
+subscription, listener, retry, or thread. Capacity correction, certificate health,
+audit/observability retention, Admin e2e device-findings presentation, and the broad catalog remain open.
+
+=== Fenced bounded local multipart expiry (accepted ADR 0098)
+
+Exact `05af4d9f` completes the second focused process-local provider under `REQ-HEALTH-003`.
+`MultipartUploadStateStore` keeps durable state in a `ConcurrentSkipListMap`, so the maintenance port
+seeks after an opaque upload-ID cursor and emits only the remaining record offer plus one continuation.
+Eligibility uses `max(initiated, persisted part timestamps) < now - expiryAge`; equality remains active.
+The default positive age is seven days, while the focused acceptance uses a controlled local UTC clock.
+This does not establish signed or distributed time.
+
+`MultipartUploadAccessFence` gives all four mutating S3 multipart routes a shared non-waiting
+foreground lease from authority read through completion. Cleanup can acquire exclusivity only with
+zero foreground holders; otherwise it returns `FOREGROUND_PRESSURE` without state or file effects.
+Under the cleanup lease the repository re-reads current authority and forces an aborted state document
+before `S3MultipartPartStore` deletes any local regular part or temporary file. Each successful file
+removal consumes one shared deletion unit and forces its parent directory. Empty-directory removal is
+uncharged; terminal state is retained. A partial upload stays before the cursor until artifact-free,
+so cancellation, cursor loss, or component reconstruction can safely repeat it.
+
+Five real due pages validate a held foreground refresh, exact-cutoff non-expiry, later expiry,
+`0/0/2/2/1` charged deletions, terminal-state reconstruction, cursor advance/removal, aggregate
+redaction, and zero provider-owned timer/scheduler/thread/subscription/listener/retry. Orphan part
+directories without committed state, cluster multipart expiry, signed/distributed time, Admin e2e
+findings, and the broad catalog remain open.
 
 === Process-local signed maintenance contention (accepted ADR 0098)
 
