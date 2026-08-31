@@ -13,7 +13,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class MultipartUploadStateStoreAuthorityTest {
 
@@ -25,20 +25,20 @@ class MultipartUploadStateStoreAuthorityTest {
         MultipartUploadStateStore store = new MultipartUploadStateStore(root);
         UploadId uploadId = UploadId.of("authorityprobe");
 
-        assertThat(store.inspectAuthority(uploadId))
-                .isEqualTo(MultipartUploadMaintenanceRepository.AuthorityEvidence.ABSENT);
+        assertEquals(MultipartUploadMaintenanceRepository.AuthorityEvidence.ABSENT,
+                store.inspectAuthority(uploadId));
 
         Path committedPath = root.resolve(DurableJson.encode(uploadId.value()) + ".json");
         Files.writeString(committedPath, "not-readable-as-a-committed-upload");
-        assertThat(store.inspectAuthority(uploadId))
-                .isEqualTo(MultipartUploadMaintenanceRepository.AuthorityEvidence.UNREADABLE);
+        assertEquals(MultipartUploadMaintenanceRepository.AuthorityEvidence.UNREADABLE,
+                store.inspectAuthority(uploadId));
 
         store.save(MultipartUpload.restore(
                 MultipartUpload.Id.of("aggregate-authorityprobe"),
                 Bucket.Id.of("authority-bucket"),
                 ObjectKey.of("authority-bucket", "objects/probe.bin"),
                 uploadId, Instant.EPOCH, List.of(), false, false));
-        assertThat(store.inspectAuthority(uploadId))
-                .isEqualTo(MultipartUploadMaintenanceRepository.AuthorityEvidence.PRESENT);
+        assertEquals(MultipartUploadMaintenanceRepository.AuthorityEvidence.PRESENT,
+                store.inspectAuthority(uploadId));
     }
 }
