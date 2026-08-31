@@ -89,7 +89,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     operator status retains aggregate counters and cursor presence, never either identity. A lost
     cursor may repeat a bounded read-only page, but it cannot create a configured device path or mutate catalog health.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @device-health @filesystem @component-spec-required @partial
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @device-health @filesystem @resource-bounds @bounded-memory @component-spec-required @partial
     Scenario: Restarted bounded device-health pages rediscover YAML devices without changing their authority
       Given validation mode "real lifecycle coordinator, filesystem YAML catalog, durable cursor, component restart boundary, and sanitized atomic status" is selected for the device-health slice of requirement "REQ-HEALTH-003"
       And filesystem-backed YAML catalog "target/health-device-catalog/catalog" declares:
@@ -105,6 +105,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       When those components stop and reconstruct again with their second cursor intact
       Then the next independent real calendar due scans only "device-c", reports 1 blocked device and no failure, completes the catalog page, and removes the cursor
       And the three pages cumulatively scan exactly 5 records while the configured health values and readable or absent filesystem facts remain unchanged
+      And no page reads more than 3 canonical catalog entries including its one-record continuation lookahead
       And task status exposes provider availability, cursor presence, aggregate counters, and a sanitized outcome without a device identifier or filesystem path
       And no inspection creates a configured device storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry
 
