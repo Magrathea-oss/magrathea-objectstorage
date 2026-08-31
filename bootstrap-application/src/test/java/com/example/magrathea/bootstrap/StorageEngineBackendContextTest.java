@@ -162,9 +162,9 @@ class StorageEngineBackendContextTest {
             .contains("local-expired-multipart-cleanup",
                 "local-orphan-multipart-cleanup",
                 "local-referenced-capacity-audit",
-                AuditIntegritySystemTask.TASK_ID)
-            .doesNotContain(MetricsRegistryHealthSystemTask.TASK_ID);
-        assertThat(context.getBeansOfType(MeterRegistry.class)).isEmpty();
+                AuditIntegritySystemTask.TASK_ID,
+                MetricsRegistryHealthSystemTask.TASK_ID);
+        assertThat(context.getBeansOfType(MeterRegistry.class)).hasSize(1);
 
         assertNoBeans(InMemoryReactiveS3ObjectRepository.class);
         assertNoBeans(InMemoryReactiveBucketRepository.class);
