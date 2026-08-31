@@ -106,17 +106,39 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And repeated status inspection neither invokes a provider nor changes any consumed or remaining budget
 
   Rule: Maintenance yields to foreground traffic and has a finite blast radius
+    Numeric record, inspected-byte, repair, and physical-deletion sharing is specified by the
+    preceding scenario. This process-local contention scenario adds signed request admission,
+    shared filesystem-AIO pressure, a hard wall-clock timeout, and local immutable-generation
+    read/publication fences. Consensus topology/policy epoch changes and destructive cluster tokens
+    remain separately governed by REQ-HEALTH-005 and are not inferred from local pressure evidence.
 
-    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @partial
-    Scenario: A cycle respects record byte time and foreground-pressure budgets under signed traffic
-      Given one cycle is limited to 64 records, 16 repairs, 64 deletions, 268435456 inspected bytes, and 30 seconds
-      And sixteen signed one-MiB PutObject clients are active against bucket "health-under-load"
-      When the scheduled maintenance cycle evaluates its next bounded page
-      Then it uses a dedicated one-worker maintenance bulkhead rather than the foreground filesystem AIO queue or Netty event loop
-      And it pauses or skips work when foreground admission or filesystem pressure exceeds the configured threshold
-      And it never acquires a namespace-wide or process-wide lock on a request path
-      And an active reader, publication, generation change, epoch change, or missing destructive fence causes that candidate to be skipped or rejected rather than making the request wait
-      And reaching any record, byte, repair, deletion, time, or pressure bound checkpoints the cursor and ends the cycle successfully as incomplete
+    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @signed-contention @real-listener-required @component-spec-required @partial
+    Scenario: Signed foreground work and local generation fences make bounded maintenance yield without blocking requests
+      Given validation mode "secured real S3 listener, production pressure gauge and coordinator, shared filesystem AIO inspection, repository fence inspection, and filesystem outcomes" is selected for the signed-contention slice of requirement "REQ-HEALTH-004"
+      And one UTC cycle has these finite bounds and pressure thresholds:
+        | records | inspected bytes | repairs | physical deletions | duration | active S3 requests | active filesystem AIO tasks | queued filesystem AIO tasks |
+        |      64 |       268435456 |      16 |                 64 | PT2S     |                   1 |                           1 |                           1 |
+      And secured bucket "health-under-load" contains current non-transformed PLAIN object "fences/current.bin" with exactly 1048576 fixture bytes
+      When 16 signed one-MiB PutObject clients under "uploads/held/" are admitted and each is held after its first 65536 request-body bytes
+      Then the next independently scheduled due instant reports pressure reason "ACTIVE_S3_REQUEST_LIMIT" with exactly 16 active S3 requests
+      And it increments the foreground-pressure skip count without starting a cycle, invoking a task, creating a worker thread, advancing a cursor, or mutating the current object
+      When all held request bodies are released without an S3 or Admin maintenance signal
+      Then all 16 PutObject requests return HTTP 200 with the exact body MD5 ETag before the 30-second request deadline
+      And release-to-terminal p99 is recorded separately from throughput with zero rejected, timed-out, or integrity-failed requests
+      When one test-owned blocker occupies the shared filesystem AIO provider with no active S3 request until another due instant
+      Then that due instant reports pressure reason "FILESYSTEM_AIO_ACTIVE_LIMIT" and again skips before task invocation
+      When the test-owned filesystem blocker is released
+      And one later signed PutObject publication is held after its first 65536 bytes while a provider page polls only atomic publication state
+      Then the provider page returns incomplete with exhausted budget "FOREGROUND_PRESSURE", scans and deletes nothing, and does not wait for publication
+      When that publication completes and a prepared read retains the first generation of "fences/current.bin" while a signed overwrite commits a second exact generation
+      Then one provider page rechecks durable liveness, defers the reader-held obsolete generation, deletes nothing, and returns without making the prepared read wait
+      And the prepared read terminates with the exact first-generation fixture while a signed GetObject returns only the exact second-generation fixture
+      When a timer-free proof task exceeds the two-second cycle deadline after all foreground and filesystem pressure has cleared
+      Then the lifecycle owner cancels it, records one timed-out failed cycle, leaves provider progress repeatable, and owns no additional timer, worker, or pending cycle
+      When a later independently scheduled cycle runs after that proof task is disarmed and the prepared read is closed
+      Then the obsolete PLAIN payload, checksum, and manifest are reclaimed within the declared record and physical-deletion limits
+      And the current second generation remains byte-exact and no request waited for a namespace-wide, process-wide, or maintenance-held lock
+      And the local manifest fence uses finite atomic try-acquisition without a lock, wait, park, sleep, timer, or detached subscription
 
   Rule: Cluster scheduling preserves consensus and target-local ownership
 
