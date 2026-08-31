@@ -19,25 +19,31 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
-public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
+public final class FileS3SecurityAuditSink
+        implements S3SecurityAuditSink, S3SecurityAuditCommitSource {
 
     static final int WRITER_QUEUE_CAPACITY = 1024;
-    private static final String GENESIS_HASH =
-        "0000000000000000000000000000000000000000000000000000000000000000";
+    private static final String GENESIS_HASH = S3SecurityAuditCommitSource.GENESIS_SHA256;
 
     private final Path file;
     private final AsynchronousFileChannel channel;
     private final int queueCapacity;
     private final Object writerMonitor = new Object();
     private final ArrayDeque<AuditAppend> queuedAppends = new ArrayDeque<>();
+    private final UUID sourceSession = UUID.randomUUID();
+    private final AtomicReference<AuditCommitSnapshot> committedSnapshot =
+            new AtomicReference<>();
     private volatile String lastWriterThreadName = "";
     private AuditAppend activeAppend;
     private String lastHash;
     private long appendPosition;
+    private long contentGeneration;
     private boolean closed;
 
     public FileS3SecurityAuditSink(Path file) {
@@ -70,6 +76,7 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
             lastHash = readLastHash();
             channel = channelFactory.open(file);
             appendPosition = channel.size();
+            publishCommittedSnapshot();
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to initialize audit file " + file, e);
         }
@@ -152,6 +159,7 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
             }
             appendPosition = append.position();
             lastHash = append.nextHash();
+            publishCommittedSnapshot();
             lastWriterThreadName = Thread.currentThread().getName();
             activeAppend = queuedAppends.pollFirst();
             next = activeAppend;
@@ -254,6 +262,8 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
                 channel.truncate(0);
                 appendPosition = 0;
                 lastHash = GENESIS_HASH;
+                contentGeneration = Math.incrementExact(contentGeneration);
+                publishCommittedSnapshot();
             } catch (IOException e) {
                 throw new UncheckedIOException(
                     "Failed to clear S3 security audit events", e);
@@ -263,6 +273,12 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
 
     public Path file() {
         return file;
+    }
+
+    /** Lock-free committed-prefix evidence; this method never acquires the append monitor. */
+    @Override
+    public AuditCommitSnapshot committedSnapshot() {
+        return committedSnapshot.get();
     }
 
     String lastWriterThreadName() {
@@ -304,6 +320,15 @@ public final class FileS3SecurityAuditSink implements S3SecurityAuditSink {
                     "Cannot " + operation + " while audit appends are active");
             }
         }
+    }
+
+    private void publishCommittedSnapshot() {
+        committedSnapshot.set(new AuditCommitSnapshot(
+                file,
+                sourceSession,
+                contentGeneration,
+                appendPosition,
+                lastHash));
     }
 
     private String readLastHash() throws IOException {

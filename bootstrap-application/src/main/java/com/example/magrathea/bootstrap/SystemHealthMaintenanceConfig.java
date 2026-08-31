@@ -8,6 +8,9 @@ import com.example.magrathea.s3api.adapter.web.S3MultipartPartStore;
 import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
 import com.example.magrathea.s3api.maintenance.LocalMultipartOrphanCleanupTask;
 import com.example.magrathea.s3api.maintenance.LocalMultipartUploadCleanupTask;
+import com.example.magrathea.s3api.security.FileS3SecurityAuditIntegrityTask;
+import com.example.magrathea.s3api.security.S3SecurityAuditCommitSource;
+import com.example.magrathea.s3api.security.S3SecurityAuditSink;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemCertificateHealthTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
@@ -17,6 +20,8 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemS
 import com.example.magrathea.storageengine.infrastructure.filesystem.config.StorageEngineIntegrityScrubEnabledCondition;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -158,6 +163,29 @@ public class SystemHealthMaintenanceConfig {
     SystemHealthTask localClusterCertificateHealthTask(
             FileSystemCertificateHealthTask provider) {
         return new CertificateHealthSystemTask(provider);
+    }
+
+    @Bean
+    @ConditionalOnExpression("${s3.security.enabled:false} and '${s3.security.audit-file:}' != ''")
+    FileS3SecurityAuditIntegrityTask fileS3SecurityAuditIntegrityTask(
+            S3SecurityAuditSink auditSink) {
+        if (!(auditSink instanceof S3SecurityAuditCommitSource source)) {
+            throw new IllegalStateException(
+                    "Configured file audit sink does not expose committed-prefix evidence");
+        }
+        Path auditParent = source.committedSnapshot().file().getParent();
+        if (auditParent == null) {
+            throw new IllegalStateException(
+                    "Configured security audit file has no parent directory");
+        }
+        return new FileS3SecurityAuditIntegrityTask(source, auditParent);
+    }
+
+    @Bean
+    @ConditionalOnBean(FileS3SecurityAuditIntegrityTask.class)
+    SystemHealthTask localSecurityAuditIntegrityTask(
+            FileS3SecurityAuditIntegrityTask provider) {
+        return new AuditIntegritySystemTask(provider);
     }
 
     @Bean
