@@ -682,6 +682,23 @@ image::../../c4/images/SignedMaintenanceContentionRuntime.png[Signed Maintenance
 6. With pressure cleared, a timer-free proof task exceeds the two-second cycle deadline. The sole lifecycle owner cancels it, records one timed-out failed cycle, and leaves the obsolete generation repeatable.
 7. After disarming the proof task and closing the reader, a later independently scheduled cycle removes exactly the obsolete PLAIN payload, checksum, and manifest within the 64-record/64-deletion limits. Current `g2` remains exact.
 
+=== Scenario 6j.2 — Restart-safe bounded storage-device observation (accepted ADR 0098)
+
+[NOTE]
+====
+Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-003` device-health outcome at exact `0090b2b4`*. The broad provider catalog, Admin e2e device-findings presentation, authority mutation, performance, packaging, and production readiness are not implied.
+====
+
+.Runtime — bounded YAML-device discovery survives cursor loss and reconstruction
+image::../../c4/images/DeviceHealthDiscoveryRuntime.png[Device Health Discovery Runtime, width=600]
+
+1. The first real due invokes `local-storage-device-health` with two remaining records. The provider asks the immutable YAML catalog for three canonical entries: two offered records plus one continuation lookahead.
+2. It inspects `device-a/device-b`, reports one configured-degraded blocked device, creates no configured device path, changes no health/eligibility, and atomically publishes an opaque cursor after `device-b` before aggregate status becomes visible.
+3. Lifecycle stop tears down the coordinator. Validation removes that cursor to model loss of process-local progress, then reconstructs the YAML catalog, provider, task adapter, and coordinator from the same roots.
+4. The next independent due safely repeats only the same two-record read-only page and republishes the same cursor. No request supplies identity or cadence.
+5. Components reconstruct again with the cursor intact. The final independent due seeks after `device-b`, reads and inspects only absent-path `device-c`, reports one blocked device, completes, and durably removes the cursor.
+6. Across all pages exactly five records are inspected, no page retains more than three catalog entries, status contains only aggregate counters/cursor/sanitized outcome, and the provider owns no timer, scheduler, thread, subscription, listener, or retry.
+
 === Scenario 6k — Bounded Periodic Current-reference Discovery and Repair (accepted ADR 0031)
 
 [NOTE]

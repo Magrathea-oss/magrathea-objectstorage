@@ -815,6 +815,24 @@ On 2026-07-16, after the `REQ-CLUSTER-040` sources were staged, the refreshed `R
 
 Exact `12f84c03` validates these components through sixteen held signed one-MiB PUTs, an independently held shared-AIO task, held signed publication, prepared-read/overwrite retirement, a real two-second timeout, later three-file PLAIN reclamation, and exact old/new bytes. Exact `95875074` separately validates the coordinator lifecycle through three real-calendar repetitions: no startup invocation, sole calendar-owned timeout, one overlap skip, no catch-up, one independent later due, one shutdown terminal outcome, and finite teardown. This is process-local evidence only.
 
+==== Bounded read-only storage-device health components (accepted ADR 0098)
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|**`StorageDeviceCatalog.findPageAfter` / `YamlStorageDeviceCatalog`**
+|Keeps one immutable startup snapshot sorted by stable device ID and seeks after an optional cursor. It emits at most the requested finite entry count without per-page whole-catalog collection or sorting.
+
+|**`FileSystemStorageDeviceHealthTask`**
+|Runs only on the subscribing health worker. It retains offered records plus one lookahead, observes declared health and current read-only filesystem facts, and never creates a configured device path or changes device authority. It durably publishes/removes an opaque schema-1 cursor and retains an internal identity-bearing page only for execution evidence, never operator status.
+
+|**`StorageDeviceHealthSystemTask`**
+|Registers `local-storage-device-health` at order 65 between GC and scrub, forwards only the shared remaining record/deadline/pressure offer, and maps the page to aggregate scanned/blocked/failed counts, cursor presence, and fixed sanitized outcomes.
+|===
+
+Exact `0090b2b4` validates three real due pages across reconstructed components. Deliberate cursor loss repeats only the two-record page; preserved cursor state then seeks directly to the final device. Five inspections leave YAML health/eligibility and configured device paths unchanged, while no provider-owned timer, scheduler, thread, subscription, listener, or retry exists. Broad `REQ-HEALTH-003`, Admin e2e presentation, and the remaining providers stay partial/open.
+
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 
 [NOTE]

@@ -331,6 +331,24 @@ calendars exercise consecutive firings without a manual tick; production retains
 configuration and deterministic jitter. This validates lifecycle mechanics, not the wider provider
 catalog, cluster authority, clock trust, performance, or production readiness.
 
+=== Canonical read-only storage-device health pages (accepted ADR 0098)
+
+Exact `0090b2b4` completes the first focused provider under `REQ-HEALTH-003`. The non-cluster
+calendar registers `local-storage-device-health` between local GC and integrity scrub. Its
+`StorageDeviceCatalog.findPageAfter` port seeks an immutable YAML snapshot in ascending stable-ID
+order and emits only the offered record count plus one continuation entry; the provider therefore
+does not collect or sort the full catalog per due page.
+
+The provider checks configured health plus directory readability, filesystem read-only state, and
+usable-space fact availability without creating a configured device path or mutating catalog
+health, eligibility, placement, policy, or capacity. A schema-1 opaque cursor is forced and
+atomically renamed before its atomic presence/result becomes visible. Reconstruction resumes after
+that cursor; losing it safely repeats only a bounded read-only page. Operator task status maps no
+device ID or filesystem path and performs no I/O. The provider owns no timer, scheduler,
+subscription, listener, retry, or thread. Multipart/temporary expiry, capacity correction,
+certificate health, audit/observability retention, Admin e2e device-findings presentation, and the
+broad catalog remain open.
+
 === Process-local signed maintenance contention (accepted ADR 0098)
 
 Exact `12f84c03` completes the focused process-local contention sibling of `REQ-HEALTH-004`. The S3 capacity boundary increments/decrements its existing active-request counter; the shared finite filesystem-AIO provider maintains lock-free active/queued counters. `SystemHealthPressure` polls those values only at a due instant or sanitized status observation, so a request never submits, signals, or wakes maintenance. A configured threshold skips before the coordinator starts a cycle or worker.

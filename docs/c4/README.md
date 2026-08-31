@@ -16,6 +16,10 @@ The model does not represent Product Shell or a product extension as separately 
 
 Exact `95875074` changes no C2 boundary. `SystemHealthMaintenanceCoordinator` owns one real UTC cron executor, one maintenance worker, one pending slot, and the hard cycle deadline on that same timer. `LifecycleOwnedCalendarRuntime` shows no startup activation, one held first invocation, one skipped overlap without catch-up, one independent later invocation, and one CAS-protected `ShutdownCancellation` that clears `nextDue` and finite resources. The one-second acceptance cadence is compressed real time, not a manual product tick. Wider providers, distributed time/budgets, performance, and production readiness remain outside the diagram.
 
+## Restart-safe bounded storage-device observation
+
+Exact `0090b2b4` changes no C2 or external API boundary. `DeviceHealthDiscoveryRuntime` shows the calendar invoking one timer-free provider, `StorageDeviceCatalog.findPageAfter` retaining only two offered records plus one continuation, an opaque cursor surviving component reconstruction, deliberate cursor loss causing only a finite read-only page repetition, and a later cursor-preserving reconstruction inspecting only the final device. Configured YAML health/eligibility and readable/absent paths remain unchanged; task status maps no device identity or filesystem path. Broad `REQ-HEALTH-003`, Admin e2e device-findings presentation, and the remaining providers are outside the diagram.
+
 ## Process-local signed maintenance contention
 
 Exact `12f84c03` adds `SystemHealthPressure`, `S3CapacityWebFilter and S3CapacityMetrics`, atomic shared-filesystem-AIO pressure, and the CAS `ManifestAccessFence` responsibilities to the existing containers; it creates no new C2 container or API. `SignedMaintenanceContentionRuntime` shows sixteen held signed PUTs deferring before task activation, independent shared-AIO deferral, held publication and prepared-reader retirement returning without waiting, one hard lifecycle timeout, and later bounded PLAIN reclamation. Requests update only ordinary atomic capacity/AIO evidence and never signal the calendar. Cluster-wide budgets/epochs/tokens, signed-clock authority, throughput, and production readiness remain outside this diagram.
@@ -54,6 +58,7 @@ The implemented repair slice applies only to a missing or corrupt `WHOLE_OBJECT`
 The implementation-informed repair diagrams are:
 
 - `LifecycleOwnedCalendarRuntime` — one real calendar/deadline timer, overlap skip without catch-up, independent later due work, and one finite shutdown terminal outcome;
+- `DeviceHealthDiscoveryRuntime` — canonical maximum-plus-one YAML-device pages, opaque cursor loss/reconstruction, unchanged authority, and aggregate redaction;
 - `SignedMaintenanceContentionRuntime` — process-local signed request/shared-AIO pressure, publication/reader fences, hard lifecycle timeout, and later bounded PLAIN reclamation without request signaling;
 - `RepairComponents` — the Storage Engine ACL, `ClusterDiscoveryLeaseCoordinator`, `ClusterAntiEntropyTask`, `ClusterRepairCoordinator`, target dispatcher, worker, Ratis control infrastructure, direct replica infrastructure, and `ClusterNodeRuntime` lifecycle authority;
 - `InFlightDiscoveryLeaseFenceRuntime` — the old leader acquires token `f1`, a later committed term replaces it with `f2`, the old ensure is rejected, and successor discovery creates one canonical target job;
