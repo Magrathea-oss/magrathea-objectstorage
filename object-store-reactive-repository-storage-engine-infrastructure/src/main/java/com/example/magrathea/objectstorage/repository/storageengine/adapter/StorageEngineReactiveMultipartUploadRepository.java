@@ -6,6 +6,7 @@ import com.example.magrathea.objectstore.domain.valueobject.UploadId;
 import com.example.magrathea.objectstore.domain.valueobject.UploadPart;
 import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadQueryRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import com.example.magrathea.storageengine.application.service.ReactiveStorageOrchestrator;
 
@@ -17,6 +18,8 @@ import reactor.core.publisher.Mono;
 import reactor.core.publisher.Flux;
 import reactor.core.scheduler.Schedulers;
 
+import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -33,7 +36,8 @@ import java.util.concurrent.atomic.AtomicLong;
 @Repository
 @Profile("storage-engine & !cluster")
 public class StorageEngineReactiveMultipartUploadRepository
-        implements MultipartUploadCommandRepository, MultipartUploadQueryRepository {
+        implements MultipartUploadCommandRepository, MultipartUploadQueryRepository,
+        MultipartUploadMaintenanceRepository {
 
     private final ReactiveStorageOrchestrator orchestrator;
     private final MultipartUploadStateStore store;
@@ -95,6 +99,20 @@ public class StorageEngineReactiveMultipartUploadRepository
         return Flux.defer(() -> store.findById(uploadId)
             .map(upload -> Flux.fromIterable(upload.parts()))
             .orElseGet(Flux::empty));
+    }
+
+    @Override
+    public Flux<MultipartUpload> findMaintenancePageAfter(
+            Optional<UploadId> afterExclusive, long limit) {
+        return Flux.defer(() -> Flux.fromIterable(
+                store.findPageAfter(afterExclusive, limit)));
+    }
+
+    @Override
+    public Mono<ExpiryClaim> claimExpired(
+            UploadId uploadId, Instant cutoffExclusive) {
+        return Mono.fromCallable(() ->
+                store.claimExpired(uploadId, cutoffExclusive));
     }
 
     /**

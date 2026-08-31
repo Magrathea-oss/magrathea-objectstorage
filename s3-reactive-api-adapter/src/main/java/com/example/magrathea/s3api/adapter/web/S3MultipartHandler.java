@@ -33,6 +33,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -54,21 +55,33 @@ public class S3MultipartHandler {
     private final ReactiveObjectService objectService;
     private final S3MultipartPartStore partStore;
     private final S3CapacityProperties capacityProperties;
+    private final MultipartUploadAccessFence accessFence;
 
     public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
                               ReactiveObjectService objectService,
                               S3MultipartPartStore partStore) {
-        this(multipartUploadService, objectService, partStore, new S3CapacityProperties());
+        this(multipartUploadService, objectService, partStore,
+                new S3CapacityProperties(), new MultipartUploadAccessFence());
     }
 
     public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
                               ReactiveObjectService objectService,
                               S3MultipartPartStore partStore,
                               S3CapacityProperties capacityProperties) {
+        this(multipartUploadService, objectService, partStore,
+                capacityProperties, new MultipartUploadAccessFence());
+    }
+
+    public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
+                              ReactiveObjectService objectService,
+                              S3MultipartPartStore partStore,
+                              S3CapacityProperties capacityProperties,
+                              MultipartUploadAccessFence accessFence) {
         this.multipartUploadService = multipartUploadService;
         this.objectService = objectService;
         this.partStore = partStore;
         this.capacityProperties = capacityProperties;
+        this.accessFence = accessFence;
     }
 
     /** POST /{bucket}/{key}?uploads — Initiate multipart upload */
@@ -108,37 +121,38 @@ public class S3MultipartHandler {
         var sourceObjectKey = ObjectKey.of(source.get()[0], source.get()[1]);
         var targetPartNumber = PartNumber.of(partNumber);
 
-        return multipartUploadService.findById(uploadId)
-            .flatMap(upload -> {
-                if (!upload.isActive()) {
-                    return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
-                }
-                return objectService.getObject(sourceObjectKey)
-                .flatMap(sourceObject -> {
-                    if (capacityProperties.isEnabled()
-                        && sourceObject.size() > capacityProperties.getMaxMultipartPartBytes()) {
-                        return xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
-                            "The copied part exceeds the configured maximum allowed part size");
+        return withForegroundFence(uploadId, () ->
+            multipartUploadService.findById(uploadId)
+                .flatMap(upload -> {
+                    if (!upload.isActive()) {
+                        return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
                     }
-                    return partStore.savePart(upload, targetPartNumber, objectService.getContent(sourceObjectKey))
-                    .flatMap(storedPart -> {
-                        var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
-                            targetPartNumber, storedPart.etag(), storedPart.size());
-                        var updated = upload.withPart(part);
-                        return multipartUploadService.saveUpload(updated)
-                            .then(ServerResponse.ok()
-                                .header("ETag", storedPart.etag())
-                                .contentType(MediaType.APPLICATION_XML)
-                                .bodyValue(UploadPartCopyResultQuery.from(storedPart.etag())));
-                    });
+                    return objectService.getObject(sourceObjectKey)
+                    .flatMap(sourceObject -> {
+                        if (capacityProperties.isEnabled()
+                            && sourceObject.size() > capacityProperties.getMaxMultipartPartBytes()) {
+                            return xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
+                                "The copied part exceeds the configured maximum allowed part size");
+                        }
+                        return partStore.savePart(upload, targetPartNumber, objectService.getContent(sourceObjectKey))
+                        .flatMap(storedPart -> {
+                            var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
+                                targetPartNumber, storedPart.etag(), storedPart.size());
+                            var updated = upload.withPart(part);
+                            return multipartUploadService.saveUpload(updated)
+                                .then(ServerResponse.ok()
+                                    .header("ETag", storedPart.etag())
+                                    .contentType(MediaType.APPLICATION_XML)
+                                    .bodyValue(UploadPartCopyResultQuery.from(storedPart.etag())));
+                        });
+                    })
+                    .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(ErrorQuery.from("NoSuchKey", "Copy source not found")));
                 })
                 .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(ErrorQuery.from("NoSuchKey", "Copy source not found")));
-            })
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found")));
+                    .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found"))));
     }
 
     /** PUT /{bucket}/{key}?uploadId=...&partNumber=... — Upload a part */
@@ -148,27 +162,28 @@ public class S3MultipartHandler {
         var uploadId = UploadId.of(uploadIdStr);
         int partNumber = Integer.parseInt(partNumberStr);
 
-        return multipartUploadService.findById(uploadId)
-            .flatMap(upload -> {
-                if (!upload.isActive()) {
-                    return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
-                }
-                return partStore.savePart(upload, PartNumber.of(partNumber), request.bodyToFlux(DataBuffer.class))
-                    .flatMap(storedPart -> {
-                        var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
-                            PartNumber.of(partNumber), storedPart.etag(), storedPart.size()
-                        );
-                        var updated = upload.withPart(part);
-                        return multipartUploadService.saveUpload(updated)
-                            .then(ServerResponse.ok()
-                                .header("ETag", storedPart.etag())
-                                .contentType(MediaType.APPLICATION_XML)
-                                .bodyValue(UploadPartResultQuery.from(storedPart.etag())));
-                    });
-            })
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found")));
+        return withForegroundFence(uploadId, () ->
+            multipartUploadService.findById(uploadId)
+                .flatMap(upload -> {
+                    if (!upload.isActive()) {
+                        return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
+                    }
+                    return partStore.savePart(upload, PartNumber.of(partNumber), request.bodyToFlux(DataBuffer.class))
+                        .flatMap(storedPart -> {
+                            var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
+                                PartNumber.of(partNumber), storedPart.etag(), storedPart.size()
+                            );
+                            var updated = upload.withPart(part);
+                            return multipartUploadService.saveUpload(updated)
+                                .then(ServerResponse.ok()
+                                    .header("ETag", storedPart.etag())
+                                    .contentType(MediaType.APPLICATION_XML)
+                                    .bodyValue(UploadPartResultQuery.from(storedPart.etag())));
+                        });
+                })
+                .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found"))));
     }
 
     /** POST /{bucket}/{key}?uploadId=... — Complete multipart upload */
@@ -178,73 +193,74 @@ public class S3MultipartHandler {
         var uploadIdStr = request.queryParam("uploadId").orElse("");
         var uploadId = UploadId.of(uploadIdStr);
 
-        return request.bodyToMono(String.class)
-            .defaultIfEmpty("")
-            .flatMap(body -> {
-                List<CompletePartSpec> requestedParts;
-                try {
-                    requestedParts = parseCompleteMultipartUploadParts(body);
-                } catch (IllegalArgumentException ex) {
-                    return xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
-                        "The XML you provided was not well-formed or did not validate against our published schema");
-                }
-                return multipartUploadService.findById(uploadId)
-                    .flatMap(upload -> {
-                        if (!upload.isActive()) {
-                            return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
-                        }
-                        var sortedParts = resolveCompleteParts(upload, requestedParts);
-                        if (sortedParts == null) {
-                            return xmlError(HttpStatus.BAD_REQUEST, "InvalidPart", "One or more of the specified parts could not be found or had an invalid ETag");
-                        }
-                        String finalEtag;
-                        if (sortedParts.isEmpty()) {
-                            finalEtag = "\"\"";
-                        } else {
-                            var partEtags = sortedParts.stream()
-                                .map(com.example.magrathea.objectstore.domain.valueobject.UploadPart::etag)
-                                .collect(Collectors.toList());
-                            finalEtag = ETagComputer.computeMultipartETag(partEtags);
-                        }
+        return withForegroundFence(uploadId, () ->
+            request.bodyToMono(String.class)
+                .defaultIfEmpty("")
+                .flatMap(body -> {
+                    List<CompletePartSpec> requestedParts;
+                    try {
+                        requestedParts = parseCompleteMultipartUploadParts(body);
+                    } catch (IllegalArgumentException ex) {
+                        return xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                            "The XML you provided was not well-formed or did not validate against our published schema");
+                    }
+                    return multipartUploadService.findById(uploadId)
+                        .flatMap(upload -> {
+                            if (!upload.isActive()) {
+                                return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
+                            }
+                            var sortedParts = resolveCompleteParts(upload, requestedParts);
+                            if (sortedParts == null) {
+                                return xmlError(HttpStatus.BAD_REQUEST, "InvalidPart", "One or more of the specified parts could not be found or had an invalid ETag");
+                            }
+                            String finalEtag;
+                            if (sortedParts.isEmpty()) {
+                                finalEtag = "\"\"";
+                            } else {
+                                var partEtags = sortedParts.stream()
+                                    .map(com.example.magrathea.objectstore.domain.valueobject.UploadPart::etag)
+                                    .collect(Collectors.toList());
+                                finalEtag = ETagComputer.computeMultipartETag(partEtags);
+                            }
 
-                        var objectKey = ObjectKey.of(bucket, key);
-                        long totalSize;
-                        try {
-                            totalSize = sortedParts.stream().mapToLong(part -> part.size()).reduce(0L, Math::addExact);
-                        } catch (ArithmeticException overflow) {
-                            totalSize = Long.MAX_VALUE;
-                        }
-                        if (capacityProperties.isEnabled()
-                            && totalSize > capacityProperties.getMaxAssembledMultipartBytes()) {
-                            var aborted = upload.withAborted();
-                            return multipartUploadService.saveUpload(aborted)
+                            var objectKey = ObjectKey.of(bucket, key);
+                            long totalSize;
+                            try {
+                                totalSize = sortedParts.stream().mapToLong(part -> part.size()).reduce(0L, Math::addExact);
+                            } catch (ArithmeticException overflow) {
+                                totalSize = Long.MAX_VALUE;
+                            }
+                            if (capacityProperties.isEnabled()
+                                && totalSize > capacityProperties.getMaxAssembledMultipartBytes()) {
+                                var aborted = upload.withAborted();
+                                return multipartUploadService.saveUpload(aborted)
+                                    .then(partStore.deleteUpload(upload))
+                                    .then(xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
+                                        "The assembled object exceeds the configured maximum allowed object size"));
+                            }
+                            var completedObject = ActiveS3Object.create(
+                                    objectKey,
+                                    "STANDARD",
+                                    Map.of(),
+                                    null,
+                                    ObjectChecksum.of(Set.of()),
+                                    totalSize)
+                                .withEtag(finalEtag);
+                            var assembledContent = Flux.concat(sortedParts.stream()
+                                .map(part -> partStore.readPart(upload, part.partNumber()))
+                                .toList());
+                            var completed = upload.withCompleted();
+                            var result = CompleteMultipartUploadQuery.from(bucket, key, finalEtag);
+
+                            return objectService.saveObjectWithContent(completedObject, assembledContent, "STANDARD")
+                                .then(multipartUploadService.saveUpload(completed))
                                 .then(partStore.deleteUpload(upload))
-                                .then(xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
-                                    "The assembled object exceeds the configured maximum allowed object size"));
-                        }
-                        var completedObject = ActiveS3Object.create(
-                                objectKey,
-                                "STANDARD",
-                                Map.of(),
-                                null,
-                                ObjectChecksum.of(Set.of()),
-                                totalSize)
-                            .withEtag(finalEtag);
-                        var assembledContent = Flux.concat(sortedParts.stream()
-                            .map(part -> partStore.readPart(upload, part.partNumber()))
-                            .toList());
-                        var completed = upload.withCompleted();
-                        var result = CompleteMultipartUploadQuery.from(bucket, key, finalEtag);
-
-                        return objectService.saveObjectWithContent(completedObject, assembledContent, "STANDARD")
-                            .then(multipartUploadService.saveUpload(completed))
-                            .then(partStore.deleteUpload(upload))
-                            .then(ServerResponse.ok()
-                                .contentType(MediaType.APPLICATION_XML)
-                                .bodyValue(result));
-                    })
-                    .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found"));
-            });
+                                .then(ServerResponse.ok()
+                                    .contentType(MediaType.APPLICATION_XML)
+                                    .bodyValue(result));
+                        })
+                        .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found"));
+                }));
     }
 
     /** DELETE /{bucket}/{key}?uploadId=... — Abort multipart upload */
@@ -252,16 +268,21 @@ public class S3MultipartHandler {
         var uploadIdStr = request.queryParam("uploadId").orElse("");
         var uploadId = UploadId.of(uploadIdStr);
 
-        return multipartUploadService.findById(uploadId)
-            .flatMap(upload -> {
-                var aborted = upload.withAborted();
-                return multipartUploadService.saveUpload(aborted)
-                    .then(partStore.deleteUpload(upload))
-                    .then(ServerResponse.noContent().build());
-            })
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found")));
+        return withForegroundFence(uploadId, () ->
+            multipartUploadService.findById(uploadId)
+                .flatMap(upload -> {
+                    if (!upload.isActive()) {
+                        return xmlError(HttpStatus.NOT_FOUND,
+                                "NoSuchUpload", "UploadId not found");
+                    }
+                    var aborted = upload.withAborted();
+                    return multipartUploadService.saveUpload(aborted)
+                        .then(partStore.deleteUpload(upload))
+                        .then(ServerResponse.noContent().build());
+                })
+                .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found"))));
     }
 
     /** GET /{bucket}?uploads — List multipart uploads */
@@ -301,6 +322,20 @@ public class S3MultipartHandler {
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found")));
+    }
+
+    private Mono<ServerResponse> withForegroundFence(
+            UploadId uploadId,
+            Supplier<Mono<ServerResponse>> operation) {
+        return Mono.defer(() -> accessFence.tryAcquireForeground(uploadId)
+                .<Mono<ServerResponse>>map(lease -> Mono.using(
+                        () -> lease,
+                        ignored -> operation.get(),
+                        MultipartUploadAccessFence.ForegroundLease::close))
+                .orElseGet(() -> xmlError(
+                        HttpStatus.NOT_FOUND,
+                        "NoSuchUpload",
+                        "UploadId not found")));
     }
 
     private static Mono<ServerResponse> xmlError(HttpStatus status, String code, String message) {

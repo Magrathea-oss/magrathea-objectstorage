@@ -14,6 +14,7 @@ public class SystemHealthProperties {
     private Duration jitter = Duration.ofSeconds(30);
     private Duration maximumCycleDuration = Duration.ofSeconds(30);
     private Duration overdueTolerance = Duration.ofMinutes(5);
+    private Duration multipartExpiryAge = Duration.ofDays(7);
     private boolean readinessRequired = true;
     private int maximumRecords = 64;
     private int maximumRepairs = 16;
@@ -38,6 +39,10 @@ public class SystemHealthProperties {
     public Duration getOverdueTolerance() { return overdueTolerance; }
     public void setOverdueTolerance(Duration overdueTolerance) {
         this.overdueTolerance = overdueTolerance;
+    }
+    public Duration getMultipartExpiryAge() { return multipartExpiryAge; }
+    public void setMultipartExpiryAge(Duration multipartExpiryAge) {
+        this.multipartExpiryAge = multipartExpiryAge;
     }
     public boolean isReadinessRequired() { return readinessRequired; }
     public void setReadinessRequired(boolean readinessRequired) {
@@ -84,6 +89,7 @@ public class SystemHealthProperties {
         positiveOrZero(jitter, "storage.health.jitter");
         positive(maximumCycleDuration, "storage.health.maximum-cycle-duration");
         positiveOrZero(overdueTolerance, "storage.health.overdue-tolerance");
+        positive(multipartExpiryAge, "storage.health.multipart-expiry-age");
         positive(maximumRecords, "storage.health.maximum-records");
         positive(maximumRepairs, "storage.health.maximum-repairs");
         positive(maximumDeletions, "storage.health.maximum-deletions");

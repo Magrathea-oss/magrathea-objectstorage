@@ -4,6 +4,7 @@ import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveMultipartUploadService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.ClusterS3MultipartPartStore;
+import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
 import com.example.magrathea.s3api.adapter.web.S3BucketConfigHandler;
 import com.example.magrathea.s3api.adapter.web.S3BucketMetadataHandler;
 import com.example.magrathea.s3api.adapter.web.S3BucketOperationsHandler;
@@ -148,6 +149,11 @@ public class S3ApiConfig {
     }
 
     @Bean
+    public MultipartUploadAccessFence multipartUploadAccessFence() {
+        return new MultipartUploadAccessFence();
+    }
+
+    @Bean
     @Profile("!cluster")
     public S3MultipartPartStore s3MultipartPartStore(
             @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}") String storageRoot) {
@@ -165,8 +171,10 @@ public class S3ApiConfig {
     public S3MultipartHandler s3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
                                                  ReactiveObjectService objectService,
                                                  S3MultipartPartStore multipartPartStore,
-                                                 S3CapacityProperties capacityProperties) {
-        return new S3MultipartHandler(multipartUploadService, objectService, multipartPartStore, capacityProperties);
+                                                 S3CapacityProperties capacityProperties,
+                                                 MultipartUploadAccessFence multipartUploadAccessFence) {
+        return new S3MultipartHandler(multipartUploadService, objectService, multipartPartStore,
+                capacityProperties, multipartUploadAccessFence);
     }
 
     @Bean

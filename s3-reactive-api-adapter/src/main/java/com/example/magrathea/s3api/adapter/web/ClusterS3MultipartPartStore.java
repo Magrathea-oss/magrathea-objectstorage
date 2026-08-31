@@ -13,6 +13,7 @@ import reactor.core.publisher.Mono;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /** Stores multipart part payloads through the normal quorum-durable cluster object path. */
 public final class ClusterS3MultipartPartStore extends S3MultipartPartStore {
@@ -43,6 +44,16 @@ public final class ClusterS3MultipartPartStore extends S3MultipartPartStore {
         return Flux.fromIterable(upload.parts())
                 .concatMap(part -> deletePart(upload, part.partNumber()))
                 .then();
+    }
+
+    @Override
+    public Mono<CleanupPage> cleanupUploadPage(
+            com.example.magrathea.objectstore.domain.valueobject.UploadId uploadId,
+            int maximumDeletions,
+            Instant cycleDeadline,
+            BooleanSupplier foregroundPressure) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster multipart cleanup requires consensus authority"));
     }
 
     @Override

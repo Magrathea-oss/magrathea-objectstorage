@@ -6,6 +6,7 @@ import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.PartNumber;
 import com.example.magrathea.objectstore.domain.valueobject.UploadId;
 import com.example.magrathea.objectstore.domain.valueobject.UploadPart;
+import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,7 +15,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -37,7 +38,8 @@ final class MultipartUploadStateStore {
 
     private final Path uploadsRoot;
     private final ReentrantLock[] locks;
-    private final ConcurrentHashMap<String, MultipartUpload> byUploadId = new ConcurrentHashMap<>();
+    private final ConcurrentSkipListMap<String, MultipartUpload> byUploadId =
+        new ConcurrentSkipListMap<>();
 
     MultipartUploadStateStore(Path uploadsRoot) {
         this.uploadsRoot = java.util.Objects.requireNonNull(uploadsRoot);
@@ -76,6 +78,60 @@ final class MultipartUploadStateStore {
 
     List<MultipartUpload> findAll() {
         return List.copyOf(byUploadId.values());
+    }
+
+    /** Returns a canonical finite page without sorting or retaining the complete state map. */
+    List<MultipartUpload> findPageAfter(
+            Optional<UploadId> afterExclusive, long limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException(
+                    "multipart maintenance page limit must be positive");
+        }
+        var source = afterExclusive
+                .map(after -> byUploadId.tailMap(after.value(), false))
+                .orElse(byUploadId);
+        var page = new java.util.ArrayList<MultipartUpload>(
+                (int) Math.min(limit, 256L));
+        var iterator = source.values().iterator();
+        while (iterator.hasNext() && page.size() < limit) {
+            page.add(iterator.next());
+        }
+        return List.copyOf(page);
+    }
+
+    /**
+     * Rechecks current authority while holding the same striped state lock used by foreground
+     * saves. Eligible active state is durably changed to aborted before the claim is returned.
+     */
+    MultipartUploadMaintenanceRepository.ExpiryClaim claimExpired(
+            UploadId uploadId, Instant cutoffExclusive) {
+        ReentrantLock lock = lockFor(uploadId.value());
+        lock.lock();
+        try {
+            MultipartUpload current = byUploadId.get(uploadId.value());
+            if (current == null) {
+                return MultipartUploadMaintenanceRepository.ExpiryClaim.notFound();
+            }
+            if (!current.isActive()) {
+                return MultipartUploadMaintenanceRepository.ExpiryClaim.found(
+                        MultipartUploadMaintenanceRepository.ClaimOutcome.TERMINAL,
+                        current);
+            }
+            if (!latestCommittedActivity(current).isBefore(cutoffExclusive)) {
+                return MultipartUploadMaintenanceRepository.ExpiryClaim.found(
+                        MultipartUploadMaintenanceRepository.ClaimOutcome.NOT_EXPIRED,
+                        current);
+            }
+            MultipartUpload aborted = current.withAborted().clearEvents();
+            DurableJson.writeAtomic(
+                    uploadPath(aborted.uploadId().value()), StoredUpload.from(aborted));
+            byUploadId.put(aborted.uploadId().value(), aborted);
+            return MultipartUploadMaintenanceRepository.ExpiryClaim.found(
+                    MultipartUploadMaintenanceRepository.ClaimOutcome.CLAIMED_EXPIRED,
+                    aborted);
+        } finally {
+            lock.unlock();
+        }
     }
 
     boolean exists(UploadId uploadId) {
@@ -126,6 +182,16 @@ final class MultipartUploadStateStore {
 
     private Path uploadPath(String uploadId) {
         return uploadsRoot.resolve(DurableJson.encode(uploadId) + ".json");
+    }
+
+    private static Instant latestCommittedActivity(MultipartUpload upload) {
+        Instant latest = upload.initiated();
+        for (UploadPart part : upload.parts()) {
+            if (part.lastModified().isAfter(latest)) {
+                latest = part.lastModified();
+            }
+        }
+        return latest;
     }
 
     private ReentrantLock lockFor(String uploadId) {

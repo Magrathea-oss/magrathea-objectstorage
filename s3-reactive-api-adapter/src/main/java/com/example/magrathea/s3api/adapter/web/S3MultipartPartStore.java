@@ -15,7 +15,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -23,7 +25,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 /**
  * Filesystem-backed store for uploaded multipart part bodies.
@@ -100,6 +104,89 @@ public class S3MultipartPartStore {
         return Mono.fromRunnable(() -> deleteRecursively(uploadDirectory(uploadId)))
             .subscribeOn(Schedulers.boundedElastic())
             .then();
+    }
+
+    /**
+     * Deletes one finite page of regular part or temporary files for terminal multipart authority.
+     *
+     * <p>This maintenance entry point intentionally has no scheduler. It executes on the subscribing
+     * lifecycle-owned worker, checks foreground/deadline admission before every artifact, charges one
+     * deletion per successfully removed regular file, and leaves any remaining directory as its own
+     * restart-discoverable retry state. Removing an empty directory is not a charged artifact.</p>
+     */
+    public Mono<CleanupPage> cleanupUploadPage(
+            UploadId uploadId,
+            int maximumDeletions,
+            Instant cycleDeadline,
+            BooleanSupplier foregroundPressure) {
+        Objects.requireNonNull(uploadId, "uploadId must not be null");
+        if (maximumDeletions <= 0) {
+            throw new IllegalArgumentException(
+                    "multipart cleanup maximum deletions must be positive");
+        }
+        Objects.requireNonNull(cycleDeadline,
+                "cycleDeadline must not be null");
+        Objects.requireNonNull(foregroundPressure,
+                "foregroundPressure must not be null");
+        return Mono.fromCallable(() -> cleanupUploadPageNow(
+                uploadId, maximumDeletions, cycleDeadline, foregroundPressure));
+    }
+
+    private CleanupPage cleanupUploadPageNow(
+            UploadId uploadId,
+            int maximumDeletions,
+            Instant cycleDeadline,
+            BooleanSupplier foregroundPressure) {
+        Path directory = uploadDirectory(uploadId);
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            return new CleanupPage(0, 0, false, "NONE");
+        }
+        long deleted = 0;
+        long failed = 0;
+        String stopReason = "NONE";
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
+            var iterator = entries.iterator();
+            while (iterator.hasNext()) {
+                if (foregroundPressure.getAsBoolean()) {
+                    stopReason = "FOREGROUND_PRESSURE";
+                    break;
+                }
+                if (!Instant.now().isBefore(cycleDeadline)) {
+                    stopReason = "CYCLE_DEADLINE";
+                    break;
+                }
+                if (deleted >= maximumDeletions) {
+                    stopReason = "DELETION_LIMIT";
+                    break;
+                }
+                Path artifact = iterator.next();
+                if (!Files.isRegularFile(artifact, LinkOption.NOFOLLOW_LINKS)) {
+                    failed++;
+                    stopReason = "UNSAFE_PART_ARTIFACT";
+                    break;
+                }
+                if (deleteAndForceParent(artifact)) {
+                    deleted++;
+                }
+            }
+        } catch (IOException failure) {
+            throw new UncheckedIOException(
+                    "Failed to page multipart part cleanup " + directory, failure);
+        }
+
+        if ("NONE".equals(stopReason)) {
+            try {
+                if (Files.deleteIfExists(directory)) {
+                    forceDirectory(root);
+                }
+            } catch (IOException failure) {
+                throw new UncheckedIOException(
+                        "Failed to remove empty multipart upload directory " + directory,
+                        failure);
+            }
+        }
+        return new CleanupPage(
+                deleted, failed, !"NONE".equals(stopReason), stopReason);
     }
 
     /**
@@ -210,6 +297,15 @@ public class S3MultipartPartStore {
         }
     }
 
+    private static boolean deleteAndForceParent(Path path) throws IOException {
+        Path parent = path.toAbsolutePath().normalize().getParent();
+        if (!Files.deleteIfExists(path)) {
+            return false;
+        }
+        forceDirectory(parent);
+        return true;
+    }
+
     private static String safe(String value) {
         return value.replaceAll("[^A-Za-z0-9._-]", "_");
     }
@@ -230,5 +326,24 @@ public class S3MultipartPartStore {
     }
 
     public record StoredPart(String etag, long size) {
+    }
+
+    public record CleanupPage(
+            long deleted,
+            long failed,
+            boolean incomplete,
+            String stopReason) {
+        public CleanupPage {
+            stopReason = Objects.requireNonNull(
+                    stopReason, "stopReason must not be null");
+            if (deleted < 0 || failed < 0) {
+                throw new IllegalArgumentException(
+                        "multipart cleanup counters must be non-negative");
+            }
+            if (incomplete == "NONE".equals(stopReason)) {
+                throw new IllegalArgumentException(
+                        "multipart cleanup state and stop reason must agree");
+            }
+        }
     }
 }

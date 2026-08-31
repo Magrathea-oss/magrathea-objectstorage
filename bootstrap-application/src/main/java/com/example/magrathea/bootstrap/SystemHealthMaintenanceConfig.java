@@ -1,7 +1,11 @@
 package com.example.magrathea.bootstrap;
 
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveS3ObjectRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
+import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
+import com.example.magrathea.s3api.adapter.web.S3MultipartPartStore;
 import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
+import com.example.magrathea.s3api.maintenance.LocalMultipartUploadCleanupTask;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
@@ -9,6 +13,7 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemS
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageDeviceHealthTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.config.StorageEngineIntegrityScrubEnabledCondition;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -17,6 +22,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.beans.factory.annotation.Qualifier;
 
+import java.nio.file.Path;
+import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 
@@ -54,6 +61,27 @@ public class SystemHealthMaintenanceConfig {
                                 report.exhaustedBudget()));
             }
         };
+    }
+
+    @Bean
+    @Profile("!cluster")
+    LocalMultipartUploadCleanupTask localMultipartUploadCleanupProvider(
+            MultipartUploadMaintenanceRepository repository,
+            S3MultipartPartStore partStore,
+            MultipartUploadAccessFence fence,
+            SystemHealthProperties properties,
+            @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}")
+            String storageRoot) {
+        return new LocalMultipartUploadCleanupTask(
+                repository, partStore, fence, Path.of(storageRoot),
+                properties.getMultipartExpiryAge(), Clock.systemUTC());
+    }
+
+    @Bean
+    @Profile("!cluster")
+    SystemHealthTask localMultipartUploadCleanupTask(
+            LocalMultipartUploadCleanupTask provider) {
+        return new MultipartUploadCleanupSystemTask(provider);
     }
 
     @Bean
