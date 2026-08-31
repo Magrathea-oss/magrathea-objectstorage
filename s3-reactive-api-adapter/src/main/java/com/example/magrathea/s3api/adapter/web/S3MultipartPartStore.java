@@ -85,9 +85,9 @@ public class S3MultipartPartStore {
                 provenanceRoot, "provenanceRoot must not be null");
         this.provenanceClock = Objects.requireNonNull(
                 provenanceClock, "provenanceClock must not be null");
-        if (processSession == null || processSession.isBlank()) {
+        if (!safeProvenanceToken(processSession)) {
             throw new IllegalArgumentException(
-                    "multipart part-store process session must not be blank");
+                    "multipart part-store process session must be alphanumeric");
         }
         this.processSession = processSession;
         loadProvenance();
@@ -568,6 +568,10 @@ public class S3MultipartPartStore {
         return value.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
+    private static boolean safeProvenanceToken(String value) {
+        return value != null && value.matches("^[A-Za-z0-9]+$");
+    }
+
     private static void deleteRecursively(Path path) {
         try {
             if (!Files.exists(path)) {
@@ -593,14 +597,14 @@ public class S3MultipartPartStore {
             String mutationToken) {
         public OrphanProvenance {
             Objects.requireNonNull(uploadId, "uploadId must not be null");
-            if (processSession == null || processSession.isBlank()) {
+            if (!safeProvenanceToken(processSession)) {
                 throw new IllegalArgumentException(
-                        "multipart provenance process session must not be blank");
+                        "multipart provenance process session must be alphanumeric");
             }
             Objects.requireNonNull(activity, "activity must not be null");
-            if (mutationToken == null || mutationToken.isBlank()) {
+            if (!safeProvenanceToken(mutationToken)) {
                 throw new IllegalArgumentException(
-                        "multipart provenance mutation token must not be blank");
+                        "multipart provenance mutation token must be alphanumeric");
             }
         }
     }
