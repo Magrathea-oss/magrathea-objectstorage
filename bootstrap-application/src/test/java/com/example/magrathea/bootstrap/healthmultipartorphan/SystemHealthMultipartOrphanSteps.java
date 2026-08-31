@@ -332,10 +332,11 @@ public class SystemHealthMultipartOrphanSteps {
 
     @Then("no page reads or retains more than {int} canonical provenance records including its one-record continuation lookahead")
     public void boundedCatalog(int maximum) {
-        assertThat(outcomes.stream()
-                .map(value -> value.page().catalogEntriesRead()).toList())
-                .containsExactly(4L, 4L, 4L, 3L, 3L, 3L)
-                .allSatisfy(read -> assertThat(read).isLessThanOrEqualTo((long) maximum));
+        List<Long> reads = outcomes.stream()
+                .map(value -> value.page().catalogEntriesRead()).toList();
+        assertThat(reads).containsExactly(4L, 4L, 4L, 3L, 3L, 3L);
+        reads.forEach(read -> assertThat(read)
+                .isLessThanOrEqualTo((long) maximum));
     }
 
     @Then("the unmarked legacy directory, strict-boundary candidate, readable-state candidate, and their bytes remain unchanged")
