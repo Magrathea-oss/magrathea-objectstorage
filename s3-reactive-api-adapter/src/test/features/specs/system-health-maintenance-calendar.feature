@@ -118,7 +118,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     configuration fingerprint so a restart with changed mounted paths restarts at a safe bounded page.
     Equality at not-after is expired; equality at the warning horizon is expiring.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @certificate-health @pki @mtls @filesystem @observability @restart-safety @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @certificate-health @pki @mtls @filesystem @observability @restart-safety @idempotence @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Restarted bounded pages report mounted certificate validity without exposing or mutating PKI material
       Given validation mode "real lifecycle coordinator, mounted cluster X.509 files, controlled process-local UTC clock, configuration-bound durable cursor, component restart boundary, and sanitized atomic status" is selected for the certificate-health slice of requirement "REQ-HEALTH-003"
       And controlled process-local UTC clock "2026-09-01T00:00:00Z" applies inclusive certificate-expiry warning horizon "P14D"
@@ -144,7 +144,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And task status exposes only provider availability, cursor presence, aggregate counters, byte counts, and sanitized outcomes without role, path, subject, issuer, serial, SAN, fingerprint, certificate bytes, private-key identity, credential, or secret
       And the provider owns no timer, scheduler, thread, subscription, listener, retry, rotation, reload, trust mutation, request callback, or automatic readiness transition
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @certificate-health @pki @mtls @filesystem @failure-handling @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @certificate-health @pki @mtls @filesystem @failure-handling @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Missing, non-regular, oversized, and byte-starved certificate sources fail closed within finite pages
       Given validation mode "real lifecycle coordinator, configured certificate filesystem failures, durable cursor, exact byte budget, component restart boundary, and sanitized atomic status" is selected for the certificate-health bounds slice of requirement "REQ-HEALTH-003"
       And controlled process-local UTC clock "2026-09-01T00:00:00Z" applies certificate-expiry warning horizon "P14D"
