@@ -17,10 +17,14 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -40,7 +44,7 @@ public class YamlStorageDeviceCatalog implements StorageDeviceCatalog {
     private static final Logger log = LoggerFactory.getLogger(YamlStorageDeviceCatalog.class);
 
     /** Key: StorageDeviceId.value(). Value: parsed domain device. */
-    private final AtomicReference<Map<String, StorageDevice>> deviceById;
+    private final AtomicReference<NavigableMap<String, StorageDevice>> deviceById;
 
     private static final YAMLMapper YAML_MAPPER = YAMLMapper.builder().build();
 
@@ -61,7 +65,7 @@ public class YamlStorageDeviceCatalog implements StorageDeviceCatalog {
                     "Device directory does not exist or is not a directory: " + deviceDirectory);
         }
         Map<String, StorageDevice> map = loadFromDirectory(deviceDirectory);
-        this.deviceById = new AtomicReference<>(map);
+        this.deviceById = new AtomicReference<>(sortedSnapshot(map));
         log.info("YamlStorageDeviceCatalog: loaded {} devices from {}", map.size(), deviceDirectory);
     }
 
@@ -92,7 +96,7 @@ public class YamlStorageDeviceCatalog implements StorageDeviceCatalog {
     // Private classpath constructor
     private YamlStorageDeviceCatalog(String classpathPrefix, boolean ignored) {
         Map<String, StorageDevice> map = loadFromClasspath(classpathPrefix);
-        this.deviceById = new AtomicReference<>(map);
+        this.deviceById = new AtomicReference<>(sortedSnapshot(map));
         log.info("YamlStorageDeviceCatalog: loaded {} devices from classpath:{}/",
                 map.size(), classpathPrefix);
     }
@@ -113,6 +117,21 @@ public class YamlStorageDeviceCatalog implements StorageDeviceCatalog {
     }
 
     @Override
+    public Flux<StorageDevice> findPageAfter(
+            Optional<StorageDeviceId> afterExclusive,
+            long maximumEntries) {
+        if (maximumEntries <= 0) {
+            return Flux.error(new IllegalArgumentException(
+                    "maximum device catalog page size must be positive"));
+        }
+        NavigableMap<String, StorageDevice> snapshot = deviceById.get();
+        NavigableMap<String, StorageDevice> pageSource = afterExclusive
+                .map(after -> snapshot.tailMap(after.value(), false))
+                .orElse(snapshot);
+        return Flux.fromIterable(pageSource.values()).take(maximumEntries);
+    }
+
+    @Override
     public Flux<StorageDevice> findEligibleForWrite() {
         return Flux.fromIterable(deviceById.get().values())
                 .filter(StorageDevice::isWriteEligible);
@@ -128,6 +147,11 @@ public class YamlStorageDeviceCatalog implements StorageDeviceCatalog {
     // -------------------------------------------------------------------------
     // Loading helpers
     // -------------------------------------------------------------------------
+
+    private static NavigableMap<String, StorageDevice> sortedSnapshot(
+            Map<String, StorageDevice> devices) {
+        return Collections.unmodifiableNavigableMap(new TreeMap<>(devices));
+    }
 
     private static Map<String, StorageDevice> loadFromDirectory(Path dir) {
         Map<String, StorageDevice> byId = new LinkedHashMap<>();

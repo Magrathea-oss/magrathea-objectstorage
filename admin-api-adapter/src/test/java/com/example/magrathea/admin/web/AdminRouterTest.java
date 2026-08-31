@@ -435,6 +435,18 @@ class AdminRouterTest {
         }
 
         @Override
+        public Flux<StorageDevice> findPageAfter(
+                java.util.Optional<StorageDeviceId> afterExclusive,
+                long maximumEntries) {
+            return Flux.fromStream(devices.values().stream()
+                    .sorted(java.util.Comparator.comparing(device -> device.id().value()))
+                    .filter(device -> afterExclusive
+                            .map(after -> device.id().value().compareTo(after.value()) > 0)
+                            .orElse(true)))
+                    .take(maximumEntries);
+        }
+
+        @Override
         public Flux<StorageDevice> findEligibleForWrite() {
             return Flux.fromIterable(devices.values())
                 .filter(StorageDevice::isWriteEligible);

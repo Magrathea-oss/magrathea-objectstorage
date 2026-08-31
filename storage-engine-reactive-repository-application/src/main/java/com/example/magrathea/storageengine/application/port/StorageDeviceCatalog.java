@@ -5,6 +5,8 @@ import com.example.magrathea.storageengine.domain.valueobject.StorageDeviceId;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.util.Optional;
+
 /**
  * Application port — reactive catalog for looking up physical storage devices.
  *
@@ -28,6 +30,21 @@ public interface StorageDeviceCatalog {
      * @return all devices in the catalog
      */
     Flux<StorageDevice> findAll();
+
+    /**
+     * Returns at most one canonical page in ascending stable-device-id order.
+     *
+     * <p>The implementation must seek after the supplied identity rather than sorting or retaining
+     * the complete catalog for every page. A caller may request one entry beyond its processing
+     * budget to determine whether a continuation cursor is required.</p>
+     *
+     * @param afterExclusive stable identity after which enumeration begins, or empty for the start
+     * @param maximumEntries maximum number of entries emitted; must be positive
+     * @return a finite canonical page
+     */
+    Flux<StorageDevice> findPageAfter(
+            Optional<StorageDeviceId> afterExclusive,
+            long maximumEntries);
 
     /**
      * Returns all storage devices eligible for write operations.

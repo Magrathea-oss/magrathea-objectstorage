@@ -3,6 +3,7 @@ package com.example.magrathea.storageengine.infrastructure.filesystem;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.domain.valueobject.DeviceHealth;
 import com.example.magrathea.storageengine.domain.valueobject.StorageDevice;
+import com.example.magrathea.storageengine.domain.valueobject.StorageDeviceId;
 import reactor.core.publisher.Mono;
 
 import java.io.IOException;
@@ -16,7 +17,6 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,10 +67,14 @@ public final class FileSystemStorageDeviceHealthTask {
      */
     public Mono<DeviceHealthPage> runPage(DeviceHealthBudget budget) {
         Objects.requireNonNull(budget, "budget must not be null");
-        return Mono.defer(() -> catalog.findAll()
-                .collectSortedList(Comparator.comparing(
-                        device -> device.id().value()))
-                .map(devices -> inspectPage(devices, budget)));
+        return Mono.defer(() -> {
+            Optional<String> before = currentCursor();
+            return catalog.findPageAfter(
+                            before.map(StorageDeviceId::of),
+                            (long) budget.maximumRecords() + 1L)
+                    .collectList()
+                    .map(devices -> inspectPage(before, devices, budget));
+        });
     }
 
     /** Constant-time state for Admin/task status; it performs no filesystem access. */
@@ -114,15 +118,10 @@ public final class FileSystemStorageDeviceHealthTask {
     }
 
     private synchronized DeviceHealthPage inspectPage(
-            List<StorageDevice> devices,
+            Optional<String> before,
+            List<StorageDevice> candidates,
             DeviceHealthBudget budget) {
         Instant startedAt = Instant.now();
-        Optional<String> before = currentCursor();
-        List<StorageDevice> candidates = devices.stream()
-                .filter(device -> before
-                        .map(cursor -> device.id().value().compareTo(cursor) > 0)
-                        .orElse(true))
-                .toList();
         List<String> inspected = new ArrayList<>();
         Map<String, Long> categories = new LinkedHashMap<>();
         long blocked = 0;
@@ -162,6 +161,7 @@ public final class FileSystemStorageDeviceHealthTask {
                 startedAt,
                 Instant.now(),
                 List.copyOf(inspected),
+                candidates.size(),
                 inspected.size(),
                 blocked,
                 failed,
@@ -290,6 +290,7 @@ public final class FileSystemStorageDeviceHealthTask {
             Instant startedAt,
             Instant completedAt,
             List<String> inspectedDeviceIds,
+            long catalogEntriesRead,
             long scanned,
             long blocked,
             long failed,
@@ -306,7 +307,8 @@ public final class FileSystemStorageDeviceHealthTask {
             findingCategories = Map.copyOf(findingCategories);
             nextCursor = Objects.requireNonNull(nextCursor,
                     "nextCursor must not be null");
-            if (scanned < 0 || blocked < 0 || failed < 0
+            if (catalogEntriesRead < 0 || scanned < 0 || blocked < 0 || failed < 0
+                    || scanned > catalogEntriesRead
                     || blocked > scanned || failed > scanned) {
                 throw new IllegalArgumentException(
                         "device-health page counters are inconsistent");
