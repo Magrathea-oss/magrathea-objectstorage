@@ -492,11 +492,18 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
 
     @Then("stage timers and counters reuse finite low-cardinality caches")
     public void metricsReuseFiniteCaches() {
-        assertTrue(micrometerListenerSource.contains("MAX_CACHED_METERS = 256"));
-        assertTrue(micrometerListenerSource.contains("timers.putIfAbsent(key, created)"));
-        assertTrue(micrometerListenerSource.contains("counters.putIfAbsent(key, created)"));
+        assertTrue(micrometerListenerSource.contains(
+            "MAXIMUM_TIMER_IDENTITIES = 256"));
+        assertTrue(micrometerListenerSource.contains(
+            "MAXIMUM_COUNTER_IDENTITIES = 256"));
+        assertTrue(micrometerListenerSource.contains("timers.put(key, created)"));
+        assertTrue(micrometerListenerSource.contains("counters.put(key, created)"));
         assertTrue(micrometerListenerSource.contains("cachedTimer(key)"));
         assertTrue(micrometerListenerSource.contains("cachedCounter(key)"));
+        assertTrue(micrometerListenerSource.contains("return overflowTimer()")
+            || micrometerListenerSource.contains("Timer overflow = overflowTimer()"));
+        assertTrue(micrometerListenerSource.contains("return overflowCounter()")
+            || micrometerListenerSource.contains("Counter overflow = overflowCounter()"));
     }
 
     @Then("no metric cache key contains bucket, object key, manifest identifier, correlation identifier, or failure text")
@@ -519,6 +526,8 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
             "absentSpanRecorderInstallsNoOpBeforeTraceFieldConstruction"));
         assertTrue(observabilityAdaptersTestSource.contains(
             "repeatedEventsReuseLowCardinalityMeters"));
+        assertTrue(observabilityAdaptersTestSource.contains(
+            "newMetricIdentitiesReuseFixedOverflowMetersAfterHardAdmissionBounds"));
         assertTrue(observabilityAdaptersTestSource.contains(
             "successfulPipelineEventRecordsMetricsAndSafeTraceFields"));
     }
