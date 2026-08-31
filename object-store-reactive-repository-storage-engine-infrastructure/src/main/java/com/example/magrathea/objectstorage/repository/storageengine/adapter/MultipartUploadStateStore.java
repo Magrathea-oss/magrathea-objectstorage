@@ -134,6 +134,22 @@ final class MultipartUploadStateStore {
         }
     }
 
+    MultipartUploadMaintenanceRepository.AuthorityEvidence inspectAuthority(
+            UploadId uploadId) {
+        ReentrantLock lock = lockFor(uploadId.value());
+        lock.lock();
+        try {
+            if (byUploadId.containsKey(uploadId.value())) {
+                return MultipartUploadMaintenanceRepository.AuthorityEvidence.PRESENT;
+            }
+            return Files.exists(uploadPath(uploadId.value()))
+                    ? MultipartUploadMaintenanceRepository.AuthorityEvidence.UNREADABLE
+                    : MultipartUploadMaintenanceRepository.AuthorityEvidence.ABSENT;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     boolean exists(UploadId uploadId) {
         return byUploadId.containsKey(uploadId.value());
     }

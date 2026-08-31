@@ -57,13 +57,6 @@ public final class ClusterS3MultipartPartStore extends S3MultipartPartStore {
     }
 
     @Override
-    public Mono<Integer> reclaimExpired(Instant cutoff) {
-        // Consensus owns session expiry. A cluster-wide lifecycle worker can safely
-        // reclaim terminal sessions without racing one node-local filesystem scan.
-        return Mono.just(0);
-    }
-
-    @Override
     public void reset() {
         // Cluster state is intentionally not removed by an adapter-local test reset.
     }

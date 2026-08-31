@@ -6,6 +6,7 @@ import com.example.magrathea.objectstore.reactive.repository.application.Multipa
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
 import com.example.magrathea.s3api.adapter.web.S3MultipartPartStore;
 import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
+import com.example.magrathea.s3api.maintenance.LocalMultipartOrphanCleanupTask;
 import com.example.magrathea.s3api.maintenance.LocalMultipartUploadCleanupTask;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
@@ -83,6 +84,27 @@ public class SystemHealthMaintenanceConfig {
     SystemHealthTask localMultipartUploadCleanupTask(
             LocalMultipartUploadCleanupTask provider) {
         return new MultipartUploadCleanupSystemTask(provider);
+    }
+
+    @Bean
+    @Profile("!cluster")
+    LocalMultipartOrphanCleanupTask localMultipartOrphanCleanupProvider(
+            MultipartUploadMaintenanceRepository repository,
+            S3MultipartPartStore partStore,
+            MultipartUploadAccessFence fence,
+            SystemHealthProperties properties,
+            @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}")
+            String storageRoot) {
+        return new LocalMultipartOrphanCleanupTask(
+                repository, partStore, fence, Path.of(storageRoot),
+                properties.getMultipartExpiryAge(), Clock.systemUTC());
+    }
+
+    @Bean
+    @Profile("!cluster")
+    SystemHealthTask localMultipartOrphanCleanupTask(
+            LocalMultipartOrphanCleanupTask provider) {
+        return new MultipartOrphanCleanupSystemTask(provider);
     }
 
     @Bean

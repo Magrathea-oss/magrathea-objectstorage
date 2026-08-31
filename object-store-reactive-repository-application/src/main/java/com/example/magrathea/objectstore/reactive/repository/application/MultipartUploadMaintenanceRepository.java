@@ -26,6 +26,19 @@ public interface MultipartUploadMaintenanceRepository {
     /** Re-reads current authority and atomically claims it against the strict expiry cutoff. */
     Mono<ExpiryClaim> claimExpired(UploadId uploadId, Instant cutoffExclusive);
 
+    /**
+     * Proves whether exact committed upload authority exists while holding the repository's
+     * per-upload state boundary. An unreadable committed document is distinct from absence and
+     * must fail state-free cleanup closed.
+     */
+    Mono<AuthorityEvidence> inspectAuthority(UploadId uploadId);
+
+    enum AuthorityEvidence {
+        PRESENT,
+        ABSENT,
+        UNREADABLE
+    }
+
     enum ClaimOutcome {
         CLAIMED_EXPIRED,
         TERMINAL,

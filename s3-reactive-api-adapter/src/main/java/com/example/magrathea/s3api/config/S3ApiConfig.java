@@ -157,7 +157,12 @@ public class S3ApiConfig {
     @Profile("!cluster")
     public S3MultipartPartStore s3MultipartPartStore(
             @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}") String storageRoot) {
-        return new S3MultipartPartStore(Path.of(storageRoot).resolve("metadata/s3-multipart-parts"));
+        Path root = Path.of(storageRoot);
+        return new S3MultipartPartStore(
+                root.resolve("metadata/s3-multipart-parts"),
+                root.resolve("metadata/system-health/multipart-part-provenance"),
+                java.time.Clock.systemUTC(),
+                java.util.UUID.randomUUID().toString().replace("-", ""));
     }
 
     @Bean

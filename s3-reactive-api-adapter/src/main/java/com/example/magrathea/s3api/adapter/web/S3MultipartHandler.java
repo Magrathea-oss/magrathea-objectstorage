@@ -93,11 +93,12 @@ public class S3MultipartHandler {
         var upload = MultipartUpload.create(
             MultipartUpload.Id.generate(), Bucket.Id.of(bucket), ObjectKey.of(bucket, key), uploadId
         );
-        return multipartUploadService.saveUpload(upload)
-            .then(ServerResponse.ok()
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(InitiateMultipartUploadQuery.from(
-                    bucket, key, upload.uploadId().value())));
+        return withForegroundFence(uploadId, () ->
+            multipartUploadService.saveUpload(upload)
+                .then(ServerResponse.ok()
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(InitiateMultipartUploadQuery.from(
+                        bucket, key, upload.uploadId().value()))));
     }
 
     /** PUT /{bucket}/{key}?uploadId=...&partNumber=... + x-amz-copy-source — UploadPartCopy */

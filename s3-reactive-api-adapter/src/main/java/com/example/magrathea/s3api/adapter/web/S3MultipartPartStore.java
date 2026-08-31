@@ -12,7 +12,9 @@ import reactor.core.publisher.SignalType;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.DirectoryStream;
@@ -23,9 +25,16 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
@@ -41,15 +50,47 @@ public class S3MultipartPartStore {
 
     private static final DefaultDataBufferFactory DATA_BUFFER_FACTORY = new DefaultDataBufferFactory();
     private static final int READ_BUFFER_SIZE = 64 * 1024;
+    private static final String PROVENANCE_VERSION = "1";
+    private static final String PROVENANCE_SUFFIX = ".properties";
 
     private final Path root;
+    private final Path provenanceRoot;
+    private final Clock provenanceClock;
+    private final String processSession;
+    private final ConcurrentSkipListMap<String, OrphanProvenance> provenances =
+            new ConcurrentSkipListMap<>();
 
     protected S3MultipartPartStore() {
         this.root = null;
+        this.provenanceRoot = null;
+        this.provenanceClock = Clock.systemUTC();
+        this.processSession = "cluster";
     }
 
     public S3MultipartPartStore(Path root) {
-        this.root = root;
+        this(root,
+                Objects.requireNonNull(root, "root must not be null")
+                        .resolveSibling("multipart-part-provenance"),
+                Clock.systemUTC(),
+                UUID.randomUUID().toString().replace("-", ""));
+    }
+
+    public S3MultipartPartStore(
+            Path root,
+            Path provenanceRoot,
+            Clock provenanceClock,
+            String processSession) {
+        this.root = Objects.requireNonNull(root, "root must not be null");
+        this.provenanceRoot = Objects.requireNonNull(
+                provenanceRoot, "provenanceRoot must not be null");
+        this.provenanceClock = Objects.requireNonNull(
+                provenanceClock, "provenanceClock must not be null");
+        if (processSession == null || processSession.isBlank()) {
+            throw new IllegalArgumentException(
+                    "multipart part-store process session must not be blank");
+        }
+        this.processSession = processSession;
+        loadProvenance();
     }
 
     public Mono<StoredPart> savePart(UploadId uploadId, PartNumber partNumber, Flux<DataBuffer> content) {
@@ -64,7 +105,10 @@ public class S3MultipartPartStore {
                 digest.update(buffer.toByteBuffer().asReadOnlyBuffer());
             });
 
-            return Mono.fromRunnable(() -> prepareTarget(uploadDir, tmp))
+            return Mono.fromRunnable(() -> {
+                    publishProvenance(uploadId);
+                    prepareTarget(uploadDir, tmp);
+                })
                 .subscribeOn(Schedulers.boundedElastic())
                 .then(DataBufferUtils.write(measuredContent, tmp,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE))
@@ -101,7 +145,10 @@ public class S3MultipartPartStore {
     }
 
     public Mono<Void> deleteUpload(UploadId uploadId) {
-        return Mono.fromRunnable(() -> deleteRecursively(uploadDirectory(uploadId)))
+        return Mono.fromRunnable(() -> {
+                deleteRecursively(uploadDirectory(uploadId));
+                deleteProvenance(uploadId, Optional.empty());
+            })
             .subscribeOn(Schedulers.boundedElastic())
             .then();
     }
@@ -137,14 +184,53 @@ public class S3MultipartPartStore {
             int maximumDeletions,
             Instant cycleDeadline,
             BooleanSupplier foregroundPressure) {
-        Path directory = uploadDirectory(uploadId);
-        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
-            return new CleanupPage(0, 0, false, "NONE");
+        return cleanupPageNow(uploadId, Optional.empty(), maximumDeletions,
+                cycleDeadline, foregroundPressure);
+    }
+
+    /**
+     * Deletes one finite page only when the exact durable provenance snapshot remains current.
+     * The caller must already hold the upload's exclusive cleanup fence and prove state absence.
+     */
+    public Mono<CleanupPage> cleanupOrphanPage(
+            OrphanProvenance expected,
+            int maximumDeletions,
+            Instant cycleDeadline,
+            BooleanSupplier foregroundPressure) {
+        Objects.requireNonNull(expected, "expected must not be null");
+        if (maximumDeletions <= 0) {
+            throw new IllegalArgumentException(
+                    "multipart orphan cleanup maximum deletions must be positive");
         }
+        Objects.requireNonNull(cycleDeadline,
+                "cycleDeadline must not be null");
+        Objects.requireNonNull(foregroundPressure,
+                "foregroundPressure must not be null");
+        return Mono.fromCallable(() -> cleanupPageNow(
+                expected.uploadId(), Optional.of(expected), maximumDeletions,
+                cycleDeadline, foregroundPressure));
+    }
+
+    private CleanupPage cleanupPageNow(
+            UploadId uploadId,
+            Optional<OrphanProvenance> expected,
+            int maximumDeletions,
+            Instant cycleDeadline,
+            BooleanSupplier foregroundPressure) {
+        if (expected.isPresent()
+                && !currentProvenance(uploadId).equals(expected)) {
+            return new CleanupPage(0, 0, true, "PROVENANCE_CHANGED");
+        }
+        Path directory = uploadDirectory(uploadId);
         long deleted = 0;
         long failed = 0;
         String stopReason = "NONE";
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
+        if (Files.exists(directory, LinkOption.NOFOLLOW_LINKS)
+                && !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            return new CleanupPage(0, 1, true, "UNSAFE_UPLOAD_PATH");
+        }
+        if (Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+          try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
             var iterator = entries.iterator();
             while (iterator.hasNext()) {
                 if (foregroundPressure.getAsBoolean()) {
@@ -169,12 +255,14 @@ public class S3MultipartPartStore {
                     deleted++;
                 }
             }
-        } catch (IOException failure) {
-            throw new UncheckedIOException(
-                    "Failed to page multipart part cleanup " + directory, failure);
+          } catch (IOException failure) {
+              throw new UncheckedIOException(
+                      "Failed to page multipart part cleanup " + directory, failure);
+          }
         }
 
-        if ("NONE".equals(stopReason)) {
+        if ("NONE".equals(stopReason)
+                && Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
             try {
                 if (Files.deleteIfExists(directory)) {
                     forceDirectory(root);
@@ -185,35 +273,69 @@ public class S3MultipartPartStore {
                         failure);
             }
         }
+
+        if ("NONE".equals(stopReason)) {
+            Optional<OrphanProvenance> marker = currentProvenance(uploadId);
+            if (marker.isPresent()) {
+                if (foregroundPressure.getAsBoolean()) {
+                    stopReason = "FOREGROUND_PRESSURE";
+                } else if (!Instant.now().isBefore(cycleDeadline)) {
+                    stopReason = "CYCLE_DEADLINE";
+                } else if (deleted >= maximumDeletions) {
+                    stopReason = "DELETION_LIMIT";
+                } else if (expected.isPresent() && !marker.equals(expected)) {
+                    stopReason = "PROVENANCE_CHANGED";
+                } else if (deleteProvenance(uploadId, expected)) {
+                    deleted++;
+                }
+            }
+        }
         return new CleanupPage(
                 deleted, failed, !"NONE".equals(stopReason), stopReason);
     }
 
-    /**
-     * Idempotently reclaims upload directories whose latest filesystem activity is older
-     * than the supplied cutoff. Active uploads newer than the cutoff are left untouched.
-     */
-    public Mono<Integer> reclaimExpired(Instant cutoff) {
-        return Mono.fromCallable(() -> {
-                if (!Files.isDirectory(root)) {
-                    return 0;
-                }
-                int reclaimed = 0;
-                try (var uploads = Files.list(root)) {
-                    for (Path upload : uploads.filter(Files::isDirectory).toList()) {
-                        if (Files.getLastModifiedTime(upload).toInstant().isBefore(cutoff)) {
-                            deleteRecursively(upload);
-                            reclaimed++;
-                        }
-                    }
-                }
-                return reclaimed;
-            })
-            .subscribeOn(Schedulers.boundedElastic());
+    /** Returns this process-local part-store session for internal fencing only. */
+    public String processSession() {
+        return processSession;
+    }
+
+    /** Reads and verifies the current durable provenance record for one upload. */
+    public Optional<OrphanProvenance> currentProvenance(UploadId uploadId) {
+        Objects.requireNonNull(uploadId, "uploadId must not be null");
+        Path path = provenancePath(uploadId);
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            provenances.remove(uploadId.value());
+            return Optional.empty();
+        }
+        OrphanProvenance parsed = readProvenance(path, uploadId);
+        provenances.put(uploadId.value(), parsed);
+        return Optional.of(parsed);
+    }
+
+    /** Returns at most {@code limit} immutable provenance records in upload-ID order. */
+    public List<OrphanProvenance> findProvenancePageAfter(
+            Optional<UploadId> afterExclusive, long limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException(
+                    "multipart provenance page limit must be positive");
+        }
+        var source = afterExclusive
+                .map(after -> provenances.tailMap(after.value(), false))
+                .orElse(provenances);
+        var page = new ArrayList<OrphanProvenance>(
+                (int) Math.min(limit, 256L));
+        var iterator = source.values().iterator();
+        while (iterator.hasNext() && page.size() < limit) {
+            OrphanProvenance indexed = iterator.next();
+            currentProvenance(indexed.uploadId()).ifPresent(page::add);
+        }
+        return List.copyOf(page);
     }
 
     public void reset() {
         deleteRecursively(root);
+        deleteRecursively(provenanceRoot);
+        provenances.clear();
     }
 
     private Path uploadDirectory(UploadId uploadId) {
@@ -222,6 +344,142 @@ public class S3MultipartPartStore {
 
     private Path partPath(UploadId uploadId, PartNumber partNumber) {
         return uploadDirectory(uploadId).resolve("part-" + partNumber.value() + ".bin");
+    }
+
+    private Path provenancePath(UploadId uploadId) {
+        return provenanceRoot.resolve(uploadId.value() + PROVENANCE_SUFFIX);
+    }
+
+    private void loadProvenance() {
+        if (!Files.isDirectory(provenanceRoot, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        try (var paths = Files.list(provenanceRoot)) {
+            paths.filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    .filter(path -> path.getFileName().toString()
+                            .endsWith(PROVENANCE_SUFFIX))
+                    .forEach(path -> {
+                        String fileName = path.getFileName().toString();
+                        String id = fileName.substring(
+                                0, fileName.length() - PROVENANCE_SUFFIX.length());
+                        UploadId uploadId = UploadId.of(id);
+                        OrphanProvenance provenance = readProvenance(path, uploadId);
+                        provenances.put(uploadId.value(), provenance);
+                    });
+        } catch (IOException failure) {
+            throw new UncheckedIOException(
+                    "Failed to load multipart-part-provenance catalog "
+                            + provenanceRoot,
+                    failure);
+        }
+    }
+
+    private void publishProvenance(UploadId uploadId) {
+        OrphanProvenance provenance = new OrphanProvenance(
+                uploadId,
+                processSession,
+                provenanceClock.instant(),
+                UUID.randomUUID().toString().replace("-", ""));
+        Path target = provenancePath(uploadId);
+        Path temporary = provenanceRoot.resolve(
+                target.getFileName() + ".tmp." + UUID.randomUUID());
+        byte[] body = ("version=" + PROVENANCE_VERSION + "\n"
+                + "uploadId=" + uploadId.value() + "\n"
+                + "processSession=" + processSession + "\n"
+                + "activity=" + provenance.activity() + "\n"
+                + "mutationToken=" + provenance.mutationToken() + "\n")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            createDirectoriesDurably(provenanceRoot);
+            writeAndForceNew(temporary, body);
+            Files.move(temporary, target,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+            forceDirectory(provenanceRoot);
+            provenances.put(uploadId.value(), provenance);
+        } catch (IOException failure) {
+            try {
+                Files.deleteIfExists(temporary);
+            } catch (IOException ignored) {
+                // A later bounded storage-root task may report the unpublished temporary.
+            }
+            throw new UncheckedIOException(
+                    "Failed to publish multipart part provenance", failure);
+        }
+    }
+
+    private OrphanProvenance readProvenance(Path path, UploadId expectedUploadId) {
+        try {
+            Properties properties = new Properties();
+            properties.load(new StringReader(Files.readString(path)));
+            if (!PROVENANCE_VERSION.equals(required(properties, "version"))) {
+                throw new IllegalStateException(
+                        "Unsupported multipart part provenance version");
+            }
+            UploadId recordedUploadId = UploadId.of(
+                    required(properties, "uploadId"));
+            if (!recordedUploadId.equals(expectedUploadId)) {
+                throw new IllegalStateException(
+                        "Multipart part provenance identity does not match its path");
+            }
+            return new OrphanProvenance(
+                    recordedUploadId,
+                    required(properties, "processSession"),
+                    Instant.parse(required(properties, "activity")),
+                    required(properties, "mutationToken"));
+        } catch (IOException failure) {
+            throw new UncheckedIOException(
+                    "Failed to read multipart part provenance", failure);
+        } catch (RuntimeException malformed) {
+            throw new IllegalStateException(
+                    "Malformed multipart part provenance", malformed);
+        }
+    }
+
+    private boolean deleteProvenance(
+            UploadId uploadId,
+            Optional<OrphanProvenance> expected) {
+        Optional<OrphanProvenance> current = currentProvenance(uploadId);
+        if (current.isEmpty()) {
+            return false;
+        }
+        if (expected.isPresent() && !current.equals(expected)) {
+            return false;
+        }
+        Path path = provenancePath(uploadId);
+        try {
+            if (!Files.deleteIfExists(path)) {
+                provenances.remove(uploadId.value());
+                return false;
+            }
+            forceDirectory(provenanceRoot);
+            provenances.remove(uploadId.value());
+            return true;
+        } catch (IOException failure) {
+            throw new UncheckedIOException(
+                    "Failed to delete multipart part provenance", failure);
+        }
+    }
+
+    private static void writeAndForceNew(Path path, byte[] content)
+            throws IOException {
+        try (FileChannel channel = FileChannel.open(
+                path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            ByteBuffer remaining = ByteBuffer.wrap(content);
+            while (remaining.hasRemaining()) {
+                channel.write(remaining);
+            }
+            channel.force(true);
+        }
+    }
+
+    private static String required(Properties properties, String name) {
+        String value = properties.getProperty(name);
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException(
+                    "Multipart part provenance field is missing: " + name);
+        }
+        return value;
     }
 
     private static MessageDigest md5() {
@@ -326,6 +584,25 @@ public class S3MultipartPartStore {
     }
 
     public record StoredPart(String etag, long size) {
+    }
+
+    public record OrphanProvenance(
+            UploadId uploadId,
+            String processSession,
+            Instant activity,
+            String mutationToken) {
+        public OrphanProvenance {
+            Objects.requireNonNull(uploadId, "uploadId must not be null");
+            if (processSession == null || processSession.isBlank()) {
+                throw new IllegalArgumentException(
+                        "multipart provenance process session must not be blank");
+            }
+            Objects.requireNonNull(activity, "activity must not be null");
+            if (mutationToken == null || mutationToken.isBlank()) {
+                throw new IllegalArgumentException(
+                        "multipart provenance mutation token must not be blank");
+            }
+        }
     }
 
     public record CleanupPage(

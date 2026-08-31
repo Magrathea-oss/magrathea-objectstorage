@@ -115,6 +115,11 @@ public class StorageEngineReactiveMultipartUploadRepository
                 store.claimExpired(uploadId, cutoffExclusive));
     }
 
+    @Override
+    public Mono<AuthorityEvidence> inspectAuthority(UploadId uploadId) {
+        return Mono.fromCallable(() -> store.inspectAuthority(uploadId));
+    }
+
     /**
      * Reset the store (for testing) — clears both the in-memory view and the
      * durable multipart state files.
