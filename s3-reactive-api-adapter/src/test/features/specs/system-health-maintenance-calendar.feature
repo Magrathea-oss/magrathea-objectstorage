@@ -229,7 +229,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     telemetry, cross-node aggregation, automatic retention/deletion, and readiness policy are outside
     this slice.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @metrics @micrometer @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @metrics @micrometer @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Finite metric-identity admission reports overflow without deleting admitted meters
       Given validation mode "real lifecycle coordinator, production Micrometer storage listener, simple meter registry, immutable aggregate registry snapshot, and sanitized atomic task status" is selected for the metrics-retention slice of requirement "REQ-HEALTH-003"
       And the listener admits at most 256 timer identities and 256 counter identities plus one fixed overflow meter for each category
@@ -246,7 +246,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And status exposes no metric name, tag, stage, correlation id, request id, bucket, object key, manifest, credential, exporter endpoint, or secret
       And neither metric events nor status reads enqueue, wake, retry, or wait for maintenance
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @metrics @micrometer @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @metrics @micrometer @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Concurrent metric identities cannot overshoot bounds or fabricate retained state after restart
       Given validation mode "production Micrometer listener, 16 concurrent callers, real lifecycle coordinator, process reconstruction, and sanitized atomic task status" is selected for the concurrent metrics-retention slice of requirement "REQ-HEALTH-003"
       And a fresh process-local listener and meter registry have no retained storage metric identity
