@@ -493,7 +493,7 @@ public class SystemHealthMetricsRegistrySteps {
     }
 
     private void assertOverflowMetersPresent() {
-        assertThat(registry.find(MicrometerStorageEventListener.STAGE_DURATION)
+        assertThat(registry.find(MicrometerStorageEventListener.IDENTITY_OVERFLOW_DURATION)
                 .tags("operation", "overflow", "stage", "identity-overflow",
                         "backend", "filesystem", "outcome", "overflow")
                 .timer()).isNotNull();

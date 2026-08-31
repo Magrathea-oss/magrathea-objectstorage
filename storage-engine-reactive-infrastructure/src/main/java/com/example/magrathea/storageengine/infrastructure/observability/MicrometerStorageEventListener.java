@@ -32,6 +32,8 @@ public final class MicrometerStorageEventListener
     public static final String RECOVERY_QUARANTINES = "magrathea.storage.recovery.quarantines";
     public static final String IDENTITY_OVERFLOW =
             "magrathea.storage.observability.identity.overflow";
+    public static final String IDENTITY_OVERFLOW_DURATION =
+            "magrathea.storage.observability.identity.overflow.duration";
     public static final int MAXIMUM_TIMER_IDENTITIES = 256;
     public static final int MAXIMUM_COUNTER_IDENTITIES = 256;
 
@@ -99,7 +101,7 @@ public final class MicrometerStorageEventListener
             }
             if (timerIdentityCount.get() >= MAXIMUM_TIMER_IDENTITIES) {
                 Timer overflow = overflowTimer();
-                blockedIdentityOffers.incrementAndGet();
+                incrementSaturated(blockedIdentityOffers);
                 publishObservation(true);
                 return overflow;
             }
@@ -145,7 +147,7 @@ public final class MicrometerStorageEventListener
             }
             if (counterIdentityCount.get() >= MAXIMUM_COUNTER_IDENTITIES) {
                 Counter overflow = overflowCounter();
-                blockedIdentityOffers.incrementAndGet();
+                incrementSaturated(blockedIdentityOffers);
                 publishObservation(true);
                 return overflow;
             }
@@ -170,7 +172,7 @@ public final class MicrometerStorageEventListener
         if (existing != null) {
             return existing;
         }
-        Timer created = Timer.builder(STAGE_DURATION)
+        Timer created = Timer.builder(IDENTITY_OVERFLOW_DURATION)
                 .tag("operation", "overflow")
                 .tag("stage", OVERFLOW_VALUE)
                 .tag("backend", "filesystem")
@@ -195,7 +197,7 @@ public final class MicrometerStorageEventListener
 
     private void publishObservation(boolean changed) {
         long generation = changed
-                ? observationGeneration.incrementAndGet()
+                ? incrementSaturated(observationGeneration)
                 : observationGeneration.get();
         RegistryObservation candidate = new RegistryObservation(
                 SOURCE_ID,
@@ -210,6 +212,11 @@ public final class MicrometerStorageEventListener
         registryObservation.accumulateAndGet(candidate, (before, after) ->
                 before == null || after.generation() >= before.generation()
                         ? after : before);
+    }
+
+    private static long incrementSaturated(AtomicLong counter) {
+        return counter.updateAndGet(value ->
+                value == Long.MAX_VALUE ? Long.MAX_VALUE : value + 1);
     }
 
     @Override
