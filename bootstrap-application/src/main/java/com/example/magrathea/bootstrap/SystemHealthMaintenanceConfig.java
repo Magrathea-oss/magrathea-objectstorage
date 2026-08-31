@@ -1,5 +1,6 @@
 package com.example.magrathea.bootstrap;
 
+import com.example.magrathea.objectstorage.repository.storageengine.adapter.LocalBucketCapacityAuditTask;
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveS3ObjectRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
@@ -82,6 +83,23 @@ public class SystemHealthMaintenanceConfig {
     SystemHealthTask localMultipartUploadCleanupTask(
             LocalMultipartUploadCleanupTask provider) {
         return new MultipartUploadCleanupSystemTask(provider);
+    }
+
+    @Bean
+    @Profile("!cluster")
+    LocalBucketCapacityAuditTask localBucketCapacityAuditProvider(
+            StorageEngineReactiveS3ObjectRepository repository,
+            @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}")
+            String storageRoot) {
+        return new LocalBucketCapacityAuditTask(
+                repository, Path.of(storageRoot));
+    }
+
+    @Bean
+    @Profile("!cluster")
+    SystemHealthTask localBucketCapacityAuditTask(
+            LocalBucketCapacityAuditTask provider) {
+        return new BucketCapacityAuditSystemTask(provider);
     }
 
     @Bean

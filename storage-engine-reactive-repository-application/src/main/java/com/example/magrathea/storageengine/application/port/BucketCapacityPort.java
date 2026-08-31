@@ -2,6 +2,8 @@ package com.example.magrathea.storageengine.application.port;
 
 import reactor.core.publisher.Mono;
 
+import java.util.Optional;
+
 /**
  * Durable logical-byte quota accounting for storage-engine buckets.
  * Reservations are atomic and remain private until an object reference commits.
@@ -13,6 +15,16 @@ public interface BucketCapacityPort {
     Mono<BucketCapacity> configureQuota(String bucket, long quotaBytes);
 
     Mono<BucketCapacity> capacity(String bucket);
+
+    /**
+     * Constant-time lock-free evidence for lifecycle-owned health observation.
+     *
+     * <p>Implementations that cannot publish atomic observations return empty rather than making
+     * maintenance wait for foreground admission state or fabricating a healthy value.</p>
+     */
+    default Optional<BucketCapacity> maintenanceSnapshot(String bucket) {
+        return Optional.empty();
+    }
 
     /** Adjusts an active reservation to the measured streaming byte count before publication. */
     Mono<Reservation> resize(Reservation reservation, long requestedBytes);

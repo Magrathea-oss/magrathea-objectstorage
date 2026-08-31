@@ -9,6 +9,7 @@ import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
+import com.example.magrathea.objectstore.reactive.repository.application.BucketCapacityAuditRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
@@ -69,7 +70,8 @@ import org.springframework.context.annotation.Profile;
 @Repository
 @Profile("storage-engine & !cluster")
 public class StorageEngineReactiveS3ObjectRepository
-        implements S3ObjectCommandRepository, S3ObjectQueryRepository, DisposableBean, AutoCloseable {
+        implements S3ObjectCommandRepository, S3ObjectQueryRepository,
+        BucketCapacityAuditRepository, DisposableBean, AutoCloseable {
 
     private final ObjectStoreToStorageEngineTranslator translator;
     private final ReactiveStorageOrchestrator orchestrator;
@@ -150,6 +152,41 @@ public class StorageEngineReactiveS3ObjectRepository
         this.manifestAccessFence = new ManifestAccessFence();
         this.objectConfigStore = new ObjectConfigMetadataStore(
             metadataRoot.resolve("object-config"));
+    }
+
+    @Override
+    public Mono<ReferencePage> findCapacityAuditPageAfter(
+            Optional<ReferenceCoordinate> afterExclusive, long limit) {
+        return Mono.fromSupplier(() -> {
+            Optional<S3ObjectManifestReferenceStore.CapacityAuditCoordinate> after =
+                afterExclusive.map(coordinate ->
+                    new S3ObjectManifestReferenceStore.CapacityAuditCoordinate(
+                        coordinate.bucket(), coordinate.objectKey()));
+            S3ObjectManifestReferenceStore.CapacityAuditPage page =
+                referenceStore.findCapacityAuditPageAfter(after, limit);
+            return new ReferencePage(
+                new SnapshotIdentity(page.processEpoch(), page.generation()),
+                page.records().stream()
+                    .map(record -> new CommittedLength(
+                        new ReferenceCoordinate(
+                            record.coordinate().bucket(),
+                            record.coordinate().objectKey()),
+                        record.length()))
+                    .toList(),
+                page.stable());
+        });
+    }
+
+    @Override
+    public Optional<CapacityObservation> capacityObservation(String bucket) {
+        return bucketCapacity.maintenanceSnapshot(bucket)
+            .map(observation -> new CapacityObservation(
+                observation.bucket(),
+                observation.usedBytes(),
+                observation.reservedBytes(),
+                observation.quotaBytes(),
+                observation.rejectedReservations(),
+                observation.lastRejectedBytes()));
     }
 
     // ── Aggregate operations ──

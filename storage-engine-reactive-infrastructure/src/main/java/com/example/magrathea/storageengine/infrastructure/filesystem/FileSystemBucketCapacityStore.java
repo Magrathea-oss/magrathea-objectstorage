@@ -12,8 +12,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Filesystem-backed bucket quota and rejection ledger with reference-derived used bytes.
@@ -31,6 +34,8 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
     private final Object monitor = new Object();
     private final Map<String, MutableCapacity> capacities = new HashMap<>();
     private final Map<String, Reservation> reservations = new HashMap<>();
+    private final Map<String, AtomicReference<BucketCapacity>> maintenanceObservations =
+            new ConcurrentHashMap<>();
 
     public FileSystemBucketCapacityStore(Path storageRoot) {
         this.ledger = storageRoot.resolve("metadata").resolve("bucket-capacity.properties");
@@ -42,6 +47,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
             // freshly reconstructed usage, but future object commits do not publish this cache.
             persist();
         }
+        publishAllMaintenanceSnapshots();
         // Reservations are process-local. Committed usage survives through authoritative latest
         // references, including a crash after reference publication but before commit() returns.
     }
@@ -67,6 +73,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 Reservation reservation = new Reservation(
                         UUID.randomUUID().toString(), bucket, objectKey, requestedBytes, credit);
                 reservations.put(reservation.id(), reservation);
+                publishMaintenanceSnapshot(bucket, state);
                 // In-flight reservations are process-local and intentionally vanish on restart.
                 return reservation;
             }
@@ -98,6 +105,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                         requestedBytes, active.replacedBytes());
                 reservations.put(resized.id(), resized);
                 state.reservedBytes = projectedReserved;
+                publishMaintenanceSnapshot(active.bucket(), state);
                 // Resize changes only process-local admission state.
                 return resized;
             }
@@ -118,6 +126,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 }
                 state.quotaBytes = quotaBytes;
                 persist();
+                publishMaintenanceSnapshot(bucket, state);
                 return snapshot(bucket, state);
             }
         });
@@ -127,9 +136,20 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
     public Mono<BucketCapacity> capacity(String bucket) {
         return inMemory(() -> {
             synchronized (monitor) {
-                return snapshot(bucket, capacities.computeIfAbsent(bucket, ignored -> new MutableCapacity()));
+                MutableCapacity state = capacities.computeIfAbsent(
+                        bucket, ignored -> new MutableCapacity());
+                publishMaintenanceSnapshot(bucket, state);
+                return snapshot(bucket, state);
             }
         });
+    }
+
+    @Override
+    public Optional<BucketCapacity> maintenanceSnapshot(String bucket) {
+        AtomicReference<BucketCapacity> observation =
+                maintenanceObservations.get(bucket);
+        return observation == null
+                ? Optional.empty() : Optional.ofNullable(observation.get());
     }
 
     @Override
@@ -152,6 +172,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 reservations.remove(reservation.id());
                 state.reservedBytes -= ownReservation;
                 state.usedBytes = projectedUsed;
+                publishMaintenanceSnapshot(active.bucket(), state);
                 // Latest object references are already durable before this call. Used bytes are
                 // derived process state and are reconstructed from those references on restart.
                 return snapshot(active.bucket(), state);
@@ -168,6 +189,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 if (active != null) {
                     MutableCapacity state = capacities.get(active.bucket());
                     state.reservedBytes -= Math.max(0, active.requestedBytes() - active.replacedBytes());
+                    publishMaintenanceSnapshot(active.bucket(), state);
                     // Release changes only process-local admission state.
                 }
                 return null;
@@ -184,6 +206,12 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
         return blocking(() -> {
             synchronized (monitor) {
                 persist();
+                MutableCapacity state = capacities.get(
+                        rejection.capacity().bucket());
+                if (state != null) {
+                    publishMaintenanceSnapshot(
+                            rejection.capacity().bucket(), state);
+                }
             }
             return Boolean.TRUE;
         }).then(Mono.error(rejection));
@@ -196,6 +224,19 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
     private BucketCapacity snapshot(String bucket, MutableCapacity state) {
         return new BucketCapacity(bucket, state.usedBytes, state.reservedBytes,
                 state.quotaBytes, state.rejectedReservations, state.lastRejectedBytes);
+    }
+
+    private void publishAllMaintenanceSnapshots() {
+        synchronized (monitor) {
+            capacities.forEach(this::publishMaintenanceSnapshot);
+        }
+    }
+
+    private void publishMaintenanceSnapshot(
+            String bucket, MutableCapacity state) {
+        BucketCapacity snapshot = snapshot(bucket, state);
+        maintenanceObservations.computeIfAbsent(
+                bucket, ignored -> new AtomicReference<>()).set(snapshot);
     }
 
     /** Returns whether a legacy non-zero reservation snapshot must be rewritten. */

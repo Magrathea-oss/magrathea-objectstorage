@@ -35,8 +35,12 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
@@ -64,9 +68,13 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     private static final String TEMP_MARKER = ".tmp.";
 
     private final Path referencesRoot;
-    private final ConcurrentHashMap<String, Reference> currentReferences;
+    private final ConcurrentSkipListMap<String, Reference> currentReferences;
     private final ConcurrentHashMap<UUID, Integer> liveManifestReferenceCounts;
     private final ConcurrentHashMap<String, Long> committedSizesByKey;
+    private final AtomicReference<String> capacityAuditEpoch =
+        new AtomicReference<>(UUID.randomUUID().toString());
+    private final AtomicInteger activeLogicalMutations = new AtomicInteger();
+    private final AtomicLong completedLogicalMutationGeneration = new AtomicLong();
     private final BoundedReactiveStripedLease mutationLeases;
     private final ReferencePublication publication;
     private final ReferenceChannelFactory channelFactory;
@@ -102,7 +110,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             channelFactory, "channelFactory must not be null");
         this.mutationLeases = java.util.Objects.requireNonNull(
             mutationLeases, "mutationLeases must not be null");
-        this.currentReferences = new ConcurrentHashMap<>();
+        this.currentReferences = new ConcurrentSkipListMap<>();
         this.liveManifestReferenceCounts = new ConcurrentHashMap<>();
         this.committedSizesByKey = new ConcurrentHashMap<>();
         try {
@@ -182,6 +190,41 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         return committedSizesByKey.getOrDefault(indexKey(bucket, key), 0L);
     }
 
+    /** Returns one stable-at-a-point bounded page for referenced-bucket capacity observation. */
+    CapacityAuditPage findCapacityAuditPageAfter(
+            Optional<CapacityAuditCoordinate> afterExclusive,
+            long maximumRecords) {
+        if (maximumRecords <= 0) {
+            throw new IllegalArgumentException(
+                "capacity audit maximumRecords must be positive");
+        }
+        String epochBefore = capacityAuditEpoch.get();
+        long generationBefore = completedLogicalMutationGeneration.get();
+        int activeBefore = activeLogicalMutations.get();
+        var source = afterExclusive
+            .map(after -> currentReferences.tailMap(
+                indexKey(after.bucket(), after.objectKey()), false))
+            .orElse(currentReferences);
+        var records = new java.util.ArrayList<CapacityAuditLength>(
+            (int) Math.min(maximumRecords, 256L));
+        var iterator = source.values().iterator();
+        while (iterator.hasNext() && records.size() < maximumRecords) {
+            Reference reference = iterator.next();
+            records.add(new CapacityAuditLength(
+                new CapacityAuditCoordinate(reference.bucket(), reference.key()),
+                reference.size()));
+        }
+        int activeAfter = activeLogicalMutations.get();
+        long generationAfter = completedLogicalMutationGeneration.get();
+        String epochAfter = capacityAuditEpoch.get();
+        boolean stable = activeBefore == 0
+            && activeAfter == 0
+            && generationBefore == generationAfter
+            && epochBefore.equals(epochAfter);
+        return new CapacityAuditPage(
+            epochBefore, generationBefore, List.copyOf(records), stable);
+    }
+
     /** Test/restart hook used only after request processing has been drained. */
     void reloadFromDisk() {
         try {
@@ -200,6 +243,9 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         liveManifestReferenceCounts.putAll(snapshot.liveManifestCounts());
         committedSizesByKey.clear();
         committedSizesByKey.putAll(snapshot.committedSizes());
+        capacityAuditEpoch.set(UUID.randomUUID().toString());
+        completedLogicalMutationGeneration.set(0);
+        activeLogicalMutations.set(0);
     }
 
     private ReferenceIndexSnapshot scanReferenceIndex() {
@@ -252,29 +298,50 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         if (coordinateSource == null) {
             return;
         }
-        String coordinate = indexKey(
-            coordinateSource.bucket(), coordinateSource.key());
-        if (next.isEmpty()) {
-            currentReferences.remove(coordinate);
-            committedSizesByKey.remove(coordinate);
-        } else {
-            Reference committed = next.orElseThrow();
-            currentReferences.put(coordinate, committed);
-            committedSizesByKey.put(coordinate, committed.size());
+        boolean logicalCapacityChanged = logicalCapacityChanged(current, next);
+        if (logicalCapacityChanged) {
+            activeLogicalMutations.incrementAndGet();
         }
+        try {
+            String coordinate = indexKey(
+                coordinateSource.bucket(), coordinateSource.key());
+            if (next.isEmpty()) {
+                currentReferences.remove(coordinate);
+                committedSizesByKey.remove(coordinate);
+            } else {
+                Reference committed = next.orElseThrow();
+                currentReferences.put(coordinate, committed);
+                committedSizesByKey.put(coordinate, committed.size());
+            }
 
-        UUID currentId = current.map(reference -> reference.manifestId().value()).orElse(null);
-        UUID nextId = next.map(reference -> reference.manifestId().value()).orElse(null);
-        if (java.util.Objects.equals(currentId, nextId)) {
-            return;
+            UUID currentId = current.map(
+                reference -> reference.manifestId().value()).orElse(null);
+            UUID nextId = next.map(
+                reference -> reference.manifestId().value()).orElse(null);
+            if (java.util.Objects.equals(currentId, nextId)) {
+                return;
+            }
+            if (currentId != null) {
+                liveManifestReferenceCounts.computeIfPresent(currentId,
+                    (ignored, count) -> count > 1 ? count - 1 : null);
+            }
+            if (nextId != null) {
+                liveManifestReferenceCounts.merge(nextId, 1, Integer::sum);
+            }
+        } finally {
+            if (logicalCapacityChanged) {
+                completedLogicalMutationGeneration.incrementAndGet();
+                activeLogicalMutations.decrementAndGet();
+            }
         }
-        if (currentId != null) {
-            liveManifestReferenceCounts.computeIfPresent(currentId,
-                (ignored, count) -> count > 1 ? count - 1 : null);
+    }
+
+    private static boolean logicalCapacityChanged(
+            Optional<Reference> current, Optional<Reference> next) {
+        if (current.isEmpty() || next.isEmpty()) {
+            return !current.equals(next);
         }
-        if (nextId != null) {
-            liveManifestReferenceCounts.merge(nextId, 1, Integer::sum);
-        }
+        return current.orElseThrow().size() != next.orElseThrow().size();
     }
 
     Mono<Void> delete(String bucket, String key) {
@@ -522,6 +589,42 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
 
     private static String indexKey(String bucket, String key) {
         return bucket + "\u0000" + key;
+    }
+
+    record CapacityAuditCoordinate(String bucket, String objectKey) {
+        CapacityAuditCoordinate {
+            if (bucket == null || bucket.isBlank()
+                    || objectKey == null || objectKey.isBlank()) {
+                throw new IllegalArgumentException(
+                    "capacity audit coordinate must be complete");
+            }
+        }
+    }
+
+    record CapacityAuditLength(CapacityAuditCoordinate coordinate, long length) {
+        CapacityAuditLength {
+            java.util.Objects.requireNonNull(
+                coordinate, "capacity audit coordinate must not be null");
+            if (length < 0) {
+                throw new IllegalArgumentException(
+                    "capacity audit length must be non-negative");
+            }
+        }
+    }
+
+    record CapacityAuditPage(
+            String processEpoch,
+            long generation,
+            List<CapacityAuditLength> records,
+            boolean stable) {
+        CapacityAuditPage {
+            if (processEpoch == null || processEpoch.isBlank()
+                    || generation < 0) {
+                throw new IllegalArgumentException(
+                    "capacity audit page identity is invalid");
+            }
+            records = List.copyOf(records);
+        }
     }
 
     private record ReferenceIndexSnapshot(
