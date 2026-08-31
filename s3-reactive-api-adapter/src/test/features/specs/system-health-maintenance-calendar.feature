@@ -67,7 +67,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       Given the calendar task catalog contains these bounded responsibilities:
         | responsibility                         | authoritative discovery source                                      | permitted outcome                                              |
         | local obsolete-generation collection   | latest references plus committed manifests                          | fenced deletion of unreachable artifacts                       |
-        | temporary and abandoned upload cleanup | committed upload state plus age-qualified temporary files            | fenced deletion of uncommitted expired bytes                    |
+        | temporary and abandoned upload cleanup | committed upload state or prior-process provenance plus exact state absence | fenced deletion of uncommitted expired bytes                    |
         | bucket capacity reconciliation          | latest references plus committed object lengths                      | corrected durable accounting or visible blocked report          |
         | local integrity scrub                   | committed manifests, descriptors, payloads, checksums, and key IDs   | report, quarantine, or separately authorized repair             |
         | audit integrity and retention           | committed audit segments and chain checkpoints                       | verified rotation or visible fail-closed report                 |
@@ -142,6 +142,49 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And no page reads more than 3 canonical upload-state entries including its one-record continuation lookahead
       And task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, upload-id, part-path, credential, or filesystem-root identity
       And every mutating multipart route uses the same non-waiting foreground fence while the cleanup provider owns no timer, scheduler, thread, subscription, listener, or retry
+
+  Rule: State-free multipart artifacts require durable prior-process provenance and exact absence authority
+    This focused process-local slice covers only part directories registered by the production part
+    store before it creates an artifact. Directory age or an unmarked legacy path never authorizes
+    deletion. A provenance record binds the exact upload ID, last part-store activity, mutation token,
+    and creating process session. Cleanup must acquire the same non-waiting upload fence used by every
+    multipart mutation, re-read unchanged provenance, prove that no readable or unreadable committed
+    upload-state document exists, require a strictly expired activity from a process session that is no
+    longer current, and only then remove regular artifacts. Every removed regular part, temporary file,
+    or provenance record consumes one physical-deletion unit; empty-directory removal is uncharged.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @multipart-expiry @orphan-cleanup @filesystem @fencing @resource-bounds @bounded-memory @component-spec-required @partial
+    Scenario: Restarted bounded pages reclaim only provenance-verified state-free multipart artifacts
+      Given validation mode "real lifecycle coordinator, durable multipart provenance, exact state-presence probe, process-local CAS fence, opaque cursor, component restart boundary, and filesystem inspection" is selected for the state-free multipart slice of requirement "REQ-HEALTH-003"
+      And controlled process-local UTC clock "2026-09-16T02:00:00Z" applies state-free multipart expiry age "P7D"
+      And a stopped prior process durably registered these canonical multipart candidates:
+        | upload id       | recorded activity          | committed upload state | regular part or temporary artifacts          |
+        | orphanacrash    | 2026-09-09T01:59:59Z       | absent                 | part-1.bin,part-2.bin,part-3.bin.tmp          |
+        | orphanbboundary | 2026-09-09T02:00:00Z       | absent                 | part-1.bin                                    |
+        | orphancblocked  | 2026-09-09T01:59:59Z       | absent                 | part-1.bin.tmp                                |
+        | orphandstate    | 2026-09-09T01:59:59Z       | active readable state  | part-1.bin                                    |
+      And the current process registers state-free candidate "orphaneprocess" with activity "2026-09-09T01:59:59Z" and artifact "part-1.bin"
+      And unmarked legacy directory "orphanlegacy" contains old regular file "part-1.bin" without a provenance record
+      And each state-free multipart page admits at most 3 provenance records and 2 charged physical deletions with no request notification
+      When the first real calendar due runs after the prior process has stopped
+      Then its page scans only "orphanacrash", deletes exactly 2 regular artifacts, stops at "DELETION_LIMIT", and advances no cursor
+      When provider, part-store, fence, task adapter, and coordinator reconstruct over the same roots
+      Then the next independently scheduled page rescans only "orphanacrash", deletes its final regular artifact and provenance record, removes its empty directory, and durably records cursor "orphanacrash"
+      And one foreground multipart lease holds "orphancblocked" before the next due instant
+      When that due instant scans "orphanbboundary,orphancblocked"
+      Then equality at the strict cutoff preserves "orphanbboundary", the held candidate reports "FOREGROUND_PRESSURE", no artifact is deleted, and cursor "orphanbboundary" is retained
+      When the lease is released without signalling maintenance and a later independent due runs
+      Then only "orphancblocked" is reclaimed with exactly 2 charged deletions before the page stops and records cursor "orphancblocked"
+      When that cursor is deliberately lost without changing any multipart authority
+      Then the next independent due safely repeats only "orphanbboundary,orphandstate,orphaneprocess", deletes nothing, completes, and retains no cursor
+      And exact readable state preserves "orphandstate" while the current process session preserves "orphaneprocess"
+      When components reconstruct once more so the owner of "orphaneprocess" is no longer the current process
+      Then one final independent due rechecks "orphanbboundary,orphandstate,orphaneprocess", reclaims only "orphaneprocess" with exactly 2 charged deletions, and completes without a cursor
+      And the six pages cumulatively scan exactly 11 provenance records and charge exactly 8 physical-file deletions
+      And no page reads or retains more than 4 canonical provenance records including its one-record continuation lookahead
+      And the unmarked legacy directory, strict-boundary candidate, readable-state candidate, and their bytes remain unchanged
+      And task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without upload ID, part name, process session, mutation token, credential, or filesystem identity
+      And foreground mutation and cleanup use the same non-waiting fence while the provider owns no timer, scheduler, thread, subscription, listener, retry, state mutation, or request callback
 
   Rule: Bounded referenced-bucket capacity audit reports drift without mutating admission authority
     This focused process-local slice audits only buckets present in committed latest-object references;

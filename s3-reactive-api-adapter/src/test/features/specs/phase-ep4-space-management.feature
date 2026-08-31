@@ -80,18 +80,23 @@ Ability: Type-aware storage reclamation and integrity hygiene
       And the dedup chunk, checksum sidecar, and content-address entry are removed as one durable reclamation unit
 
   Rule: Multipart and EC artifacts have independent reclamation rules
-    @REQ-GC-003 @functional-requirement @durability @multipart @garbage-collection @implemented-and-validated
-    Scenario Outline: Aborted or expired multipart uploads reclaim uncommitted parts
-      Given a multipart upload has persisted parts but has no committed object manifest
-      When the upload is <reclamation_reason> and multipart reclamation runs
-      Then every uncommitted part and temporary checksum artifact is removed
+    Directory modification time is observation only. An aborted upload must carry durable terminal
+    state; a state-free expired upload must carry an exact production provenance record from a stopped
+    process and pass a fail-closed committed-state absence probe under the shared multipart fence.
+
+    @REQ-GC-003 @functional-requirement @durability @multipart @garbage-collection @partial
+    Scenario Outline: Terminal authority or verified prior-process absence reclaims uncommitted parts
+      Given a multipart upload has persisted parts without a committed object manifest and authority "<reclamation_authority>"
+      When calendar-owned multipart reclamation runs for reason "<reclamation_reason>"
+      Then every authorized uncommitted part, temporary checksum artifact, and provenance record is removed within the physical-deletion budget
+      And an unmarked state-free directory is unchanged because filesystem age alone is not deletion authority
       And chunks belonging to committed dedup or EC objects are unchanged
       And a repeated multipart reclamation run is idempotent
 
       Examples:
-        | reclamation_reason |
-        | aborted            |
-        | expired            |
+        | reclamation_reason | reclamation_authority                                      |
+        | aborted            | durable terminal upload state                             |
+        | expired            | prior-process provenance plus exact committed-state absence |
 
     @REQ-GC-004 @functional-requirement @durability @erasure-coding @garbage-collection @implemented-and-validated
     Scenario: EC object deletion reclaims all policy-derived shards after the final object reference
