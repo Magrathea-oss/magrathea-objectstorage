@@ -13,8 +13,13 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -104,6 +109,67 @@ class StorageObservabilityAdaptersTest {
     }
 
     @Test
+    void newMetricIdentitiesReuseFixedOverflowMetersAfterHardAdmissionBounds() {
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        MicrometerStorageEventListener listener =
+                new MicrometerStorageEventListener(meterRegistry);
+
+        for (int index = 0;
+                index < MicrometerStorageEventListener.MAXIMUM_TIMER_IDENTITIES + 1;
+                index++) {
+            listener.onEvent(metricIdentityEvent("bounded-stage-" + index, index)).block();
+        }
+
+        var observation = listener.registryObservation();
+        assertThat(observation.retainedTimerIdentities())
+                .isEqualTo(MicrometerStorageEventListener.MAXIMUM_TIMER_IDENTITIES);
+        assertThat(observation.retainedCounterIdentities())
+                .isEqualTo(MicrometerStorageEventListener.MAXIMUM_COUNTER_IDENTITIES);
+        assertThat(observation.overflowMeterCount()).isEqualTo(2);
+        assertThat(observation.blockedIdentityOffers()).isEqualTo(2);
+        assertThat(observation.retainedManagedMeters()).isEqualTo(514);
+        assertThat(meterRegistry.getMeters()).hasSize(514);
+
+        for (int index = 0; index < 100; index++) {
+            listener.onEvent(metricIdentityEvent("overflow-stage-" + index, 1_000 + index)).block();
+        }
+
+        assertThat(listener.registryObservation().retainedManagedMeters()).isEqualTo(514);
+        assertThat(listener.registryObservation().blockedIdentityOffers()).isEqualTo(202);
+        assertThat(meterRegistry.getMeters()).hasSize(514);
+    }
+
+    @Test
+    void concurrentMetricIdentityOffersCannotOvershootEitherHardBound() throws Exception {
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        MicrometerStorageEventListener listener =
+                new MicrometerStorageEventListener(meterRegistry);
+        ExecutorService callers = Executors.newFixedThreadPool(16);
+        List<CompletableFuture<Void>> futures = new ArrayList<>();
+        try {
+            for (int index = 0; index < 512; index++) {
+                int sequence = index;
+                futures.add(CompletableFuture.runAsync(() ->
+                        listener.onEvent(metricIdentityEvent(
+                                "concurrent-bounded-stage-" + sequence,
+                                sequence)).block(), callers));
+            }
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+                    .get(10, TimeUnit.SECONDS);
+        } finally {
+            callers.shutdownNow();
+            assertThat(callers.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        }
+
+        var observation = listener.registryObservation();
+        assertThat(observation.retainedTimerIdentities()).isEqualTo(256);
+        assertThat(observation.retainedCounterIdentities()).isEqualTo(256);
+        assertThat(observation.retainedManagedMeters()).isEqualTo(514);
+        assertThat(observation.blockedIdentityOffers()).isEqualTo(512);
+        assertThat(meterRegistry.getMeters()).hasSize(514);
+    }
+
+    @Test
     void absentSpanRecorderInstallsNoOpBeforeTraceFieldConstruction() {
         StorageEngineObservabilityConfig config = new StorageEngineObservabilityConfig();
         StaticListableBeanFactory empty = new StaticListableBeanFactory();
@@ -117,6 +183,19 @@ class StorageObservabilityAdaptersTest {
         var active = config.storageTracingEventListener(
             configured.getBeanProvider(com.example.magrathea.storageengine.application.observability.StorageSpanRecorder.class));
         assertThat(active).isInstanceOf(StorageTracingEventListener.class);
+    }
+
+    private static StorageEvent metricIdentityEvent(String stage, int sequence) {
+        return new StorageEvent.StageSucceeded(
+                StorageOperation.WRITE,
+                "metric-correlation-" + sequence,
+                stage,
+                Optional.of("private-bucket"),
+                Optional.of("private-key"),
+                Optional.of("private-manifest"),
+                Instant.now(),
+                Duration.ofMillis(1),
+                StorageEventMeasurements.manifestStage(1));
     }
 
     @Test

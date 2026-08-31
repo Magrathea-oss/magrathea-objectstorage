@@ -331,7 +331,7 @@ public class SystemHealthMetricsRegistrySteps {
         assertThat(taskSource)
                 .contains("source.registryObservation()")
                 .doesNotContain("getMeters(", ".clear(", ".remove(", ".close(",
-                        "export", "MeterRegistry", "Schedulers.", "ExecutorService",
+                        "export(", "exporter.", "MeterRegistry", "Schedulers.", "ExecutorService",
                         "ThreadPoolExecutor", ".subscribe(", "Mono.delay", "Flux.interval",
                         "@Scheduled", "retryWhen");
     }

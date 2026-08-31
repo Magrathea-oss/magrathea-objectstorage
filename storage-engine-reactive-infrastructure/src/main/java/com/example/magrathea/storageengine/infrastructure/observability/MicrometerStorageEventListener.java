@@ -1,6 +1,7 @@
 package com.example.magrathea.storageengine.infrastructure.observability;
 
 import com.example.magrathea.storageengine.application.observability.StorageObservabilityFields;
+import com.example.magrathea.storageengine.application.observability.StorageObservabilityRegistrySource;
 import com.example.magrathea.storageengine.application.pipeline.StorageEvent;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventListener;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventMeasurements;
@@ -13,8 +14,12 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
-public final class MicrometerStorageEventListener implements StorageEventListener {
+public final class MicrometerStorageEventListener
+        implements StorageEventListener, StorageObservabilityRegistrySource {
 
     public static final String STAGE_DURATION = "magrathea.storage.pipeline.stage.duration";
     public static final String FAILURES = "magrathea.storage.pipeline.failures";
@@ -25,15 +30,29 @@ public final class MicrometerStorageEventListener implements StorageEventListene
     public static final String DEDUP_MISSES = "magrathea.storage.pipeline.dedup.misses";
     public static final String RECOVERY_FINDINGS = "magrathea.storage.recovery.findings";
     public static final String RECOVERY_QUARANTINES = "magrathea.storage.recovery.quarantines";
+    public static final String IDENTITY_OVERFLOW =
+            "magrathea.storage.observability.identity.overflow";
+    public static final int MAXIMUM_TIMER_IDENTITIES = 256;
+    public static final int MAXIMUM_COUNTER_IDENTITIES = 256;
 
-    private static final int MAX_CACHED_METERS = 256;
+    private static final String SOURCE_ID = "storage-pipeline-metrics";
+    private static final String OVERFLOW_VALUE = "identity-overflow";
 
     private final MeterRegistry registry;
     private final ConcurrentMap<TimerKey, Timer> timers = new ConcurrentHashMap<>();
     private final ConcurrentMap<CounterKey, Counter> counters = new ConcurrentHashMap<>();
+    private final AtomicInteger timerIdentityCount = new AtomicInteger();
+    private final AtomicInteger counterIdentityCount = new AtomicInteger();
+    private final AtomicLong blockedIdentityOffers = new AtomicLong();
+    private final AtomicLong observationGeneration = new AtomicLong();
+    private final AtomicReference<Timer> overflowTimer = new AtomicReference<>();
+    private final AtomicReference<Counter> overflowCounter = new AtomicReference<>();
+    private final AtomicReference<RegistryObservation> registryObservation =
+            new AtomicReference<>();
 
     public MicrometerStorageEventListener(MeterRegistry registry) {
         this.registry = Objects.requireNonNull(registry, "registry must not be null");
+        publishObservation(false);
     }
 
     @Override
@@ -78,6 +97,12 @@ public final class MicrometerStorageEventListener implements StorageEventListene
             if (existing != null) {
                 return existing;
             }
+            if (timerIdentityCount.get() >= MAXIMUM_TIMER_IDENTITIES) {
+                blockedIdentityOffers.incrementAndGet();
+                Timer overflow = overflowTimer();
+                publishObservation(true);
+                return overflow;
+            }
             Timer.Builder builder = Timer.builder(STAGE_DURATION)
                 .tag("operation", key.operation())
                 .tag("stage", key.stage())
@@ -87,11 +112,10 @@ public final class MicrometerStorageEventListener implements StorageEventListene
                 builder.tag("failure.classification", key.failureClassification());
             }
             Timer created = builder.register(registry);
-            if (timers.size() >= MAX_CACHED_METERS) {
-                return created;
-            }
-            Timer raced = timers.putIfAbsent(key, created);
-            return raced == null ? created : raced;
+            timers.put(key, created);
+            timerIdentityCount.incrementAndGet();
+            publishObservation(true);
+            return created;
         }
     }
 
@@ -119,6 +143,12 @@ public final class MicrometerStorageEventListener implements StorageEventListene
             if (existing != null) {
                 return existing;
             }
+            if (counterIdentityCount.get() >= MAXIMUM_COUNTER_IDENTITIES) {
+                blockedIdentityOffers.incrementAndGet();
+                Counter overflow = overflowCounter();
+                publishObservation(true);
+                return overflow;
+            }
             Counter.Builder builder = Counter.builder(key.name())
                 .tag("operation", key.operation())
                 .tag("stage", key.stage())
@@ -128,20 +158,71 @@ public final class MicrometerStorageEventListener implements StorageEventListene
                 builder.tag(key.extraTag(), key.extraValue());
             }
             Counter created = builder.register(registry);
-            if (counters.size() >= MAX_CACHED_METERS) {
-                return created;
-            }
-            Counter raced = counters.putIfAbsent(key, created);
-            return raced == null ? created : raced;
+            counters.put(key, created);
+            counterIdentityCount.incrementAndGet();
+            publishObservation(true);
+            return created;
         }
     }
 
+    private Timer overflowTimer() {
+        Timer existing = overflowTimer.get();
+        if (existing != null) {
+            return existing;
+        }
+        Timer created = Timer.builder(STAGE_DURATION)
+                .tag("operation", "overflow")
+                .tag("stage", OVERFLOW_VALUE)
+                .tag("backend", "filesystem")
+                .tag("outcome", "overflow")
+                .register(registry);
+        overflowTimer.compareAndSet(null, created);
+        return overflowTimer.get();
+    }
+
+    private Counter overflowCounter() {
+        Counter existing = overflowCounter.get();
+        if (existing != null) {
+            return existing;
+        }
+        Counter created = Counter.builder(IDENTITY_OVERFLOW)
+                .tag("source", SOURCE_ID)
+                .tag("category", "counter")
+                .register(registry);
+        overflowCounter.compareAndSet(null, created);
+        return overflowCounter.get();
+    }
+
+    private void publishObservation(boolean changed) {
+        long generation = changed
+                ? observationGeneration.incrementAndGet()
+                : observationGeneration.get();
+        RegistryObservation candidate = new RegistryObservation(
+                SOURCE_ID,
+                timerIdentityCount.get(),
+                MAXIMUM_TIMER_IDENTITIES,
+                counterIdentityCount.get(),
+                MAXIMUM_COUNTER_IDENTITIES,
+                overflowTimer.get() != null,
+                overflowCounter.get() != null,
+                blockedIdentityOffers.get(),
+                generation);
+        registryObservation.accumulateAndGet(candidate, (before, after) ->
+                before == null || after.generation() >= before.generation()
+                        ? after : before);
+    }
+
+    @Override
+    public RegistryObservation registryObservation() {
+        return registryObservation.get();
+    }
+
     int cachedTimerCount() {
-        return timers.size();
+        return timerIdentityCount.get();
     }
 
     int cachedCounterCount() {
-        return counters.size();
+        return counterIdentityCount.get();
     }
 
     private static String operation(StorageEvent event) {

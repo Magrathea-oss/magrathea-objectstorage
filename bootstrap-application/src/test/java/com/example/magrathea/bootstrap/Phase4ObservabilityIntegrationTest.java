@@ -1,5 +1,6 @@
 package com.example.magrathea.bootstrap;
 
+import com.example.magrathea.storageengine.application.observability.StorageObservabilityRegistrySource;
 import com.example.magrathea.storageengine.application.pipeline.StorageEvent;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventType;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemRecoveryScanner;
@@ -15,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.MediaType;
@@ -77,6 +79,9 @@ class Phase4ObservabilityIntegrationTest {
     @Autowired
     private FileSystemRecoveryScanner recoveryScanner;
 
+    @Autowired
+    private ApplicationContext applicationContext;
+
     private WebTestClient client;
 
     @BeforeEach
@@ -88,6 +93,15 @@ class Phase4ObservabilityIntegrationTest {
         client = WebTestClient.bindToServer()
                 .baseUrl("http://127.0.0.1:" + port)
                 .build();
+    }
+
+    @Test
+    void configuredMeterRegistryRegistersOnlyItsActualBoundedHealthProvider() {
+        assertThat(applicationContext.getBeansOfType(SystemHealthTask.class).values())
+                .extracting(SystemHealthTask::id)
+                .contains(MetricsRegistryHealthSystemTask.TASK_ID);
+        assertThat(applicationContext.getBean("micrometerStorageEventListener"))
+                .isInstanceOf(StorageObservabilityRegistrySource.class);
     }
 
     @Test

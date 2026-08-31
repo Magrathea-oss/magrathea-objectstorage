@@ -11,6 +11,8 @@ import com.example.magrathea.s3api.maintenance.LocalMultipartUploadCleanupTask;
 import com.example.magrathea.s3api.security.FileS3SecurityAuditIntegrityTask;
 import com.example.magrathea.s3api.security.S3SecurityAuditCommitSource;
 import com.example.magrathea.s3api.security.S3SecurityAuditSink;
+import com.example.magrathea.storageengine.application.observability.StorageObservabilityRegistrySource;
+import com.example.magrathea.storageengine.application.pipeline.StorageEventListener;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemCertificateHealthTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
@@ -18,6 +20,7 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemI
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageDeviceHealthTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.config.StorageEngineIntegrityScrubEnabledCondition;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -186,6 +189,18 @@ public class SystemHealthMaintenanceConfig {
     SystemHealthTask localSecurityAuditIntegrityTask(
             FileS3SecurityAuditIntegrityTask provider) {
         return new AuditIntegritySystemTask(provider);
+    }
+
+    @Bean
+    @ConditionalOnBean(MeterRegistry.class)
+    SystemHealthTask localStorageMetricsRegistryHealthTask(
+            @Qualifier("micrometerStorageEventListener")
+            StorageEventListener listener) {
+        if (!(listener instanceof StorageObservabilityRegistrySource source)) {
+            throw new IllegalStateException(
+                    "Configured storage metrics listener does not expose bounded registry evidence");
+        }
+        return new MetricsRegistryHealthSystemTask(source);
     }
 
     @Bean
