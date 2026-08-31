@@ -130,8 +130,8 @@ public final class FileSystemCertificateHealthTask {
         CursorRead cursor = readCursor();
         Optional<String> before = cursor.afterStableId();
         int start = seekAfter(before);
-        int offeredEnd = Math.min(bindings.size(),
-                start + budget.maximumRecords() + 1);
+        long requestedEnd = (long) start + budget.maximumRecords() + 1L;
+        int offeredEnd = (int) Math.min(bindings.size(), requestedEnd);
         List<CertificateBinding> offered = bindings.subList(start, offeredEnd);
 
         List<String> inspected = new ArrayList<>();
@@ -233,8 +233,7 @@ public final class FileSystemCertificateHealthTask {
                     break;
                 }
                 if (read == 0) {
-                    Thread.onSpinWait();
-                    continue;
+                    break;
                 }
                 consumed += read;
             }
@@ -286,7 +285,7 @@ public final class FileSystemCertificateHealthTask {
             }
             if (now.isBefore(notBefore)) {
                 notYetValid = true;
-            } else if (!notAfter.isAfter(now.plus(warning))) {
+            } else if (!notAfter.isAfter(warningBoundary(now, warning))) {
                 expiring = true;
             }
         }
@@ -294,6 +293,14 @@ public final class FileSystemCertificateHealthTask {
             return "NOT_YET_VALID";
         }
         return expiring ? "EXPIRING" : null;
+    }
+
+    private static Instant warningBoundary(Instant now, Duration warning) {
+        try {
+            return now.plus(warning);
+        } catch (ArithmeticException overflow) {
+            return Instant.MAX;
+        }
     }
 
     private static boolean changed(
