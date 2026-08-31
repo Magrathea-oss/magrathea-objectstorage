@@ -1,6 +1,7 @@
 package com.example.magrathea.bootstrap;
 
 import com.example.magrathea.storageengine.application.observability.StorageObservabilityRegistrySource;
+import com.example.magrathea.storageengine.application.observability.StorageTraceRetentionSource;
 import com.example.magrathea.storageengine.application.pipeline.StorageEvent;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventType;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemRecoveryScanner;
@@ -96,12 +97,16 @@ class Phase4ObservabilityIntegrationTest {
     }
 
     @Test
-    void configuredMeterRegistryRegistersOnlyItsActualBoundedHealthProvider() {
+    void configuredObservabilitySinksRegisterOnlyTheirActualBoundedHealthProviders() {
         assertThat(applicationContext.getBeansOfType(SystemHealthTask.class).values())
                 .extracting(SystemHealthTask::id)
-                .contains(MetricsRegistryHealthSystemTask.TASK_ID);
+                .contains(
+                        MetricsRegistryHealthSystemTask.TASK_ID,
+                        TraceRetentionHealthSystemTask.TASK_ID);
         assertThat(applicationContext.getBean("micrometerStorageEventListener"))
                 .isInstanceOf(StorageObservabilityRegistrySource.class);
+        assertThat(applicationContext.getBean("openTelemetryStorageEventListener"))
+                .isInstanceOf(StorageTraceRetentionSource.class);
     }
 
     @Test

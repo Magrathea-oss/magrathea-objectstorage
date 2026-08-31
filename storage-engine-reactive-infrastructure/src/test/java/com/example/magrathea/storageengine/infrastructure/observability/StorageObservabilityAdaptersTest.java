@@ -8,6 +8,7 @@ import com.example.magrathea.storageengine.application.pipeline.StorageEventPubl
 import com.example.magrathea.storageengine.application.pipeline.StorageOperation;
 import com.example.magrathea.storageengine.infrastructure.observability.config.StorageEngineObservabilityConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.opentelemetry.api.OpenTelemetry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
@@ -170,6 +171,73 @@ class StorageObservabilityAdaptersTest {
     }
 
     @Test
+    void requestParentRetentionIsHardBoundedAndTerminalReleaseAdmitsANewParent() {
+        OpenTelemetryStorageEventListener listener = new OpenTelemetryStorageEventListener(
+                OpenTelemetry.noop().getTracer("bounded-request-parent-test"));
+
+        for (int index = 0;
+                index < OpenTelemetryStorageEventListener.MAXIMUM_ACTIVE_REQUEST_PARENTS + 1;
+                index++) {
+            listener.onEvent(traceStartEvent(index)).block();
+        }
+
+        var saturated = listener.retentionObservation();
+        assertThat(saturated.activeRequestParents()).isEqualTo(256);
+        assertThat(saturated.maximumActiveRequestParents()).isEqualTo(256);
+        assertThat(saturated.blockedRequestParentAdmissions()).isEqualTo(1);
+        assertThat(saturated.completedRequestParents()).isZero();
+
+        listener.onEvent(traceTerminalEvent(0)).block();
+        listener.onEvent(traceTerminalEvent(256)).block();
+        var released = listener.retentionObservation();
+        assertThat(released.activeRequestParents()).isEqualTo(255);
+        assertThat(released.blockedRequestParentAdmissions()).isEqualTo(1);
+        assertThat(released.completedRequestParents()).isEqualTo(1);
+
+        listener.onEvent(traceStartEvent(257)).block();
+        assertThat(listener.retentionObservation().activeRequestParents()).isEqualTo(256);
+        assertThat(listener.retentionObservation().blockedRequestParentAdmissions()).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentRequestParentOffersCannotOvershootAndEachAdmissionCompletesOnce()
+            throws Exception {
+        OpenTelemetryStorageEventListener listener = new OpenTelemetryStorageEventListener(
+                OpenTelemetry.noop().getTracer("concurrent-request-parent-test"));
+        ExecutorService callers = Executors.newFixedThreadPool(16);
+        try {
+            List<CompletableFuture<Void>> starts = new ArrayList<>();
+            for (int index = 0; index < 512; index++) {
+                int sequence = index;
+                starts.add(CompletableFuture.runAsync(
+                        () -> listener.onEvent(traceStartEvent(sequence)).block(), callers));
+            }
+            CompletableFuture.allOf(starts.toArray(CompletableFuture[]::new))
+                    .get(10, TimeUnit.SECONDS);
+
+            assertThat(listener.retentionObservation().activeRequestParents()).isEqualTo(256);
+            assertThat(listener.retentionObservation().blockedRequestParentAdmissions()).isEqualTo(256);
+
+            List<CompletableFuture<Void>> terminals = new ArrayList<>();
+            for (int index = 0; index < 512; index++) {
+                int sequence = index;
+                terminals.add(CompletableFuture.runAsync(
+                        () -> listener.onEvent(traceTerminalEvent(sequence)).block(), callers));
+            }
+            CompletableFuture.allOf(terminals.toArray(CompletableFuture[]::new))
+                    .get(10, TimeUnit.SECONDS);
+        } finally {
+            callers.shutdownNow();
+            assertThat(callers.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        }
+
+        var completed = listener.retentionObservation();
+        assertThat(completed.activeRequestParents()).isZero();
+        assertThat(completed.blockedRequestParentAdmissions()).isEqualTo(256);
+        assertThat(completed.completedRequestParents()).isEqualTo(256);
+    }
+
+    @Test
     void absentSpanRecorderInstallsNoOpBeforeTraceFieldConstruction() {
         StorageEngineObservabilityConfig config = new StorageEngineObservabilityConfig();
         StaticListableBeanFactory empty = new StaticListableBeanFactory();
@@ -183,6 +251,28 @@ class StorageObservabilityAdaptersTest {
         var active = config.storageTracingEventListener(
             configured.getBeanProvider(com.example.magrathea.storageengine.application.observability.StorageSpanRecorder.class));
         assertThat(active).isInstanceOf(StorageTracingEventListener.class);
+    }
+
+    private static StorageEvent traceStartEvent(int sequence) {
+        return new StorageEvent.StageStarted(
+                StorageOperation.WRITE,
+                "trace-correlation-" + sequence,
+                "validation",
+                Optional.of("private-bucket"),
+                Optional.of("private-key"),
+                Optional.empty(),
+                Instant.now());
+    }
+
+    private static StorageEvent traceTerminalEvent(int sequence) {
+        return new StorageEvent.StageCancelled(
+                StorageOperation.WRITE,
+                "trace-correlation-" + sequence,
+                "validation",
+                Optional.of("private-bucket"),
+                Optional.of("private-key"),
+                Optional.empty(),
+                Instant.now());
     }
 
     private static StorageEvent metricIdentityEvent(String stage, int sequence) {

@@ -32,6 +32,7 @@ import com.example.magrathea.storageengine.application.service.ReactiveStorageOr
 import com.example.magrathea.storageengine.domain.valueobject.StorageClassId;
 import com.example.magrathea.storageengine.domain.valueobject.StorageDeviceId;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.opentelemetry.api.trace.Tracer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -163,8 +164,10 @@ class StorageEngineBackendContextTest {
                 "local-orphan-multipart-cleanup",
                 "local-referenced-capacity-audit",
                 AuditIntegritySystemTask.TASK_ID,
-                MetricsRegistryHealthSystemTask.TASK_ID);
+                MetricsRegistryHealthSystemTask.TASK_ID)
+            .doesNotContain(TraceRetentionHealthSystemTask.TASK_ID);
         assertThat(context.getBeansOfType(MeterRegistry.class)).hasSize(1);
+        assertThat(context.getBeansOfType(Tracer.class)).isEmpty();
 
         assertNoBeans(InMemoryReactiveS3ObjectRepository.class);
         assertNoBeans(InMemoryReactiveBucketRepository.class);
