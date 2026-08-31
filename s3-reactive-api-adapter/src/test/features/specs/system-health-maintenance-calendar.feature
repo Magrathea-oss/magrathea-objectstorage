@@ -126,7 +126,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And durable multipart authority and local part artifacts contain:
         | upload id       | state  | latest committed activity | regular part or temporary artifacts                  |
         | uploadaexpired  | active | 2026-08-31T01:59:59Z      | part-1.bin,part-2.bin,part-3.bin.tmp                 |
-        | uploadbcurrent  | active | 2026-09-07T02:00:00Z      | part-1.bin                                           |
+        | uploadbcurrent  | active | 2026-09-01T02:00:00Z      | part-1.bin                                           |
       And each multipart-expiry page admits at most 2 upload records and 2 charged physical deletions with no request notification
       And one foreground UploadPart operation holds the process-local fence for "uploadaexpired" before the first due instant
       When the first reconstructed coordinator runs one real calendar due
