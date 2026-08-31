@@ -184,7 +184,7 @@ public class SystemHealthDeviceDiscoverySteps {
         }
     }
 
-    @Then("no inspection creates a storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry")
+    @Then("no inspection creates a configured device storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry")
     public void providerOwnsNoAuthorityOrExecutionResource() throws IOException {
         assertCatalogAuthorityUnchanged();
         assertThat(Files.exists(storageRoot.resolve("devices/missing"))).isFalse();

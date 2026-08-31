@@ -87,7 +87,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     The focused device-health slice below adds one real provider without claiming the complete
     catalog above. Its YAML device identifiers and filesystem paths are discovery inputs only;
     operator status retains aggregate counters and cursor presence, never either identity. A lost
-    cursor may repeat a bounded read-only page, but it cannot create a path or mutate catalog health.
+    cursor may repeat a bounded read-only page, but it cannot create a configured device path or mutate catalog health.
 
     @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @device-health @filesystem @component-spec-required @partial
     Scenario: Restarted bounded device-health pages rediscover YAML devices without changing their authority
@@ -106,7 +106,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       Then the next independent real calendar due scans only "device-c", reports 1 blocked device and no failure, completes the catalog page, and removes the cursor
       And the three pages cumulatively scan exactly 5 records while the configured health values and readable or absent filesystem facts remain unchanged
       And task status exposes provider availability, cursor presence, aggregate counters, and a sanitized outcome without a device identifier or filesystem path
-      And no inspection creates a storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry
+      And no inspection creates a configured device storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry
 
   Rule: One admitted cycle shares numeric quotas across ordered task providers
     The coordinator offers each task only the records, inspected bytes, repairs, and physical
