@@ -98,8 +98,8 @@ public final class MicrometerStorageEventListener
                 return existing;
             }
             if (timerIdentityCount.get() >= MAXIMUM_TIMER_IDENTITIES) {
-                blockedIdentityOffers.incrementAndGet();
                 Timer overflow = overflowTimer();
+                blockedIdentityOffers.incrementAndGet();
                 publishObservation(true);
                 return overflow;
             }
@@ -144,8 +144,8 @@ public final class MicrometerStorageEventListener
                 return existing;
             }
             if (counterIdentityCount.get() >= MAXIMUM_COUNTER_IDENTITIES) {
-                blockedIdentityOffers.incrementAndGet();
                 Counter overflow = overflowCounter();
+                blockedIdentityOffers.incrementAndGet();
                 publishObservation(true);
                 return overflow;
             }
