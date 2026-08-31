@@ -151,7 +151,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     intervening reference mutation invalidates a partial accumulator before it can report a finding. A
     mismatch is a visible blocked finding, never automatic quota, reservation, rejection, or usage mutation.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Restart and reference changes invalidate partial capacity audits before an exact drift report
       Given validation mode "real lifecycle coordinator, storage-engine current-reference snapshot, lock-free capacity observation, durable opaque cursor, component restart boundary, and sanitized atomic status" is selected for the capacity-audit slice of requirement "REQ-HEALTH-003"
       And durable latest-object references contain these committed logical lengths:
