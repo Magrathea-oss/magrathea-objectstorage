@@ -40,7 +40,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     deadline belongs to the same lifecycle timer. A task owns neither that deadline nor any other
     timer, subscription, listener, or retry schedule.
 
-    @REQ-HEALTH-002 @functional-requirement @non-functional-requirement @scheduling @lifecycle @bounded-resources @component-spec-required @partial
+    @REQ-HEALTH-002 @functional-requirement @non-functional-requirement @scheduling @lifecycle @bounded-resources @component-spec-required @implemented-and-validated
     Scenario: One coordinator skips overlap and terminates active work without a catch-up cycle
       Given validation mode "real SmartLifecycle coordinator, compressed real UTC calendar, controlled timer-free provider, thread inspection, and atomic status" is selected for requirement "REQ-HEALTH-002"
       And production configuration retains UTC calendar "0 */5 * * * *", deterministic per-node jitter up to 30 seconds, one timer, one worker, and one pending slot
