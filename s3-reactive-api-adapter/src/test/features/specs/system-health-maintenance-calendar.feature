@@ -205,11 +205,11 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
         | directory instead of regular file                         |                  2 |            70000 |                0 |                        0 | AuditIntegritySourceFailure     | SOURCE_UNAVAILABLE          |
         | first record exceeds 65536 bytes before newline            |                  2 |            70000 |                1 |                    65537 | AuditIntegrityVerificationFailure | RECORD_TOO_LARGE         |
         | committed prefix ends inside its first record              |                  2 |            70000 |                1 |                      317 | AuditIntegrityVerificationFailure | INCOMPLETE_RECORD        |
-        | valid 317-byte record with only one inspected byte offered |                  2 |                1 |                0 |                        1 | NONE                            | BYTE_LIMIT                  |
+        | valid 318-byte record with only one inspected byte offered |                  2 |                1 |                0 |                        1 | NONE                            | BYTE_LIMIT                  |
       When each fault source is observed by a separately reconstructed real calendar process
       Then every page matches its exact scanned, inspected-byte, failure-category, and stop-reason evidence
       And no page advances beyond an unavailable, oversized, incomplete, or byte-starved candidate or mutates any source byte
-      When each source is remediated to the same valid 317-byte committed record and components reconstruct with an 8192-byte budget
+      When each source is remediated to the same valid 318-byte committed record and components reconstruct with an 8192-byte budget
       Then every later independent due verifies one record, completes, removes its checkpoint, and reports no finding or failure
       When a valid partial checkpoint is created and the production audit sink is closed and reopened over the unchanged file
       Then the next independent due invalidates the prior source-session checkpoint, safely restarts from the first record, and exposes only aggregate invalidation evidence
