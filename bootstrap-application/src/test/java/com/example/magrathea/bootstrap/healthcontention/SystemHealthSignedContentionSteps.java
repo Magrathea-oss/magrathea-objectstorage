@@ -627,10 +627,10 @@ public class SystemHealthSignedContentionSteps {
         SignedHeaders signed = signedHeaders(HttpMethod.PUT.name(), requestPath, payloadHash);
         DefaultDataBufferFactory buffers = new DefaultDataBufferFactory();
         Flux<DataBuffer> content = Flux.concat(
-                Mono.fromSupplier(() -> buffers.wrap(
+                Mono.<DataBuffer>fromSupplier(() -> buffers.wrap(
                                 Arrays.copyOfRange(body, 0, FIRST_CHUNK)))
                         .doOnNext(ignored -> firstChunkEmitted.countDown()),
-                release.asMono().then(Mono.fromSupplier(() -> buffers.wrap(
+                release.asMono().then(Mono.<DataBuffer>fromSupplier(() -> buffers.wrap(
                         Arrays.copyOfRange(body, FIRST_CHUNK, body.length)))))
                 .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
         EntityExchangeResult<byte[]> result = client.put()

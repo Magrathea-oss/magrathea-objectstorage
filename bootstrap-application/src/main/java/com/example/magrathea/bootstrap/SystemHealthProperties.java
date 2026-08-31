@@ -19,6 +19,9 @@ public class SystemHealthProperties {
     private int maximumRepairs = 16;
     private int maximumDeletions = 64;
     private long maximumInspectedBytes = 268_435_456L;
+    private int activeS3RequestPressureThreshold = 1;
+    private int filesystemAioActivePressureThreshold = 16;
+    private int filesystemAioQueuePressureThreshold = 1;
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -52,6 +55,24 @@ public class SystemHealthProperties {
     public void setMaximumInspectedBytes(long maximumInspectedBytes) {
         this.maximumInspectedBytes = maximumInspectedBytes;
     }
+    public int getActiveS3RequestPressureThreshold() {
+        return activeS3RequestPressureThreshold;
+    }
+    public void setActiveS3RequestPressureThreshold(int threshold) {
+        this.activeS3RequestPressureThreshold = threshold;
+    }
+    public int getFilesystemAioActivePressureThreshold() {
+        return filesystemAioActivePressureThreshold;
+    }
+    public void setFilesystemAioActivePressureThreshold(int threshold) {
+        this.filesystemAioActivePressureThreshold = threshold;
+    }
+    public int getFilesystemAioQueuePressureThreshold() {
+        return filesystemAioQueuePressureThreshold;
+    }
+    public void setFilesystemAioQueuePressureThreshold(int threshold) {
+        this.filesystemAioQueuePressureThreshold = threshold;
+    }
 
     ZoneId zoneId() {
         return ZoneId.of(requireText(zone, "storage.health.zone"));
@@ -70,6 +91,12 @@ public class SystemHealthProperties {
             throw new IllegalArgumentException(
                     "storage.health.maximum-inspected-bytes must be positive");
         }
+        positive(activeS3RequestPressureThreshold,
+                "storage.health.active-s3-request-pressure-threshold");
+        positive(filesystemAioActivePressureThreshold,
+                "storage.health.filesystem-aio-active-pressure-threshold");
+        positive(filesystemAioQueuePressureThreshold,
+                "storage.health.filesystem-aio-queue-pressure-threshold");
     }
 
     private static String requireText(String value, String name) {

@@ -286,6 +286,7 @@ public final class SystemHealthMaintenanceCoordinator
             taskStatus.put(task.id(), taskStatus(task, observed.get(task.id())));
         }
         Readiness readiness = readiness();
+        Map<String, Object> pressureStatus = foregroundPressureStatus();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("enabled", properties.isEnabled());
         result.put("running", running);
@@ -313,7 +314,8 @@ public final class SystemHealthMaintenanceCoordinator
         result.put("cyclesTimedOut", cyclesTimedOut.get());
         result.put("overlapsSkipped", overlapsSkipped.get());
         result.put("foregroundPressureSkips", foregroundPressureSkips.get());
-        result.put("pausedForForeground", foregroundPressure.getAsBoolean());
+        result.put("pausedForForeground", pressureStatus.get("busy"));
+        result.put("foregroundPressure", pressureStatus);
         result.put("lastFailureCategory", lastFailureCategory);
         result.put("cycleBudget", cycleBudgetStatus(observation.budget()));
         result.put("tasks", Map.copyOf(taskStatus));
@@ -361,6 +363,38 @@ public final class SystemHealthMaintenanceCoordinator
         status.put("lastFailureCategory", failureCategory);
         status.put("exhaustedBudget", observed == null
                 ? "NONE" : observed.exhaustedBudget());
+        return Map.copyOf(status);
+    }
+
+    private Map<String, Object> foregroundPressureStatus() {
+        Map<String, Object> status = new LinkedHashMap<>();
+        if (foregroundPressure instanceof SystemHealthPressure pressure) {
+            SystemHealthPressure.Snapshot snapshot = pressure.snapshot();
+            status.put("busy", snapshot.busy());
+            status.put("activeS3Requests", snapshot.activeS3Requests());
+            status.put("activeS3RequestThreshold",
+                    snapshot.activeS3RequestThreshold());
+            status.put("activeFilesystemAioTasks",
+                    snapshot.activeFilesystemAioTasks());
+            status.put("activeFilesystemAioTaskThreshold",
+                    snapshot.activeFilesystemAioTaskThreshold());
+            status.put("queuedFilesystemAioTasks",
+                    snapshot.queuedFilesystemAioTasks());
+            status.put("queuedFilesystemAioTaskThreshold",
+                    snapshot.queuedFilesystemAioTaskThreshold());
+            status.put("reasons", snapshot.reasons());
+        } else {
+            boolean busy = foregroundPressure.getAsBoolean();
+            status.put("busy", busy);
+            status.put("activeS3Requests", "not-observed");
+            status.put("activeS3RequestThreshold", "not-configured");
+            status.put("activeFilesystemAioTasks", "not-observed");
+            status.put("activeFilesystemAioTaskThreshold", "not-configured");
+            status.put("queuedFilesystemAioTasks", "not-observed");
+            status.put("queuedFilesystemAioTaskThreshold", "not-configured");
+            status.put("reasons", busy
+                    ? List.of("EXTERNAL_FOREGROUND_PRESSURE") : List.of());
+        }
         return Map.copyOf(status);
     }
 

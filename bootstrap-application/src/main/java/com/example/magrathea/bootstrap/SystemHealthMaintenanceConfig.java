@@ -12,8 +12,10 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
+import org.springframework.beans.factory.annotation.Qualifier;
 
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 
 /** Composes the one system-health calendar without exposing it to request adapters. */
 @Configuration(proxyBeanMethods = false)
@@ -246,18 +248,29 @@ public class SystemHealthMaintenanceConfig {
         };
     }
 
+    @Bean
+    SystemHealthPressure systemHealthPressure(
+            SystemHealthProperties properties,
+            ObjectProvider<S3CapacityMetrics> capacityMetrics,
+            @Qualifier("storageEngineAsyncFileExecutor")
+            ExecutorService filesystemAio) {
+        S3CapacityMetrics foreground = capacityMetrics.getIfAvailable();
+        return new SystemHealthPressure(
+                properties,
+                () -> foreground == null ? 0 : foreground.activeRequests(),
+                filesystemAio);
+    }
+
     @Bean(destroyMethod = "close")
     SystemHealthMaintenanceCoordinator systemHealthMaintenanceCoordinator(
             SystemHealthProperties properties,
             ObjectProvider<SystemHealthTask> taskProvider,
-            ObjectProvider<S3CapacityMetrics> capacityMetrics,
+            SystemHealthPressure foregroundPressure,
             Environment environment) {
         List<SystemHealthTask> tasks = taskProvider.orderedStream().toList();
         String identity = environment.getProperty(
                 "magrathea.cluster.node-id", "single-node");
-        S3CapacityMetrics foreground = capacityMetrics.getIfAvailable();
         return new SystemHealthMaintenanceCoordinator(
-                properties, tasks, identity,
-                () -> foreground != null && foreground.activeRequests() > 0);
+                properties, tasks, identity, foregroundPressure);
     }
 }
