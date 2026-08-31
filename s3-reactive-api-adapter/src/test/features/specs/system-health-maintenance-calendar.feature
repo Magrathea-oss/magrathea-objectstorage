@@ -143,6 +143,44 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, upload-id, part-path, credential, or filesystem-root identity
       And every mutating multipart route uses the same non-waiting foreground fence while the cleanup provider owns no timer, scheduler, thread, subscription, listener, or retry
 
+  Rule: Bounded referenced-bucket capacity audit reports drift without mutating admission authority
+    This focused process-local slice audits only buckets present in committed latest-object references;
+    configured empty buckets and cluster accounting remain outside its scope. Reference coordinates and
+    committed logical lengths are canonical authority. The provider compares one stable process-local
+    reference epoch and generation with a lock-free capacity observation. Process reconstruction or any
+    intervening reference mutation invalidates a partial accumulator before it can report a finding. A
+    mismatch is a visible blocked finding, never automatic quota, reservation, rejection, or usage mutation.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Restart and reference changes invalidate partial capacity audits before an exact drift report
+      Given validation mode "real lifecycle coordinator, storage-engine current-reference snapshot, lock-free capacity observation, durable opaque cursor, component restart boundary, and sanitized atomic status" is selected for the capacity-audit slice of requirement "REQ-HEALTH-003"
+      And durable latest-object references contain these committed logical lengths:
+        | bucket            | object key          | committed length |
+        | capacity-archive-a | objects/alpha.bin   |               40 |
+        | capacity-archive-a | objects/bravo.bin   |               60 |
+        | capacity-archive-a | objects/charlie.bin |               80 |
+        | capacity-archive-b | objects/alpha.bin   |               70 |
+        | capacity-archive-b | objects/bravo.bin   |               80 |
+      And lock-free capacity observations report:
+        | bucket             | used bytes | reserved bytes | quota bytes | rejected reservations | last rejected bytes |
+        | capacity-archive-a |        170 |              0 |        1000 |                     2 |                  200 |
+        | capacity-archive-b |        150 |              0 |        1000 |                     0 |                    0 |
+      And each capacity-audit page admits at most 2 committed-reference records with no request notification
+      When the first coordinator starts between due instants and one real calendar due runs
+      Then the first page scans only "capacity-archive-a/objects/alpha.bin,capacity-archive-a/objects/bravo.bin", reports no finding before that bucket is complete, and durably records a partial opaque cursor
+      When repository, provider, task adapter, and coordinator reconstruct over the same storage root
+      Then the next real due invalidates the prior process epoch before comparison, scans no record, reports "REFERENCE_CHANGED", and removes that cursor
+      And a later independently scheduled due safely repeats only the first 2 canonical reference records and recreates a partial cursor
+      When committed reference "capacity-archive-a/objects/charlie.bin" changes from length 80 to 90 without a maintenance signal
+      Then the next independently scheduled due invalidates the partial generation before comparison, scans no record, reports "REFERENCE_CHANGED", and removes that cursor
+      And the following due safely rescans only the first 2 canonical reference records
+      And one more due scans "capacity-archive-a/objects/charlie.bin,capacity-archive-b/objects/alpha.bin", reports exactly one drift finding with authoritative used bytes 190 and observed used bytes 170, and retains a cursor within the second bucket
+      And the final due scans only "capacity-archive-b/objects/bravo.bin", confirms authoritative and observed used bytes 150, completes, and removes the cursor
+      And the seven pages cumulatively scan exactly 9 committed-reference records without changing used, reserved, quota, rejection-count, or last-rejected capacity authority
+      And no page retains or reads more than 3 canonical reference entries including its one-record continuation lookahead
+      And task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, manifest, credential, or filesystem identity
+      And the audit provider owns no timer, scheduler, thread, subscription, listener, retry, quota mutation, or request callback
+
   Rule: One admitted cycle shares numeric quotas across ordered task providers
     The coordinator offers each task only the records, inspected bytes, repairs, and physical
     deletions left by earlier task results in that same cycle. A task-local page may stop below the
