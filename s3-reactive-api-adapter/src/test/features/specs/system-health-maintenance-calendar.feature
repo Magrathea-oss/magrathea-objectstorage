@@ -174,7 +174,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     changed source session safely invalidates partial progress. This slice does not rotate, truncate,
     delete, compact, upload, repair, or define retention/RPO authority for audit records.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @audit @integrity @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @audit @integrity @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Bounded pages verify a pinned committed audit prefix while later foreground appends remain independent
       Given validation mode "real lifecycle coordinator, production file-backed audit sink, lock-free committed-prefix snapshot, durable opaque verification cursor, component reconstruction, and sanitized atomic status" is selected for the audit-integrity slice of requirement "REQ-HEALTH-003"
       And production audit file "target/health-audit-integrity/security-audit.tsv" contains these committed hash-chained records in order:
@@ -196,7 +196,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And task status exposes only provider availability, cursor presence, aggregate record and byte counts, blocked or failed counts, exhausted budget, and sanitized outcome without request id, principal, action, bucket, object key, decision reason, response content, source path, chain hash, credential, or secret
       And the provider owns no timer, scheduler, thread, subscription, listener, retry, append queue, rotation, retention, truncation, deletion, upload, repair, request callback, or automatic readiness transition
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @audit @integrity @observability @restart-safety @failure-handling @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @audit @integrity @observability @restart-safety @failure-handling @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Tampered, oversized, incomplete, unavailable, and byte-starved audit prefixes fail closed within finite pages
       Given validation mode "real lifecycle coordinator, committed audit-prefix fault fixtures, exact record and byte limits, durable opaque verification cursor, source-session restart boundary, and sanitized atomic status" is selected for the audit-integrity bounds slice of requirement "REQ-HEALTH-003"
       And the configured audit-integrity fault sources are:
