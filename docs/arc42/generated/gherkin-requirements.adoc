@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 774
+* Scenarios discovered: 776
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |458
+|`@implemented-and-validated` |460
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |29
 |`@partial` |11
@@ -49,7 +49,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |40
+|`@component-spec-required` |42
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |499
-|`@non-functional-requirement` |425
+|`@functional-requirement` |501
+|`@non-functional-requirement` |427
 |`unknown/not-tagged` |205
 |===
 
@@ -27541,12 +27541,107 @@ cursor may repeat a bounded read-only page, but it cannot create a configured de
   And no inspection creates a configured device storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry
 ----
 
+====== Scenario: Restarted bounded pages report mounted certificate validity without exposing or mutating PKI material
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:122`
+|Rule |Mounted cluster certificate validity is observed without reading keys or changing trust authority
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@security`, `@certificate-health`, `@pki`, `@mtls`, `@filesystem`, `@observability`, `@restart-safety`, `@idempotence`, `@resource-bounds`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@security`, `@certificate-health`, `@pki`, `@mtls`, `@filesystem`, `@observability`, `@restart-safety`, `@idempotence`, `@resource-bounds`, `@bounded-memory`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This focused process-local slice observes only the four certificate files already configured for
+the node's control and replica-data mTLS roles. It checks bounded file readability, X.509 parsing,
+and the half-open validity interval using a process-local UTC clock. It does not read private keys,
+build or replace trust, verify revocation or hostname policy, rotate material, reload a listener,
+or claim signed/distributed time. A durable opaque cursor binds to the canonical role-and-path
+configuration fingerprint so a restart with changed mounted paths restarts at a safe bounded page.
+Equality at not-after is expired; equality at the warning horizon is expiring.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "real lifecycle coordinator, mounted cluster X.509 files, controlled process-local UTC clock, configuration-bound durable cursor, component restart boundary, and sanitized atomic status" is selected for the certificate-health slice of requirement "REQ-HEALTH-003"
+  And controlled process-local UTC clock "2026-09-01T00:00:00Z" applies inclusive certificate-expiry warning horizon "P14D"
+  And fixed node mTLS configuration declares these canonical certificate roles:
+  And each certificate-health page admits at most 2 configured roles, 8192 inspected bytes, one continuation lookahead, and one mebibyte per certificate file with no request notification
+  When the first coordinator starts between due instants and one real calendar due runs
+  Then its first certificate-health page scans "cluster-control-leaf,cluster-control-trust", reports no finding or failure, stops at "RECORD_LIMIT", and durably records an opaque cursor after "cluster-control-trust"
+  When those components stop and the configured control-leaf path changes to equally valid fixture "fixtures/health-certificates/control-leaf-rotated.pem" before reconstruction
+  Then the next real due invalidates the old configuration fingerprint before inspection, safely rescans only "cluster-control-leaf,cluster-control-trust", and records a new opaque cursor after "cluster-control-trust"
+  When provider, task adapter, and coordinator reconstruct again with that cursor intact
+  Then the next independent due scans only "cluster-data-leaf,cluster-data-trust", reports one expiring and one expired finding at the inclusive boundaries, completes, and removes the cursor
+  When an operator replaces the mounted data-leaf bytes with valid fixture "fixtures/health-certificates/data-leaf-rotated.pem" and the data-trust bytes with malformed public fixture "fixtures/health-certificates/malformed-certificate.pem" without an S3, Admin, or maintenance signal
+  Then the next 2 independent due pages scan the control roles followed by the data roles, report the rotated leaf as valid and the malformed trust as one sanitized inspection failure, and leave every mounted byte unchanged
+  When the operator replaces only that malformed trust with valid fixture "fixtures/health-certificates/data-trust-rotated.pem" without signalling maintenance
+  Then the final 2 independent due pages scan the control roles followed by the data roles, report all 4 configured roles valid, complete, and retain no cursor
+  And the 7 pages cumulatively scan exactly 14 configured roles without reading or changing any private key, certificate, trust, listener, or cluster identity authority
+  And no page reads or retains more than 3 canonical role entries, 8192 certificate bytes, or one certificate file at a time including its continuation lookahead
+  And task status exposes only provider availability, cursor presence, aggregate counters, byte counts, and sanitized outcomes without role, path, subject, issuer, serial, SAN, fingerprint, certificate bytes, private-key identity, credential, or secret
+  And the provider owns no timer, scheduler, thread, subscription, listener, retry, rotation, reload, trust mutation, request callback, or automatic readiness transition
+----
+
+====== Scenario: Missing, non-regular, oversized, and byte-starved certificate sources fail closed within finite pages
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:148`
+|Rule |Mounted cluster certificate validity is observed without reading keys or changing trust authority
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@security`, `@certificate-health`, `@pki`, `@mtls`, `@filesystem`, `@failure-handling`, `@resource-bounds`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@security`, `@certificate-health`, `@pki`, `@mtls`, `@filesystem`, `@failure-handling`, `@resource-bounds`, `@bounded-memory`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This focused process-local slice observes only the four certificate files already configured for
+the node's control and replica-data mTLS roles. It checks bounded file readability, X.509 parsing,
+and the half-open validity interval using a process-local UTC clock. It does not read private keys,
+build or replace trust, verify revocation or hostname policy, rotate material, reload a listener,
+or claim signed/distributed time. A durable opaque cursor binds to the canonical role-and-path
+configuration fingerprint so a restart with changed mounted paths restarts at a safe bounded page.
+Equality at not-after is expired; equality at the warning horizon is expiring.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "real lifecycle coordinator, configured certificate filesystem failures, durable cursor, exact byte budget, component restart boundary, and sanitized atomic status" is selected for the certificate-health bounds slice of requirement "REQ-HEALTH-003"
+  And controlled process-local UTC clock "2026-09-01T00:00:00Z" applies certificate-expiry warning horizon "P14D"
+  And fixed node certificate roles resolve in canonical order to:
+  And the first certificate-health process admits 3 records, 1 inspected byte, one continuation lookahead, and a hard one-mebibyte certificate-file ceiling
+  When its first real calendar due runs
+  Then the page scans the first 3 canonical roles, reads 0 certificate bytes, reports 3 sanitized inspection failures, stops at "RECORD_LIMIT", and durably records a cursor after "cluster-data-leaf"
+  When fresh components reconstruct with that cursor and the same one-byte cycle budget
+  Then the next independent due offers only "cluster-data-trust", stops at "BYTE_LIMIT" before opening it, scans 0 records, reads 0 certificate bytes, and retains the unchanged cursor
+  When components reconstruct with an 8192-byte cycle budget without a request or filesystem change
+  Then the next independent due scans only "cluster-data-trust", reports it valid, completes, and removes the cursor
+  And the 3 pages read exactly "4,1,1" canonical catalog entries including lookahead while scanning exactly 4 roles and 627 certificate bytes
+  And all missing, directory, oversized, and valid filesystem facts remain byte-for-byte or structurally unchanged
+  And task status reports only aggregate provider, cursor, record, byte, blocked, failed, incomplete, and exhausted-budget evidence without role, path, certificate, key, credential, or secret material
+----
+
 ====== Scenario: Restarted bounded pages abort expired upload authority before resuming physical part deletion
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:123`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:179`
 |Rule |Expired multipart cleanup commits terminal authority before deleting local part artifacts
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27597,7 +27692,7 @@ physical-deletion unit; directory removal is uncharged, and terminal upload stat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:157`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:213`
 |Rule |State-free multipart artifacts require durable prior-process provenance and exact absence authority
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27655,7 +27750,7 @@ or provenance record consumes one physical-deletion unit; empty-directory remova
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:198`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:254`
 |Rule |Bounded referenced-bucket capacity audit reports drift without mutating admission authority
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27706,7 +27801,7 @@ mismatch is a visible blocked finding, never automatic quota, reservation, rejec
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:237`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:293`
 |Rule |One admitted cycle shares numeric quotas across ordered task providers
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27751,7 +27846,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:271`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:327`
 |Rule |Maintenance yields to foreground traffic and has a finite blast radius
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27806,7 +27901,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:301`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:357`
 |Rule |Cluster scheduling preserves consensus and target-local ownership
 |Requirement ID(s) |`REQ-HEALTH-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27837,7 +27932,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:314`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:370`
 |Rule |Operators can distinguish healthy idle overdue blocked and unavailable maintenance
 |Requirement ID(s) |`REQ-HEALTH-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27866,7 +27961,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:325`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:381`
 |Rule |Readiness degradation follows an explicit calendar-freshness policy
 |Requirement ID(s) |`REQ-HEALTH-008`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27901,7 +27996,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:342`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:398`
 |Rule |Registered task status is complete before and after its first bounded page
 |Requirement ID(s) |`REQ-HEALTH-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27933,7 +28028,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:356`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:412`
 |Rule |Sustained foreground traffic stays isolated and converges only after calendar admission
 |Requirement ID(s) |`REQ-HEALTH-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27968,7 +28063,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:384`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:440`
 |Rule |Local obsolete-generation collection charges every physical deletion
 |Requirement ID(s) |`REQ-HEALTH-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28011,7 +28106,7 @@ incomplete and restart-safe.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:399`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:455`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`

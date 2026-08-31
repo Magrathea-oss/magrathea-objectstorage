@@ -752,6 +752,24 @@ image::../../c4/images/CapacityAuditRuntime.png[Capacity Audit Runtime, width=60
 6. Due `d7` scans the final archive-B reference, revalidates the same epoch/generation, confirms authoritative and observed usage 150, completes, and removes the cursor.
 7. Across seven pages nine records are accepted and no page retains more than three. Used, reserved, quota, rejection count, and last-rejected bytes remain unchanged. Status maps no bucket/key/manifest/root identity and the provider owns no timer, scheduler, thread, subscription, listener, retry, mutation, or request callback.
 
+=== Scenario 6j.6 — Bounded mounted cluster-certificate observation (accepted ADR 0098)
+
+[NOTE]
+====
+Status: *implemented-and-validated for two focused cluster-process `REQ-HEALTH-003` certificate-observation outcomes at exact `9a31b632`*. This proves only configured public-file parseability and temporal validity. Chain/path, hostname/SAN, revocation, key matching, listener reload, automated lifecycle, signed/distributed time, aggregate multi-node health, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
+====
+
+.Runtime — configuration-bound certificate pages observe public files without key or PKI mutation
+image::../../c4/images/CertificateHealthRuntime.png[Certificate Health Runtime, width=600]
+
+1. The cluster profile maps four existing public certificate paths into canonical roles `cluster-control-leaf`, `cluster-control-trust`, `cluster-data-leaf`, and `cluster-data-trust`; no key path enters the health catalog or provider.
+2. At due `d1`, the coordinator offers two records and 8,192 bytes. The provider reads two control roles plus one data-role lookahead, opens one file at a time, reports no finding, and forces an opaque role/path-fingerprint cursor after control trust.
+3. Reconstruction changes the configured control-leaf path. The next due detects fingerprint mismatch before inspection, deletes old progress, safely rescans the two control roles, and records a new cursor. A later reconstructed due seeks after it, observes data leaf exactly at the inclusive `P14D` warning and data trust exactly at half-open not-after, reports one expiring plus one expired finding, and removes the cursor.
+4. An operator replaces the same mounted data paths outside S3/Admin/maintenance. Two later independent pages first scan control then observe a valid rotated leaf and malformed trust; parsing failure remains sanitized and changes no bytes. After operator trust replacement, two more pages report all four roles valid. Seven pages scan 14 roles and exactly 8,400 certificate bytes.
+5. The separate failure-bound scenario offers three records and one byte. Absent control leaf, directory control trust, and 1,048,577-byte data leaf are classified with zero certificate-byte reads, stop at `RECORD_LIMIT`, and persist a cursor after data leaf.
+6. Reconstructed due offers only the 627-byte valid data trust, detects `BYTE_LIMIT` before open, scans/reads zero, and leaves the cursor byte-identical. A later independently configured 8,192-byte offer reads that one file, reports valid, completes, and removes progress. Catalog reads are exactly `4/1/1`.
+7. Status contains provider/cursor/record/byte/blocked/failed/incomplete/budget aggregates only. The provider owns no timer, scheduler, thread, subscription, listener, retry, rotation, reload, trust mutation, request callback, or direct readiness authority.
+
 === Scenario 6k — Bounded Periodic Current-reference Discovery and Repair (accepted ADR 0031)
 
 [NOTE]

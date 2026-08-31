@@ -115,6 +115,15 @@ ifndef::imagesdir[:imagesdir: ../images]
 |State-free multipart candidate
 |A provenance-marked local part-store artifact whose exact committed upload-state probe returns `ABSENT`. Cleanup additionally requires a stopped process session, unchanged token, strict cutoff, and the shared non-waiting upload fence; directory age or an unmarked path is insufficient
 
+|Mounted certificate-health role
+|One of four stable process-local observation identities for the cluster profile: control leaf, control trust, replica-data leaf, or replica-data trust. The role maps an existing public certificate path only; key paths never enter the health provider
+
+|Configuration-bound certificate cursor
+|Schema-1 opaque progress containing a base64 stable role and SHA-256 of the canonical role/path set. Path changes, loss, or malformed state restart a finite read-only page without exposing a path or certificate identity in operator status
+
+|Half-open certificate validity
+|Focused temporal policy where a certificate is not yet valid before `notBefore`, valid at `notBefore`, expired when `now >= notAfter`, and expiring when `notAfter <= now + warning`. Exact `9a31b632` uses a process-local UTC clock and does not establish chain, revocation, hostname, listener, lifecycle, or signed-time authority
+
 |ObjectConfigMetadataStore
 |Durable JSON store for per-object legal hold, object lock, retention, encryption, and restore state under `metadata/object-config/`
 

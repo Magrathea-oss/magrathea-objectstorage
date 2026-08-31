@@ -91,6 +91,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
         storageEngineReactiveInfrastructure = component "storage-engine-reactive-infrastructure" "Filesystem and YAML adapters/configuration: storage cluster/nodes, manifests, stored objects, catalogs, transform/EC/replication adapters, timer-free integrity scrub pages, and the shared finite BoundedFilesystemAsyncIoExecutor. The executor remains only the asynchronous-channel provider and publishes lock-free active/queued counters. Direct SHA-256 covers final persisted representations under record/byte/deadline/pressure bounds. MINIO_STANDARD YAML enables EC (4 data / 2 parity) and disables dedup; the filesystem mapping does not assign erasure-coded shards to distinct physical failure domains." "Java 21, Reactor, YAML"
         storageDeviceCatalog = component "YamlStorageDeviceCatalog" "Immutable startup snapshot sorted by stable device ID. Its findPageAfter port seeks canonically and emits only a caller-declared finite page; configured path, health, capacity, and eligibility remain authority." "Java 21, Reactor Flux, YAML"
         storageDeviceHealthProvider = component "FileSystemStorageDeviceHealthTask / StorageDeviceHealthSystemTask" "Timer-free read-only provider registered at order 65. It retains offered records plus one continuation, observes declared health and current filesystem facts, durably publishes an opaque cursor, and maps only aggregate counters/cursor/sanitized outcome to task status. It cannot create a configured device path or mutate authority." "Java 21, Reactor Mono, durable filesystem cursor"
+        certificateHealthProvider = component "ClusterCertificateHealthCatalog / FileSystemCertificateHealthTask / CertificateHealthSystemTask" "Cluster-only timer-free provider registered at order 65. It maps four configured public control/data leaf/trust roles, pages with record/byte/one-mebibyte bounds, binds the opaque cursor to role/path configuration, parses X.509 temporal validity, receives no key path, and maps aggregate evidence without PKI or listener mutation." "Java 21, Reactor Mono, X.509, durable filesystem cursor"
         bucketCapacityStore = component "FileSystemBucketCapacityStore" "Foreground quota/admission ledger plus immutable lock-free maintenance snapshots. References reconstruct used bytes on startup; atomic observations track reservation, quota, rejection, and commit state without making maintenance acquire the foreground monitor." "Java 21, filesystem ledger, AtomicReference"
         capacityAuditProvider = component "LocalBucketCapacityAuditTask / BucketCapacityAuditSystemTask" "Timer-free read-only provider registered at order 60. It retains offered canonical references plus one lookahead and one-bucket accumulator, fences cursors/findings by process epoch and logical generation, and maps only aggregate drift evidence." "Java 21, Reactor Mono, durable filesystem cursor"
         storageEngineRepositoryAdapter = component "object-store-reactive-repository-storage-engine-infrastructure" "Anti-Corruption Layer + adapter: implements Object Store repository interfaces using the Storage Engine backend. Local garbage collection reads atomic publication state, durable latest-reference liveness, and a finite per-generation CAS ManifestAccessFence; capacity audit reads an ordered current-reference snapshot with active-mutation/generation fencing; foreground readers and retirement use no namespace/process lock." "Spring @Repository, Reactor, atomic fences"
@@ -164,7 +165,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     }
 
     deploymentEnvironment "Fixed Three-Node Acceptance" {
-      deploymentNode "Isolated acceptance environment" "Fixed A/B/C run as real child JVM processes with separate roots, ephemeral test-local CA material, per-node certificates, and test-only trust stores. The fixtures exercise mTLS locally and exclude production certificate enrollment, custody, rotation, revocation, and expiry monitoring." "Isolated real-process test environment" {
+      deploymentNode "Isolated acceptance environment" "Fixed A/B/C run as real child JVM processes with separate roots, ephemeral test-local CA material, per-node certificates, and test-only trust stores. The fixtures exercise mTLS locally and exclude production certificate enrollment, custody, rotation, revocation, and fleet-wide lifecycle authority; focused process-local mounted-file temporal observation is modeled separately." "Isolated real-process test environment" {
         tags "FixedClusterRuntime"
         deploymentNode "Acceptance node A" "Initial S3 coordinator and co-located voter/storage node; stopped after successful CreateBucket and whole-object PUT." "Java 21 child JVM" {
           tags "FixedClusterRuntime"
@@ -220,6 +221,9 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.storageEngineRepositoryAdapter "Invokes one timer-free bounded local-GC page under atomic publication/liveness/CAS reader fences" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.storageEngineReactiveInfrastructure "Invokes restart-resumable integrity-scrub pages on the maintenance worker" "In-process calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.storageDeviceHealthProvider "Invokes one canonical bounded read-only device-health page with remaining quota" "In-process Reactor calls"
+    magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.certificateHealthProvider "Invokes one canonical bounded public-certificate page with remaining record/byte quota" "In-process Reactor calls"
+    magrathea.storageEngine.certificateHealthProvider -> magrathea.clusterNode.clusterControlRatisInfrastructure "Reads configured public control leaf/trust files without changing control authority" "Bounded filesystem observation"
+    magrathea.storageEngine.certificateHealthProvider -> magrathea.clusterNode.clusterDataGrpcInfrastructure "Reads configured public replica-data leaf/trust files without changing transport authority" "Bounded filesystem observation"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.multipartCleanupProvider "Invokes one timer-free local multipart-expiry page with remaining records/deletions" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.multipartOrphanCleanupProvider "Invokes one timer-free provenance-marked orphan page with remaining records/deletions" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.capacityAuditProvider "Invokes one timer-free referenced-bucket audit page with remaining records" "In-process Reactor calls"
@@ -485,7 +489,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     component magrathea.storageEngine "StorageEngineComponents" {
       title "C3 Component: storage-engine"
-      description "Storage Engine bounded context: domain model, reactive repository/application ports, reactive orchestration, filesystem/YAML adapters, and the Anti-Corruption Layer that remains the only S3 integration boundary. Request adapters never invoke maintenance. Bootstrap composes timer-free bounded local GC, restart-resumable scrub, and cluster repair/healing/cleanup tasks behind the one process calendar; pure planning remains distinct from executed work."
+      description "Storage Engine bounded context: domain model, reactive repository/application ports, reactive orchestration, filesystem/YAML adapters, and the Anti-Corruption Layer that remains the only S3 integration boundary. Request adapters never invoke maintenance. Bootstrap composes timer-free bounded local GC, restart-resumable scrub, mounted public-certificate observation, and cluster repair/healing/cleanup tasks behind the one process calendar; pure planning remains distinct from executed work."
       include *
       include magrathea.bootstrapApplication.systemHealthCoordinator
       include magrathea.bootstrapApplication.systemHealthScrubReportProvider
@@ -501,6 +505,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
       include magrathea.bootstrapApplication.systemHealthCoordinator
       include magrathea.storageEngine.storageEngineRepositoryAdapter
       include magrathea.storageEngine.storageEngineDomain
+      include magrathea.storageEngine.certificateHealthProvider
       include magrathea.clusterNode.storageEngineClusterApplication
       include magrathea.clusterNode.clusterProtocol
       include magrathea.clusterNode.clusterControlRatisInfrastructure
@@ -565,6 +570,19 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
       magrathea.storageEngine.storageDeviceHealthProvider -> magrathea.storageEngine.storageDeviceCatalog "4. Seek from start; safely repeat only the same bounded read-only page and republish the cursor" "StorageDeviceCatalog reactive port"
       magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.storageDeviceHealthProvider "5. Reconstruct with cursor intact and admit independent due d3" "In-process Reactor calls"
       magrathea.storageEngine.storageDeviceHealthProvider -> magrathea.storageEngine.storageDeviceCatalog "6. Seek after device-b; read/inspect only absent-path device-c, publish aggregate finding, and remove cursor" "StorageDeviceCatalog reactive port"
+      autolayout lr
+    }
+
+    dynamic magrathea.storageEngine "CertificateHealthRuntime" {
+      title "Runtime: Configuration-bound Bounded Mounted-certificate Observation"
+      description "Exact 9a31b632 focused REQ-HEALTH-003 flow. Seven validity/rotation pages and three failure-bound pages prove four configured public roles, canonical maximum-plus-one paging, shared byte/file bounds, role/path cursor invalidation, half-open expiry, inclusive warning, fail-closed source faults, redaction, and no key or PKI/listener mutation."
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.certificateHealthProvider "1. At d1, offer two roles and 8192 bytes without a request signal" "In-process Reactor calls"
+      magrathea.storageEngine.certificateHealthProvider -> magrathea.clusterNode.clusterControlRatisInfrastructure "2. Read control leaf/trust one file at a time; publish a fingerprint-bound cursor after control trust" "Bounded filesystem observation"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.certificateHealthProvider "3. After configured control path change and reconstruction, invalidate old progress and safely repeat the control page" "In-process Reactor calls"
+      magrathea.storageEngine.certificateHealthProvider -> magrathea.clusterNode.clusterDataGrpcInfrastructure "4. Seek after control trust; report data leaf expiring and data trust expired at exact boundaries" "Bounded filesystem observation"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.certificateHealthProvider "5. Later independent pages observe operator replacement, malformed trust failure, restoration, and four valid roles" "In-process Reactor calls"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.certificateHealthProvider "6. Separate one-byte pages classify absent/directory/oversized roles, then stop before opening a 627-byte valid file" "In-process Reactor calls"
+      magrathea.storageEngine.certificateHealthProvider -> magrathea.clusterNode.clusterDataGrpcInfrastructure "7. A later 8192-byte offer reads the valid trust, completes, removes cursor, and changes no transport authority" "Bounded filesystem observation"
       autolayout lr
     }
 

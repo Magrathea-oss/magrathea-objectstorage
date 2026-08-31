@@ -345,7 +345,7 @@ health, eligibility, placement, policy, or capacity. A schema-1 opaque cursor is
 atomically renamed before its atomic presence/result becomes visible. Reconstruction resumes after
 that cursor; losing it safely repeats only a bounded read-only page. Operator task status maps no
 device ID or filesystem path and performs no I/O. The provider owns no timer, scheduler,
-subscription, listener, retry, or thread. Configured-empty-bucket audit, automatic capacity correction, certificate health,
+subscription, listener, retry, or thread. Configured-empty-bucket audit, automatic capacity correction, broader certificate-chain/lifecycle health,
 audit/observability retention, Admin e2e device-findings presentation, and the broad catalog remain open.
 
 === Fenced bounded local multipart expiry (accepted ADR 0098)
@@ -404,6 +404,31 @@ Exact `cbdac0a2` completes the fourth focused process-local provider under `REQ-
 `local-orphan-multipart-cleanup` at order 57 seeks the canonical provenance map for the remaining record offer plus one lookahead. Under the same non-waiting upload cleanup fence used by initiation, part upload/copy, completion, and abort, it re-reads the exact marker, requires a different stopped process session and strict local cutoff, then asks the multipart maintenance repository to distinguish `ABSENT`, `PRESENT`, and `UNREADABLE` committed state. Only `ABSENT` permits deletion. Changed provenance, active foreground work, current-process provenance, equality at the cutoff, readable/unreadable state, non-regular paths, and unmarked legacy directories preserve bytes.
 
 Each regular part, temporary/checksum file, or provenance record consumes one shared physical-deletion unit. Empty-directory removal is uncharged and precedes provenance removal, so a crash cannot leave non-empty unmarked bytes. Partial work keeps the cursor before its candidate; completed candidates advance one opaque cursor, and cursor loss repeats finite idempotent work. Six real due pages scan 11 records and charge eight deletions; five supplementary mechanisms prove stale-token rejection, provenance charging, canonical pages, exact authority evidence, and unreadable-state fail-closed behavior. Unmarked legacy cleanup, cluster multipart authority, signed/distributed time, generalized orphan classes, Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
+
+=== Bounded mounted cluster-certificate observation (accepted ADR 0098)
+
+Exact `9a31b632` completes the fifth focused provider under `REQ-HEALTH-003`. The cluster profile maps
+exactly four existing public files—control leaf/trust and replica-data leaf/trust—into stable canonical
+roles. `FileSystemCertificateHealthTask` receives no key path. `CertificateHealthSystemTask` registers
+`local-cluster-certificate-health` at order 65 under the same lifecycle-owned calendar.
+
+Each page seeks after a schema-1 opaque role cursor, retains the record offer plus one continuation,
+and opens only one certificate file at a time. The cycle's remaining inspected-byte quota applies
+before open; a separate one-mebibyte ceiling classifies an oversized regular file without reading its
+bytes. The cursor contains a base64 role plus a SHA-256 role/path configuration fingerprint, never a
+path or certificate identity. A changed configuration, lost/malformed cursor, or component restart
+therefore resumes from a safe finite read-only page.
+
+X.509 parsing and temporal validity use a process-local UTC clock. The validity interval is half-open:
+`now == notAfter` is expired, while `notAfter == now + warning` is expiring. The production warning
+horizon defaults to 30 days. Seven validity/rotation pages scan 14 roles and 8,400 bytes; three
+failure-bound pages classify absent, directory, oversized, byte-starved, and valid sources with
+catalog reads `4/1/1`. Malformed public bytes fail the task; operator replacement is observed only on
+a later independent due. Status exposes aggregates only, and the provider owns no timer, scheduler,
+thread, subscription, listener, retry, rotation, reload, trust mutation, request callback, or direct
+readiness mutation. This slice does not establish chain/path validation, hostname/SAN policy,
+revocation, key matching, active listener state, automated lifecycle, signed/distributed time, or
+aggregate multi-node health.
 
 === Process-local signed maintenance contention (accepted ADR 0098)
 

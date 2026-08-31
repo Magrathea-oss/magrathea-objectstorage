@@ -20,6 +20,10 @@ Exact `95875074` changes no C2 boundary. `SystemHealthMaintenanceCoordinator` ow
 
 Exact `0090b2b4` changes no C2 or external API boundary. `DeviceHealthDiscoveryRuntime` shows the calendar invoking one timer-free provider, `StorageDeviceCatalog.findPageAfter` retaining only two offered records plus one continuation, an opaque cursor surviving component reconstruction, deliberate cursor loss causing only a finite read-only page repetition, and a later cursor-preserving reconstruction inspecting only the final device. Configured YAML health/eligibility and readable/absent paths remain unchanged; task status maps no device identity or filesystem path. Broad `REQ-HEALTH-003`, Admin e2e device-findings presentation, and the remaining providers are outside the diagram.
 
+## Configuration-bound bounded mounted-certificate observation
+
+Exact `9a31b632` changes no C2 or public API boundary. `CertificateHealthRuntime` shows the cluster-only calendar provider mapping the four existing public control/data leaf/trust roles without receiving key paths, reading one file at a time under record/byte/one-mebibyte bounds, binding its cursor to the role/path fingerprint, and applying half-open expiry plus inclusive warning. Seven validity/rotation pages and three failure-bound pages prove restart, configuration change, malformed/missing/non-regular/oversized and one-byte-budget handling, operator remediation, aggregate redaction, and unchanged certificate/trust/listener/identity authority. Chain/path, hostname/SAN, revocation, key matching, reload/rotation, signed/distributed time, aggregate multi-node health, and production readiness remain outside the diagram.
+
 ## Foreground-first bounded local multipart expiry
 
 Exact `05af4d9f` changes no C2 or public endpoint boundary. `MultipartExpiryRuntime` shows UploadPart holding a shared CAS try-lease, the independent calendar deferring without waiting or mutating state/files, and a foreground activity refresh that remains current at the next due. After controlled local-clock advancement, cleanup acquires exclusivity, forces aborted authority before deletion, charges files in `2/2/1` pages across reconstruction, advances/removes an opaque cursor, and retains terminal state. All five mutating multipart routes share the foreground fence; status maps no workload/path identity. Provenance-safe state-free cleanup is shown separately below; cluster expiry, signed/distributed time, Admin e2e findings, and broad `REQ-HEALTH-003` remain outside the diagram.
@@ -71,6 +75,7 @@ The implementation-informed repair diagrams are:
 
 - `LifecycleOwnedCalendarRuntime` — one real calendar/deadline timer, overlap skip without catch-up, independent later due work, and one finite shutdown terminal outcome;
 - `DeviceHealthDiscoveryRuntime` — canonical maximum-plus-one YAML-device pages, opaque cursor loss/reconstruction, unchanged authority, and aggregate redaction;
+- `CertificateHealthRuntime` — four configured public control/data leaf/trust roles, record/byte/file bounds, role/path cursor invalidation, temporal validity, fail-closed source faults, and no key or PKI/listener mutation;
 - `MultipartExpiryRuntime` — strict committed-activity cutoff, bidirectional non-waiting CAS fencing, abort-before-delete authority, exact charged file pages, and opaque restart cursor;
 - `MultipartOrphanCleanupRuntime` — pre-artifact provenance, stopped-process/token/state-absence fencing, charged provenance deletion, cursor loss, and protected unmarked/stateful bytes;
 - `CapacityAuditRuntime` — canonical reference pages, one-bucket memory, process epoch/generation invalidation, lock-free observation, and non-mutating drift evidence;

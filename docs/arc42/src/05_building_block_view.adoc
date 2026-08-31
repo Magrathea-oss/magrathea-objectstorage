@@ -896,6 +896,27 @@ Exact `cbdac0a2` validates six real due pages and five supplementary mechanisms:
 
 Exact `bf55bd05` validates seven real due pages. Reconstruction and a committed-length change invalidate two partial accumulators; stable pages scan nine records with at most three retained, report one `190 != 170` blocked finding and one 150-byte match, and preserve all capacity authority. Configured empty buckets, automatic correction, cluster accounting, signed/distributed time, and broad `REQ-HEALTH-003` remain partial/open.
 
+==== Bounded mounted-certificate health components (accepted ADR 0098)
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|**`ClusterCertificateHealthCatalog`**
+|Maps only the four existing configured public control/data leaf/trust paths into canonical stable roles. It does not request, validate, or expose key paths and changes no cluster TLS configuration.
+
+|**`FileSystemCertificateHealthTask`**
+|Retains the record offer plus one lookahead and one file byte array at a time. It checks the remaining shared byte budget before open, rejects files larger than one mebibyte without payload read, parses X.509, applies half-open not-after plus inclusive warning boundaries, and forces a schema-1 cursor containing only a base64 role and role/path SHA-256. Missing, non-regular, malformed, changed, or oversized sources fail closed or stay repeatable; no public file or transport authority is mutated.
+
+|**`CertificateHealthSystemTask`**
+|Registers cluster-only `local-cluster-certificate-health` at order 65, forwards the remaining record/byte/deadline/pressure offer, and maps only aggregate scanned/byte/blocked/failed counts, cursor presence, fixed outcome, failure category, and exhausted budget.
+
+|**`SystemHealthProperties.certificateExpiryWarning`**
+|Defines a non-negative warning horizon with a 30-day production default. It is observation policy only and cannot rotate material, reload a listener, or establish signed/distributed time.
+|===
+
+Exact `9a31b632` validates two Abilities / 31 steps three times plus three mechanisms. Seven validity/rotation pages scan 14 roles and 8,400 bytes; three failure-bound pages read `4/1/1` catalog entries and resume a 627-byte file only after the cycle byte offer rises from one to 8,192. Storage infrastructure 137/137, repository 56/56, Admin 14/14, application 16/16, health/space/multipart, and cluster repair/control/data regressions pass. Chain/path, hostname/SAN, revocation, key matching, listener reload, automated lifecycle, signed/distributed time, aggregate multi-node health, Admin e2e presentation, performance, packaging, sizing, and production readiness remain open.
+
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 
 [NOTE]
