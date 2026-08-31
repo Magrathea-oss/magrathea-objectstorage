@@ -302,11 +302,11 @@ public class SystemHealthMultipartExpirySteps {
 
     @Then("no page reads more than {int} canonical upload-state entries including its one-record continuation lookahead")
     public void boundedCatalogLookahead(int maximumEntries) {
-        assertThat(outcomes.stream()
-                .map(value -> value.page().catalogEntriesRead()).toList())
-                .containsExactly(2L, 2L, 2L, 2L, 1L)
-                .allSatisfy(entries -> assertThat(entries)
-                        .isLessThanOrEqualTo((long) maximumEntries));
+        List<Long> reads = outcomes.stream()
+                .map(value -> value.page().catalogEntriesRead()).toList();
+        assertThat(reads).containsExactly(2L, 2L, 2L, 2L, 1L);
+        reads.forEach(entries -> assertThat(entries)
+                .isLessThanOrEqualTo((long) maximumEntries));
     }
 
     @Then("task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, upload-id, part-path, credential, or filesystem-root identity")
