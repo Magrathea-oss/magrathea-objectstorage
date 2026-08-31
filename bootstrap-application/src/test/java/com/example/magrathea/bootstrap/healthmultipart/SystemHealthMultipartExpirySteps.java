@@ -324,6 +324,14 @@ public class SystemHealthMultipartExpirySteps {
 
     @Then("every mutating multipart route uses the same non-waiting foreground fence while the cleanup provider owns no timer, scheduler, thread, subscription, listener, or retry")
     public void routeAndProviderArchitectureIsNonWaiting() throws IOException {
+        MultipartUploadAccessFence proof = new MultipartUploadAccessFence();
+        try (var cleanup = proof.tryAcquireCleanup(UPLOAD_A).orElseThrow()) {
+            assertThat(proof.tryAcquireForeground(UPLOAD_A)).isEmpty();
+        }
+        try (var foreground = proof.tryAcquireForeground(UPLOAD_A).orElseThrow()) {
+            assertThat(proof.tryAcquireCleanup(UPLOAD_A)).isEmpty();
+        }
+
         Path root = reactorRoot();
         String handler = Files.readString(root.resolve(
                 "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3MultipartHandler.java"));
