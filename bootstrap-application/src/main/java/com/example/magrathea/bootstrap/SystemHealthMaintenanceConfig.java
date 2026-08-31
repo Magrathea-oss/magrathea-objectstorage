@@ -9,6 +9,7 @@ import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
 import com.example.magrathea.s3api.maintenance.LocalMultipartOrphanCleanupTask;
 import com.example.magrathea.s3api.maintenance.LocalMultipartUploadCleanupTask;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemCertificateHealthTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
@@ -138,6 +139,25 @@ public class SystemHealthMaintenanceConfig {
     SystemHealthTask localStorageDeviceHealthTask(
             FileSystemStorageDeviceHealthTask provider) {
         return new StorageDeviceHealthSystemTask(provider);
+    }
+
+    @Bean
+    @Profile("cluster")
+    FileSystemCertificateHealthTask fileSystemCertificateHealthTask(
+            ClusterProfileProperties clusterProperties,
+            SystemHealthProperties healthProperties) {
+        return new FileSystemCertificateHealthTask(
+                ClusterCertificateHealthCatalog.bindings(clusterProperties),
+                clusterProperties.getRoots().getRuntime(),
+                healthProperties.getCertificateExpiryWarning(),
+                Clock.systemUTC());
+    }
+
+    @Bean
+    @Profile("cluster")
+    SystemHealthTask localClusterCertificateHealthTask(
+            FileSystemCertificateHealthTask provider) {
+        return new CertificateHealthSystemTask(provider);
     }
 
     @Bean

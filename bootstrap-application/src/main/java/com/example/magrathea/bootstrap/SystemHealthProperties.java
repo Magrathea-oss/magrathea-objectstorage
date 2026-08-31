@@ -15,6 +15,7 @@ public class SystemHealthProperties {
     private Duration maximumCycleDuration = Duration.ofSeconds(30);
     private Duration overdueTolerance = Duration.ofMinutes(5);
     private Duration multipartExpiryAge = Duration.ofDays(7);
+    private Duration certificateExpiryWarning = Duration.ofDays(30);
     private boolean readinessRequired = true;
     private int maximumRecords = 64;
     private int maximumRepairs = 16;
@@ -43,6 +44,12 @@ public class SystemHealthProperties {
     public Duration getMultipartExpiryAge() { return multipartExpiryAge; }
     public void setMultipartExpiryAge(Duration multipartExpiryAge) {
         this.multipartExpiryAge = multipartExpiryAge;
+    }
+    public Duration getCertificateExpiryWarning() {
+        return certificateExpiryWarning;
+    }
+    public void setCertificateExpiryWarning(Duration certificateExpiryWarning) {
+        this.certificateExpiryWarning = certificateExpiryWarning;
     }
     public boolean isReadinessRequired() { return readinessRequired; }
     public void setReadinessRequired(boolean readinessRequired) {
@@ -90,6 +97,8 @@ public class SystemHealthProperties {
         positive(maximumCycleDuration, "storage.health.maximum-cycle-duration");
         positiveOrZero(overdueTolerance, "storage.health.overdue-tolerance");
         positive(multipartExpiryAge, "storage.health.multipart-expiry-age");
+        positiveOrZero(certificateExpiryWarning,
+                "storage.health.certificate-expiry-warning");
         positive(maximumRecords, "storage.health.maximum-records");
         positive(maximumRepairs, "storage.health.maximum-repairs");
         positive(maximumDeletions, "storage.health.maximum-deletions");
