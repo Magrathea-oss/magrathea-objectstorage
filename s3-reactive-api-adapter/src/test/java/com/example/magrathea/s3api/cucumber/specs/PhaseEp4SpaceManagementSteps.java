@@ -443,8 +443,11 @@ public class PhaseEp4SpaceManagementSteps {
 
     @Then("a prepared or active read lease defers deletion until every reader releases it")
     public void readLeaseFencesRetirement() {
-        assertTrue(accessFenceSource.contains("readers.merge(id, 1, Integer::sum)"));
-        assertTrue(accessFenceSource.contains("readers.containsKey(manifestId)"));
+        assertTrue(accessFenceSource.contains("AtomicInteger"));
+        assertTrue(accessFenceSource.contains("compareAndSet"));
+        assertTrue(accessFenceSource.contains("tryBeginRetirement"));
+        assertFalse(accessFenceSource.contains("ReentrantLock"));
+        assertFalse(accessFenceSource.contains(".lock("));
         assertTrue(repositorySource.contains("acquireCurrentManifest(key)"));
         assertTrue(repositorySource.contains("doFinally(ignored -> lease.close())"));
         assertTrue(repositoryTestSource.contains(
