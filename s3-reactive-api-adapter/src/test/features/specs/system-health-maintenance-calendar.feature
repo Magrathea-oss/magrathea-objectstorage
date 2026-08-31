@@ -119,7 +119,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     acquire the sibling try-lease first and never wait for cleanup. Every removed regular file consumes one
     physical-deletion unit; directory removal is uncharged, and terminal upload state remains durable.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @multipart-expiry @filesystem @fencing @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @multipart-expiry @filesystem @fencing @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Restarted bounded pages abort expired upload authority before resuming physical part deletion
       Given validation mode "real lifecycle coordinator, storage-engine multipart state, local part store, process-local CAS fence, durable cursor, component restart boundary, and filesystem inspection" is selected for the multipart-expiry slice of requirement "REQ-HEALTH-003"
       And controlled process-local UTC clock "2026-09-08T02:00:00Z" applies multipart expiry age "P7D"
