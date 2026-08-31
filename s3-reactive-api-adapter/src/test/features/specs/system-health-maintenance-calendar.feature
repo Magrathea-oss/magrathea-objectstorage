@@ -109,6 +109,40 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And task status exposes provider availability, cursor presence, aggregate counters, and a sanitized outcome without a device identifier or filesystem path
       And no inspection creates a configured device storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry
 
+  Rule: Expired multipart cleanup commits terminal authority before deleting local part artifacts
+    This focused process-local slice does not claim orphan-directory cleanup or cluster-wide expiry.
+    An active upload is expired only when its latest committed activity — initiation or persisted part
+    timestamp — is strictly older than the configured cutoff. The local UTC clock used for that decision
+    is not signed or distributed time. A maintenance page must atomically acquire the upload's CAS cleanup
+    fence, re-read and durably abort eligible authority, and only then remove part or temporary files.
+    Foreground UploadPart, UploadPartCopy, CompleteMultipartUpload, and AbortMultipartUpload operations
+    acquire the sibling try-lease first and never wait for cleanup. Every removed regular file consumes one
+    physical-deletion unit; directory removal is uncharged, and terminal upload state remains durable.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @multipart-expiry @filesystem @fencing @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Restarted bounded pages abort expired upload authority before resuming physical part deletion
+      Given validation mode "real lifecycle coordinator, storage-engine multipart state, local part store, process-local CAS fence, durable cursor, component restart boundary, and filesystem inspection" is selected for the multipart-expiry slice of requirement "REQ-HEALTH-003"
+      And controlled process-local UTC clock "2026-09-08T02:00:00Z" applies multipart expiry age "P7D"
+      And durable multipart authority and local part artifacts contain:
+        | upload id        | state  | latest committed activity | regular part or temporary artifacts                  |
+        | upload-a-expired | active | 2026-08-31T01:59:59Z      | part-1.bin,part-2.bin,part-3.bin.tmp                 |
+        | upload-b-current | active | 2026-09-07T02:00:00Z      | part-1.bin                                           |
+      And each multipart-expiry page admits at most 2 upload records and 2 charged physical deletions with no request notification
+      And one foreground UploadPart operation holds the process-local fence for "upload-a-expired" before the first due instant
+      When the first reconstructed coordinator runs one real calendar due
+      Then its page inspects only "upload-a-expired", reports one foreground-fenced upload, deletes nothing, advances no cursor, and leaves both upload authority and artifacts unchanged
+      When that held foreground operation commits "part-4.bin" with activity "2026-09-08T02:00:00Z" and releases its fence without signalling maintenance
+      Then the next independently scheduled page scans "upload-a-expired,upload-b-current" as current, deletes nothing, completes, and retains no cursor
+      When the controlled clock advances to "2026-09-16T02:00:00Z" without an S3 or Admin maintenance signal
+      Then the next independently scheduled page durably aborts "upload-a-expired" before deleting exactly 2 artifacts, stops at "DELETION_LIMIT", and does not advance past that upload
+      When repository, part-store, fence, provider, task adapter, and coordinator components reconstruct over the same roots
+      Then the next real due resumes the terminal "upload-a-expired", deletes its remaining 2 artifacts, stops at "DELETION_LIMIT", and durably records cursor "upload-a-expired"
+      And a final reconstructed due seeks after that cursor, durably aborts "upload-b-current", deletes its one artifact, completes, and removes the cursor
+      And the five pages cumulatively inspect exactly 6 upload records and charge exactly 5 regular-file deletions while retaining both terminal state documents
+      And no page reads more than 3 canonical upload-state entries including its one-record continuation lookahead
+      And task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, upload-id, part-path, credential, or filesystem-root identity
+      And every mutating multipart route uses the same non-waiting foreground fence while the cleanup provider owns no timer, scheduler, thread, subscription, listener, or retry
+
   Rule: One admitted cycle shares numeric quotas across ordered task providers
     The coordinator offers each task only the records, inspected bytes, repairs, and physical
     deletions left by earlier task results in that same cycle. A task-local page may stop below the
