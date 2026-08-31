@@ -104,7 +104,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       When those components stop and reconstruct again with their second cursor intact
       Then the next independent real calendar due scans only "device-c", reports 1 blocked device and no failure, completes the catalog page, and removes the cursor
       And the three pages cumulatively scan exactly 5 records while the configured health values and readable or absent filesystem facts remain unchanged
-      And task status exposes provider availability, cursor presence, aggregate counters, and sanitized finding categories without a device identifier or filesystem path
+      And task status exposes provider availability, cursor presence, aggregate counters, and a sanitized outcome without a device identifier or filesystem path
       And no inspection creates a storage path, changes device eligibility, infers a policy transition, or owns a timer, scheduler, subscription, or retry
 
   Rule: One admitted cycle shares numeric quotas across ordered task providers
