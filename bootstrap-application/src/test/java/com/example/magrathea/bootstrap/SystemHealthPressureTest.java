@@ -1,5 +1,6 @@
 package com.example.magrathea.bootstrap;
 
+import com.example.magrathea.storageengine.infrastructure.filesystem.config.BoundedFilesystemAsyncIoExecutor;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.ArrayBlockingQueue;
@@ -19,9 +20,11 @@ class SystemHealthPressureTest {
         properties.setFilesystemAioActivePressureThreshold(1);
         properties.setFilesystemAioQueuePressureThreshold(1);
         AtomicInteger requests = new AtomicInteger();
-        ThreadPoolExecutor aio = new ThreadPoolExecutor(
-                1, 1, 0, TimeUnit.MILLISECONDS,
-                new ArrayBlockingQueue<>(1));
+        ThreadPoolExecutor aio = new BoundedFilesystemAsyncIoExecutor(
+                1,
+                new ArrayBlockingQueue<>(1),
+                Thread::new,
+                new ThreadPoolExecutor.AbortPolicy());
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         try {

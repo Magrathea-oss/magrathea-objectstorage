@@ -17,7 +17,7 @@ class StorageEngineFilesystemConfigTest {
     void asynchronousFileExecutorHasFiniteThreadsQueueAndVisibleRejection() throws Exception {
         var configured = new StorageEngineFilesystemConfig()
             .storageEngineAsyncFileExecutor(1, 1);
-        var executor = (ThreadPoolExecutor) configured;
+        var executor = (BoundedFilesystemAsyncIoExecutor) configured;
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         try {
@@ -38,6 +38,8 @@ class StorageEngineFilesystemConfigTest {
             assertThat(executor.getCorePoolSize()).isOne();
             assertThat(executor.getMaximumPoolSize()).isOne();
             assertThat(executor.getQueue().remainingCapacity()).isZero();
+            assertThat(executor.activeTasks()).isOne();
+            assertThat(executor.queuedTasks()).isOne();
             assertThat(executor.getThreadFactory().newThread(() -> { }).getName())
                 .startsWith("storage-async-file-");
         } finally {

@@ -88,11 +88,8 @@ public class StorageEngineFilesystemConfig {
                 "Filesystem asynchronous I/O threads and queue capacity must be positive");
         }
         AtomicInteger sequence = new AtomicInteger();
-        return new ThreadPoolExecutor(
+        return new BoundedFilesystemAsyncIoExecutor(
             threads,
-            threads,
-            0L,
-            TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(queueCapacity),
             runnable -> new Thread(runnable,
                 "storage-async-file-" + sequence.incrementAndGet()),

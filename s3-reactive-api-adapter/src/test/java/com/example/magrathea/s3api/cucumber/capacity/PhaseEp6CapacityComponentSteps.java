@@ -412,7 +412,7 @@ public class PhaseEp6CapacityComponentSteps {
             .doesNotContain("boundedEcReconstructionScheduler")
             .contains("storageEcReconstructionScheduler");
         assertThat(filesystemConfigurationSource).contains(
-            "storageEngineAsyncFileExecutor", "new ThreadPoolExecutor(");
+            "storageEngineAsyncFileExecutor", "new BoundedFilesystemAsyncIoExecutor(");
     }
 
     @Then("no EC reconstruction, integrity scrub, cluster healing, or maintenance task is activated by the diagnostic requests")
@@ -460,6 +460,7 @@ public class PhaseEp6CapacityComponentSteps {
             "storage.engine.filesystem.async-io-threads:16",
             "storage.engine.filesystem.async-io-queue-capacity:256",
             "new ArrayBlockingQueue<>(queueCapacity)",
+            "new BoundedFilesystemAsyncIoExecutor(",
             "new ThreadPoolExecutor.AbortPolicy()");
         assertThat(filesystemStoreSource).contains(
             "Set.of(CREATE_NEW, WRITE), asyncFileExecutor",

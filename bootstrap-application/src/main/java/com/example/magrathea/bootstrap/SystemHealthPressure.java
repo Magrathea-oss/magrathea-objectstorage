@@ -1,10 +1,11 @@
 package com.example.magrathea.bootstrap;
 
+import com.example.magrathea.storageengine.application.port.FilesystemAsyncIoPressure;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
@@ -20,7 +21,7 @@ public final class SystemHealthPressure implements BooleanSupplier {
 
     private final SystemHealthProperties properties;
     private final IntSupplier activeS3Requests;
-    private final ThreadPoolExecutor filesystemAio;
+    private final FilesystemAsyncIoPressure filesystemAio;
 
     public SystemHealthPressure(
             SystemHealthProperties properties,
@@ -30,17 +31,17 @@ public final class SystemHealthPressure implements BooleanSupplier {
         this.activeS3Requests = Objects.requireNonNull(
                 activeS3Requests, "activeS3Requests");
         Objects.requireNonNull(filesystemAio, "filesystemAio");
-        this.filesystemAio = filesystemAio instanceof ThreadPoolExecutor bounded
-                ? bounded : null;
+        this.filesystemAio = filesystemAio instanceof FilesystemAsyncIoPressure observed
+                ? observed : null;
     }
 
     /** Atomic/counter-only observation; this performs no filesystem or request I/O. */
     public Snapshot snapshot() {
         int activeRequests = Math.max(0, activeS3Requests.getAsInt());
         int activeAioTasks = filesystemAio == null
-                ? -1 : Math.max(0, filesystemAio.getActiveCount());
+                ? -1 : Math.max(0, filesystemAio.activeTasks());
         int queuedAioTasks = filesystemAio == null
-                ? -1 : Math.max(0, filesystemAio.getQueue().size());
+                ? -1 : Math.max(0, filesystemAio.queuedTasks());
         List<String> reasons = new ArrayList<>(3);
         if (activeRequests >= properties.getActiveS3RequestPressureThreshold()) {
             reasons.add(ACTIVE_S3_REQUEST_LIMIT);
