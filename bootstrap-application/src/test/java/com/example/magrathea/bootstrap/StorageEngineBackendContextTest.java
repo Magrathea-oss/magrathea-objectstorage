@@ -7,6 +7,7 @@ import com.example.magrathea.objectstore.reactive.repository.application.BucketC
 import com.example.magrathea.objectstore.reactive.repository.application.BucketQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadQueryRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstorage.repository.storageengine.acl.ObjectStoreToStorageEngineTranslator;
@@ -16,6 +17,8 @@ import com.example.magrathea.objectstorage.repository.storageengine.adapter.Stor
 import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveBucketRepository;
 import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveMultipartUploadRepository;
 import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveS3ObjectRepository;
+import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
+import com.example.magrathea.s3api.maintenance.LocalMultipartUploadCleanupTask;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
@@ -133,6 +136,13 @@ class StorageEngineBackendContextTest {
         assertSingleBean(BucketQueryRepository.class, StorageEngineReactiveBucketRepository.class);
         assertSingleBean(MultipartUploadCommandRepository.class, StorageEngineReactiveMultipartUploadRepository.class);
         assertSingleBean(MultipartUploadQueryRepository.class, StorageEngineReactiveMultipartUploadRepository.class);
+        assertSingleBean(MultipartUploadMaintenanceRepository.class,
+            StorageEngineReactiveMultipartUploadRepository.class);
+        assertThat(context.getBeansOfType(MultipartUploadAccessFence.class)).hasSize(1);
+        assertThat(context.getBeansOfType(LocalMultipartUploadCleanupTask.class)).hasSize(1);
+        assertThat(context.getBeansOfType(SystemHealthTask.class).values())
+            .extracting(SystemHealthTask::id)
+            .contains("local-expired-multipart-cleanup");
 
         assertNoBeans(InMemoryReactiveS3ObjectRepository.class);
         assertNoBeans(InMemoryReactiveBucketRepository.class);
