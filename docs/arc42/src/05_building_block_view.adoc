@@ -917,6 +917,27 @@ Exact `bf55bd05` validates seven real due pages. Reconstruction and a committed-
 
 Exact `9a31b632` validates two Abilities / 31 steps three times plus three mechanisms. Seven validity/rotation pages scan 14 roles and 8,400 bytes; three failure-bound pages read `4/1/1` catalog entries and resume a 627-byte file only after the cycle byte offer rises from one to 8,192. Storage infrastructure 137/137, repository 56/56, Admin 14/14, application 16/16, health/space/multipart, and cluster repair/control/data regressions pass. Chain/path, hostname/SAN, revocation, key matching, listener reload, automated lifecycle, signed/distributed time, aggregate multi-node health, Admin e2e presentation, performance, packaging, sizing, and production readiness remain open.
 
+==== Bounded file-audit integrity components (accepted ADR 0098)
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|**`FileS3SecurityAuditSink` / `S3SecurityAuditCommitSource`**
+|Publishes one immutable normalized-file/source-session/content-generation/committed-byte/tail-hash snapshot through `AtomicReference` only after exact append completion. Snapshot reads never take the foreground writer monitor. Clear advances content generation; reopen changes source session. It does not notify health.
+
+|**`FileS3SecurityAuditIntegrityTask`**
+|Pins one finite committed prefix, verifies its genesis-to-tail SHA-256 chain, and retains one fixed 65,536-byte record array plus one 256-byte read window. It stores only path/source/generation/offset/hash fields in a forced cursor. Missing, non-regular, tampered, oversized, incomplete, changed, or byte-starved sources remain fail-closed and repeatable; later appends remain outside the pinned target.
+
+|**`AuditIntegritySystemTask`**
+|Registers `local-security-audit-integrity` at order 67 only for configured file audit, forwards the shared remaining record/byte/deadline/pressure offer, and maps only aggregate scanned/byte/blocked/failed counts, cursor presence, sanitized failure category, and exhausted budget.
+
+|**`SystemHealthMaintenanceConfig` conditional composition**
+|Composes the verifier only when both S3 security and a file audit path are configured. In-memory or disabled audit creates no task and no fabricated provider status. The provider receives committed-prefix evidence rather than append/rotation/retention authority.
+|===
+
+Exact `485c550d` validates two Abilities / 26 steps three times plus five snapshot mechanisms. Four normal pages verify seven record observations around an independent fourth append. Six failure pages charge exact `0/0/318/65537/317/1` inspected bytes, six remediations complete, and source-session restart safely rescans from genesis. Security WebTestClient/AWS CLI 15+15, Admin 14, application 16, storage infrastructure 137, repository 56, 31 selected health/context results, Phase 3/EP-6/EP-4, multipart/deletion, and cluster repair/control/data regressions pass. Rotation/retention/compaction/archival, stable-media RPO, external anchoring, signed/distributed time, cross-node aggregation, immediate behind-cursor detection, automatic repair, Admin e2e presentation, performance, packaging, sizing, and production readiness remain open.
+
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 
 [NOTE]

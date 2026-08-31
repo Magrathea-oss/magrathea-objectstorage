@@ -770,6 +770,24 @@ image::../../c4/images/CertificateHealthRuntime.png[Certificate Health Runtime, 
 6. Reconstructed due offers only the 627-byte valid data trust, detects `BYTE_LIMIT` before open, scans/reads zero, and leaves the cursor byte-identical. A later independently configured 8,192-byte offer reads that one file, reports valid, completes, and removes progress. Catalog reads are exactly `4/1/1`.
 7. Status contains provider/cursor/record/byte/blocked/failed/incomplete/budget aggregates only. The provider owns no timer, scheduler, thread, subscription, listener, retry, rotation, reload, trust mutation, request callback, or direct readiness authority.
 
+=== Scenario 6j.7 — Pinned bounded local file-audit integrity observation (accepted ADR 0098)
+
+[NOTE]
+====
+Status: *implemented-and-validated for two focused process-local `REQ-HEALTH-003` audit-integrity outcomes at exact `485c550d`*. This proves a bounded read-only hash-chain pass over the existing local file sink. Rotation/retention/compaction/archival, stable-media RPO, external anchoring, signed/distributed time, cross-node aggregation, immediate behind-cursor detection, automatic repair, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
+====
+
+.Runtime — committed audit-prefix pages remain independent of later foreground append
+image::../../c4/images/AuditIntegrityRuntime.png[Audit Integrity Runtime, width=600]
+
+1. Foreground security completes three ordinary hash-chained records. Only after each asynchronous append completes does the sink atomically publish its new committed byte boundary and tail hash; no request calls the health verifier.
+2. At due `d1`, the coordinator offers two records and 8,192 bytes. The verifier takes the lock-free snapshot, pins its three-record prefix, verifies records one and two with one fixed record buffer/window, then forces an opaque offset/hash/source-session cursor and stops at `RECORD_LIMIT`.
+3. Foreground independently appends record four. The first three source bytes remain unchanged, no maintenance signal occurs, and the pinned target remains three records.
+4. Reconstructed due `d2` resumes from the cursor, verifies only record three against the pinned tail, completes, and removes progress without reading record four. A fresh two-page pass pins the now-four-record target, verifies `2+2`, and removes its cursor. Four pages scan seven records.
+5. Six separate fault pages observe missing and directory sources with `0/0`, same-length chain tamper with `1/318`, an oversized record with `1/65537`, an incomplete record with `1/317`, and a one-byte offer with `0/1` scanned/inspected evidence. None advances the failing offset or changes source bytes.
+6. After all six sources become the same valid 318-byte record and content generation advances, six independent due pages invalidate old progress, verify once, and complete. A production sink close/reopen changes source session; the next page invalidates its partial cursor and safely starts at genesis.
+7. Status contains provider/cursor/record/byte/blocked/failed/incomplete/budget aggregates only. The provider never acquires the append monitor and owns no timer, scheduler, executor, thread, queue, listener, subscription, retry, append, rotation, retention, truncation, audit deletion, upload, repair, request callback, or readiness transition.
+
 === Scenario 6k — Bounded Periodic Current-reference Discovery and Repair (accepted ADR 0031)
 
 [NOTE]

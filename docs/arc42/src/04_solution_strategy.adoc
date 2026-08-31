@@ -346,7 +346,7 @@ atomically renamed before its atomic presence/result becomes visible. Reconstruc
 that cursor; losing it safely repeats only a bounded read-only page. Operator task status maps no
 device ID or filesystem path and performs no I/O. The provider owns no timer, scheduler,
 subscription, listener, retry, or thread. Configured-empty-bucket audit, automatic capacity correction, broader certificate-chain/lifecycle health,
-audit/observability retention, Admin e2e device-findings presentation, and the broad catalog remain open.
+audit rotation/retention, observability retention, Admin e2e device-findings presentation, and the broad catalog remain open.
 
 === Fenced bounded local multipart expiry (accepted ADR 0098)
 
@@ -429,6 +429,32 @@ thread, subscription, listener, retry, rotation, reload, trust mutation, request
 readiness mutation. This slice does not establish chain/path validation, hostname/SAN policy,
 revocation, key matching, active listener state, automated lifecycle, signed/distributed time, or
 aggregate multi-node health.
+
+=== Pinned bounded local file-audit integrity observation (accepted ADR 0098)
+
+Exact `485c550d` completes the sixth focused provider under `REQ-HEALTH-003`. After an asynchronous
+foreground append completes exactly, `FileS3SecurityAuditSink` publishes one immutable
+`AuditCommitSnapshot` through `AtomicReference`. It carries source session, content generation,
+normalized file, committed byte boundary, and committed tail hash. `committedSnapshot()` takes no
+append monitor, and a request does not call or signal the health verifier.
+
+`local-security-audit-integrity` registers at order 67 only when secured file audit is configured.
+A due page pins the snapshot's finite prefix. Later foreground appends extend only a later pass, so
+four accepted pages verify `2/1/2/2` records: the first two pages complete the original three-record
+target around an independent fourth append, and the next two verify all four from genesis. The
+provider retains one fixed 65,536-byte record buffer plus one 256-byte window and consumes only the
+shared remaining record/byte/deadline/pressure offer.
+
+A forced cursor stores only path SHA-256, source session, content generation, target bytes/tail hash,
+next offset, and previous hash. Reopening the sink or advancing content generation invalidates
+partial progress before safe genesis rescan. Six fault pages prove exact missing, directory,
+same-length chain-tamper, 65,537-byte oversize, 317-byte incomplete, and one-byte-budget outcomes;
+none advances the failing candidate, and six remediated 318-byte sources later complete. A complete
+pass removes the cursor, so mutation behind partial progress is detected by a later genesis pass
+rather than promised immediately. Status maps aggregates only. Rotation, retention, compaction,
+archival, truncation, audit-record deletion, stable-media RPO, external anchoring, cross-node
+aggregation, automatic repair, Admin e2e presentation, performance, packaging, sizing, and
+production readiness remain open.
 
 === Process-local signed maintenance contention (accepted ADR 0098)
 

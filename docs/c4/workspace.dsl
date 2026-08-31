@@ -48,6 +48,8 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
         sessionHandler = component "S3SessionHandler" "Handles CreateSession for session management." "Java WebFlux handler"
         s3ProxyRouter = component "S3ProxyRouter" "Entry point RouterFunction: defines all S3 routes and dispatches requests to handlers based on HTTP method, path, query parameters, and headers." "RouterFunction"
         s3CapacityBoundary = component "S3CapacityWebFilter and S3CapacityMetrics" "Fail-fast finite request admission/deadline/body bounds plus an atomic active-request counter. Requests increment/decrement ordinary capacity evidence only; they never call, enqueue, signal, or wake system-health maintenance." "Spring WebFilter, Micrometer, atomic counter"
+        securityAuditSink = component "FileS3SecurityAuditSink / S3SecurityAuditCommitSource" "Foreground-owned finite asynchronous hash-chain append. Only after exact byte completion it publishes an immutable source-session/content-generation/file/byte-boundary/tail-hash snapshot through AtomicReference. It never notifies health and grants no rotation or retention authority." "Java 21, Reactor Mono, AsynchronousFileChannel, AtomicReference"
+        auditIntegrityProvider = component "FileS3SecurityAuditIntegrityTask / AuditIntegritySystemTask" "Conditional timer-free provider registered at order 67 for configured file audit. It pins one committed prefix, retains one 65536-byte record plus one 256-byte window, binds an opaque cursor to path/source/generation/offset/hash evidence, and maps aggregate failures without append, retention, truncation, deletion, or repair authority." "Java 21, Reactor Mono, SHA-256, durable filesystem cursor"
         s3WebSupport = component "S3WebSupport" "Shared request predicates, XML parsing, error response helpers, and S3 error serialization." "Java utility"
       }
 
@@ -224,6 +226,9 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.certificateHealthProvider "Invokes one canonical bounded public-certificate page with remaining record/byte quota" "In-process Reactor calls"
     magrathea.storageEngine.certificateHealthProvider -> magrathea.clusterNode.clusterControlRatisInfrastructure "Reads configured public control leaf/trust files without changing control authority" "Bounded filesystem observation"
     magrathea.storageEngine.certificateHealthProvider -> magrathea.clusterNode.clusterDataGrpcInfrastructure "Reads configured public replica-data leaf/trust files without changing transport authority" "Bounded filesystem observation"
+    magrathea.s3ReactiveApiAdapter.securityAuditSink -> magrathea.s3ReactiveApiAdapter.securityAuditSink "Serializes mandatory foreground records and atomically publishes a commit snapshot only after exact completion" "Finite asynchronous append"
+    magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.auditIntegrityProvider "Invokes one timer-free pinned audit-prefix page with remaining record/byte quota" "In-process Reactor calls"
+    magrathea.s3ReactiveApiAdapter.auditIntegrityProvider -> magrathea.s3ReactiveApiAdapter.securityAuditSink "Reads a lock-free commit snapshot and its bounded local file prefix without taking the append monitor" "Atomic snapshot and bounded filesystem read"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.multipartCleanupProvider "Invokes one timer-free local multipart-expiry page with remaining records/deletions" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.multipartOrphanCleanupProvider "Invokes one timer-free provenance-marked orphan page with remaining records/deletions" "In-process Reactor calls"
     magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.capacityAuditProvider "Invokes one timer-free referenced-bucket audit page with remaining records" "In-process Reactor calls"
@@ -436,7 +441,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
 
     component magrathea.s3ReactiveApiAdapter "S3ReactiveApiAdapterComponents" {
       title "C3 Component: s3-reactive-api-adapter"
-      description "RouterFunction and handler components that expose the S3-compatible HTTP protocol. Includes S3ProxyRouter, S3SessionHandler, S3WebSupport, and all six handler components with registry dispatch in S3BucketConfigHandler."
+      description "RouterFunction and handler components that expose the S3-compatible HTTP protocol, plus the existing foreground file-audit sink and its separately calendar-owned read-only integrity observer. Includes S3ProxyRouter, S3SessionHandler, S3WebSupport, and all six handler components with registry dispatch in S3BucketConfigHandler."
       include user
       include *
       include magrathea.reactiveObjectStore
@@ -583,6 +588,19 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
       magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.certificateHealthProvider "5. Later independent pages observe operator replacement, malformed trust failure, restoration, and four valid roles" "In-process Reactor calls"
       magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.storageEngine.certificateHealthProvider "6. Separate one-byte pages classify absent/directory/oversized roles, then stop before opening a 627-byte valid file" "In-process Reactor calls"
       magrathea.storageEngine.certificateHealthProvider -> magrathea.clusterNode.clusterDataGrpcInfrastructure "7. A later 8192-byte offer reads the valid trust, completes, removes cursor, and changes no transport authority" "Bounded filesystem observation"
+      autolayout lr
+    }
+
+    dynamic magrathea.s3ReactiveApiAdapter "AuditIntegrityRuntime" {
+      title "Runtime: Pinned Bounded Local File-audit Integrity"
+      description "Exact 485c550d focused REQ-HEALTH-003 flow. Four normal pages pin and verify completed prefixes around an independent foreground append; six exact fault pages and six remediations prove source/chain/record/byte bounds, source-session invalidation, aggregate redaction, and no append/retention authority."
+      magrathea.s3ReactiveApiAdapter.securityAuditSink -> magrathea.s3ReactiveApiAdapter.securityAuditSink "1. Foreground commits r1-r3; after each exact append completion atomically publish the byte boundary and tail without signalling health" "Finite asynchronous append"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.auditIntegrityProvider "2. At d1, offer two records and 8192 bytes without a request signal" "In-process Reactor calls"
+      magrathea.s3ReactiveApiAdapter.auditIntegrityProvider -> magrathea.s3ReactiveApiAdapter.securityAuditSink "3. Pin the three-record snapshot, verify r1/r2 with one fixed buffer/window, and force an opaque cursor" "Atomic snapshot and bounded filesystem read"
+      magrathea.s3ReactiveApiAdapter.securityAuditSink -> magrathea.s3ReactiveApiAdapter.securityAuditSink "4. Foreground independently appends r4; the pinned prefix and maintenance state remain unchanged" "Finite asynchronous append"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.auditIntegrityProvider "5. Reconstructed d2 verifies only r3 and completes the pinned target; a fresh d3/d4 pass verifies all four" "In-process Reactor calls"
+      magrathea.s3ReactiveApiAdapter.auditIntegrityProvider -> magrathea.s3ReactiveApiAdapter.securityAuditSink "6. Separate pages fail closed on missing/directory/tamper/oversize/incomplete/byte-starved facts, then verify six remediations" "Atomic snapshot and bounded filesystem read"
+      magrathea.bootstrapApplication.systemHealthCoordinator -> magrathea.s3ReactiveApiAdapter.auditIntegrityProvider "7. After sink reopen changes source session, invalidate the partial cursor and safely restart at genesis" "In-process Reactor calls"
       autolayout lr
     }
 

@@ -10,7 +10,7 @@ docs/c4/workspace.dsl
 
 The C2 model includes the independently built **Object Storage Admin Browser Application** as a browser-runtime container. Its C3 view models the deployable product application, product-neutral Product Shell library, Object Storage Product Extension library, application-owned browser adapters, separate typed Admin API and optional S3 HeadObject clients, and application-owned documentation viewer.
 
-The model does not represent Product Shell or a product extension as separately running C4 containers: they are build-time package boundaries that execute as components in the browser application. It also does not invent operational report providers. The single-node storage-engine profile has one real read-only bounded scrub provider; it also exposes atomic system-health calendar-freshness readiness and registered-task backend status. None of those Admin reads can activate work or open the durable scrub cursor. Recovery, garbage-collection reporting, audit, metrics, and traces remain provider-not-configured. Any absent provider still returns that explicit state.
+The model does not represent Product Shell or a product extension as separately running C4 containers: they are build-time package boundaries that execute as components in the browser application. It also does not invent operational report providers. The single-node storage-engine profile has one real read-only bounded scrub provider; it also exposes atomic system-health calendar-freshness readiness and registered-task backend status. None of those Admin reads can activate work or open the durable scrub cursor. Recovery, garbage-collection reporting, Admin audit reports, metrics, and traces remain provider-not-configured. Any absent provider still returns that explicit state.
 
 ## Lifecycle-owned non-overlapping health calendar
 
@@ -23,6 +23,10 @@ Exact `0090b2b4` changes no C2 or external API boundary. `DeviceHealthDiscoveryR
 ## Configuration-bound bounded mounted-certificate observation
 
 Exact `9a31b632` changes no C2 or public API boundary. `CertificateHealthRuntime` shows the cluster-only calendar provider mapping the four existing public control/data leaf/trust roles without receiving key paths, reading one file at a time under record/byte/one-mebibyte bounds, binding its cursor to the role/path fingerprint, and applying half-open expiry plus inclusive warning. Seven validity/rotation pages and three failure-bound pages prove restart, configuration change, malformed/missing/non-regular/oversized and one-byte-budget handling, operator remediation, aggregate redaction, and unchanged certificate/trust/listener/identity authority. Chain/path, hostname/SAN, revocation, key matching, reload/rotation, signed/distributed time, aggregate multi-node health, and production readiness remain outside the diagram.
+
+## Pinned bounded local file-audit integrity
+
+Exact `485c550d` changes no C2 or public API boundary. `AuditIntegrityRuntime` separates the existing foreground-owned `FileS3SecurityAuditSink` from the timer-free order-67 verifier. The sink publishes a lock-free committed byte/tail snapshot only after exact append completion and never signals health. Four pages pin and verify three records around an independent fourth append, then verify all four in a fresh pass. Six fault pages prove missing, directory, same-length tamper, 65,537-byte oversize, 317-byte incomplete, and one-byte-budget behavior; six remediations and one source-session restart recover safely. The verifier retains one 65,536-byte record plus a 256-byte window, persists only source/offset/hash evidence, emits aggregate status, and owns no append, rotation, retention, truncation, audit deletion, upload, repair, or readiness authority. Stable-media RPO, external anchoring, cross-node aggregation, immediate behind-cursor detection, Admin e2e presentation, and production readiness remain outside the diagram.
 
 ## Foreground-first bounded local multipart expiry
 
@@ -76,6 +80,7 @@ The implementation-informed repair diagrams are:
 - `LifecycleOwnedCalendarRuntime` — one real calendar/deadline timer, overlap skip without catch-up, independent later due work, and one finite shutdown terminal outcome;
 - `DeviceHealthDiscoveryRuntime` — canonical maximum-plus-one YAML-device pages, opaque cursor loss/reconstruction, unchanged authority, and aggregate redaction;
 - `CertificateHealthRuntime` — four configured public control/data leaf/trust roles, record/byte/file bounds, role/path cursor invalidation, temporal validity, fail-closed source faults, and no key or PKI/listener mutation;
+- `AuditIntegrityRuntime` — lock-free completed-prefix snapshots, pinned finite hash-chain pages, fixed record/window memory, source-session cursor invalidation, exact fault remediation, and no append/retention authority;
 - `MultipartExpiryRuntime` — strict committed-activity cutoff, bidirectional non-waiting CAS fencing, abort-before-delete authority, exact charged file pages, and opaque restart cursor;
 - `MultipartOrphanCleanupRuntime` — pre-artifact provenance, stopped-process/token/state-absence fencing, charged provenance deletion, cursor loss, and protected unmarked/stateful bytes;
 - `CapacityAuditRuntime` — canonical reference pages, one-bucket memory, process epoch/generation invalidation, lock-free observation, and non-mutating drift evidence;

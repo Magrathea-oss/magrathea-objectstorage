@@ -124,6 +124,15 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Half-open certificate validity
 |Focused temporal policy where a certificate is not yet valid before `notBefore`, valid at `notBefore`, expired when `now >= notAfter`, and expiring when `notAfter <= now + warning`. Exact `9a31b632` uses a process-local UTC clock and does not establish chain, revocation, hostname, listener, lifecycle, or signed-time authority
 
+|Committed audit-prefix snapshot
+|Immutable lock-free evidence published by the foreground file-audit sink only after exact asynchronous append completion: normalized file, process-source session, content generation, committed byte boundary, and committed tail SHA-256. It grants no maintenance cadence or append/retention authority
+
+|Pinned audit-integrity pass
+|One finite genesis-to-tail hash-chain target captured from a committed audit-prefix snapshot. Later foreground appends remain outside the target and enter only a later independently scheduled pass
+
+|Source-bound audit verification cursor
+|Durable progress containing only path SHA-256, source session, content generation, pinned target bytes/tail hash, next offset, and previous hash. Reopen or content-generation change invalidates it before genesis rescan; it contains no request or audit-event field
+
 |ObjectConfigMetadataStore
 |Durable JSON store for per-object legal hold, object lock, retention, encryption, and restore state under `metadata/object-config/`
 

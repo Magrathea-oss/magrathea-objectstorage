@@ -277,7 +277,7 @@ Major declared gaps include:
 * cluster multipart, dynamic membership/replacement, broader partition behavior, general rolling maintenance, and several conditional/versioned cluster writes remain outside scope.
 * PARANOID_MODE restart/integrity composition and future deduplication remain deferred.
 * vulnerability/coverage evidence remains partial in the executable quality requirements.
-* real recovery/GC/audit/metrics/traces Admin report providers are absent even when some internal mechanisms/counters exist; bounded single-node scrub and calendar-freshness readiness are now implemented separately.
+* real recovery/GC/audit-report/metrics/traces Admin providers are absent even when some internal mechanisms/counters exist; bounded single-node scrub and calendar-freshness readiness are now implemented separately.
 
 The `single-node-backend-*` features still describe an in-memory Spring default and no storage-engine profile, while current runtime defaults to `storage-engine` and in-memory adapters require `legacy-in-memory-test`. This is requirements/documentation drift and should be corrected before using those scenarios as current product evidence.
 
