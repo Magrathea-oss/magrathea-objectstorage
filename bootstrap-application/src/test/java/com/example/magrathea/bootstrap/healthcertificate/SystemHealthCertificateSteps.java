@@ -267,12 +267,19 @@ public class SystemHealthCertificateSteps {
 
     @Then("no page reads or retains more than {int} canonical role entries, {long} certificate bytes, or one certificate file at a time including its continuation lookahead")
     public void pageBounds(int maximumEntries, long maximumBytes) {
-        assertThat(outcomes.stream().map(outcome -> outcome.page().catalogEntriesRead()).toList())
+        List<Long> catalogReads = outcomes.stream()
+                .map(outcome -> outcome.page().catalogEntriesRead()).toList();
+        List<Long> inspectedBytes = outcomes.stream()
+                .map(outcome -> outcome.page().inspectedBytes()).toList();
+        assertThat(catalogReads)
                 .containsExactly(3L, 3L, 2L, 3L, 2L, 3L, 2L)
-                .allSatisfy(entries -> assertThat(entries).isLessThanOrEqualTo((long) maximumEntries));
-        assertThat(outcomes.stream().map(outcome -> outcome.page().inspectedBytes()).toList())
-                .allSatisfy(bytes -> assertThat(bytes).isLessThanOrEqualTo(maximumBytes));
-        assertThat(outcomes.stream().map(outcome -> outcome.page().maximumRetainedCertificateFiles()).toList())
+                .allSatisfy(entries -> assertThat(entries)
+                        .isLessThanOrEqualTo((long) maximumEntries));
+        assertThat(inspectedBytes)
+                .allSatisfy(bytes -> assertThat(bytes)
+                        .isLessThanOrEqualTo(maximumBytes));
+        assertThat(outcomes.stream()
+                .map(outcome -> outcome.page().maximumRetainedCertificateFiles()).toList())
                 .containsOnly(1);
     }
 
