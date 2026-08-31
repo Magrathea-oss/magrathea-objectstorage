@@ -191,7 +191,8 @@ public class SystemHealthDeviceDiscoverySteps {
         assertThat(liveThreadNames())
                 .noneMatch(name -> name.startsWith("storage-device-health-"));
 
-        Path root = Path.of(System.getProperty("maven.multiModuleProjectDirectory", "."));
+        Path root = Path.of(System.getProperty(
+                "maven.multiModuleProjectDirectory", "..")).toAbsolutePath().normalize();
         String providerSource = Files.readString(root.resolve(
                 "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStorageDeviceHealthTask.java"));
         assertThat(providerSource)
