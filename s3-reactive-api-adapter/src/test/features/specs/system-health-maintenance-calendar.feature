@@ -89,7 +89,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     operator status retains aggregate counters and cursor presence, never either identity. A lost
     cursor may repeat a bounded read-only page, but it cannot create a configured device path or mutate catalog health.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @device-health @filesystem @resource-bounds @bounded-memory @component-spec-required @partial
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @device-health @filesystem @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Restarted bounded device-health pages rediscover YAML devices without changing their authority
       Given validation mode "real lifecycle coordinator, filesystem YAML catalog, durable cursor, component restart boundary, and sanitized atomic status" is selected for the device-health slice of requirement "REQ-HEALTH-003"
       And filesystem-backed YAML catalog "target/health-device-catalog/catalog" declares:
