@@ -17,6 +17,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.time.Clock;
@@ -24,8 +26,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +59,7 @@ public class SystemHealthCertificateSteps {
     private Duration warningHorizon;
     private Clock clock;
     private SystemHealthMaintenanceCoordinator coordinator;
+    private byte[] retainedCursor;
 
     @After
     public void cleanup() throws IOException {
@@ -337,13 +340,201 @@ public class SystemHealthCertificateSteps {
                 .doesNotContain("getPrivateKey", "privateKey", "PrivateKey", "KeyStore");
     }
 
+    @Given("validation mode {string} is selected for the certificate-health bounds slice of requirement {string}")
+    public void boundsValidationModeSelected(String mode, String requirement) {
+        assertThat(mode).isEqualTo(
+                "real lifecycle coordinator, configured certificate filesystem failures, durable cursor, exact byte budget, component restart boundary, and sanitized atomic status");
+        assertThat(requirement).isEqualTo("REQ-HEALTH-003");
+    }
+
+    @Given("controlled process-local UTC clock {string} applies certificate-expiry warning horizon {string}")
+    public void boundsClock(String instant, String warning) {
+        assertThat(instant).isEqualTo(OBSERVATION_TIME.toString());
+        warningHorizon = Duration.parse(warning);
+        clock = Clock.fixed(Instant.parse(instant), ZoneOffset.UTC);
+    }
+
+    @Given("fixed node certificate roles resolve in canonical order to:")
+    public void failureCertificateRoles(DataTable table) throws IOException {
+        fixtureRoot = Files.createTempDirectory("req-health-003-certificate-bounds-");
+        mountedRoot = fixtureRoot.resolve("target/health-certificate-bounds/mounted");
+        runtimeRoot = fixtureRoot.resolve("target/health-certificate-bounds/runtime");
+        cursorPath = runtimeRoot.resolve("system-health/certificate-health.cursor");
+        Files.createDirectories(mountedRoot);
+        Files.createDirectories(runtimeRoot);
+        clusterProperties = new ClusterProfileProperties();
+        clusterProperties.getRoots().setRuntime(runtimeRoot);
+
+        for (Map<String, String> row : table.asMaps()) {
+            String role = row.get("role");
+            String fact = row.get("authoritative filesystem fact");
+            Path path = mountedRoot.resolve(role);
+            if (fact.equals("absent configured file")) {
+                assertThat(Files.exists(path)).isFalse();
+            } else if (fact.equals("directory instead of regular file")) {
+                Files.createDirectory(path);
+            } else if (fact.equals("regular file of exactly 1048577 bytes")) {
+                Files.write(path, new byte[1_048_577]);
+                assertThat(Files.size(path)).isEqualTo(1_048_577L);
+            } else {
+                String prefix = "valid fixture ";
+                assertThat(fact).startsWith(prefix);
+                Files.write(path, resourceBytes(fact.substring(prefix.length())));
+                assertThat(Files.size(path)).isEqualTo(627L);
+            }
+            mountedByRole.put(role, path);
+            setConfiguredPath(role, path);
+        }
+        clusterProperties.getTls().getControl().setPrivateKey(
+                fixtureRoot.resolve("control-key-canary-not-a-file"));
+        clusterProperties.getTls().getData().setPrivateKey(
+                fixtureRoot.resolve("data-key-canary-not-a-file"));
+    }
+
+    @Given("the first certificate-health process admits {int} records, {long} inspected byte, one continuation lookahead, and a hard one-mebibyte certificate-file ceiling")
+    public void configureFailurePage(int maximumRecords, long maximumBytes) {
+        assertThat(maximumRecords).isEqualTo(3);
+        assertThat(maximumBytes).isEqualTo(1L);
+        assertThat(FileSystemCertificateHealthTask.MAXIMUM_CERTIFICATE_FILE_BYTES)
+                .isEqualTo(1_048_576L);
+        healthProperties = new SystemHealthProperties();
+        healthProperties.setCron("*/1 * * * * *");
+        healthProperties.setJitter(Duration.ZERO);
+        healthProperties.setMaximumRecords(maximumRecords);
+        healthProperties.setMaximumInspectedBytes(maximumBytes);
+        healthProperties.setMaximumCycleDuration(Duration.ofSeconds(5));
+        healthProperties.setCertificateExpiryWarning(warningHorizon);
+        healthProperties.setReadinessRequired(false);
+    }
+
+    @When("its first real calendar due runs")
+    public void failurePageRuns() throws Exception {
+        outcomes.add(runOneReconstructedProcess());
+    }
+
+    @Then("the page scans the first {int} canonical roles, reads {long} certificate bytes, reports {int} sanitized inspection failures, stops at {string}, and durably records a cursor after {string}")
+    public void failurePageIsBounded(int scans, long bytes, int failures,
+                                     String stopReason, String cursor) throws IOException {
+        ProcessOutcome outcome = outcomes.getFirst();
+        assertThat(outcome.page().inspectedRoleIds()).containsExactly(
+                "cluster-control-leaf", "cluster-control-trust", "cluster-data-leaf");
+        assertThat(outcome.page().catalogEntriesRead()).isEqualTo(4);
+        assertThat(outcome.page().scanned()).isEqualTo(scans);
+        assertThat(outcome.page().inspectedBytes()).isEqualTo(bytes);
+        assertThat(outcome.page().blocked()).isEqualTo(failures);
+        assertThat(outcome.page().failed()).isEqualTo(failures);
+        assertThat(outcome.page().findingCategories()).containsOnlyKeys(
+                "CERTIFICATE_UNREADABLE", "CERTIFICATE_MISSING_OR_NOT_REGULAR",
+                "CERTIFICATE_FILE_TOO_LARGE");
+        assertThat(outcome.page().stopReason()).isEqualTo(stopReason);
+        assertThat(outcome.provider().currentCursor()).contains(cursor);
+        retainedCursor = Files.readAllBytes(cursorPath);
+    }
+
+    @When("fresh components reconstruct with that cursor and the same one-byte cycle budget")
+    public void reconstructAtByteLimit() {
+        assertThat(Files.isRegularFile(cursorPath)).isTrue();
+    }
+
+    @Then("the next independent due offers only {string}, stops at {string} before opening it, scans {int} records, reads {long} certificate bytes, and retains the unchanged cursor")
+    public void byteLimitStopsBeforeRead(String role, String stopReason,
+                                         int scans, long bytes) throws Exception {
+        outcomes.add(runOneReconstructedProcess());
+        ProcessOutcome outcome = outcomes.get(1);
+        assertThat(outcome.page().catalogEntriesRead()).isEqualTo(1);
+        assertThat(outcome.page().inspectedRoleIds()).isEmpty();
+        assertThat(outcome.page().scanned()).isEqualTo(scans);
+        assertThat(outcome.page().inspectedBytes()).isEqualTo(bytes);
+        assertThat(outcome.page().stopReason()).isEqualTo(stopReason);
+        assertThat(outcome.provider().currentCursor()).contains("cluster-data-leaf");
+        assertThat(Files.readAllBytes(cursorPath)).containsExactly(retainedCursor);
+        assertThat(role).isEqualTo("cluster-data-trust");
+    }
+
+    @When("components reconstruct with an {long}-byte cycle budget without a request or filesystem change")
+    public void increaseByteBudget(long maximumBytes) {
+        assertThat(maximumBytes).isEqualTo(8192L);
+        healthProperties.setMaximumInspectedBytes(maximumBytes);
+    }
+
+    @Then("the next independent due scans only {string}, reports it valid, completes, and removes the cursor")
+    public void validCandidateCompletes(String role) throws Exception {
+        outcomes.add(runOneReconstructedProcess());
+        ProcessOutcome outcome = outcomes.get(2);
+        assertThat(outcome.page().inspectedRoleIds()).containsExactly(role);
+        assertThat(outcome.page().scanned()).isEqualTo(1);
+        assertThat(outcome.page().inspectedBytes()).isEqualTo(627L);
+        assertThat(outcome.page().blocked()).isZero();
+        assertThat(outcome.page().failed()).isZero();
+        assertThat(outcome.page().incomplete()).isFalse();
+        assertThat(outcome.provider().currentCursor()).isEmpty();
+        assertThat(Files.exists(cursorPath)).isFalse();
+    }
+
+    @Then("the {int} pages read exactly {string} canonical catalog entries including lookahead while scanning exactly {int} roles and {long} certificate bytes")
+    public void failurePagesRemainBounded(int pages, String reads,
+                                          int scans, long bytes) {
+        assertThat(outcomes).hasSize(pages);
+        assertThat(outcomes.stream().mapToLong(
+                outcome -> outcome.page().catalogEntriesRead()).toArray())
+                .containsExactly(csvLongs(reads));
+        assertThat(outcomes.stream().mapToLong(
+                outcome -> outcome.page().scanned()).sum()).isEqualTo(scans);
+        assertThat(outcomes.stream().mapToLong(
+                outcome -> outcome.page().inspectedBytes()).sum()).isEqualTo(bytes);
+    }
+
+    @Then("all missing, directory, oversized, and valid filesystem facts remain byte-for-byte or structurally unchanged")
+    public void failureFactsRemainUnchanged() {
+        assertEveryRunReadOnly(outcomes);
+    }
+
+    @Then("task status reports only aggregate provider, cursor, record, byte, blocked, failed, incomplete, and exhausted-budget evidence without role, path, certificate, key, credential, or secret material")
+    public void failureStatusIsSanitized() {
+        List<String> expectedOutcomes = List.of(
+                "INCOMPLETE_WITH_FAILURES", "INCOMPLETE", "COMPLETED");
+        List<Long> expectedScans = List.of(3L, 0L, 1L);
+        List<Long> expectedBytes = List.of(0L, 0L, 627L);
+        List<Long> expectedFailures = List.of(3L, 0L, 0L);
+        List<String> expectedBounds = List.of("RECORD_LIMIT", "BYTE_LIMIT", "NONE");
+        for (int index = 0; index < outcomes.size(); index++) {
+            Map<String, Object> task = taskStatus(outcomes.get(index).status());
+            assertThat(task)
+                    .containsEntry("providerAvailability", "available")
+                    .containsEntry("cursorPresent", index < 2)
+                    .containsEntry("outcome", expectedOutcomes.get(index))
+                    .containsEntry("scanned", expectedScans.get(index))
+                    .containsEntry("inspectedBytes", expectedBytes.get(index))
+                    .containsEntry("blocked", expectedFailures.get(index))
+                    .containsEntry("failed", expectedFailures.get(index))
+                    .containsEntry("incomplete", index < 2)
+                    .containsEntry("exhaustedBudget", expectedBounds.get(index));
+            String rendered = task.toString();
+            assertThat(rendered).doesNotContain(
+                    "cluster-control", "cluster-data", mountedRoot.toString(),
+                    ".pem", "certificate bytes", "key-canary");
+        }
+    }
+
+    private void setConfiguredPath(String role, Path path) {
+        ClusterProfileProperties.Material control = clusterProperties.getTls().getControl();
+        ClusterProfileProperties.Material data = clusterProperties.getTls().getData();
+        switch (role) {
+            case "cluster-control-leaf" -> control.setCertificate(path);
+            case "cluster-control-trust" -> control.setTrustCertificate(path);
+            case "cluster-data-leaf" -> data.setCertificate(path);
+            case "cluster-data-trust" -> data.setTrustCertificate(path);
+            default -> throw new AssertionError("unexpected certificate role " + role);
+        }
+    }
+
     private ProcessOutcome runOneReconstructedProcess() throws Exception {
         if (coordinator != null) {
             coordinator.close();
         }
         List<FileSystemCertificateHealthTask.CertificateBinding> bindings =
                 ClusterCertificateHealthCatalog.bindings(clusterProperties);
-        Map<Path, byte[]> before = snapshotConfiguredPublicFiles(bindings);
+        Map<Path, FileFact> before = snapshotConfiguredPublicFiles(bindings);
         FileSystemCertificateHealthTask provider = new FileSystemCertificateHealthTask(
                 bindings, runtimeRoot, healthProperties.getCertificateExpiryWarning(), clock);
         SystemHealthTask task = new CertificateHealthSystemTask(provider);
@@ -358,7 +549,7 @@ public class SystemHealthCertificateSteps {
                 provider.lastPage().orElseThrow();
         coordinator.stop();
         await(SystemHealthCertificateSteps::noCoordinatorThreads, Duration.ofSeconds(5));
-        Map<Path, byte[]> after = snapshotConfiguredPublicFiles(bindings);
+        Map<Path, FileFact> after = snapshotConfiguredPublicFiles(bindings);
         return new ProcessOutcome(provider, page, status, before, after);
     }
 
@@ -385,22 +576,36 @@ public class SystemHealthCertificateSteps {
 
     private static void assertEveryRunReadOnly(List<ProcessOutcome> selected) {
         for (ProcessOutcome outcome : selected) {
-            assertThat(outcome.after().keySet()).containsExactlyInAnyOrderElementsOf(outcome.before().keySet());
-            for (Map.Entry<Path, byte[]> entry : outcome.before().entrySet()) {
-                assertThat(outcome.after().get(entry.getKey()))
-                        .as("configured public certificate bytes at %s", entry.getKey().getFileName())
-                        .containsExactly(entry.getValue());
-            }
+            assertThat(outcome.after()).containsExactlyInAnyOrderEntriesOf(outcome.before());
         }
     }
 
-    private static Map<Path, byte[]> snapshotConfiguredPublicFiles(
+    private static Map<Path, FileFact> snapshotConfiguredPublicFiles(
             List<FileSystemCertificateHealthTask.CertificateBinding> bindings) throws IOException {
-        Map<Path, byte[]> snapshot = new LinkedHashMap<>();
+        Map<Path, FileFact> snapshot = new LinkedHashMap<>();
         for (FileSystemCertificateHealthTask.CertificateBinding binding : bindings) {
-            snapshot.put(binding.certificatePath(), Files.readAllBytes(binding.certificatePath()));
+            Path path = binding.certificatePath();
+            FileFact fact;
+            if (!Files.exists(path)) {
+                fact = new FileFact("absent", 0, "NONE");
+            } else if (Files.isDirectory(path)) {
+                fact = new FileFact("directory", 0, "NONE");
+            } else {
+                byte[] bytes = Files.readAllBytes(path);
+                fact = new FileFact("regular", bytes.length, sha256(bytes));
+            }
+            snapshot.put(path, fact);
         }
-        return snapshot;
+        return Map.copyOf(snapshot);
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private Path materializePublicFixture(String fileName) throws IOException {
@@ -448,6 +653,15 @@ public class SystemHealthCertificateSteps {
         return "valid";
     }
 
+    private static long[] csvLongs(String values) {
+        String[] parts = values.split(",");
+        long[] parsed = new long[parts.length];
+        for (int index = 0; index < parts.length; index++) {
+            parsed[index] = Long.parseLong(parts[index]);
+        }
+        return parsed;
+    }
+
     private long cycleCount(String field) {
         return ((Number) coordinator.status().get(field)).longValue();
     }
@@ -492,17 +706,14 @@ public class SystemHealthCertificateSteps {
             FileSystemCertificateHealthTask provider,
             FileSystemCertificateHealthTask.CertificateHealthPage page,
             Map<String, Object> status,
-            Map<Path, byte[]> before,
-            Map<Path, byte[]> after) {
+            Map<Path, FileFact> before,
+            Map<Path, FileFact> after) {
         ProcessOutcome {
-            before = copyBytes(before);
-            after = copyBytes(after);
+            before = Map.copyOf(before);
+            after = Map.copyOf(after);
         }
+    }
 
-        private static Map<Path, byte[]> copyBytes(Map<Path, byte[]> source) {
-            Map<Path, byte[]> copy = new LinkedHashMap<>();
-            source.forEach((path, bytes) -> copy.put(path, Arrays.copyOf(bytes, bytes.length)));
-            return Map.copyOf(copy);
-        }
+    private record FileFact(String kind, long size, String sha256) {
     }
 }
