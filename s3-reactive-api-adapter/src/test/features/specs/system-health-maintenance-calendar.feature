@@ -165,6 +165,57 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And all missing, directory, oversized, and valid filesystem facts remain byte-for-byte or structurally unchanged
       And task status reports only aggregate provider, cursor, record, byte, blocked, failed, incomplete, and exhausted-budget evidence without role, path, certificate, key, credential, or secret material
 
+  Rule: File-backed security-audit integrity is verified from a committed prefix without controlling append or retention authority
+    This focused process-local slice verifies only the hash chain of the existing file-backed S3
+    security audit. The foreground sink atomically publishes a lock-free committed byte boundary and
+    chain tail only after an append completes. A due page pins that finite prefix, verifies records in
+    order, and persists only offsets, hashes, source-session identity, and a path fingerprint. Later
+    foreground appends remain outside the pinned pass and never signal or wait for maintenance. A
+    changed source session safely invalidates partial progress. This slice does not rotate, truncate,
+    delete, compact, upload, repair, or define retention/RPO authority for audit records.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @audit @integrity @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Bounded pages verify a pinned committed audit prefix while later foreground appends remain independent
+      Given validation mode "real lifecycle coordinator, production file-backed audit sink, lock-free committed-prefix snapshot, durable opaque verification cursor, component reconstruction, and sanitized atomic status" is selected for the audit-integrity slice of requirement "REQ-HEALTH-003"
+      And production audit file "target/health-audit-integrity/security-audit.tsv" contains these committed hash-chained records in order:
+        | request id | principal       | action             | bucket       | object key             | decision | response status |
+        | audit-r1   | tenant-a-writer | s3:PutObject       | audit-bucket | incoming/alpha.bin     | allowed  |             200 |
+        | audit-r2   | tenant-a-reader | s3:GetObject       | audit-bucket | incoming/alpha.bin     | allowed  |             200 |
+        | audit-r3   | tenant-b-writer | s3:DeleteObject    | audit-bucket | rejected/obsolete.bin  | denied   |             403 |
+      And each audit-integrity page admits at most 2 complete records, 8192 inspected bytes, and a hard 65536-byte record ceiling with no request notification
+      When the first coordinator starts between due instants and one real calendar due runs
+      Then no audit-integrity work ran before that due instant
+      And the first page verifies only "audit-r1,audit-r2", stops at "RECORD_LIMIT", and durably records an opaque checkpoint after "audit-r2" for the pinned 3-record prefix
+      When the foreground audit sink commits record "audit-r4" for action "s3:ListBucket" after that page without a maintenance signal
+      And provider, task adapter, and coordinator reconstruct with the same source session and checkpoint intact
+      Then the next independent due verifies only "audit-r3", completes the pinned 3-record prefix, and removes the checkpoint without reading "audit-r4"
+      When a fresh verification pass runs for 2 more independent due pages
+      Then those pages verify "audit-r1,audit-r2" followed by "audit-r3,audit-r4", complete the 4-record committed prefix, and retain no checkpoint
+      And the 4 pages cumulatively verify exactly 7 records while every pre-append source byte and all 4 foreground audit records remain unchanged
+      And no page inspects more than 8192 bytes or retains more than one 65536-byte record plus one fixed read window
+      And task status exposes only provider availability, cursor presence, aggregate record and byte counts, blocked or failed counts, exhausted budget, and sanitized outcome without request id, principal, action, bucket, object key, decision reason, response content, source path, chain hash, credential, or secret
+      And the provider owns no timer, scheduler, thread, subscription, listener, retry, append queue, rotation, retention, truncation, deletion, upload, repair, request callback, or automatic readiness transition
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @audit @integrity @observability @restart-safety @failure-handling @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Tampered, oversized, incomplete, unavailable, and byte-starved audit prefixes fail closed within finite pages
+      Given validation mode "real lifecycle coordinator, committed audit-prefix fault fixtures, exact record and byte limits, durable opaque verification cursor, source-session restart boundary, and sanitized atomic status" is selected for the audit-integrity bounds slice of requirement "REQ-HEALTH-003"
+      And the configured audit-integrity fault sources are:
+        | source fact                                               | page record budget | page byte budget | expected scanned | expected inspected bytes | expected failure category       | expected stop reason       |
+        | missing committed source                                  |                  2 |            70000 |                0 |                        0 | AuditIntegritySourceFailure     | SOURCE_UNAVAILABLE          |
+        | directory instead of regular file                         |                  2 |            70000 |                0 |                        0 | AuditIntegritySourceFailure     | SOURCE_UNAVAILABLE          |
+        | first record exceeds 65536 bytes before newline            |                  2 |            70000 |                1 |                    65537 | AuditIntegrityVerificationFailure | RECORD_TOO_LARGE         |
+        | committed prefix ends inside its first record              |                  2 |            70000 |                1 |                      317 | AuditIntegrityVerificationFailure | INCOMPLETE_RECORD        |
+        | valid 317-byte record with only one inspected byte offered |                  2 |                1 |                0 |                        1 | NONE                            | BYTE_LIMIT                  |
+      When each fault source is observed by a separately reconstructed real calendar process
+      Then every page matches its exact scanned, inspected-byte, failure-category, and stop-reason evidence
+      And no page advances beyond an unavailable, oversized, incomplete, or byte-starved candidate or mutates any source byte
+      When each source is remediated to the same valid 317-byte committed record and components reconstruct with an 8192-byte budget
+      Then every later independent due verifies one record, completes, removes its checkpoint, and reports no finding or failure
+      When a valid partial checkpoint is created and the production audit sink is closed and reopened over the unchanged file
+      Then the next independent due invalidates the prior source-session checkpoint, safely restarts from the first record, and exposes only aggregate invalidation evidence
+      And every fault and recovery status remains free of request metadata, source path, chain hash, credential, or secret material
+      And no source observation acquires the foreground audit append monitor or creates a provider-owned executor, timer, queue, listener, subscription, retry, rotation, retention, truncation, deletion, upload, or repair path
+
   Rule: Expired multipart cleanup commits terminal authority before deleting local part artifacts
     This focused process-local slice does not claim orphan-directory cleanup or cluster-wide expiry.
     An active upload is expired only when its latest committed activity — initiation or persisted part
