@@ -46,8 +46,8 @@ public class SystemHealthMultipartExpirySteps {
 
     private static final String TASK_ID = "local-expired-multipart-cleanup";
     private static final String BUCKET = "health-multipart-expiry";
-    private static final UploadId UPLOAD_A = UploadId.of("upload-a-expired");
-    private static final UploadId UPLOAD_B = UploadId.of("upload-b-current");
+    private static final UploadId UPLOAD_A = UploadId.of("uploadaexpired");
+    private static final UploadId UPLOAD_B = UploadId.of("uploadbcurrent");
 
     private final List<PageOutcome> outcomes = new ArrayList<>();
     private final Map<String, Instant> documentedActivity = new LinkedHashMap<>();
