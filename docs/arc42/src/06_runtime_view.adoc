@@ -647,6 +647,24 @@ image::../../c4/images/RepairRestartRetryRuntime.png[Repair Restart Retry Runtim
 
 Prepared-artifact intents, orphan cleanup, rebalance, dynamic membership, distributed erasure coding, multipart, and broader partition handling are outside these request-isolated repair flows. Bounded periodic current-reference discovery is the separate flow below; broad `REQ-CLUSTER-017` remains partial.
 
+=== Scenario 6j.1 — Signed process-local maintenance contention (accepted ADR 0098)
+
+[NOTE]
+====
+Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-004` contention outcome at exact `12f84c03`*. Cluster-wide budgets/epochs/tokens, signed-clock authority, throughput/non-inferiority, and production sizing are not implied.
+====
+
+.Runtime — signed and filesystem pressure defer before maintenance activation
+image::../../c4/images/SignedMaintenanceContentionRuntime.png[Signed Maintenance Contention Runtime, width=600]
+
+1. Sixteen authenticated one-MiB PLAIN PUTs enter the existing S3 capacity boundary and pause after 64 KiB. They increment only the atomic active-request counter; no request calls or signals the calendar.
+2. At the independent due instant, `SystemHealthPressure` observes `ACTIVE_S3_REQUEST_LIMIT`. The coordinator increments its skip counter before cycle/task/worker/cursor activation. After test release, all sixteen requests finish with HTTP 200 and exact MD5 ETags.
+3. A separate test-owned task occupies the production shared filesystem-AIO provider. Lock-free active/queued counters yield `FILESYSTEM_AIO_ACTIVE_LIMIT`; another due instant again skips before invocation. Maintenance never dispatches onto that provider.
+4. While a later signed publication remains in flight, direct local-GC evaluation reads atomic publication state and returns zero-scan/delete `FOREGROUND_PRESSURE` without waiting.
+5. A prepared read holds generation `g1`; a signed overwrite commits `g2`. Retirement rechecks durable liveness and CAS try-acquisition, defers `g1`, and returns immediately. The prepared stream returns exact `g1`; S3 returns exact `g2`.
+6. With pressure cleared, a timer-free proof task exceeds the two-second cycle deadline. The sole lifecycle owner cancels it, records one timed-out failed cycle, and leaves the obsolete generation repeatable.
+7. After disarming the proof task and closing the reader, a later independently scheduled cycle removes exactly the obsolete PLAIN payload, checksum, and manifest within the 64-record/64-deletion limits. Current `g2` remains exact.
+
 === Scenario 6k — Bounded Periodic Current-reference Discovery and Repair (accepted ADR 0031)
 
 [NOTE]

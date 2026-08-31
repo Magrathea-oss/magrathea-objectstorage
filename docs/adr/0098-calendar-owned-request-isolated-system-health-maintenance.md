@@ -94,6 +94,7 @@ Observed authorized-host evidence at the implementation checkpoint:
 - exact authorized-host revision `3b8c629f`: the first focused `REQ-HEALTH-005` Business Need passes both real-process WebTestClient and AWS CLI examples. One stable Ratis leader probes three named whole-replica targets (two exact remote, one missing local) through a finite UUID-bound-mTLS internal RPC and commits one target-specific READY repair job. Both followers report `SKIPPED_NOT_LEADER`. The leader/target JVM exits before claim, the two survivors elect a different leader in a later term, and the job remains READY. Restarting the target from the same non-empty roots with a new process session leads its own calendar dispatch to verify and publish the exact 134 bytes before `SUCCEEDED`; after one source exits, exact S3 readback still passes. Existing `REQ-CLUSTER-019/020` pass in both client modes, cluster data and 51 selected repair/EC control scenarios pass, and health regressions pass. Checksummed evidence is preserved at `/home/paperboy/workspace/.tmp/objectstorage-3b8c629f-health-cluster-recovery-evidence`; evidence-manifest / packet SHA-256 are `a961b563c08456fda242b5ea5d8f52b08dbec51f82cd601ac28d5912a0bf2ec8` / `f63a85f6648a6699a289e319236917ad51efc95487ef00336c48acdd8e744326`;
 - exact authorized-host revision `5c042950`: the second focused `REQ-HEALTH-005` Business Need and its supplementary Ability pass. Every whole-replica page acquires finite consensus authority bound to due identity, stable UUID, process session, actual committed Ratis term, and monotonic token. Ordinary live leadership transfer replaces the active old-term lease; after a deterministic post-probe checkpoint is released, the old leader's ensure is committed only as rejected `STALE_CYCLE_LEASE`, while the successor ensures one target job and target-local dispatch publishes/verifies the exact 134 bytes. Source loss leaves exact S3 readback in both client modes. Snapshot schema 9 restores completed lease/token/replacement outcome, exact command replays, and the READY job. The 19-project Java test-compilation reactor, focused lease Ability 1/1, complete focused `REQ-HEALTH-005` 4/4, `REQ-CLUSTER-019/020` 4/4, repair-control 23 selected, health 10 JUnit plus 5 selected, repair/EC 29 selected, and data-plane 9 selected pass. Checksummed evidence is `/home/paperboy/workspace/.tmp/objectstorage-5c042950-health-cluster-lease-evidence`; evidence-manifest / packet SHA-256 are `84148dd92b754c85c8bea4c3507eda629395407b110d6de9138e21b2731840df` / `792180322e5d583e0f17861b2fac07a4ddcb349292dc7701593f4d8fe50a381c`; that packet alone establishes no wall-clock expiry recovery, EC/cleanup lease, distributed budget, packaging, performance, or production-readiness conclusion; frequency-independent test checkpoints are conditional acceptance controls, not product APIs;
 - exact authorized-host revision `7d0204b7`: the third focused `REQ-HEALTH-005` Business Need and its supplementary Ability pass. A real two-second non-renewable page remains paused after one missing-target probe until the lifecycle timeout cancels it, increments failed/timeout evidence, and leaves its token ACTIVE but expired with no job. The next one-second due page's ordinary acquisition returns `EXPIRED_RECOVERY_REQUIRED`; only a distinct command citing the exact token, same owner/session, same actual committed term, and later due identity commits `RECLAIMED_EXPIRED` with a newer token. Deterministic evidence rejects delayed old-token ensure and completion, preserves exact command replay, and restores recovered lease/job state through schema 9. Real A/B/C WebTestClient and AWS CLI examples create one target job, reach target-local `SUCCEEDED`, lose one source, and read the exact 134 bytes without request activation. Full 19-project Java test compilation, two focused lease mechanisms, complete focused `REQ-HEALTH-005` 6/6, `REQ-CLUSTER-019/020` 4/4, repair-control 24 selected, health 10 JUnit plus 5 selected, repair/EC 29 selected, and data-plane 9 selected pass. Checksummed evidence is `/home/paperboy/workspace/.tmp/objectstorage-7d0204b7-health-cluster-expiry-evidence`; evidence-manifest / packet SHA-256 are `01150ba3a985f9776ce2c220763714736d1de9b001e1f522e473421a23ba3433` / `0b7539ea819e8c3a97706179afb9f4d779d7100351e680d75cc8a70c9dc5db7e`; renewable pages and cross-owner same-term takeover are deliberately absent, and no signed-clock, EC/cleanup lease, distributed budget, packaging, performance, or production-readiness conclusion follows;
+- exact authorized-host revision `12f84c03`: the second focused process-local `REQ-HEALTH-004` Ability passes. Sixteen signed one-MiB PLAIN PUTs held after 64 KiB produce exactly `ACTIVE_S3_REQUEST_LIMIT` at the next due instant and skip before cycle/task/worker/cursor activation; all later return HTTP 200 with exact MD5 ETags. Three exact runs record release-to-terminal p99 40/45/41 ms without a throughput claim. A test-owned blocker in the production shared AIO provider independently yields `FILESYSTEM_AIO_ACTIVE_LIMIT` through atomic active/queued counters. Held signed publication yields a zero-scan/delete `FOREGROUND_PRESSURE` provider result; an old prepared read across signed overwrite makes atomic local retirement defer without waiting, while old/new bytes remain exact. One timer-free task is cancelled at the two-second lifecycle timeout and a later independent cycle removes exactly the obsolete PLAIN payload/checksum/manifest. The manifest fence uses per-generation CAS and no lock/wait/timer/subscription. Full 19-project Java test compilation, the focused 1-scenario/23-step runner three times, repository 52/52, storage infrastructure 133/133, application 16/16, Phase 3 static 25/25, EP-6 capacity 7/7, EP-4 13/13, `REQ-HEALTH-011` 1/1, eight health/Admin selections, focused `REQ-HEALTH-005` 6/6, and `REQ-CLUSTER-019/020` 4/4 pass. Checksummed evidence is `/home/paperboy/workspace/.tmp/objectstorage-12f84c03-health-contention-evidence`; evidence-manifest / packet SHA-256 are `855ca28a5347b9258c8d06697a76ac10d16c1dcade404f24eeeb748a8e115e47` / `3a4a472083f11ee9bea3cb5b2b50a0d1f9760b96e422a4a06d60c292e67baf40`; cluster-wide budgets/epochs/tokens, signed-clock authority, throughput/non-inferiority, packaging, sizing, and production readiness remain open;
 - EP-6 capacity components: 18/18 PASS, including pooled-buffer ownership;
 - `REQ-CLUSTER-027`: 2/2 selected scenarios PASS;
 - `REQ-CLUSTER-029`: 4/4 selected scenarios PASS;
@@ -115,10 +116,10 @@ and `REQ-ADMIN-050`; this does not upgrade the broader `REQ-HEALTH-003/004/006` 
 `REQ-HEALTH-008` and `REQ-ADMIN-051` close only explicit process-local calendar-freshness readiness:
 a required enabled/running calendar is fresh before its first due instant, remains fresh through the
 configured tolerance, degrades after a due instant lacks a successful cycle, and recovers only when a
-later independently scheduled due cycle succeeds. `REQ-HEALTH-002/003/006/007` remain conservative. `REQ-HEALTH-004` now has one
-`@implemented-and-validated` coordinator component scenario for shared numeric quotas, while its
-signed foreground-contention, deadline/pressure, locking, active-reader/publication/epoch/fence, and
-cluster-authority scenario remains `@partial`. `REQ-HEALTH-005` now has three focused
+later independently scheduled due cycle succeeds. `REQ-HEALTH-002/003/006/007` remain conservative. `REQ-HEALTH-004` now has two
+`@implemented-and-validated` process-local scenarios: shared numeric quotas, plus signed active-request/shared-AIO pressure,
+hard timeout, publication/reader deferral, and CAS immutable-generation fencing. Consensus epoch/destructive-token and
+cluster-wide numeric authority remain separate under `REQ-HEALTH-005`. `REQ-HEALTH-005` now has three focused
 `@implemented-and-validated` real-process outcomes: post-commit leader-loss/target restart,
 in-flight higher-term lease fencing, and explicit recovery after a real page timeout. Together they
 implement finite whole-replica lease acquisition/completion, committed-term checking, higher-term
@@ -254,15 +255,21 @@ One immutable observation publishes task results together with maximum/consumed/
 and all exhausted shared dimensions. This accounting does not redefine the `REQ-HEALTH-011`
 physical-deletion unit or substitute for provider-side fences.
 
-The broad signed-contention portion of `REQ-HEALTH-004` remains partial for combined time/pressure,
-active-reader/publication/generation/epoch/fence, lock-avoidance, and cluster execution. No task may
-use `Integer.MAX_VALUE`, an unbounded executor queue, global `boundedElastic`, or the foreground
-filesystem AIO executor.
+Exact `12f84c03` closes the focused process-local signed-contention portion of `REQ-HEALTH-004`.
+The coordinator polls the existing active-S3 counter and lock-free active/queued counters from the
+shared finite filesystem-AIO provider only when a due instant or sanitized status read observes
+pressure; requests signal no maintenance resource. At the configured threshold, a due instant skips
+before cycle/task/worker activation. Mid-provider publication state is atomic, and the local
+immutable-generation fence uses finite per-manifest CAS states so reader-held retirement returns
+immediately. The sole lifecycle timeout cancels a timer-free overrun and leaves work repeatable for
+a later independent cycle. No throughput result follows from the disclosed release-to-terminal p99.
 
-Maintenance uses non-blocking/try-style per-artifact fencing. An active read, publication, changed
-generation/epoch, missing token, or foreground pressure causes skip/defer/rejection; a request never
-waits for a maintenance-held namespace-wide or process-wide lock. The coordinator reads bounded
-foreground-admission and filesystem-pressure gauges and defers work above configured thresholds.
+No task may use `Integer.MAX_VALUE`, an unbounded executor queue, global `boundedElastic`, or the
+foreground filesystem AIO executor for its own dispatch. Maintenance uses non-blocking/try-style
+per-artifact fencing. An active read, publication, changed local generation, missing local fence, or
+foreground pressure causes skip/defer/rejection; a request never waits for a maintenance-held
+namespace-wide or process-wide lock. Consensus epoch/destructive-token changes and cluster-wide
+numeric sharing remain separately governed by the partial cluster scope of `REQ-HEALTH-005`.
 
 ### 6. Cluster work avoids a thundering herd
 

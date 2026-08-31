@@ -283,6 +283,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Exclusive discovery cursor
 |Process-local ADR 0031 identity of the last reference in a completed page. The next query begins strictly after it; it advances only after page inspection/ensures, resets at terminal, and restarts from the first page after task reconstruction or leader change. It is never consensus/log/snapshot state
 
+|System-health pressure observation
+|Process-local ADR 0098 snapshot polled only by the calendar/status path from existing atomic active-S3 and shared-filesystem-AIO active/queued counters. Crossing a configured threshold skips before cycle/task/worker activation. Requests update ordinary capacity/AIO counters but never submit, wake, or signal maintenance. Exact `12f84c03` validates `ACTIVE_S3_REQUEST_LIMIT` and `FILESYSTEM_AIO_ACTIVE_LIMIT`; it establishes no cluster or throughput authority
+
+|Immutable-generation access fence
+|Finite process-local CAS state for one manifest generation. Prepared/active reads try-acquire a reader count; retirement succeeds only from idle state, otherwise immediately defers. Finish detaches idle state. No lock, wait, park, sleep, timer, I/O, or subscription participates. Durable latest-reference liveness remains authority after restart
+
 |Leader-scoped current-reference anti-entropy
 |ADR 0098 composition in which one calendar invokes a timer-free page task only on the Ratis leader-ready node. That leader serially checks all whole-replica targets named by current authority through local filesystem or bounded internal UUID-bound-mTLS status probes; followers report `SKIPPED_NOT_LEADER`. Missing/corrupt targets become ADR 0029 consensus jobs, and every node separately dispatches only its local target. Exact `3b8c629f` covers a stable term followed by post-commit leader loss/restart. Exact `5c042950` adds finite due/session/actual-commit-term/token page authority, higher-term replacement while the old JVM is paused in-flight, stale ensure rejection, and schema-9 recovery. Exact `7d0204b7` adds real non-renewable timeout cancellation, explicit exact-token same-owner/session recovery, monotonic replacement, and stale delayed-effect rejection. Renewable pages and cross-owner same-term takeover are unsupported; signed-clock authority, EC/cleanup leadership, and broad recovery remain open
 

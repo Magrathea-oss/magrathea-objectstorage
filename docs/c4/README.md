@@ -12,6 +12,10 @@ The C2 model includes the independently built **Object Storage Admin Browser App
 
 The model does not represent Product Shell or a product extension as separately running C4 containers: they are build-time package boundaries that execute as components in the browser application. It also does not invent operational report providers. The single-node storage-engine profile has one real read-only bounded scrub provider; it also exposes atomic system-health calendar-freshness readiness and registered-task backend status. None of those Admin reads can activate work or open the durable scrub cursor. Recovery, garbage-collection reporting, audit, metrics, and traces remain provider-not-configured. Any absent provider still returns that explicit state.
 
+## Process-local signed maintenance contention
+
+Exact `12f84c03` adds `SystemHealthPressure`, `S3CapacityWebFilter and S3CapacityMetrics`, atomic shared-filesystem-AIO pressure, and the CAS `ManifestAccessFence` responsibilities to the existing containers; it creates no new C2 container or API. `SignedMaintenanceContentionRuntime` shows sixteen held signed PUTs deferring before task activation, independent shared-AIO deferral, held publication and prepared-reader retirement returning without waiting, one hard lifecycle timeout, and later bounded PLAIN reclamation. Requests update only ordinary atomic capacity/AIO evidence and never signal the calendar. Cluster-wide budgets/epochs/tokens, signed-clock authority, throughput, and production readiness remain outside this diagram.
+
 ## EP-10 bounded first-cluster implementation baseline
 
 ADRs 0027 and 0028 define the original **implemented-and-validated bounded first slice**. Accepted ADR 0029 records the current **implementation-informed bounded repair** of current-generation replicas, with the conservative requirement statuses below. This remains fixed-A/B/C evidence, not EP-10 completion or a distributed production-readiness claim.
@@ -45,6 +49,7 @@ The implemented repair slice applies only to a missing or corrupt `WHOLE_OBJECT`
 
 The implementation-informed repair diagrams are:
 
+- `SignedMaintenanceContentionRuntime` — process-local signed request/shared-AIO pressure, publication/reader fences, hard lifecycle timeout, and later bounded PLAIN reclamation without request signaling;
 - `RepairComponents` — the Storage Engine ACL, `ClusterDiscoveryLeaseCoordinator`, `ClusterAntiEntropyTask`, `ClusterRepairCoordinator`, target dispatcher, worker, Ratis control infrastructure, direct replica infrastructure, and `ClusterNodeRuntime` lifecycle authority;
 - `InFlightDiscoveryLeaseFenceRuntime` — the old leader acquires token `f1`, a later committed term replaces it with `f2`, the old ensure is rejected, and successor discovery creates one canonical target job;
 - `ExpiredDiscoveryLeaseRecoveryRuntime` — a real lifecycle timeout leaves `f1` expired without a job, ordinary acquisition is refused, and explicit same-owner/session recovery mints `f2` before one target job;

@@ -29,10 +29,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |452
+|`@implemented-and-validated` |453
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |30
-|`@partial` |12
+|`@partial` |11
 |`@placeholder` |9
 |`unknown/not-tagged` |178
 |===
@@ -49,7 +49,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |34
+|`@component-spec-required` |35
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -69,7 +69,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@pipeline-unit-required` |40
 |`@plain-put-thread-diagnostic-required` |1
 |`@pooled-buffer-leak-tracking-required` |2
-|`@real-listener-required` |1
+|`@real-listener-required` |2
 |`@real-process-required` |5
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
@@ -81,7 +81,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |324
-|`unknown/not-tagged` |233
+|`unknown/not-tagged` |232
 |===
 
 ==== Classification tag counts
@@ -27513,33 +27513,57 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
   And repeated status inspection neither invokes a provider nor changes any consumed or remaining budget
 ----
 
-====== Scenario: A cycle respects record byte time and foreground-pressure budgets under signed traffic
+====== Scenario: Signed foreground work and local generation fences make bounded maintenance yield without blocking requests
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:111`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:116`
 |Rule |Maintenance yields to foreground traffic and has a finite blast radius
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
-|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@performance`, `@backpressure`, `@resource-bounds`
-|Validation mode tags |unknown/not-tagged
-|Declared/validated status |`@partial`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@performance`, `@backpressure`, `@resource-bounds`, `@signed-contention`
+|Validation mode tags |`@real-listener-required`, `@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-004`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@backpressure`, `@resource-bounds`, `@partial`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-004`, `@functional-requirement`, `@non-functional-requirement`, `@performance`, `@backpressure`, `@resource-bounds`, `@signed-contention`, `@real-listener-required`, `@component-spec-required`, `@implemented-and-validated`
 |===
+
+.Rule description
+----
+Numeric record, inspected-byte, repair, and physical-deletion sharing is specified by the
+preceding scenario. This process-local contention scenario adds signed request admission,
+shared filesystem-AIO pressure, a hard wall-clock timeout, and local immutable-generation
+read/publication fences. Consensus topology/policy epoch changes and destructive cluster tokens
+remain separately governed by REQ-HEALTH-005 and are not inferred from local pressure evidence.
+----
 
 .Gherkin steps
 [source,gherkin]
 ----
-  Given one cycle is limited to 64 records, 16 repairs, 64 deletions, 268435456 inspected bytes, and 30 seconds
-  And sixteen signed one-MiB PutObject clients are active against bucket "health-under-load"
-  When the scheduled maintenance cycle evaluates its next bounded page
-  Then it uses a dedicated one-worker maintenance bulkhead rather than the foreground filesystem AIO queue or Netty event loop
-  And it pauses or skips work when foreground admission or filesystem pressure exceeds the configured threshold
-  And it never acquires a namespace-wide or process-wide lock on a request path
-  And an active reader, publication, generation change, epoch change, or missing destructive fence causes that candidate to be skipped or rejected rather than making the request wait
-  And reaching any record, byte, repair, deletion, time, or pressure bound checkpoints the cursor and ends the cycle successfully as incomplete
+  Given validation mode "secured real S3 listener, production pressure gauge and coordinator, shared filesystem AIO inspection, repository fence inspection, and filesystem outcomes" is selected for the signed-contention slice of requirement "REQ-HEALTH-004"
+  And one UTC cycle has these finite bounds and pressure thresholds:
+  And secured bucket "health-under-load" contains current non-transformed PLAIN object "fences/current.bin" with exactly 1048576 fixture bytes
+  When 16 signed one-MiB PutObject clients under "uploads/held/" are admitted and each is held after its first 65536 request-body bytes
+  Then the next independently scheduled due instant reports pressure reason "ACTIVE_S3_REQUEST_LIMIT" with exactly 16 active S3 requests
+  And it increments the foreground-pressure skip count without starting a cycle, invoking a task, creating a worker thread, advancing a cursor, or mutating the current object
+  When all held request bodies are released without an S3 or Admin maintenance signal
+  Then all 16 PutObject requests return HTTP 200 with the exact body MD5 ETag before the 30-second request deadline
+  And release-to-terminal p99 is recorded separately from throughput with zero rejected, timed-out, or integrity-failed requests
+  When one test-owned blocker occupies the shared filesystem AIO provider with no active S3 request until another due instant
+  Then that due instant reports pressure reason "FILESYSTEM_AIO_ACTIVE_LIMIT" and again skips before task invocation
+  When the test-owned filesystem blocker is released
+  And one later signed PutObject publication is held after its first 65536 bytes while a provider page polls only atomic publication state
+  Then the provider page returns incomplete with exhausted budget "FOREGROUND_PRESSURE", scans and deletes nothing, and does not wait for publication
+  When that publication completes and a prepared read retains the first generation of "fences/current.bin" while a signed overwrite commits a second exact generation
+  Then one provider page rechecks durable liveness, defers the reader-held obsolete generation, deletes nothing, and returns without making the prepared read wait
+  And the prepared read terminates with the exact first-generation fixture while a signed GetObject returns only the exact second-generation fixture
+  When a timer-free proof task exceeds the two-second cycle deadline after all foreground and filesystem pressure has cleared
+  Then the lifecycle owner cancels it, records one timed-out failed cycle, leaves provider progress repeatable, and owns no additional timer, worker, or pending cycle
+  When a later independently scheduled cycle runs after that proof task is disarmed and the prepared read is closed
+  Then the obsolete PLAIN payload, checksum, and manifest are reclaimed within the declared record and physical-deletion limits
+  And the current second generation remains byte-exact and no request waited for a namespace-wide, process-wide, or maintenance-held lock
+  And the local manifest fence uses finite atomic try-acquisition without a lock, wait, park, sleep, timer, or detached subscription
 ----
 
 ===== REQ-HEALTH-005
@@ -27549,7 +27573,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:124`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:146`
 |Rule |Cluster scheduling preserves consensus and target-local ownership
 |Requirement ID(s) |`REQ-HEALTH-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27580,7 +27604,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:137`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:159`
 |Rule |Operators can distinguish healthy idle overdue blocked and unavailable maintenance
 |Requirement ID(s) |`REQ-HEALTH-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27609,7 +27633,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:148`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:170`
 |Rule |Readiness degradation follows an explicit calendar-freshness policy
 |Requirement ID(s) |`REQ-HEALTH-008`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27644,7 +27668,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:165`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:187`
 |Rule |Registered task status is complete before and after its first bounded page
 |Requirement ID(s) |`REQ-HEALTH-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27676,7 +27700,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:179`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:201`
 |Rule |Sustained foreground traffic stays isolated and converges only after calendar admission
 |Requirement ID(s) |`REQ-HEALTH-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27711,7 +27735,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:207`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:229`
 |Rule |Local obsolete-generation collection charges every physical deletion
 |Requirement ID(s) |`REQ-HEALTH-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27754,7 +27778,7 @@ incomplete and restart-safe.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:222`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:244`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`
