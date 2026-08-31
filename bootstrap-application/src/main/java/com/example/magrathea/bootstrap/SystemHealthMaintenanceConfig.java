@@ -2,8 +2,11 @@ package com.example.magrathea.bootstrap;
 
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveS3ObjectRepository;
 import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
+import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
+import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageDeviceHealthTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.config.StorageEngineIntegrityScrubEnabledCondition;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -51,6 +54,22 @@ public class SystemHealthMaintenanceConfig {
                                 report.exhaustedBudget()));
             }
         };
+    }
+
+    @Bean
+    @Profile("!cluster")
+    FileSystemStorageDeviceHealthTask fileSystemStorageDeviceHealthTask(
+            StorageDeviceCatalog deviceCatalog,
+            FileSystemStorageCluster storageCluster) {
+        return new FileSystemStorageDeviceHealthTask(
+                deviceCatalog, storageCluster.clusterRoot());
+    }
+
+    @Bean
+    @Profile("!cluster")
+    SystemHealthTask localStorageDeviceHealthTask(
+            FileSystemStorageDeviceHealthTask provider) {
+        return new StorageDeviceHealthSystemTask(provider);
     }
 
     @Bean
