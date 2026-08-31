@@ -293,7 +293,7 @@ public class SystemHealthAuditIntegritySteps {
         }
     }
 
-    @Then("the provider owns no timer, scheduler, thread, subscription, listener, retry, append queue, rotation, retention, truncation, deletion, upload, repair, request callback, or automatic readiness transition")
+    @Then("the provider owns no timer, scheduler, thread, subscription, listener, retry, append queue, rotation, retention, truncation, audit-record deletion, upload, repair, request callback, or automatic readiness transition")
     public void providerArchitecture() throws IOException {
         assertThat(liveThreadNames())
                 .noneMatch(name -> name.startsWith("audit-integrity-"));
@@ -516,7 +516,7 @@ public class SystemHealthAuditIntegritySteps {
         }
     }
 
-    @Then("no source observation acquires the foreground audit append monitor or creates a provider-owned executor, timer, queue, listener, subscription, retry, rotation, retention, truncation, deletion, upload, or repair path")
+    @Then("no source observation acquires the foreground audit append monitor or creates a provider-owned executor, timer, queue, listener, subscription, retry, rotation, retention, truncation, audit-record deletion, upload, or repair path")
     public void boundsProviderArchitecture() throws IOException {
         providerArchitecture();
         assertThat(liveThreadNames())

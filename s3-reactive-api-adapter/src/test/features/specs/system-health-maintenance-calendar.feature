@@ -194,7 +194,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And the 4 pages cumulatively verify exactly 7 records while every pre-append source byte and all 4 foreground audit records remain unchanged
       And no page inspects more than 8192 bytes or retains more than one 65536-byte record plus one fixed read window
       And task status exposes only provider availability, cursor presence, aggregate record and byte counts, blocked or failed counts, exhausted budget, and sanitized outcome without request id, principal, action, bucket, object key, decision reason, response content, source path, chain hash, credential, or secret
-      And the provider owns no timer, scheduler, thread, subscription, listener, retry, append queue, rotation, retention, truncation, deletion, upload, repair, request callback, or automatic readiness transition
+      And the provider owns no timer, scheduler, thread, subscription, listener, retry, append queue, rotation, retention, truncation, audit-record deletion, upload, repair, request callback, or automatic readiness transition
 
     @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @security @audit @integrity @observability @restart-safety @failure-handling @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Tampered, oversized, incomplete, unavailable, and byte-starved audit prefixes fail closed within finite pages
@@ -215,7 +215,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       When a valid partial checkpoint is created and the production audit sink is closed and reopened over the unchanged file
       Then the next independent due invalidates the prior source-session checkpoint, safely restarts from the first record, and exposes only aggregate invalidation evidence
       And every fault and recovery status remains free of request metadata, source path, chain hash, credential, or secret material
-      And no source observation acquires the foreground audit append monitor or creates a provider-owned executor, timer, queue, listener, subscription, retry, rotation, retention, truncation, deletion, upload, or repair path
+      And no source observation acquires the foreground audit append monitor or creates a provider-owned executor, timer, queue, listener, subscription, retry, rotation, retention, truncation, audit-record deletion, upload, or repair path
 
   Rule: Expired multipart cleanup commits terminal authority before deleting local part artifacts
     This focused process-local slice does not claim orphan-directory cleanup or cluster-wide expiry.
