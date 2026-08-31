@@ -163,13 +163,13 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
         | orphanbboundary | 2026-09-09T02:00:00Z       | absent                 | part-1.bin                                    |
         | orphancblocked  | 2026-09-09T01:59:59Z       | absent                 | part-1.bin.tmp                                |
         | orphandstate    | 2026-09-09T01:59:59Z       | active readable state  | part-1.bin                                    |
-      And the current process registers state-free candidate "orphaneprocess" with activity "2026-09-09T01:59:59Z" and artifact "part-1.bin"
       And unmarked legacy directory "orphanlegacy" contains old regular file "part-1.bin" without a provenance record
       And each state-free multipart page admits at most 3 provenance records and 2 charged physical deletions with no request notification
       When the first real calendar due runs after the prior process has stopped
       Then its page scans only "orphanacrash", deletes exactly 2 regular artifacts, stops at "DELETION_LIMIT", and advances no cursor
       When provider, part-store, fence, task adapter, and coordinator reconstruct over the same roots
       Then the next independently scheduled page rescans only "orphanacrash", deletes its final regular artifact and provenance record, removes its empty directory, and durably records cursor "orphanacrash"
+      And that current reconstructed process registers state-free candidate "orphaneprocess" with activity "2026-09-09T01:59:59Z" and artifact "part-1.bin"
       And one foreground multipart lease holds "orphancblocked" before the next due instant
       When that due instant scans "orphanbboundary,orphancblocked"
       Then equality at the strict cutoff preserves "orphanbboundary", the held candidate reports "FOREGROUND_PRESSURE", no artifact is deleted, and cursor "orphanbboundary" is retained
