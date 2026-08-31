@@ -46,7 +46,6 @@ public class SystemHealthTraceRetentionSteps {
             AttributeKey.stringKey("correlation.id");
 
     private final List<SdkTracerProvider> providers = new ArrayList<>();
-    private final List<InMemorySpanExporter> exporters = new ArrayList<>();
     private final List<DueOutcome> dueOutcomes = new ArrayList<>();
 
     private SdkTracerProvider tracerProvider;
@@ -378,7 +377,6 @@ public class SystemHealthTraceRetentionSteps {
         listener = new OpenTelemetryStorageEventListener(tracer);
         task = new TraceRetentionHealthSystemTask(listener);
         providers.add(tracerProvider);
-        exporters.add(exporter);
 
         properties = new SystemHealthProperties();
         properties.setCron("*/1 * * * * *");

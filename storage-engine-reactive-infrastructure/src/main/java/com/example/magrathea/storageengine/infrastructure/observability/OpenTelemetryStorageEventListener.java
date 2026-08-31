@@ -101,21 +101,30 @@ public final class OpenTelemetryStorageEventListener
             if (!reserveRequestParent()) {
                 return null;
             }
+            Span span = null;
             try {
-                Span span = tracer.spanBuilder(requestSpanName(event))
+                span = tracer.spanBuilder(requestSpanName(event))
                         .setStartTimestamp(
                                 event.occurredAt().toEpochMilli(),
                                 TimeUnit.MILLISECONDS)
                         .startSpan();
+                Span admitted = span;
                 StorageObservabilityFields.safeFields(event)
                         .forEach((key, value) ->
-                                span.setAttribute(AttributeKey.stringKey(key), value));
+                                admitted.setAttribute(
+                                        AttributeKey.stringKey(key), value));
                 span.setAttribute(
                         AttributeKey.stringKey("span.kind"),
                         "storage-request");
                 return new RequestSpan(span);
             } catch (RuntimeException | Error failure) {
-                releaseFailedReservation();
+                try {
+                    if (span != null) {
+                        span.end();
+                    }
+                } finally {
+                    releaseFailedReservation();
+                }
                 throw failure;
             }
         });
