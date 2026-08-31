@@ -2,8 +2,16 @@ package com.example.magrathea.s3api.cucumber.specs;
 
 import com.example.magrathea.storageengine.domain.valueobject.StepId;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKind;
+import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
 import com.example.magrathea.s3api.adapter.web.S3MultipartPartStore;
+import com.example.magrathea.s3api.maintenance.LocalMultipartOrphanCleanupTask;
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.FileSystemArtifactGarbageCollector;
+import com.example.magrathea.objectstore.domain.aggregate.Bucket;
+import com.example.magrathea.objectstore.domain.aggregate.MultipartUpload;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
+import com.example.magrathea.objectstore.domain.valueobject.PartNumber;
+import com.example.magrathea.objectstore.domain.valueobject.UploadId;
+import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubber;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemStorageCluster;
@@ -12,6 +20,9 @@ import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
+import org.springframework.core.io.buffer.DefaultDataBufferFactory;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 import java.io.IOException;
@@ -21,7 +32,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
@@ -79,7 +93,14 @@ public class PhaseEp4SpaceManagementSteps {
     private Path contentAddressEntry;
     private S3MultipartPartStore multipartPartStore;
     private Path multipartUploadDirectory;
+    private Path unmarkedMultipartDirectory;
+    private Path multipartProvenanceRoot;
     private String multipartReason;
+    private String multipartAuthority;
+    private MultipartUpload terminalMultipartAuthority;
+    private LocalMultipartOrphanCleanupTask orphanCleanupTask;
+    private LocalMultipartOrphanCleanupTask.OrphanCleanupPage orphanCleanupPage;
+    private S3MultipartPartStore.CleanupPage terminalCleanupPage;
     private String referenceStoreSource;
     private String repositorySource;
     private String garbageCollectorSource;
@@ -583,36 +604,93 @@ public class PhaseEp4SpaceManagementSteps {
         assertFalse(Files.exists(contentAddressEntry));
     }
 
-    @Given("a multipart upload has persisted parts but has no committed object manifest")
-    public void multipartUploadHasUncommittedParts() throws IOException {
+    @Given("a multipart upload has persisted parts without a committed object manifest and authority {string}")
+    public void multipartUploadHasAuthorizedUncommittedParts(String authority)
+            throws IOException {
+        multipartAuthority = authority;
         Path partsRoot = storageRoot.resolve("multipart-parts");
-        multipartPartStore = new S3MultipartPartStore(partsRoot);
-        multipartUploadDirectory = partsRoot.resolve("gcupload");
-        Files.createDirectories(multipartUploadDirectory);
-        Files.writeString(multipartUploadDirectory.resolve("part-1.bin"), "uncommitted-part");
-        Files.writeString(multipartUploadDirectory.resolve("part-1.bin.sha256"), "temporary-checksum");
-        Files.setLastModifiedTime(multipartUploadDirectory, FileTime.from(Instant.EPOCH));
-        createGcArtifact(StorageArtifactKind.DEDUP_CHUNK, "unrelated-committed-dedup");
-        createGcArtifact(StorageArtifactKind.EC_DATA_SHARD, "unrelated-committed-ec");
+        multipartProvenanceRoot = storageRoot.resolve("multipart-part-provenance");
+        UploadId uploadId = UploadId.of("gcupload");
+        Clock oldClock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+        S3MultipartPartStore priorStore = new S3MultipartPartStore(
+                partsRoot, multipartProvenanceRoot, oldClock, "stoppedprocess");
+        var body = new DefaultDataBufferFactory().wrap(
+                "uncommitted-part".getBytes(StandardCharsets.UTF_8));
+        StepVerifier.create(priorStore.savePart(
+                        uploadId, PartNumber.of(1), Flux.just(body)))
+                .expectNextCount(1)
+                .verifyComplete();
+        multipartUploadDirectory = partsRoot.resolve(uploadId.value());
+        Files.writeString(multipartUploadDirectory.resolve("part-1.bin.sha256"),
+                "temporary-checksum");
+        unmarkedMultipartDirectory = partsRoot.resolve("unmarkedlegacy");
+        Files.createDirectories(unmarkedMultipartDirectory);
+        Files.writeString(unmarkedMultipartDirectory.resolve("part-1.bin"),
+                "unmarked-old-part");
+        Files.setLastModifiedTime(unmarkedMultipartDirectory,
+                FileTime.from(Instant.EPOCH));
+
+        multipartPartStore = new S3MultipartPartStore(
+                partsRoot, multipartProvenanceRoot,
+                Clock.systemUTC(), "currentprocess");
+        if ("durable terminal upload state".equals(authority)) {
+            terminalMultipartAuthority = MultipartUpload.restore(
+                    MultipartUpload.Id.of("aggregate-gcupload"),
+                    Bucket.Id.of("gc-bucket"),
+                    ObjectKey.of("gc-bucket", "gcupload.bin"),
+                    uploadId, Instant.EPOCH, List.of(), false, true);
+        } else {
+            assertEquals("prior-process provenance plus exact committed-state absence",
+                    authority);
+            orphanCleanupTask = new LocalMultipartOrphanCleanupTask(
+                    absentMultipartAuthority(), multipartPartStore,
+                    new MultipartUploadAccessFence(), storageRoot,
+                    Duration.ofDays(7),
+                    Clock.fixed(Instant.parse("2026-09-16T00:00:00Z"),
+                            ZoneOffset.UTC));
+        }
+        createGcArtifact(StorageArtifactKind.DEDUP_CHUNK,
+                "unrelated-committed-dedup");
+        createGcArtifact(StorageArtifactKind.EC_DATA_SHARD,
+                "unrelated-committed-ec");
     }
 
-    @When("the upload is {word} and multipart reclamation runs")
+    @When("calendar-owned multipart reclamation runs for reason {string}")
     public void multipartReclamationRuns(String reason) {
         multipartReason = reason;
         if ("aborted".equals(reason)) {
-            StepVerifier.create(multipartPartStore.deleteUpload(
-                    com.example.magrathea.objectstore.domain.valueobject.UploadId.of("gcupload")))
-                .verifyComplete();
+            assertTrue(terminalMultipartAuthority.aborted());
+            terminalCleanupPage = multipartPartStore.cleanupUploadPage(
+                            terminalMultipartAuthority.uploadId(), 4,
+                            Instant.now().plusSeconds(30), () -> false)
+                    .block(Duration.ofSeconds(2));
         } else {
-            StepVerifier.create(multipartPartStore.reclaimExpired(Instant.now()))
-                .expectNext(1)
-                .verifyComplete();
+            assertEquals("expired", reason);
+            orphanCleanupPage = orphanCleanupTask.runPage(
+                            new LocalMultipartOrphanCleanupTask.OrphanCleanupBudget(
+                                    4, 4, Instant.now().plusSeconds(30), () -> false))
+                    .block(Duration.ofSeconds(2));
         }
     }
 
-    @Then("every uncommitted part and temporary checksum artifact is removed")
-    public void uncommittedPartsRemoved() {
+    @Then("every authorized uncommitted part, temporary checksum artifact, and provenance record is removed within the physical-deletion budget")
+    public void authorizedUncommittedPartsRemoved() {
         assertFalse(Files.exists(multipartUploadDirectory));
+        assertFalse(multipartPartStore.currentProvenance(
+                UploadId.of("gcupload")).isPresent());
+        if ("aborted".equals(multipartReason)) {
+            assertEquals(3, terminalCleanupPage.deleted());
+            assertFalse(terminalCleanupPage.incomplete());
+        } else {
+            assertEquals(3, orphanCleanupPage.deleted());
+            assertFalse(orphanCleanupPage.incomplete());
+        }
+    }
+
+    @Then("an unmarked state-free directory is unchanged because filesystem age alone is not deletion authority")
+    public void unmarkedDirectoryRemains() throws IOException {
+        assertEquals("unmarked-old-part", Files.readString(
+                unmarkedMultipartDirectory.resolve("part-1.bin")));
     }
 
     @Then("chunks belonging to committed dedup or EC objects are unchanged")
@@ -624,13 +702,20 @@ public class PhaseEp4SpaceManagementSteps {
     @Then("a repeated multipart reclamation run is idempotent")
     public void repeatedMultipartReclamationIsIdempotent() {
         if ("aborted".equals(multipartReason)) {
-            assertDoesNotThrow(() -> StepVerifier.create(multipartPartStore.deleteUpload(
-                    com.example.magrathea.objectstore.domain.valueobject.UploadId.of("gcupload")))
-                .verifyComplete());
+            S3MultipartPartStore.CleanupPage repeated = multipartPartStore
+                    .cleanupUploadPage(terminalMultipartAuthority.uploadId(), 4,
+                            Instant.now().plusSeconds(30), () -> false)
+                    .block(Duration.ofSeconds(2));
+            assertEquals(0, repeated.deleted());
+            assertFalse(repeated.incomplete());
         } else {
-            StepVerifier.create(multipartPartStore.reclaimExpired(Instant.now()))
-                .expectNext(0)
-                .verifyComplete();
+            LocalMultipartOrphanCleanupTask.OrphanCleanupPage repeated =
+                    orphanCleanupTask.runPage(
+                                    new LocalMultipartOrphanCleanupTask.OrphanCleanupBudget(
+                                            4, 4, Instant.now().plusSeconds(30), () -> false))
+                            .block(Duration.ofSeconds(2));
+            assertEquals(0, repeated.deleted());
+            assertEquals(0, repeated.scanned());
         }
     }
 
@@ -784,6 +869,27 @@ public class PhaseEp4SpaceManagementSteps {
             assertArrayEquals(expected, readBytes(path));
         });
         assertFalse(Files.exists(storageRoot.resolve("quarantine")));
+    }
+
+    private static MultipartUploadMaintenanceRepository absentMultipartAuthority() {
+        return new MultipartUploadMaintenanceRepository() {
+            @Override
+            public Flux<MultipartUpload> findMaintenancePageAfter(
+                    Optional<UploadId> afterExclusive, long limit) {
+                return Flux.empty();
+            }
+
+            @Override
+            public Mono<ExpiryClaim> claimExpired(
+                    UploadId uploadId, Instant cutoffExclusive) {
+                return Mono.just(ExpiryClaim.notFound());
+            }
+
+            @Override
+            public Mono<AuthorityEvidence> inspectAuthority(UploadId uploadId) {
+                return Mono.just(AuthorityEvidence.ABSENT);
+            }
+        };
     }
 
     private UUID createGcArtifact(StorageArtifactKind kind, String content) throws IOException {
