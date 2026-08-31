@@ -843,7 +843,7 @@ Exact `0090b2b4` validates three real due pages across reconstructed components.
 |Seeks canonical durable upload state after an optional cursor without whole-map sorting. Under the same per-upload state stripe used by foreground saves, it rechecks latest committed activity and atomically persists aborted authority for strict-cutoff eligibility before returning a cleanup claim.
 
 |**`MultipartUploadAccessFence`**
-|Uses per-upload CAS state for shared foreground try-leases and one exclusive cleanup try-lease. UploadPart, UploadPartCopy, CompleteMultipartUpload, and AbortMultipartUpload hold the foreground lease across their reactive state/body effect. Either side defers immediately when the other owns admission; there is no lock, wait, park, sleep, timer, I/O, or subscription in fence state.
+|Uses per-upload CAS state for shared foreground try-leases and one exclusive cleanup try-lease. CreateMultipartUpload, UploadPart, UploadPartCopy, CompleteMultipartUpload, and AbortMultipartUpload hold the foreground lease across their reactive state/body effect. Either side defers immediately when the other owns admission; there is no lock, wait, park, sleep, timer, I/O, or subscription in fence state.
 
 |**`LocalMultipartUploadCleanupTask` / `S3MultipartPartStore.cleanupUploadPage`**
 |Retains offered upload states plus one lookahead, obtains cleanup admission, claims terminal authority, and deletes no more than the remaining regular-file budget while checking foreground pressure/deadline before each artifact. Each deletion forces its parent. Partial candidates stay before an opaque schema-1 cursor; terminal documents remain durable.
@@ -852,7 +852,28 @@ Exact `0090b2b4` validates three real due pages across reconstructed components.
 |Registers `local-expired-multipart-cleanup` at order 55 between local GC and device health, receives only shared remaining records/deletions/deadline/pressure, and maps identity-free aggregate evidence into task status.
 |===
 
-Exact `05af4d9f` validates five real due pages across reconstructed components. One held foreground lease causes zero mutation; an exact-cutoff session stays current; later expiry commits abort before exact `2/2/1` file-deletion pages, persists/removes the cursor, and retains both terminal state documents. The provider owns no execution resource. Orphan directories without committed state, cluster expiry, signed/distributed time, and broad `REQ-HEALTH-003` remain partial/open.
+Exact `05af4d9f` validates five real due pages across reconstructed components. One held foreground lease causes zero mutation; an exact-cutoff session stays current; later expiry commits abort before exact `2/2/1` file-deletion pages, persists/removes the cursor, and retains both terminal state documents. The provider owns no execution resource. Cluster expiry, signed/distributed time, and broad `REQ-HEALTH-003` remain partial/open.
+
+==== Provenance-safe state-free multipart components (accepted ADR 0098)
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|**`S3MultipartPartStore` provenance catalog**
+|Atomically publishes schema-1 upload/activity/process-session/mutation-token provenance before creating a local part artifact. The ordinary multipart metadata is canonical-seekable and does not create a maintenance job, signal, callback, or request-owned cleanup. Re-reading a changed or malformed record fails closed.
+
+|**`MultipartUploadMaintenanceRepository.inspectAuthority`**
+|Under the exact per-upload state stripe, distinguishes readable `PRESENT`, exact `ABSENT`, and final-document `UNREADABLE` evidence. Only `ABSENT` can authorize state-free deletion.
+
+|**`LocalMultipartOrphanCleanupTask`**
+|Retains offered provenance plus one lookahead, requires a stopped process, strict activity cutoff, unchanged token, and exclusive non-waiting multipart fence, then charges every regular artifact and provenance-file deletion. Empty-directory removal is uncharged; partial work stays before its candidate; cursor loss repeats finite idempotent work.
+
+|**`MultipartOrphanCleanupSystemTask`**
+|Registers `local-orphan-multipart-cleanup` at order 57, receives shared remaining records/deletions/deadline/pressure, and maps only aggregate counters, cursor presence, failure category, and exhausted budget.
+|===
+
+Exact `cbdac0a2` validates six real due pages and five supplementary mechanisms: 11 scans, eight charged deletions, two partial pages, strict-boundary/current-process/foreground/readable-state preservation, later stopped-process eligibility, safe cursor loss, stale-token rejection, and unreadable-state fail-closed behavior. Unmarked legacy paths remain protected because age alone is not authority; cluster multipart cleanup, generalized orphan classes, and broad `REQ-HEALTH-003` remain partial/open.
 
 ==== Bounded referenced-bucket capacity-audit components (accepted ADR 0098)
 

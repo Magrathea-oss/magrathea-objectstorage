@@ -357,7 +357,7 @@ Eligibility uses `max(initiated, persisted part timestamps) < now - expiryAge`; 
 The default positive age is seven days, while the focused acceptance uses a controlled local UTC clock.
 This does not establish signed or distributed time.
 
-`MultipartUploadAccessFence` gives all four mutating S3 multipart routes a shared non-waiting
+`MultipartUploadAccessFence` gives all five mutating S3 multipart routes, including initiation, a shared non-waiting
 foreground lease from authority read through completion. Cleanup can acquire exclusivity only with
 zero foreground holders; otherwise it returns `FOREGROUND_PRESSURE` without state or file effects.
 Under the cleanup lease the repository re-reads current authority and forces an aborted state document
@@ -368,9 +368,9 @@ so cancellation, cursor loss, or component reconstruction can safely repeat it.
 
 Five real due pages validate a held foreground refresh, exact-cutoff non-expiry, later expiry,
 `0/0/2/2/1` charged deletions, terminal-state reconstruction, cursor advance/removal, aggregate
-redaction, and zero provider-owned timer/scheduler/thread/subscription/listener/retry. Orphan part
-directories without committed state, cluster multipart expiry, signed/distributed time, Admin e2e
-findings, and the broad catalog remain open.
+redaction, and zero provider-owned timer/scheduler/thread/subscription/listener/retry. Provenance-safe
+state-free cleanup is validated separately below; cluster multipart expiry, signed/distributed time,
+Admin e2e findings, and the broad catalog remain open.
 
 === Stable-generation bounded referenced-bucket capacity audit (accepted ADR 0098)
 
@@ -396,6 +396,14 @@ pages validate two reconstruction/mutation invalidations, nine scans with maximu
 authoritative 190 versus observed 170, one exact 150 match, cursor lifecycle, and redaction. Configured
 empty buckets, automatic correction, cluster accounting, signed/distributed time, and Admin e2e findings
 remain open.
+
+=== Provenance-safe state-free multipart cleanup (accepted ADR 0098)
+
+Exact `cbdac0a2` completes the fourth focused process-local provider under `REQ-HEALTH-003` and refreshes local `REQ-GC-003`. `S3MultipartPartStore` durably publishes schema-1 provenance before it creates a part artifact. This upload ID, activity, process-session, and mutation-token record is ordinary foreground part-store durability metadata under `metadata/s3-multipart-part-provenance`; it is not a system-health job, queue, cursor, callback, or request signal.
+
+`local-orphan-multipart-cleanup` at order 57 seeks the canonical provenance map for the remaining record offer plus one lookahead. Under the same non-waiting upload cleanup fence used by initiation, part upload/copy, completion, and abort, it re-reads the exact marker, requires a different stopped process session and strict local cutoff, then asks the multipart maintenance repository to distinguish `ABSENT`, `PRESENT`, and `UNREADABLE` committed state. Only `ABSENT` permits deletion. Changed provenance, active foreground work, current-process provenance, equality at the cutoff, readable/unreadable state, non-regular paths, and unmarked legacy directories preserve bytes.
+
+Each regular part, temporary/checksum file, or provenance record consumes one shared physical-deletion unit. Empty-directory removal is uncharged and precedes provenance removal, so a crash cannot leave non-empty unmarked bytes. Partial work keeps the cursor before its candidate; completed candidates advance one opaque cursor, and cursor loss repeats finite idempotent work. Six real due pages scan 11 records and charge eight deletions; five supplementary mechanisms prove stale-token rejection, provenance charging, canonical pages, exact authority evidence, and unreadable-state fail-closed behavior. Unmarked legacy cleanup, cluster multipart authority, signed/distributed time, generalized orphan classes, Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
 
 === Process-local signed maintenance contention (accepted ADR 0098)
 

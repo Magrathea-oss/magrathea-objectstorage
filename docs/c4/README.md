@@ -22,7 +22,11 @@ Exact `0090b2b4` changes no C2 or external API boundary. `DeviceHealthDiscoveryR
 
 ## Foreground-first bounded local multipart expiry
 
-Exact `05af4d9f` changes no C2 or public endpoint boundary. `MultipartExpiryRuntime` shows UploadPart holding a shared CAS try-lease, the independent calendar deferring without waiting or mutating state/files, and a foreground activity refresh that remains current at the next due. After controlled local-clock advancement, cleanup acquires exclusivity, forces aborted authority before deletion, charges files in `2/2/1` pages across reconstruction, advances/removes an opaque cursor, and retains terminal state. All four mutating multipart routes share the foreground fence; status maps no workload/path identity. Orphan state-free directories, cluster expiry, signed/distributed time, Admin e2e findings, and broad `REQ-HEALTH-003` remain outside the diagram.
+Exact `05af4d9f` changes no C2 or public endpoint boundary. `MultipartExpiryRuntime` shows UploadPart holding a shared CAS try-lease, the independent calendar deferring without waiting or mutating state/files, and a foreground activity refresh that remains current at the next due. After controlled local-clock advancement, cleanup acquires exclusivity, forces aborted authority before deletion, charges files in `2/2/1` pages across reconstruction, advances/removes an opaque cursor, and retains terminal state. All five mutating multipart routes share the foreground fence; status maps no workload/path identity. Provenance-safe state-free cleanup is shown separately below; cluster expiry, signed/distributed time, Admin e2e findings, and broad `REQ-HEALTH-003` remain outside the diagram.
+
+## Provenance-safe state-free multipart cleanup
+
+Exact `cbdac0a2` changes no C2 or public API boundary. `MultipartOrphanCleanupRuntime` shows ordinary schema-1 provenance committed before local part bytes without creating a health record/signal, six calendar-owned pages requiring stopped-process activity, unchanged token, strict cutoff, shared non-waiting fence, and exact state absence, and eight charged artifact/provenance deletions. Readable/unreadable state, current-process work, cutoff equality, and unmarked legacy bytes remain protected; cursor loss repeats one finite page. Cluster authority, signed/distributed time, generalized orphan classes, and production readiness remain outside the diagram.
 
 ## Stable-generation referenced-bucket capacity audit
 
@@ -68,6 +72,7 @@ The implementation-informed repair diagrams are:
 - `LifecycleOwnedCalendarRuntime` — one real calendar/deadline timer, overlap skip without catch-up, independent later due work, and one finite shutdown terminal outcome;
 - `DeviceHealthDiscoveryRuntime` — canonical maximum-plus-one YAML-device pages, opaque cursor loss/reconstruction, unchanged authority, and aggregate redaction;
 - `MultipartExpiryRuntime` — strict committed-activity cutoff, bidirectional non-waiting CAS fencing, abort-before-delete authority, exact charged file pages, and opaque restart cursor;
+- `MultipartOrphanCleanupRuntime` — pre-artifact provenance, stopped-process/token/state-absence fencing, charged provenance deletion, cursor loss, and protected unmarked/stateful bytes;
 - `CapacityAuditRuntime` — canonical reference pages, one-bucket memory, process epoch/generation invalidation, lock-free observation, and non-mutating drift evidence;
 - `SignedMaintenanceContentionRuntime` — process-local signed request/shared-AIO pressure, publication/reader fences, hard lifecycle timeout, and later bounded PLAIN reclamation without request signaling;
 - `RepairComponents` — the Storage Engine ACL, `ClusterDiscoveryLeaseCoordinator`, `ClusterAntiEntropyTask`, `ClusterRepairCoordinator`, target dispatcher, worker, Ratis control infrastructure, direct replica infrastructure, and `ClusterNodeRuntime` lifecycle authority;

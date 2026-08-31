@@ -109,6 +109,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |MultipartUploadStateStore
 |Durable JSON store for multipart upload sessions (upload id, key, initiated timestamp, recorded parts) under `metadata/multipart-uploads/`
 
+|Multipart part provenance
+|Schema-1 foreground durability metadata published before a local part artifact under `metadata/s3-multipart-part-provenance/`. It binds upload ID, part-store activity, process session, and mutation token. It is neither a maintenance job nor a request signal
+
+|State-free multipart candidate
+|A provenance-marked local part-store artifact whose exact committed upload-state probe returns `ABSENT`. Cleanup additionally requires a stopped process session, unchanged token, strict cutoff, and the shared non-waiting upload fence; directory age or an unmarked path is insufficient
+
 |ObjectConfigMetadataStore
 |Durable JSON store for per-object legal hold, object lock, retention, encryption, and restore state under `metadata/object-config/`
 

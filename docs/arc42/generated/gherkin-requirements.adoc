@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 773
+* Scenarios discovered: 774
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |457
+|`@implemented-and-validated` |458
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |29
 |`@partial` |11
@@ -49,7 +49,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |39
+|`@component-spec-required` |40
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |498
-|`@non-functional-requirement` |424
+|`@functional-requirement` |499
+|`@non-functional-requirement` |425
 |`unknown/not-tagged` |205
 |===
 
@@ -24456,12 +24456,12 @@ transaction for the same generation; legacy markers remain recoverable.
 
 ===== REQ-GC-003
 
-====== Scenario Outline: Aborted or expired multipart uploads reclaim uncommitted parts
+====== Scenario Outline: Terminal authority or verified prior-process absence reclaims uncommitted parts
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:84`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:88`
 |Rule |Multipart and EC artifacts have independent reclamation rules
 |Requirement ID(s) |`REQ-GC-003`
 |Classification |`@functional-requirement`
@@ -24472,22 +24472,30 @@ transaction for the same generation; legacy markers remain recoverable.
 |All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@REQ-GC-003`, `@functional-requirement`, `@durability`, `@multipart`, `@garbage-collection`, `@implemented-and-validated`
 |===
 
+.Rule description
+----
+Directory modification time is observation only. An aborted upload must carry durable terminal
+state; a state-free expired upload must carry an exact production provenance record from a stopped
+process and pass a fail-closed committed-state absence probe under the shared multipart fence.
+----
+
 .Gherkin steps
 [source,gherkin]
 ----
-  Given a multipart upload has persisted parts but has no committed object manifest
-  When the upload is <reclamation_reason> and multipart reclamation runs
-  Then every uncommitted part and temporary checksum artifact is removed
+  Given a multipart upload has persisted parts without a committed object manifest and authority "<reclamation_authority>"
+  When calendar-owned multipart reclamation runs for reason "<reclamation_reason>"
+  Then every authorized uncommitted part, temporary checksum artifact, and provenance record is removed within the physical-deletion budget
+  And an unmarked state-free directory is unchanged because filesystem age alone is not deletion authority
   And chunks belonging to committed dedup or EC objects are unchanged
   And a repeated multipart reclamation run is idempotent
 ----
 
 .Examples
-[cols="1",options="header"]
+[cols="1,1",options="header"]
 |===
-| reclamation_reason
-| aborted
-| expired
+| reclamation_reason | reclamation_authority
+| aborted | durable terminal upload state
+| expired | prior-process provenance plus exact committed-state absence
 |===
 
 ===== REQ-GC-004
@@ -24497,7 +24505,7 @@ transaction for the same generation; legacy markers remain recoverable.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:97`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:102`
 |Rule |Multipart and EC artifacts have independent reclamation rules
 |Requirement ID(s) |`REQ-GC-004`
 |Classification |`@functional-requirement`
@@ -24507,6 +24515,13 @@ transaction for the same generation; legacy markers remain recoverable.
 |Protocol smoke |`no`
 |All tags |`@spec`, `@ep-4`, `@space-management`, `@storage-engine`, `@REQ-GC-004`, `@functional-requirement`, `@durability`, `@erasure-coding`, `@garbage-collection`, `@implemented-and-validated`
 |===
+
+.Rule description
+----
+Directory modification time is observation only. An aborted upload must carry durable terminal
+state; a state-free expired upload must carry an exact production provenance record from a stopped
+process and pass a fail-closed committed-state absence probe under the shared multipart fence.
+----
 
 .Gherkin steps
 [source,gherkin]
@@ -24524,7 +24539,7 @@ transaction for the same generation; legacy markers remain recoverable.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:110`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:115`
 |Rule |Periodic scrubbing verifies typed and transformed artifacts without changing valid data
 |Requirement ID(s) |`REQ-SCRUB-001`
 |Classification |`@non-functional-requirement`
@@ -24572,7 +24587,7 @@ without requiring plaintext or encryption keys in the background job.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:127`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature:132`
 |Rule |Periodic scrubbing verifies typed and transformed artifacts without changing valid data
 |Requirement ID(s) |`REQ-SCRUB-002`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27577,12 +27592,70 @@ physical-deletion unit; directory removal is uncharged, and terminal upload stat
   And every mutating multipart route uses the same non-waiting foreground fence while the cleanup provider owns no timer, scheduler, thread, subscription, listener, or retry
 ----
 
+====== Scenario: Restarted bounded pages reclaim only provenance-verified state-free multipart artifacts
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:157`
+|Rule |State-free multipart artifacts require durable prior-process provenance and exact absence authority
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@durability`, `@restart-safety`, `@idempotence`, `@multipart-orphan`, `@orphan-cleanup`, `@filesystem`, `@fencing`, `@resource-bounds`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@idempotence`, `@multipart-orphan`, `@orphan-cleanup`, `@filesystem`, `@fencing`, `@resource-bounds`, `@bounded-memory`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This focused process-local slice covers only part directories registered by the production part
+store before it creates an artifact. Directory age or an unmarked legacy path never authorizes
+deletion. A provenance record binds the exact upload ID, last part-store activity, mutation token,
+and creating process session. Cleanup must acquire the same non-waiting upload fence used by every
+multipart mutation, re-read unchanged provenance, prove that no readable or unreadable committed
+upload-state document exists, require a strictly expired activity from a process session that is no
+longer current, and only then remove regular artifacts. Every removed regular part, temporary file,
+or provenance record consumes one physical-deletion unit; empty-directory removal is uncharged.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "real lifecycle coordinator, durable multipart provenance, exact state-presence probe, process-local CAS fence, opaque cursor, component restart boundary, and filesystem inspection" is selected for the state-free multipart slice of requirement "REQ-HEALTH-003"
+  And controlled process-local UTC clock "2026-09-16T02:00:00Z" applies state-free multipart expiry age "P7D"
+  And a stopped prior process durably registered these canonical multipart candidates:
+  And unmarked legacy directory "orphanlegacy" contains old regular file "part-1.bin" without a provenance record
+  And each state-free multipart page admits at most 3 provenance records and 2 charged physical deletions with no request notification
+  When the first real calendar due runs after the prior process has stopped
+  Then its page scans only "orphanacrash", deletes exactly 2 regular artifacts, stops at "DELETION_LIMIT", and advances no cursor
+  When provider, part-store, fence, task adapter, and coordinator reconstruct over the same roots
+  Then the next independently scheduled page rescans only "orphanacrash", deletes its final regular artifact and provenance record, removes its empty directory, and durably records cursor "orphanacrash"
+  And that current reconstructed process registers state-free candidate "orphaneprocess" with activity "2026-09-09T01:59:59Z" and artifact "part-1.bin"
+  And one foreground multipart lease holds "orphancblocked" before the next due instant
+  When that due instant scans "orphanbboundary,orphancblocked"
+  Then equality at the strict cutoff preserves "orphanbboundary", the held candidate reports "FOREGROUND_PRESSURE", no artifact is deleted, and cursor "orphanbboundary" is retained
+  When the lease is released without signalling maintenance and a later independent due runs
+  Then only "orphancblocked" is reclaimed with exactly 2 charged deletions before the page stops and records cursor "orphancblocked"
+  When that cursor is deliberately lost without changing any multipart authority
+  Then the next independent due safely repeats only "orphanbboundary,orphandstate,orphaneprocess", deletes nothing, completes, and retains no cursor
+  And exact readable state preserves "orphandstate" while the current process session preserves "orphaneprocess"
+  When components reconstruct once more so the owner of "orphaneprocess" is no longer the current process
+  Then one final independent due rechecks "orphanbboundary,orphandstate,orphaneprocess", reclaims only "orphaneprocess" with exactly 2 charged deletions, and completes without a cursor
+  And the six pages cumulatively scan exactly 11 provenance records and charge exactly 8 physical-file deletions
+  And no page reads or retains more than 4 canonical provenance records including its one-record continuation lookahead
+  And the unmarked legacy directory, strict-boundary candidate, readable-state candidate, and their bytes remain unchanged
+  And task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without upload ID, part name, process session, mutation token, credential, or filesystem identity
+  And foreground mutation and cleanup use the same non-waiting fence while the provider owns no timer, scheduler, thread, subscription, listener, retry, state mutation, or request callback
+----
+
 ====== Scenario: Restart and reference changes invalidate partial capacity audits before an exact drift report
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:155`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:198`
 |Rule |Bounded referenced-bucket capacity audit reports drift without mutating admission authority
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27633,7 +27706,7 @@ mismatch is a visible blocked finding, never automatic quota, reservation, rejec
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:194`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:237`
 |Rule |One admitted cycle shares numeric quotas across ordered task providers
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27678,7 +27751,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:228`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:271`
 |Rule |Maintenance yields to foreground traffic and has a finite blast radius
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27733,7 +27806,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:258`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:301`
 |Rule |Cluster scheduling preserves consensus and target-local ownership
 |Requirement ID(s) |`REQ-HEALTH-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27764,7 +27837,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:271`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:314`
 |Rule |Operators can distinguish healthy idle overdue blocked and unavailable maintenance
 |Requirement ID(s) |`REQ-HEALTH-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27793,7 +27866,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:282`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:325`
 |Rule |Readiness degradation follows an explicit calendar-freshness policy
 |Requirement ID(s) |`REQ-HEALTH-008`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27828,7 +27901,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:299`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:342`
 |Rule |Registered task status is complete before and after its first bounded page
 |Requirement ID(s) |`REQ-HEALTH-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27860,7 +27933,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:313`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:356`
 |Rule |Sustained foreground traffic stays isolated and converges only after calendar admission
 |Requirement ID(s) |`REQ-HEALTH-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27895,7 +27968,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:341`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:384`
 |Rule |Local obsolete-generation collection charges every physical deletion
 |Requirement ID(s) |`REQ-HEALTH-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27938,7 +28011,7 @@ incomplete and restart-safe.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:356`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:399`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`

@@ -703,7 +703,7 @@ image::../../c4/images/DeviceHealthDiscoveryRuntime.png[Device Health Discovery 
 
 [NOTE]
 ====
-Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-003` committed-state multipart-expiry outcome at exact `05af4d9f`*. Orphan directories without state, cluster expiry, signed/distributed time, Admin e2e findings, performance, packaging, and production readiness are not implied.
+Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-003` committed-state multipart-expiry outcome at exact `05af4d9f`*. Provenance-safe state-free cleanup is separately validated by scenario 6j.4; cluster expiry, signed/distributed time, Admin e2e findings, performance, packaging, and production readiness are not implied.
 ====
 
 .Runtime — foreground-first expiry claim precedes bounded local part deletion
@@ -716,7 +716,25 @@ image::../../c4/images/MultipartExpiryRuntime.png[Multipart Expiry Runtime, widt
 5. Reconstructed due `d5` seeks after the cursor, claims `uploadbcurrent` as aborted, removes its one file, completes, and durably removes the cursor. Both terminal state documents remain; six upload records and five files were charged cumulatively.
 6. Task status maps no bucket/key/upload/part/path identity. All mutating multipart routes use the sibling foreground fence; the provider owns no timer, scheduler, thread, subscription, listener, or retry.
 
-=== Scenario 6j.4 — Stable-generation bounded referenced-bucket capacity audit (accepted ADR 0098)
+=== Scenario 6j.4 — Provenance-safe state-free multipart cleanup (accepted ADR 0098)
+
+[NOTE]
+====
+Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-003` / `REQ-GC-003` provenance-marked state-free outcome at exact `cbdac0a2`*. Unmarked legacy cleanup, cluster multipart authority, signed/distributed time, generalized orphan classes, Admin e2e findings, performance, packaging, and production readiness are not implied.
+====
+
+.Runtime — stopped-process provenance and exact state absence precede charged deletion
+image::../../c4/images/MultipartOrphanCleanupRuntime.png[Multipart Orphan Cleanup Runtime, width=600]
+
+1. A stopped process has published ordinary schema-1 part provenance for four canonical candidates before their bytes. The current process registers a fifth later; one old unmarked directory has no catalog entry. No request created a health job or signalled the calendar.
+2. Due `d1` reads three offered records plus one lookahead. It acquires the shared cleanup fence for `orphanacrash`, rechecks its old process session/token and strict activity, receives exact `ABSENT` state evidence, deletes two regular artifacts, and leaves the cursor before the partial candidate.
+3. Reconstructed due `d2` repeats only that candidate, deletes its last regular artifact, removes the empty directory without charge, charges the provenance record, advances the opaque cursor, and stops at the two-deletion offer.
+4. The current process records `orphaneprocess`; a foreground lease holds `orphancblocked`. Due `d3` preserves the cutoff-equal candidate, fails cleanup admission immediately for the held candidate, deletes nothing, and retains the boundary cursor. Release does not wake maintenance. Independent due `d4` charges the held candidate's artifact and provenance removal, then records its cursor.
+5. Validation deliberately loses that cursor. Due `d5` safely repeats three finite candidates: equality preserves one, readable `PRESENT` state preserves one, and the current process session preserves one. No bytes or authority change and the complete page removes progress.
+6. Components reconstruct so `orphaneprocess` belongs to a stopped session. Due `d6` repeats the protected candidates, receives `ABSENT` for only the now-prior candidate, charges its artifact/provenance deletion, and completes. Cumulative evidence is 11 scans and eight deletions with maximum-four page retention.
+7. Supplementary mechanisms reject a stale token after foreground replacement, distinguish `ABSENT`/`PRESENT`/`UNREADABLE`, and preserve bytes on unreadable state. Status maps no upload, part, process, token, credential, or path identity; the provider owns no execution resource.
+
+=== Scenario 6j.5 — Stable-generation bounded referenced-bucket capacity audit (accepted ADR 0098)
 
 [NOTE]
 ====
