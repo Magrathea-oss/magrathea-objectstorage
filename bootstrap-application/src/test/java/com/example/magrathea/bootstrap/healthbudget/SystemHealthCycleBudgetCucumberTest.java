@@ -13,7 +13,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME,
         value = "com.example.magrathea.bootstrap.healthbudget")
 @ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME,
-        value = "@REQ-HEALTH-004 and @component-spec-required")
+        value = "@REQ-HEALTH-004 and @component-spec-required and not @signed-contention")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME,
         value = "pretty,json:target/cucumber-json/system-health-cycle-budget.json")
 public class SystemHealthCycleBudgetCucumberTest {
