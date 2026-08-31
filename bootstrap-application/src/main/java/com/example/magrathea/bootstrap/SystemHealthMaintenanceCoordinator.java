@@ -49,6 +49,7 @@ public final class SystemHealthMaintenanceCoordinator
     private final AtomicLong cyclesCompleted = new AtomicLong();
     private final AtomicLong cyclesFailed = new AtomicLong();
     private final AtomicLong cyclesTimedOut = new AtomicLong();
+    private final AtomicLong cyclesCancelledOnShutdown = new AtomicLong();
     private final AtomicLong overlapsSkipped = new AtomicLong();
     private final AtomicLong foregroundPressureSkips = new AtomicLong();
     private final AtomicReference<CycleObservation> lastObservation =
@@ -65,6 +66,7 @@ public final class SystemHealthMaintenanceCoordinator
     private volatile ScheduledThreadPoolExecutor timer;
     private volatile ThreadPoolExecutor worker;
     private volatile Scheduler maintenanceScheduler;
+    private volatile Scheduler deadlineScheduler;
     private volatile ScheduledFuture<?> scheduledTick;
     private volatile Disposable activeCycle;
 
@@ -122,6 +124,8 @@ public final class SystemHealthMaintenanceCoordinator
         timer.setRemoveOnCancelPolicy(true);
         timer.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         timer.setContinueExistingPeriodicTasksAfterShutdownPolicy(false);
+        this.deadlineScheduler = Schedulers.fromExecutorService(
+                timer, "system-health-calendar-deadline");
         this.worker = new ThreadPoolExecutor(
                 1, 1, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(1),
@@ -174,20 +178,31 @@ public final class SystemHealthMaintenanceCoordinator
         Instant deadline = started.plus(properties.getMaximumCycleDuration());
         SystemHealthCycleBudget cycleBudget =
                 new SystemHealthCycleBudget(properties);
+        Scheduler cycleDeadlineScheduler = deadlineScheduler;
+        Scheduler cycleMaintenanceScheduler = maintenanceScheduler;
         lastStarted = started;
         cyclesStarted.incrementAndGet();
+        if (cycleDeadlineScheduler == null || cycleMaintenanceScheduler == null) {
+            failCycle(due, new RejectedExecutionException(
+                    "system-health cycle scheduler is unavailable"));
+            return;
+        }
         try {
             Disposable subscription = Flux.fromIterable(tasks)
                     .concatMap(task -> runTask(
                             task, due, started, deadline, cycleBudget), 1)
                     .collectList()
-                    .timeout(properties.getMaximumCycleDuration())
-                    .subscribeOn(maintenanceScheduler)
+                    .timeout(properties.getMaximumCycleDuration(),
+                            cycleDeadlineScheduler)
+                    .subscribeOn(cycleMaintenanceScheduler)
                     .subscribe(results -> completeCycle(
                                     due, results, cycleBudget.snapshot()),
                             failure -> failCycle(due, failure));
             activeCycle = subscription;
-            if (subscription.isDisposed()) activeCycle = null;
+            if (!running || !cycleActive.get() || subscription.isDisposed()) {
+                subscription.dispose();
+                activeCycle = null;
+            }
         } catch (RejectedExecutionException saturated) {
             failCycle(due, saturated);
         }
@@ -238,6 +253,7 @@ public final class SystemHealthMaintenanceCoordinator
             Instant due,
             List<SystemHealthTask.Result> results,
             SystemHealthCycleBudget.Snapshot budget) {
+        if (!claimCycleTerminal()) return;
         Map<String, SystemHealthTask.Result> byTask = new LinkedHashMap<>();
         boolean failed = false;
         for (SystemHealthTask.Result result : results) {
@@ -256,10 +272,10 @@ public final class SystemHealthMaintenanceCoordinator
             lastSuccessfulDue = due;
             lastFailureCategory = "NONE";
         }
-        finishCycle();
     }
 
     private void failCycle(Instant due, Throwable failure) {
+        if (!claimCycleTerminal()) return;
         cyclesFailed.incrementAndGet();
         Throwable cause = failure == null ? null
                 : reactor.core.Exceptions.unwrap(failure);
@@ -269,12 +285,12 @@ public final class SystemHealthMaintenanceCoordinator
         lastCompleted = clock.instant();
         lastFailureCategory = cause == null ? "UnknownFailure"
                 : cause.getClass().getSimpleName();
-        finishCycle();
     }
 
-    private void finishCycle() {
+    private boolean claimCycleTerminal() {
+        if (!cycleActive.compareAndSet(true, false)) return false;
         activeCycle = null;
-        cycleActive.set(false);
+        return true;
     }
 
     /** Sanitized process-local status; it contains no client or filesystem identity. */
@@ -312,6 +328,8 @@ public final class SystemHealthMaintenanceCoordinator
         result.put("cyclesCompleted", cyclesCompleted.get());
         result.put("cyclesFailed", cyclesFailed.get());
         result.put("cyclesTimedOut", cyclesTimedOut.get());
+        result.put("cyclesCancelledOnShutdown",
+                cyclesCancelledOnShutdown.get());
         result.put("overlapsSkipped", overlapsSkipped.get());
         result.put("foregroundPressureSkips", foregroundPressureSkips.get());
         result.put("pausedForForeground", pressureStatus.get("busy"));
@@ -487,15 +505,25 @@ public final class SystemHealthMaintenanceCoordinator
     public synchronized void stop() {
         if (!running && timer == null && worker == null) return;
         running = false;
+        nextDue = null;
         ScheduledFuture<?> tick = scheduledTick;
         scheduledTick = null;
         if (tick != null) tick.cancel(false);
+
+        boolean cancelledActiveCycle = cycleActive.compareAndSet(true, false);
         Disposable cycle = activeCycle;
         activeCycle = null;
         if (cycle != null) cycle.dispose();
-        cycleActive.set(false);
+        if (cancelledActiveCycle) {
+            cyclesFailed.incrementAndGet();
+            cyclesCancelledOnShutdown.incrementAndGet();
+            lastCompleted = clock.instant();
+            lastFailureCategory = "ShutdownCancellation";
+        }
+
         if (timer != null) timer.shutdownNow();
         timer = null;
+        deadlineScheduler = null;
         if (maintenanceScheduler != null) maintenanceScheduler.dispose();
         maintenanceScheduler = null;
         if (worker != null) {
