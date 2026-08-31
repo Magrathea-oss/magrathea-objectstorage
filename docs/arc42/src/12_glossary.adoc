@@ -283,6 +283,9 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Exclusive discovery cursor
 |Process-local ADR 0031 identity of the last reference in a completed page. The next query begins strictly after it; it advances only after page inspection/ensures, resets at terminal, and restarts from the first page after task reconstruction or leader change. It is never consensus/log/snapshot state
 
+|Lifecycle-owned system-health calendar
+|Process-local ADR 0098 `SmartLifecycle` authority that creates one real UTC cron executor, one worker, and one finite pending slot only when enabled. The calendar executor also schedules the hard cycle deadline. Active overlap is counted and skipped rather than queued; completion, failure/timeout, and stop compete through one terminal CAS. Exact `95875074` validates no startup invocation, independent later due work, `ShutdownCancellation`, cleared `nextDue`, and finite teardown through three compressed real-calendar runs. It is neither a manual tick nor request-triggered work authority
+
 |System-health pressure observation
 |Process-local ADR 0098 snapshot polled only by the calendar/status path from existing atomic active-S3 and shared-filesystem-AIO active/queued counters. Crossing a configured threshold skips before cycle/task/worker activation. Requests update ordinary capacity/AIO counters but never submit, wake, or signal maintenance. Exact `12f84c03` validates `ACTIVE_S3_REQUEST_LIMIT` and `FILESYSTEM_AIO_ACTIVE_LIMIT`; it establishes no cluster or throughput authority
 

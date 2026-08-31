@@ -810,10 +810,10 @@ On 2026-07-16, after the `REQ-CLUSTER-040` sources were staged, the refreshed `R
 |Uses per-generation CAS states for finite reader try-acquisition and retirement. A reader-held obsolete generation makes retirement defer immediately; completion detaches idle state. No lock, wait, park, sleep, timer, I/O, or subscription participates in admission.
 
 |**SystemHealthMaintenanceCoordinator**
-|Skips before cycle/task/worker activation when pressure is present, owns the sole hard cycle timeout, and leaves incomplete/failed discovery repeatable for a later independently scheduled cycle.
+|Owns one real UTC cron executor, one worker, one pending slot, and the hard cycle timeout on that same calendar executor. It skips pressure before activation, counts overlap without catch-up submission, CAS-terminalizes completion/failure/shutdown exactly once, records active shutdown as `ShutdownCancellation`, clears `nextDue`, and leaves incomplete/failed discovery repeatable for a later independently scheduled cycle.
 |===
 
-Exact `12f84c03` validates these components through sixteen held signed one-MiB PUTs, an independently held shared-AIO task, held signed publication, prepared-read/overwrite retirement, a real two-second timeout, later three-file PLAIN reclamation, and exact old/new bytes. This is process-local evidence only.
+Exact `12f84c03` validates these components through sixteen held signed one-MiB PUTs, an independently held shared-AIO task, held signed publication, prepared-read/overwrite retirement, a real two-second timeout, later three-file PLAIN reclamation, and exact old/new bytes. Exact `95875074` separately validates the coordinator lifecycle through three real-calendar repetitions: no startup invocation, sole calendar-owned timeout, one overlap skip, no catch-up, one independent later due, one shutdown terminal outcome, and finite teardown. This is process-local evidence only.
 
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 

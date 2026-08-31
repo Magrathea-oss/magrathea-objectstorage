@@ -647,6 +647,23 @@ image::../../c4/images/RepairRestartRetryRuntime.png[Repair Restart Retry Runtim
 
 Prepared-artifact intents, orphan cleanup, rebalance, dynamic membership, distributed erasure coding, multipart, and broader partition handling are outside these request-isolated repair flows. Bounded periodic current-reference discovery is the separate flow below; broad `REQ-CLUSTER-017` remains partial.
 
+=== Scenario 6j.0 — Lifecycle-owned non-overlapping calendar (accepted ADR 0098)
+
+[NOTE]
+====
+Status: *implemented-and-validated for focused process-local `REQ-HEALTH-002` at exact `95875074`*. Wider providers, distributed budgets/time authority, performance, packaging, and production readiness are not implied.
+====
+
+.Runtime — one real calendar owns overlap, deadline, and shutdown
+image::../../c4/images/LifecycleOwnedCalendarRuntime.png[Lifecycle-owned Calendar Runtime, width=600]
+
+1. `SmartLifecycle.start()` creates one scheduled UTC calendar executor and one maintenance worker with one finite pending slot; it schedules the next cron instant and invokes no task immediately.
+2. Real due `d1` starts one timer-free provider on the worker. Its finite cycle timeout is scheduled on the same calendar executor, not Reactor `parallel` or a task-owned timer.
+3. While that provider is held, real due `d2` increments overlap once and returns. It submits no second invocation and retains no catch-up work.
+4. Releasing the provider completes `d1` exactly once. Only later independent real due `d3` starts invocation two.
+5. Lifecycle stop cancels invocation two. A single terminal CAS prevents concurrent completion or timeout and records `ShutdownCancellation` exactly once.
+6. Stop clears `nextDue`, the scheduled deadline, pending slot, timer, and worker; no later cron instant invokes the provider. The one-second validation cadence compresses time only and exposes no manual product tick.
+
 === Scenario 6j.1 — Signed process-local maintenance contention (accepted ADR 0098)
 
 [NOTE]

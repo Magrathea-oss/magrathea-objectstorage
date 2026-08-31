@@ -29,9 +29,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |453
+|`@implemented-and-validated` |454
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |30
+|`@not-implemented` |29
 |`@partial` |11
 |`@placeholder` |9
 |`unknown/not-tagged` |178
@@ -49,7 +49,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |35
+|`@component-spec-required` |36
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -81,7 +81,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |324
-|`unknown/not-tagged` |232
+|`unknown/not-tagged` |231
 |===
 
 ==== Classification tag counts
@@ -27407,33 +27407,51 @@ configured calendar becomes due.
 
 ===== REQ-HEALTH-002
 
-====== Scenario: One coordinator runs due tasks without task-owned timers or overlapping cycles
+====== Scenario: One coordinator skips overlap and terminates active work without a catch-up cycle
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:39`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:44`
 |Rule |One lifecycle owner controls every maintenance calendar
 |Requirement ID(s) |`REQ-HEALTH-002`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@scheduling`, `@lifecycle`, `@bounded-resources`
-|Validation mode tags |unknown/not-tagged
-|Declared/validated status |`@not-implemented`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-002`, `@functional-requirement`, `@non-functional-requirement`, `@scheduling`, `@lifecycle`, `@bounded-resources`, `@not-implemented`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-002`, `@functional-requirement`, `@non-functional-requirement`, `@scheduling`, `@lifecycle`, `@bounded-resources`, `@component-spec-required`, `@implemented-and-validated`
 |===
+
+.Rule description
+----
+Production retains the five-minute UTC default and deterministic per-node jitter. The focused
+validation uses a compressed one-second calendar only to observe consecutive real timer firings;
+it does not expose a manual tick or frequency-control product API. The coordinator's own finite
+deadline belongs to the same lifecycle timer. A task owns neither that deadline nor any other
+timer, subscription, listener, or retry schedule.
+----
 
 .Gherkin steps
 [source,gherkin]
 ----
-  Given production configuration selects UTC calendar "0 */5 * * * *" with deterministic per-node jitter up to 30 seconds
-  And the maintenance execution bulkhead has one worker, one pending-cycle slot, and no unbounded queue
-  When the application starts and three calendar instants become due
-  Then exactly one lifecycle-owned calendar timer exists in that process
-  And health tasks declare work and bounds but own no ScheduledExecutorService, Reactor interval, Spring Scheduled annotation, listener, or detached subscription
-  And at most one maintenance cycle is active in that process
-  And a due instant encountered during an active cycle is recorded as skipped rather than queued for a catch-up storm
-  And graceful shutdown cancels the next due instant, stops new work, and reaches a bounded terminal outcome for the active cycle
+  Given validation mode "real SmartLifecycle coordinator, compressed real UTC calendar, controlled timer-free provider, thread inspection, and atomic status" is selected for requirement "REQ-HEALTH-002"
+  And production configuration retains UTC calendar "0 */5 * * * *", deterministic per-node jitter up to 30 seconds, one timer, one worker, and one pending slot
+  And the validation calendar is "*/1 * * * * *" with zero jitter and a ten-second maximum cycle duration
+  And one controlled provider holds its first invocation until released and holds its second invocation until lifecycle cancellation
+  When the coordinator starts between due instants
+  Then no startup invocation or maintenance worker exists before the first real due instant
+  When the first real due instant starts the controlled provider
+  Then exactly one lifecycle-owned calendar thread and one maintenance worker thread exist
+  And the cycle deadline creates no Reactor parallel timer or task-owned timer thread
+  When the next real due instant occurs while the first invocation remains active
+  Then exactly one overlap is recorded while the provider remains at one invocation and no catch-up work is queued
+  When the first invocation is released
+  Then the first cycle completes exactly once and the next independent real due instant starts the second invocation
+  When lifecycle shutdown occurs while the second invocation is active
+  Then the provider observes cancellation and no later due instant invokes it
+  And shutdown records exactly one bounded terminal category "ShutdownCancellation" for the active cycle without also completing or timing it out
+  And the calendar thread, worker thread, scheduled deadline, next due instant, and pending slot terminate within five seconds
 ----
 
 ===== REQ-HEALTH-003
@@ -27443,7 +27461,7 @@ configured calendar becomes due.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:52`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:66`
 |Rule |Authoritative state is the only maintenance discovery source
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27473,7 +27491,7 @@ configured calendar becomes due.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:82`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:96`
 |Rule |One admitted cycle shares numeric quotas across ordered task providers
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27518,7 +27536,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:116`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:130`
 |Rule |Maintenance yields to foreground traffic and has a finite blast radius
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27573,7 +27591,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:146`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:160`
 |Rule |Cluster scheduling preserves consensus and target-local ownership
 |Requirement ID(s) |`REQ-HEALTH-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27604,7 +27622,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:159`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:173`
 |Rule |Operators can distinguish healthy idle overdue blocked and unavailable maintenance
 |Requirement ID(s) |`REQ-HEALTH-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27633,7 +27651,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:170`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:184`
 |Rule |Readiness degradation follows an explicit calendar-freshness policy
 |Requirement ID(s) |`REQ-HEALTH-008`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27668,7 +27686,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:187`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:201`
 |Rule |Registered task status is complete before and after its first bounded page
 |Requirement ID(s) |`REQ-HEALTH-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27700,7 +27718,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:201`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:215`
 |Rule |Sustained foreground traffic stays isolated and converges only after calendar admission
 |Requirement ID(s) |`REQ-HEALTH-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27735,7 +27753,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:229`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:243`
 |Rule |Local obsolete-generation collection charges every physical deletion
 |Requirement ID(s) |`REQ-HEALTH-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27778,7 +27796,7 @@ incomplete and restart-safe.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:244`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:258`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`
