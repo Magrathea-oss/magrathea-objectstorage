@@ -251,7 +251,7 @@ change invalidates progress before a genesis rescan. Source absence, non-regular
 oversized/incomplete records, and byte starvation fail closed without audit or cursor advance. A
 completed pass removes progress so a later due restarts at genesis; therefore an in-place mutation
 behind a partial cursor may be detected only by that later complete pass. This observation confers no
-append, rotation, retention, compaction, archival, truncation, deletion, RPO, upload, repair, external
+append, rotation, retention, compaction, archival, truncation, audit-record deletion, RPO, upload, repair, external
 anchor, cross-node aggregation, or readiness authority.
 
 Automatic key rotation, policy mutation, placement change, or destructive repair cannot be inferred
