@@ -363,10 +363,15 @@ public class PhaseEp5StorageMigrationSteps {
             "reference\\.schemaVersion=1", "reference.schemaVersion=" + unsupportedVersion);
         Files.writeString(objectReferenceStateFile, unsupported);
 
-        assertThatThrownBy(() -> new StorageEngineReactiveS3ObjectRepository(
-                null, null, objectReferenceRoot.toString()))
-            .hasMessageContaining("Unsupported object manifest reference schema version")
-            .hasMessageContaining(unsupportedVersion);
+        try {
+            assertThatThrownBy(() -> new StorageEngineReactiveS3ObjectRepository(
+                    null, null, objectReferenceRoot.toString()))
+                .hasMessageContaining("Unsupported object manifest reference schema version")
+                .hasMessageContaining(unsupportedVersion);
+        } finally {
+            Files.writeString(
+                objectReferenceStateFile, committedObjectReferenceContent);
+        }
     }
 
     @Given("a sample object ACL is saved through the durable ACL store")
