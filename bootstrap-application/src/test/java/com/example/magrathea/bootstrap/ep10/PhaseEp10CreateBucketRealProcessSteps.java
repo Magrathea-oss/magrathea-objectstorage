@@ -1511,7 +1511,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     @Then("consensus grants A active discovery token f1 using fresh attestations from coherent voters B and C")
     public void signedTimeQuorumGrantsFirstToken() throws Exception {
         waitFor(() -> booleanField(acceptanceStatus("A"),
-                        "discoveryCheckpointReached", false),
+                        "discoveryReached", false),
                 Duration.ofSeconds(30),
                 "signed-time leader did not reach its discovery checkpoint");
         String lease = discoveryLeaseStatus("A");
