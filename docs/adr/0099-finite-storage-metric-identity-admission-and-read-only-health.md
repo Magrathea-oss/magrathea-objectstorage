@@ -42,9 +42,10 @@ or turn storage events into maintenance notifications.
    delete metric state. It owns no cursor. A new process-local registry starts with zero retained
    identities and no fabricated prior-process backlog; no durable telemetry replay is implied.
 6. This decision covers only storage-pipeline Micrometer identities in one process. ADR 0100 later
-   bounds listener-retained OpenTelemetry request parents; external exporter queues/backends,
-   `StorageSpanRecorder`, logs, durable telemetry, cross-node aggregation, automatic age expiry,
-   readiness policy, and Admin end-to-end findings remain separate requirements.
+   bounds listener-retained OpenTelemetry request parents, and ADR 0101 separately bounds only the
+   explicitly enabled in-memory `StorageSpanRecorder`; external exporter queues/backends, other
+   recorders, logs, durable telemetry, cross-node aggregation, automatic age expiry, readiness policy,
+   and Admin end-to-end findings remain separate requirements.
 
 ## Validation
 
@@ -88,6 +89,7 @@ is not used as accepted evidence.
   eviction of admitted metrics.
 - The steady path for an admitted identity still uses its cached instrument; the immutable health
   snapshot changes only when identity admission or overflow evidence changes.
-- ADR 0100 separately bounds listener-retained OpenTelemetry request parents without changing this
-  registry contract. No performance, allocation reduction, external exporter reliability,
-  durability, cluster-wide policy, packaging, sizing, or production-readiness claim follows.
+- ADR 0100 separately bounds listener-retained OpenTelemetry request parents and ADR 0101 bounds the
+  optional in-memory completed-span recorder without changing this registry contract. No performance,
+  allocation reduction, external exporter reliability, durability, cluster-wide policy, packaging,
+  sizing, or production-readiness claim follows.

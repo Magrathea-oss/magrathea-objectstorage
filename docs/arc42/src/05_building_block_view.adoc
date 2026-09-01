@@ -957,7 +957,7 @@ Exact `485c550d` validates two Abilities / 26 steps three times plus five snapsh
 |Creates the task only when `MeterRegistry` exists and the configured storage listener supplies bounded registry evidence. Storage events and status reads have no task callback or wake path.
 |===
 
-Exact `220346c9` validates two Abilities / 25 steps three times plus six mechanisms. Sequential evidence retains exactly 514 managed meters, reports two blocked offers at pair 257, then reports 516 after 257 further unseen pairs without growth. Sixteen-caller evidence records 512 distinct events with exactly 512 blocked offers and preserves an admitted meter. A new process reports zero. Application 16/16, storage infrastructure 139/139, repository 56/56, five selected current Phase-4 behaviors, 33 health/Admin/context results, Admin 14/14, Phase 3 static 25, security, multipart, deletion, and cluster repair/control/data gates pass. ADR 0100 separately bounds listener-retained OpenTelemetry request parents. Exporter queues/backends, batch processors, `StorageSpanRecorder`, durable/cross-node telemetry, automatic age expiry, readiness policy, Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
+Exact `220346c9` validates two Abilities / 25 steps three times plus six mechanisms. Sequential evidence retains exactly 514 managed meters, reports two blocked offers at pair 257, then reports 516 after 257 further unseen pairs without growth. Sixteen-caller evidence records 512 distinct events with exactly 512 blocked offers and preserves an admitted meter. A new process reports zero. Application 16/16, storage infrastructure 139/139, repository 56/56, five selected current Phase-4 behaviors, 33 health/Admin/context results, Admin 14/14, Phase 3 static 25, security, multipart, deletion, and cluster repair/control/data gates pass. ADR 0100 separately bounds listener-retained OpenTelemetry request parents, and ADR 0101 bounds the optional in-memory completed-span recorder. Exporter queues/backends, batch processors, other recorders, durable/cross-node telemetry, automatic age expiry/deletion, readiness policy, Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
 
 ==== Finite OpenTelemetry request-parent retention components (accepted ADR 0100)
 
@@ -978,7 +978,28 @@ Exact `220346c9` validates two Abilities / 25 steps three times plus six mechani
 |Creates the task only when `Tracer` exists and the configured OpenTelemetry listener supplies bounded retention evidence. Storage events and status reads have no task callback or wake path.
 |===
 
-Exact `536105e2` validates two Abilities / 28 steps three times plus eight mechanisms. Sequential evidence admits 256 of 257 starts, completes one parent, emits the blocked terminal standalone, and reuses the released slot. Sixteen-caller evidence completes 512 starts/terminals with exact 256 admitted/blocked/completed and zero active, then admits 256 later starts. A new process reports zero. Application 16/16, storage infrastructure 141/141, repository 56/56, five current Phase-4 behaviors, 35 health/Admin/context results, Admin 14/14, Phase 3 static 25, security, multipart, deletion, and cluster repair/control/data gates pass. Finished-span exporter queues/backends, batch processors, `StorageSpanRecorder`, automatic abandoned-parent age expiry, durable/cross-node telemetry, readiness policy, Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
+Exact `536105e2` validates two Abilities / 28 steps three times plus eight mechanisms. Sequential evidence admits 256 of 257 starts, completes one parent, emits the blocked terminal standalone, and reuses the released slot. Sixteen-caller evidence completes 512 starts/terminals with exact 256 admitted/blocked/completed and zero active, then admits 256 later starts. A new process reports zero. Application 16/16, storage infrastructure 141/141, repository 56/56, five current Phase-4 behaviors, 35 health/Admin/context results, Admin 14/14, Phase 3 static 25, security, multipart, deletion, and cluster repair/control/data gates pass. ADR 0101 separately bounds the optional in-memory completed-span recorder. Finished-span exporter queues/backends, batch processors, other recorders, automatic abandoned-parent age expiry, durable/cross-node telemetry, readiness policy, Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
+
+==== Finite optional storage span-recorder components (accepted ADR 0101)
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|**`InMemoryStorageSpanRecorder`**
+|When explicitly enabled, CAS-publishes one immutable state retaining the first 256 completed safe spans. Later offers increment saturating blocked/generation evidence and are discarded without eviction, overwrite, foreground failure, or maintenance signal. `spans()` returns only the immutable admitted prefix.
+
+|**`StorageSpanRecorderRetentionSource`**
+|Defines the separate payload-blind observation boundary: safe source category, retained/maximum counts, cumulative blocked offers, and generation only. It exposes no span, recorder method, identity, attribute, exporter, mutation, expiry, or deletion operation.
+
+|**`SpanRecorderHealthSystemTask`**
+|Registers `local-storage-span-recorder-health` at order 66 only with the explicitly configured recorder. One calendar due reads one count source, reports one scan/zero bytes/no cursor, and maps blocked offers to aggregate findings. It cannot enumerate, evict, overwrite, clear, export, or delete records.
+
+|**`SpanRecorderHealthConfiguration`**
+|Property `storage.observability.in-memory-span-recorder.enabled=true` creates the recorder and task together. Missing/false is the production default and creates neither; the recorder listener remains its existing no-sink no-op, so unavailable state is not fabricated as zero.
+|===
+
+Exact `c3bf9a22` validates two Abilities / 26 steps three times plus eight mechanisms. Sequential evidence offers 514 spans, retains exactly 256, blocks 258, and preserves the admitted prefix. Sixteen-caller evidence offers 512, retains at most 256, and blocks exactly 256 without overwrite. Reconstruction changes no record/count; a new process reports zero and the default context has no provider. Application 16/16, storage infrastructure 141/141, repository 56/56, five current Phase-4 behaviors, 37 health/Admin/context results, Admin 14/14, Phase 3 static 25, security, multipart, deletion, and cluster repair/control/data gates pass. Production-default diagnostic recording, automatic expiry/deletion/rotation/persistence, OpenTelemetry exporter queues/batch processors/backends, other recorders, durable/cross-node telemetry, readiness policy, Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
 
 ==== Implemented Bounded Repair Extension (accepted ADR 0029)
 

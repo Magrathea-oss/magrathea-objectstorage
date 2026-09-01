@@ -346,7 +346,7 @@ atomically renamed before its atomic presence/result becomes visible. Reconstruc
 that cursor; losing it safely repeats only a bounded read-only page. Operator task status maps no
 device ID or filesystem path and performs no I/O. The provider owns no timer, scheduler,
 subscription, listener, retry, or thread. Configured-empty-bucket audit, automatic capacity correction, broader certificate-chain/lifecycle health,
-audit rotation/retention, finished-span exporter/batch-processor retention, `StorageSpanRecorder`, automatic abandoned-parent age expiry, durable/cross-node telemetry, Admin e2e findings presentation, and the broad catalog remain open.
+audit rotation/retention, finished-span exporter/batch-processor retention, other recorder types, automatic span expiry/deletion, production-default diagnostic recording, durable/cross-node telemetry, Admin e2e findings presentation, and the broad catalog remain open.
 
 === Fenced bounded local multipart expiry (accepted ADR 0098)
 
@@ -475,9 +475,10 @@ process-local registry reports zero without replay or fabricated backlog.
 
 The task never receives `MeterRegistry` and cannot enumerate, evict, clear, close, export, compact,
 or delete metrics. Events and status reads do not signal it. ADR 0100 separately bounds
-listener-retained OpenTelemetry request parents. Exporter queue/backend behavior,
-`StorageSpanRecorder`, durable or cross-node telemetry, automated age expiry, readiness policy,
-Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
+listener-retained OpenTelemetry request parents, and ADR 0101 bounds the optional in-memory
+completed-span recorder. Exporter queue/backend behavior, other recorders, durable or cross-node
+telemetry, automated age expiry/deletion, readiness policy, Admin e2e findings, performance,
+packaging, sizing, and production readiness remain open.
 
 === Finite OpenTelemetry request-parent retention and read-only health (accepted ADR 0100)
 
@@ -501,9 +502,34 @@ terminal parentless, and reuses the slot. A separate 16-caller fixture completes
 terminal stages with exact 256 admitted/blocked/completed and zero active, then admits 256 later
 starts. A reconstructed task changes no listener/exporter state; a fresh process reports zero
 without cursor or replay. Real PutObject/GetObject also finishes with zero active/blocked retention.
-Finished-span exporter queues/backends, batch processors, `StorageSpanRecorder`, automatic
-abandoned-parent age expiry, durable/cross-node telemetry, readiness policy, Admin e2e findings,
-performance, packaging, sizing, and production readiness remain open.
+ADR 0101 and exact `c3bf9a22` separately bound the optional in-memory completed-span recorder.
+Finished-span exporter queues/backends, batch processors, other recorders, automatic abandoned-parent
+age expiry, durable/cross-node telemetry, readiness policy, Admin e2e findings, performance,
+packaging, sizing, and production readiness remain open.
+
+=== Finite optional storage span-recorder retention and read-only health (accepted ADR 0101)
+
+Exact `c3bf9a22` completes the ninth focused provider under `REQ-HEALTH-003`. Canonical property
+`storage.observability.in-memory-span-recorder.enabled=true` explicitly creates the optional
+`InMemoryStorageSpanRecorder`; missing/false remains the production default and creates neither the
+recorder nor its health task. The existing recorder listener therefore keeps ADR 0078's no-sink
+short circuit by default.
+
+One immutable CAS-published state retains the first 256 completed safe `StorageSpan` records. Later
+offers increment saturating blocked/generation evidence and complete without evicting or overwriting
+an admitted record, failing a foreground event, or signalling maintenance. Sequential evidence offers
+514, retains 256, blocks 258, and preserves the admitted prefix. Sixteen-caller evidence offers 512,
+retains at most 256, and blocks exactly 256 without duplicate or overwrite.
+
+`StorageSpanRecorderRetentionSource` is a separate payload-blind projection exposing source category,
+retained/maximum/blocked/generation counts only. Order-66 `local-storage-span-recorder-health` reads
+one source only on calendar due, scans one, consumes zero bytes, owns no cursor, and receives neither
+`StorageSpan` nor `StorageSpanRecorder` API. Reconstruction around one recorder changes no record or
+count; a fresh process reports zero without replay, while missing/false configuration truthfully
+registers no task. Production-default diagnostic recording, automatic expiry/deletion/rotation/
+persistence, OpenTelemetry exporter queues/batch processors/backends, other recorder types,
+durable/cross-node telemetry, readiness policy, Admin e2e findings, performance, packaging, sizing,
+and production readiness remain open.
 
 === Process-local signed maintenance contention (accepted ADR 0098)
 

@@ -45,10 +45,11 @@ semantics for requests without a signed or durable lifecycle requirement.
    shut down, or export spans. Storage events and status reads cannot invoke, enqueue, wake, retry,
    or wait for it.
 7. This decision bounds only request-parent handles retained by one storage listener across events.
-   Finished-span exporter queues/backends, batch processors, `StorageSpanRecorder`, sampling,
-   transport/backoff, automatic age expiry, durable replay, cross-node aggregation, readiness
-   policy, and Admin end-to-end findings remain separate requirements. An admitted abandoned parent
-   may remain until terminal delivery or process shutdown, but retained listener state stays finite.
+   ADR 0101 separately bounds the explicitly enabled in-memory `StorageSpanRecorder`; finished-span
+   exporter queues/backends, batch processors, other recorders, sampling, transport/backoff,
+   automatic age expiry, durable replay, cross-node aggregation, readiness policy, and Admin
+   end-to-end findings remain separate requirements. An admitted abandoned parent may remain until
+   terminal delivery or process shutdown, but retained listener state stays finite.
 
 ## Validation
 
@@ -94,6 +95,8 @@ nonaccepted controls and do not indicate a trace-retention regression.
   lifecycle transition.
 - Persistent blocked-admission totals make saturation visible after active pressure subsides without
   retaining rejected identities.
+- ADR 0101 separately bounds the optional in-memory completed-span recorder without changing this
+  live request-parent contract.
 - No claim follows for exporter memory, delivery reliability, trace durability, automatic abandoned
   span recovery, cross-node policy, readiness, performance, packaging, sizing, or production
   readiness.

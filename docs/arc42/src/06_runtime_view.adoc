@@ -792,7 +792,7 @@ image::../../c4/images/AuditIntegrityRuntime.png[Audit Integrity Runtime, width=
 
 [NOTE]
 ====
-Status: *implemented-and-validated for two focused process-local `REQ-HEALTH-003` metrics-registry outcomes at exact `220346c9`*. This proves finite identity retention for the storage Micrometer listener and calendar-only aggregate observation. ADR 0100 separately bounds listener-retained OpenTelemetry request parents. Exporter queues/backends, batch processors, `StorageSpanRecorder`, durable or cross-node telemetry, automatic age expiry, readiness policy, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
+Status: *implemented-and-validated for two focused process-local `REQ-HEALTH-003` metrics-registry outcomes at exact `220346c9`*. This proves finite identity retention for the storage Micrometer listener and calendar-only aggregate observation. ADR 0100 separately bounds listener-retained OpenTelemetry request parents, and ADR 0101 bounds the optional in-memory completed-span recorder. Exporter queues/backends, batch processors, other recorders, durable or cross-node telemetry, automatic age expiry/deletion, readiness policy, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
 ====
 
 .Runtime — storage metric identities remain finite without health-side registry authority
@@ -810,7 +810,7 @@ image::../../c4/images/MetricsRegistryHealthRuntime.png[Metrics Registry Health 
 
 [NOTE]
 ====
-Status: *implemented-and-validated for two focused process-local `REQ-HEALTH-003` trace-retention outcomes at exact `536105e2`*. This proves finite listener-owned request-parent retention and calendar-only count observation. Finished-span exporter queues/backends, batch processors, `StorageSpanRecorder`, automatic abandoned-parent age expiry, durable/cross-node telemetry, readiness policy, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
+Status: *implemented-and-validated for two focused process-local `REQ-HEALTH-003` trace-retention outcomes at exact `536105e2`*. This proves finite listener-owned request-parent retention and calendar-only count observation. ADR 0101 separately bounds the optional in-memory completed-span recorder. Finished-span exporter queues/backends, batch processors, other recorders, automatic abandoned-parent age expiry, durable/cross-node telemetry, readiness policy, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
 ====
 
 .Runtime — OpenTelemetry request parents remain finite without health-side span lifecycle authority
@@ -824,6 +824,24 @@ image::../../c4/images/TraceRetentionHealthRuntime.png[Trace Retention Health Ru
 6. Another 256 correlations are admitted after those releases without increasing the blocked total. Reconstructing task/coordinator around that listener reports active 256, blocked 256, completed 256 without listener/exporter mutation.
 7. A fresh tracer/exporter/listener/task process reports truthful zero active/blocked/completed state on its independent due; it reconstructs no cursor or telemetry history and leaves the prior listener/exporter unchanged.
 8. The health task receives no `Tracer`, `Span`, SDK provider, processor, sampler, exporter, name, attribute, ID, workload field, credential, or endpoint. Neither foreground tracing nor observation creates a maintenance timer, scheduler, executor, queue, subscription, retry, expiry path, request callback, or readiness transition.
+
+=== Scenario 6j.10 — Finite optional storage span-recorder retention and read-only health (accepted ADR 0101)
+
+[NOTE]
+====
+Status: *implemented-and-validated for two focused process-local `REQ-HEALTH-003` span-recorder outcomes at exact `c3bf9a22`*. This proves finite retention only for the explicitly enabled optional in-memory recorder and calendar-only count observation. Production-default diagnostic recording, automatic expiry/deletion/rotation/persistence, OpenTelemetry exporter queues/batch processors/backends, other recorders, durable/cross-node telemetry, readiness policy, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
+====
+
+.Runtime — optional completed-span records remain finite without health-side payload authority
+image::../../c4/images/SpanRecorderHealthRuntime.png[Span Recorder Health Runtime, width=600]
+
+1. Missing/false `storage.observability.in-memory-span-recorder.enabled` is the production default: no recorder-backed listener and no span-recorder health task exist. The acceptance explicitly sets the property true before offering records.
+2. Before any due, 257 distinct terminal stage-success events complete. One CAS-published immutable state retains the first 256 safe spans, blocks one offer, and preserves the admitted prefix without foreground failure or maintenance invocation.
+3. Another 257 events complete. Retained state remains exactly 256, blocked offers become 258, generation becomes 514, and the first admitted record remains unchanged; checked blocked correlations are absent.
+4. At independent due `d1`, order-66 health reads one separate payload-blind source exactly once. It scans one, consumes zero bytes, owns no cursor, reports retained 256/256 plus 258 blocked, and changes no record or count. Status contains aggregates only.
+5. A separate fixture offers 512 distinct terminal events through 16 callers. All complete; retention never exceeds 256, exactly 256 offers are blocked, and no admitted record is overwritten.
+6. Reconstructing task/coordinator around that recorder reports the same counts and records. A fresh recorder/source/task process reports truthful zero retained/blocked/generation state without cursor or replay and leaves the prior recorder unchanged.
+7. The health task receives neither `StorageSpan` nor `StorageSpanRecorder` API. Neither foreground recording nor observation owns a maintenance timer, scheduler, executor, thread, queue, event listener, subscription, retry, expiry, eviction, deletion, request callback, or readiness transition.
 
 === Scenario 6k — Bounded Periodic Current-reference Discovery and Repair (accepted ADR 0031)
 

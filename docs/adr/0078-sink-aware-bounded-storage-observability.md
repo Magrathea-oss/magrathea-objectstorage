@@ -25,6 +25,8 @@ traces are requirements; work for an absent sink and repeated instrument constru
 2. A configured recorder retains the existing `StorageTracingEventListener` and
    `StorageObservabilityFields` contract: bucket and object key are SHA-256 hashes, raw resource
    values/body/metadata are excluded, and correlation/operation/stage/outcome remain available.
+   **ADR 0101 later hard-bounds the optional in-memory implementation** at 256 completed records and
+   binds its creation to an explicit disabled-by-default property.
 3. `MicrometerStorageEventListener` caches timers and counters by low-cardinality immutable keys.
    Keys contain only metric name where applicable, operation, stage, outcome, optional failure
    classification, or the fixed direction tag. They never contain bucket, key, manifest,
@@ -35,9 +37,10 @@ traces are requirements; work for an absent sink and repeated instrument constru
    identities after either hard bound now reuse one fixed overflow instrument instead of registering
    another original identity.
 5. OpenTelemetry's existing no-tracer short circuit and operational failure logging remain
-   unchanged. ADR 0100 later hard-bounds the configured listener's retained cross-event request
-   parents at 256 without giving health tracer/exporter authority. Neither decision removes a
-   configured metric, trace, or safe-field security guarantee.
+   unchanged. ADR 0100 later hard-bounds the configured OpenTelemetry listener's retained cross-event
+   request parents at 256 without giving health tracer/exporter authority. ADR 0101 separately bounds
+   the explicitly enabled in-memory `StorageSpanRecorder` without making it the production default.
+   None of these decisions removes a configured metric, trace, or safe-field security guarantee.
 
 ## Validation
 
@@ -66,9 +69,12 @@ traces are requirements; work for an absent sink and repeated instrument constru
 
 - Deployments without a span recorder pay no per-stage span hashing/map cost while retaining
   Micrometer and operational failure behavior.
-- Deployments with a recorder intentionally retain trace cost and safe resource hashes.
+- Deployments with a recorder intentionally retain trace cost and safe resource hashes. Exact
+  `c3bf9a22` bounds the optional in-memory recorder at a stable 256-record prefix; other recorder or
+  exporter implementations require their own finite-retention contracts.
 - Meter lookup still allocates a small immutable key per measured event; instrument builders and
   registrations are reused. ADR 0099 later makes retained registry identity finite at 514 managed
-  meters, and ADR 0100 bounds listener-retained OpenTelemetry request parents at 256; both add
-  calendar-only aggregate health observation. Further allocation work requires new evidence rather
-  than removing observability.
+  meters, ADR 0100 bounds listener-retained OpenTelemetry request parents at 256, and ADR 0101 bounds
+  the optional in-memory completed-span recorder at 256; all add calendar-only aggregate health
+  observation without payload authority. Further allocation work requires new evidence rather than
+  removing observability.

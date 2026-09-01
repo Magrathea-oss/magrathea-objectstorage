@@ -331,6 +331,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Trace-retention health observation
 |Count-only `StorageTraceRetentionSource.RetentionObservation` read by order-69 `local-storage-trace-retention-health` only on a calendar due. It contains safe source category plus active/maximum/blocked/completed/generation counts—no correlation, request, trace, span, stage, resource, attribute, credential, sampler, processor, or exporter identity. The task scans one source, uses zero bytes, owns no cursor, receives no tracing API/SDK object, and cannot end, expire, sample, flush, shut down, or export spans. A new process starts at zero without telemetry replay
 
+|Optional in-memory storage span recorder
+|ADR 0101 process-local diagnostic sink validated at exact `c3bf9a22`. Disabled-by-default property `storage.observability.in-memory-span-recorder.enabled=true` explicitly creates it. One CAS-published immutable state retains the first 256 completed safe spans; later offers increment blocked/generation evidence and are discarded without eviction, overwrite, foreground failure, or maintenance signal. It is not an OpenTelemetry exporter, durable store, recency ring, or production-default sink
+
+|Span-recorder health observation
+|Separate count-only `StorageSpanRecorderRetentionSource.RetentionObservation` read by order-66 `local-storage-span-recorder-health` only on a calendar due. It contains safe source category plus retained/maximum/blocked/generation counts—no `StorageSpan`, recorder operation, name, attribute, identity, credential, exporter, or payload. The task scans one source, uses zero bytes, owns no cursor, and cannot enumerate, evict, overwrite, clear, export, expire, or delete records. Missing/false property creates no provider; a new enabled process starts at zero without replay
+
 |System-health pressure observation
 |Process-local ADR 0098 snapshot polled only by the calendar/status path from existing atomic active-S3 and shared-filesystem-AIO active/queued counters. Crossing a configured threshold skips before cycle/task/worker activation. Requests update ordinary capacity/AIO counters but never submit, wake, or signal maintenance. Exact `12f84c03` validates `ACTIVE_S3_REQUEST_LIMIT` and `FILESYSTEM_AIO_ACTIVE_LIMIT`; it establishes no cluster or throughput authority
 
