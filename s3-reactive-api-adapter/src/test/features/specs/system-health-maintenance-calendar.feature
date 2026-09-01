@@ -431,7 +431,8 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
 
   Rule: Bounded referenced-bucket capacity audit reports drift without mutating admission authority
     This focused process-local slice audits only buckets present in committed latest-object references;
-    configured empty buckets and cluster accounting remain outside its scope. Reference coordinates and
+    durably configured empty buckets are covered separately below and cluster accounting remains outside
+    its scope. Reference coordinates and
     committed logical lengths are canonical authority. The provider compares one stable process-local
     reference epoch and generation with a lock-free capacity observation. Process reconstruction or any
     intervening reference mutation invalidates a partial accumulator before it can report a finding. A
@@ -466,6 +467,45 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And no page retains or reads more than 3 canonical reference entries including its one-record continuation lookahead
       And task status exposes provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, manifest, credential, or filesystem identity
       And the audit provider owns no timer, scheduler, thread, subscription, listener, retry, quota mutation, or request callback
+
+  Rule: Durably configured empty-bucket capacity observations are audited without creating accounting authority
+    This focused process-local slice audits only bucket entries already committed to the filesystem
+    capacity ledger. A configured entry with no committed latest-object reference has authoritative
+    logical usage zero; a referenced entry remains the responsibility of the referenced-bucket audit.
+    Canonical maximum-plus-one pages bind their opaque cursor to both the configured-capacity inventory
+    identity and the latest-reference identity. Process reconstruction or either intervening mutation
+    invalidates partial progress before findings publication. The provider receives read-only inventory,
+    membership, and count snapshots only; it never creates a bucket or capacity entry, configures quota,
+    reserves or commits bytes, corrects drift, or changes rejection authority. Namespace-only buckets
+    without a durable capacity-ledger entry and cluster-wide accounting remain outside this slice.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Dual-generation pages invalidate before reporting exact configured-empty capacity drift
+      Given validation mode "real lifecycle coordinator, production filesystem capacity-ledger inventory, storage-engine current-reference membership, dual-generation durable opaque cursor, component restart boundary, and sanitized atomic status" is selected for the configured-empty capacity-audit slice of requirement "REQ-HEALTH-003"
+      And durable quota entries plus current lock-free capacity observations contain:
+        | bucket                 | quota bytes | observed used bytes | committed latest-reference fact |
+        | capacity-configured-a  |        1000 |                   0 | absent                          |
+        | capacity-configured-b  |        1000 |                  25 | absent                          |
+        | capacity-referenced-c  |        1000 |                  40 | one 40-byte reference           |
+        | capacity-configured-d  |        1000 |                   0 | absent                          |
+      And each configured-empty capacity page admits at most 2 durable ledger entries, one continuation lookahead, and constant-time reference membership checks with no request notification
+      When the first coordinator starts between due instants and one real calendar due runs
+      Then the first page scans only "capacity-configured-a,capacity-configured-b", matches the first empty bucket, reports one exact zero-versus-25 drift finding for the second, and durably records an opaque cursor
+      When capacity store, reference repository, provider, task adapter, and coordinator reconstruct over the same storage root
+      Then the next real due invalidates both prior process identities before comparison, scans no entry, reports "SOURCE_CHANGED", and removes that cursor
+      When the process-local 25-byte empty-bucket drift is reintroduced without a maintenance signal
+      Then a later independent due safely rescans only "capacity-configured-a,capacity-configured-b", reports the same exact drift, and recreates the cursor
+      When foreground quota configuration for "capacity-configured-d" changes from 1000 to 1200 without a maintenance signal
+      Then the next independent due invalidates the configured-capacity generation before comparison, scans no entry, reports "SOURCE_CHANGED", and removes the cursor
+      And a later independent due again scans only "capacity-configured-a,capacity-configured-b" and reports the unchanged exact drift
+      When a crash-boundary fixture publishes one 30-byte committed latest reference to "capacity-configured-d" after reference publication and before the process-local capacity commit without a maintenance signal
+      Then the next independent due invalidates the latest-reference generation before comparison, scans no entry, reports "SOURCE_CHANGED", and removes the cursor
+      When the process-local drift for "capacity-configured-b" is remediated to zero without a maintenance signal
+      Then the next 2 independent due pages scan "capacity-configured-a,capacity-configured-b" followed by "capacity-referenced-c,capacity-configured-d", match both configured-empty buckets, skip both referenced buckets, complete, and retain no cursor
+      And the 8 pages cumulatively scan exactly 10 durable capacity-ledger entries, report exactly 3 drift findings, match 5 configured-empty observations, and perform 10 constant-time reference membership checks
+      And no page reads or retains more than 3 canonical capacity entries including its one-record continuation lookahead or more than one reference entry per scanned bucket
+      And task status exposes only provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, quota, reference, manifest, credential, or filesystem identity
+      And explicit foreground fixture mutations are the only capacity or reference changes while the provider owns no timer, scheduler, thread, queue, subscription, listener, retry, bucket creation, quota mutation, reservation, commit, release, correction, request callback, or readiness transition
 
   Rule: One admitted cycle shares numeric quotas across ordered task providers
     The coordinator offers each task only the records, inspected bytes, repairs, and physical
