@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -65,6 +66,12 @@ public final class X509MaintenanceTimeProofVerifier {
             if (trustAnchor.getBasicConstraints() < 0) {
                 throw new IllegalArgumentException(
                         "maintenance time trust anchor is not a CA certificate");
+            }
+            boolean[] keyUsage = trustAnchor.getKeyUsage();
+            if (keyUsage != null
+                    && (keyUsage.length <= 5 || !keyUsage[5])) {
+                throw new IllegalArgumentException(
+                        "maintenance time trust anchor cannot sign certificates");
             }
             trustAnchor.verify(trustAnchor.getPublicKey());
         } catch (Exception failure) {
@@ -131,6 +138,8 @@ public final class X509MaintenanceTimeProofVerifier {
             MaintenanceTimeChallenge challenge,
             MaintenanceTimeAttestation attestation) throws Exception {
         X509Certificate certificate = certificate(attestation.certificateDer());
+        Date observedAt = Date.from(attestation.observedAt());
+        certificate.checkValidity(observedAt);
         if (certificate.getBasicConstraints() >= 0
                 || !certificate.getIssuerX500Principal().equals(
                         trustAnchor.getSubjectX500Principal())) {

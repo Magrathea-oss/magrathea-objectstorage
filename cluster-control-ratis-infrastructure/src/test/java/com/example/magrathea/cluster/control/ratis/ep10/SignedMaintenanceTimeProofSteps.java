@@ -12,6 +12,7 @@ import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeEv
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProof;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
+import com.example.magrathea.storageengine.cluster.application.RepairJobQuery;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.FixedThreeNodeRatisCluster;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.X509MaintenanceTimeProofVerifier;
@@ -28,6 +29,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +44,13 @@ public final class SignedMaintenanceTimeProofSteps {
             "22222222-2222-4222-8222-222222222222");
     private static final NodeIdentity C = NodeIdentity.parse(
             "33333333-3333-4333-8333-333333333333");
+    private static final NodeIdentity D = NodeIdentity.parse(
+            "44444444-4444-4444-8444-444444444444");
     private static final Path ROOT = Path.of("target/ep10/signed-maintenance-time");
+    private static final Instant CERTIFICATE_NOT_BEFORE =
+            Instant.parse("2000-01-01T00:00:00Z");
+    private static final Instant CERTIFICATE_NOT_AFTER =
+            Instant.parse("2100-01-01T00:00:00Z");
 
     private final MembershipSnapshot membership = new MembershipSnapshot(List.of(
             new ClusterMember("A", A, "127.0.0.1", 20801),
@@ -65,6 +73,8 @@ public final class SignedMaintenanceTimeProofSteps {
     private MaintenanceCycleCommandResult expiredResult;
     private MaintenanceCycleCommands.RecoverExpired recoveryCommand;
     private MaintenanceCycleCommandResult recoveryResult;
+    private MaintenanceCycleCommands.RecoverExpired invalidReplayCommand;
+    private MaintenanceCycleCommandResult invalidReplayResult;
     private long committedTerm;
 
     @Before("@signed-quorum-time and @spec")
@@ -83,9 +93,12 @@ public final class SignedMaintenanceTimeProofSteps {
     @Given("fixed voters A, B, and C trust one control-plane CA and each mounted leaf certificate has exactly one URI SAN for its stable voter UUID")
     public void fixedVotersTrustOneControlCa() throws Exception {
         TestCertificateAuthority authority = new TestCertificateAuthority(ROOT.resolve("pki"));
-        TestCertificateAuthority.Material a = authority.create("A", A);
-        TestCertificateAuthority.Material b = authority.create("B", B);
-        TestCertificateAuthority.Material c = authority.create("C", C);
+        TestCertificateAuthority.Material a = authority.create(
+                "A", A, CERTIFICATE_NOT_BEFORE, CERTIFICATE_NOT_AFTER);
+        TestCertificateAuthority.Material b = authority.create(
+                "B", B, CERTIFICATE_NOT_BEFORE, CERTIFICATE_NOT_AFTER);
+        TestCertificateAuthority.Material c = authority.create(
+                "C", C, CERTIFICATE_NOT_BEFORE, CERTIFICATE_NOT_AFTER);
         materials = Map.of(A, a, B, b, C, c);
         Map<NodeIdentity, RatisTlsConfig> tls = Map.of(
                 A, tls(a, A), B, tls(b, B), C, tls(c, C));
@@ -299,30 +312,107 @@ public final class SignedMaintenanceTimeProofSteps {
         }
     }
 
-    @Then("an unknown signer, duplicate signer, wrong CA, wrong URI SAN, altered challenge field, altered instant, invalid signature, absent majority, or majority above the finite skew fails closed without lease, token, replay, or repair authority")
+    @Then("an unknown signer, duplicate signer, wrong CA, certificate outside its validity interval, wrong URI SAN, altered challenge field, altered instant, invalid signature, absent majority, or majority above the finite skew fails closed without lease, token, replay, or repair authority")
     public void invalidProofsFailClosed() throws Exception {
         Instant at = acquireChallenge.deadline().plusSeconds(1);
-        MaintenanceTimeChallenge challenge = recoveryChallenge(
-                "signed-time-invalid-proof", A,
-                acquireChallenge.processSession(), at);
-        MaintenanceTimeAttestation b = sign(B, challenge, at);
-        expectRejected(new MaintenanceTimeProof(challenge, List.of(b)), "quorum");
-        expectRejected(new MaintenanceTimeProof(challenge, List.of(b, b)), "distinct");
-        expectRejected(proof(challenge, Map.of(
-                A, at.plusSeconds(30), B, at, C, at.plusSeconds(60))), "skew");
 
+        MaintenanceTimeChallenge absent = invalidChallenge("absent-majority", at);
+        rejectThroughConsensus(new MaintenanceTimeProof(
+                absent, List.of(sign(B, absent, at))), "quorum");
+
+        MaintenanceTimeChallenge duplicate = invalidChallenge("duplicate", at);
+        MaintenanceTimeAttestation duplicateB = sign(B, duplicate, at);
+        rejectThroughConsensus(new MaintenanceTimeProof(
+                duplicate, List.of(duplicateB, duplicateB)), "distinct");
+
+        MaintenanceTimeChallenge unknown = invalidChallenge("unknown", at);
+        MaintenanceTimeAttestation knownB = sign(B, unknown, at);
+        MaintenanceTimeAttestation unknownSigner = new MaintenanceTimeAttestation(
+                D, knownB.observedAt(), knownB.certificateDerBase64(),
+                knownB.signatureBase64());
+        rejectThroughConsensus(new MaintenanceTimeProof(unknown, List.of(
+                unknownSigner, sign(C, unknown, at.plusMillis(100)))),
+                "fixed voter");
+
+        MaintenanceTimeChallenge wrongCa = invalidChallenge("wrong-ca", at);
+        TestCertificateAuthority.Material untrustedB =
+                new TestCertificateAuthority(ROOT.resolve("untrusted-pki"))
+                        .create("B", B, CERTIFICATE_NOT_BEFORE,
+                                CERTIFICATE_NOT_AFTER);
+        rejectThroughConsensus(new MaintenanceTimeProof(wrongCa, List.of(
+                sign(B, untrustedB, wrongCa, at),
+                sign(C, wrongCa, at.plusMillis(100)))), "certificate");
+
+        Instant outsideValidity = Instant.parse("2200-01-01T00:00:00Z");
+        MaintenanceTimeChallenge expiredCertificate = invalidChallenge(
+                "certificate-validity", outsideValidity);
+        rejectThroughConsensus(new MaintenanceTimeProof(
+                expiredCertificate, List.of(
+                        sign(B, expiredCertificate, outsideValidity),
+                        sign(C, expiredCertificate,
+                                outsideValidity.plusMillis(100)))),
+                "certificate");
+
+        MaintenanceTimeChallenge wrongUri = invalidChallenge("wrong-uri", at);
+        MaintenanceTimeAttestation signedAsA = sign(A, wrongUri, at);
+        MaintenanceTimeAttestation claimsBWithAUri =
+                new MaintenanceTimeAttestation(
+                        B, signedAsA.observedAt(),
+                        signedAsA.certificateDerBase64(),
+                        signedAsA.signatureBase64());
+        rejectThroughConsensus(new MaintenanceTimeProof(wrongUri, List.of(
+                claimsBWithAUri,
+                sign(C, wrongUri, at.plusMillis(100)))), "identity");
+
+        MaintenanceTimeChallenge original = invalidChallenge(
+                "altered-challenge", at);
         MaintenanceTimeChallenge altered = new MaintenanceTimeChallenge(
-                challenge.action(), challenge.commandId(), challenge.taskId(),
-                challenge.cycleDue(), challenge.owner(), "altered-session",
-                challenge.leaderTerm(), challenge.fencingToken(),
-                challenge.deadline());
-        expectRejected(new MaintenanceTimeProof(altered, List.of(
-                sign(B, challenge, at), sign(C, challenge, at.plusMillis(1)))),
+                original.action(), original.commandId(), original.taskId(),
+                original.cycleDue(), original.owner(), "altered-session",
+                original.leaderTerm(), original.fencingToken(),
+                original.deadline());
+        rejectThroughConsensus(new MaintenanceTimeProof(altered, List.of(
+                sign(B, original, at),
+                sign(C, original, at.plusMillis(100)))), "signature");
+
+        MaintenanceTimeChallenge alteredInstant = invalidChallenge(
+                "altered-instant", at);
+        MaintenanceTimeAttestation exactB = sign(B, alteredInstant, at);
+        MaintenanceTimeAttestation changedInstant =
+                new MaintenanceTimeAttestation(
+                        B, at.plusMillis(1), exactB.certificateDerBase64(),
+                        exactB.signatureBase64());
+        rejectThroughConsensus(new MaintenanceTimeProof(
+                alteredInstant, List.of(changedInstant,
+                        sign(C, alteredInstant, at.plusMillis(100)))),
                 "signature");
+
+        MaintenanceTimeChallenge invalidSignature = invalidChallenge(
+                "invalid-signature", at);
+        MaintenanceTimeAttestation exactSignature = sign(
+                B, invalidSignature, at);
+        byte[] changedSignature = exactSignature.signature();
+        changedSignature[0] ^= 0x01;
+        MaintenanceTimeAttestation corrupted = new MaintenanceTimeAttestation(
+                B, exactSignature.observedAt(),
+                exactSignature.certificateDerBase64(),
+                Base64.getEncoder().encodeToString(changedSignature));
+        rejectThroughConsensus(new MaintenanceTimeProof(
+                invalidSignature, List.of(corrupted,
+                        sign(C, invalidSignature, at.plusMillis(100)))),
+                "signature");
+
+        MaintenanceTimeChallenge skew = invalidChallenge("skew", at);
+        rejectThroughConsensus(proof(skew, Map.of(
+                A, at.plusSeconds(30), B, at, C, at.plusSeconds(60))),
+                "skew");
+
         MaintenanceCycleLease current = port.maintenanceCycleLease(
                 acquireChallenge.taskId()).block(Duration.ofSeconds(8));
-        require(current != null && current.fencingToken() == 2,
-                "invalid proof changed consensus authority");
+        require(current != null && current.fencingToken() == 2
+                        && port.repairJobs(RepairJobQuery.all()).collectList()
+                                .block(Duration.ofSeconds(8)).isEmpty(),
+                "invalid proof changed lease or repair authority");
     }
 
     @When("every voter snapshots and restarts from the signed-time control state")
@@ -350,14 +440,31 @@ public final class SignedMaintenanceTimeProofSteps {
         MaintenanceCycleCommandResult recoveryReplay = port
                 .recoverExpiredMaintenanceCycle(recoveryCommand)
                 .block(Duration.ofSeconds(8));
+        MaintenanceCycleCommandResult rejectedReplay = port
+                .recoverExpiredMaintenanceCycle(invalidReplayCommand)
+                .block(Duration.ofSeconds(8));
         require(restored != null && restored.fencingToken() == 2
                         && restored.timeEvidence().mode()
                                 == MaintenanceTimeEvidence.Mode
                                         .SIGNED_FIXED_VOTER_QUORUM
                         && acquireReplay != null && acquireReplay.equals(acquireResult)
                         && recoveryReplay != null
-                        && recoveryReplay.equals(recoveryResult),
+                        && recoveryReplay.equals(recoveryResult)
+                        && rejectedReplay != null
+                        && rejectedReplay.equals(invalidReplayResult)
+                        && !rejectedReplay.accepted()
+                        && rejectedReplay.code()
+                                == MaintenanceCycleCommandResult.Code.UNTRUSTED_TIME
+                        && port.repairJobs(RepairJobQuery.all()).collectList()
+                                .block(Duration.ofSeconds(8)).isEmpty(),
                 "signed time authority or exact replay was not restored");
+    }
+
+    private MaintenanceTimeChallenge invalidChallenge(
+            String label, Instant observedAt) {
+        return recoveryChallenge(
+                "signed-time-invalid-" + label, A,
+                acquireChallenge.processSession(), observedAt);
     }
 
     private MaintenanceTimeChallenge recoveryChallenge(
@@ -408,13 +515,52 @@ public final class SignedMaintenanceTimeProofSteps {
             NodeIdentity identity,
             MaintenanceTimeChallenge challenge,
             Instant observedAt) {
-        TestCertificateAuthority.Material material = materials.get(identity);
+        return sign(identity, materials.get(identity), challenge, observedAt);
+    }
+
+    private MaintenanceTimeAttestation sign(
+            NodeIdentity identity,
+            TestCertificateAuthority.Material material,
+            MaintenanceTimeChallenge challenge,
+            Instant observedAt) {
         return new X509MaintenanceTimeAttestationSigner(
                 identity,
                 material.certificate(),
                 material.key(),
                 Clock.fixed(observedAt, ZoneOffset.UTC))
                 .attest(challenge);
+    }
+
+    private void rejectThroughConsensus(
+            MaintenanceTimeProof proof, String reason) {
+        expectRejected(proof, reason);
+        MaintenanceTimeChallenge challenge = proof.challenge();
+        Instant occurredAt = proof.attestations().stream()
+                .map(MaintenanceTimeAttestation::observedAt)
+                .min(Instant::compareTo)
+                .orElse(challenge.cycleDue());
+        MaintenanceCycleCommands.RecoverExpired command =
+                new MaintenanceCycleCommands.RecoverExpired(
+                        challenge.commandId(), challenge.taskId(),
+                        challenge.cycleDue(), challenge.owner(),
+                        challenge.processSession(), challenge.leaderTerm(),
+                        challenge.fencingToken(), occurredAt,
+                        challenge.deadline(), proof);
+        MaintenanceCycleCommandResult result = port
+                .recoverExpiredMaintenanceCycle(command)
+                .block(Duration.ofSeconds(8));
+        MaintenanceCycleCommandResult replay = port
+                .recoverExpiredMaintenanceCycle(command)
+                .block(Duration.ofSeconds(8));
+        require(result != null && !result.accepted()
+                        && result.code()
+                                == MaintenanceCycleCommandResult.Code.UNTRUSTED_TIME
+                        && result.lease() != null
+                        && result.lease().fencingToken() == 2
+                        && result.equals(replay),
+                "invalid proof gained consensus or replay authority: " + reason);
+        invalidReplayCommand = command;
+        invalidReplayResult = result;
     }
 
     private void expectRejected(MaintenanceTimeProof proof, String reason) {
