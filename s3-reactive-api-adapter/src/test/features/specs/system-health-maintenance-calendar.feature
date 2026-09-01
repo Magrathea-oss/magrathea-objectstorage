@@ -320,7 +320,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     OpenTelemetry SDK/exporter queues, durable telemetry, cross-node aggregation, sampling, transport,
     readiness policy, and production-default recorder configuration remain outside this slice.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @span-recorder @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @span-recorder @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Finite span-recorder admission preserves retained records and calendar health remains payload-blind
       Given validation mode "production storage tracing listener, explicitly configured in-memory recorder, real lifecycle coordinator, separate immutable count-only source, and sanitized atomic task status" is selected for the span-recorder slice of requirement "REQ-HEALTH-003"
       And property "storage.observability.in-memory-span-recorder.enabled" is "true" for the optional recorder while missing or false keeps it unavailable
@@ -336,7 +336,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And status exposes no span name, attribute, correlation id, request id, stage, bucket, object key, manifest, filesystem path, exporter endpoint, credential, or secret
       And neither trace events nor status reads enqueue, wake, retry, or wait for maintenance
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @span-recorder @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @span-recorder @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Concurrent span-recorder saturation cannot overshoot or fabricate an absent provider after restart
       Given validation mode "production storage tracing listener, explicitly configured in-memory recorder, 16 concurrent callers, real lifecycle coordinator, process reconstruction, and sanitized atomic task status" is selected for the concurrent span-recorder slice of requirement "REQ-HEALTH-003"
       And property "storage.observability.in-memory-span-recorder.enabled" is "true" for the optional recorder while missing or false keeps it unavailable
