@@ -438,7 +438,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     intervening reference mutation invalidates a partial accumulator before it can report a finding. A
     mismatch is a visible blocked finding, never automatic quota, reservation, rejection, or usage mutation.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @referenced-capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Restart and reference changes invalidate partial capacity audits before an exact drift report
       Given validation mode "real lifecycle coordinator, storage-engine current-reference snapshot, lock-free capacity observation, durable opaque cursor, component restart boundary, and sanitized atomic status" is selected for the capacity-audit slice of requirement "REQ-HEALTH-003"
       And durable latest-object references contain these committed logical lengths:
@@ -479,7 +479,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     reserves or commits bytes, corrects drift, or changes rejection authority. Namespace-only buckets
     without a durable capacity-ledger entry and cluster-wide accounting remain outside this slice.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @configured-empty-capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @not-implemented
     Scenario: Dual-generation pages invalidate before reporting exact configured-empty capacity drift
       Given validation mode "real lifecycle coordinator, production filesystem capacity-ledger inventory, storage-engine current-reference membership, dual-generation durable opaque cursor, component restart boundary, and sanitized atomic status" is selected for the configured-empty capacity-audit slice of requirement "REQ-HEALTH-003"
       And durable quota entries plus current lock-free capacity observations contain:
@@ -487,7 +487,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
         | capacity-configured-a  |        1000 |                   0 | absent                          |
         | capacity-configured-b  |        1000 |                  25 | absent                          |
         | capacity-referenced-c  |        1000 |                  40 | one 40-byte reference           |
-        | capacity-configured-d  |        1000 |                   0 | absent                          |
+        | capacity-referenced-d  |        1000 |                  30 | one 30-byte reference           |
       And each configured-empty capacity page admits at most 2 durable ledger entries, one continuation lookahead, and constant-time reference membership checks with no request notification
       When the first coordinator starts between due instants and one real calendar due runs
       Then the first page scans only "capacity-configured-a,capacity-configured-b", matches the first empty bucket, reports one exact zero-versus-25 drift finding for the second, and durably records an opaque cursor
@@ -495,14 +495,14 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       Then the next real due invalidates both prior process identities before comparison, scans no entry, reports "SOURCE_CHANGED", and removes that cursor
       When the process-local 25-byte empty-bucket drift is reintroduced without a maintenance signal
       Then a later independent due safely rescans only "capacity-configured-a,capacity-configured-b", reports the same exact drift, and recreates the cursor
-      When foreground quota configuration for "capacity-configured-d" changes from 1000 to 1200 without a maintenance signal
+      When foreground quota configuration for "capacity-referenced-d" changes from 1000 to 1200 without a maintenance signal
       Then the next independent due invalidates the configured-capacity generation before comparison, scans no entry, reports "SOURCE_CHANGED", and removes the cursor
       And a later independent due again scans only "capacity-configured-a,capacity-configured-b" and reports the unchanged exact drift
-      When a crash-boundary fixture publishes one 30-byte committed latest reference to "capacity-configured-d" after reference publication and before the process-local capacity commit without a maintenance signal
+      When a crash-boundary fixture removes the 30-byte committed latest reference from "capacity-referenced-d" after reference deletion and before the process-local capacity commit without a maintenance signal
       Then the next independent due invalidates the latest-reference generation before comparison, scans no entry, reports "SOURCE_CHANGED", and removes the cursor
       When the process-local drift for "capacity-configured-b" is remediated to zero without a maintenance signal
-      Then the next 2 independent due pages scan "capacity-configured-a,capacity-configured-b" followed by "capacity-referenced-c,capacity-configured-d", match both configured-empty buckets, skip both referenced buckets, complete, and retain no cursor
-      And the 8 pages cumulatively scan exactly 10 durable capacity-ledger entries, report exactly 3 drift findings, match 5 configured-empty observations, and perform 10 constant-time reference membership checks
+      Then the next 2 independent due pages scan "capacity-configured-a,capacity-configured-b" followed by "capacity-referenced-c,capacity-referenced-d", match both earlier configured-empty buckets, skip the still-referenced bucket, report one exact zero-versus-30 drift for the newly empty bucket, complete, and retain no cursor
+      And the 8 pages cumulatively scan exactly 10 durable capacity-ledger entries, report exactly 4 drift findings, match 5 configured-empty observations, skip 1 referenced observation, and perform 10 constant-time reference membership checks
       And no page reads or retains more than 3 canonical capacity entries including its one-record continuation lookahead or more than one reference entry per scanned bucket
       And task status exposes only provider availability, cursor presence, aggregate counters, and sanitized outcomes without bucket, object-key, quota, reference, manifest, credential, or filesystem identity
       And explicit foreground fixture mutations are the only capacity or reference changes while the provider owns no timer, scheduler, thread, queue, subscription, listener, retry, bucket creation, quota mutation, reservation, commit, release, correction, request callback, or readiness transition

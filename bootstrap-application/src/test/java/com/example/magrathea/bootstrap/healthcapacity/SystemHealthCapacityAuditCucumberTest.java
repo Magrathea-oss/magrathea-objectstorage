@@ -13,7 +13,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME,
         value = "com.example.magrathea.bootstrap.healthcapacity")
 @ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME,
-        value = "@REQ-HEALTH-003 and @capacity and @component-spec-required")
+        value = "@REQ-HEALTH-003 and @referenced-capacity and @component-spec-required")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME,
         value = "pretty,json:target/cucumber-json/system-health-capacity-audit.json")
 public class SystemHealthCapacityAuditCucumberTest {
