@@ -2,6 +2,7 @@ package com.example.magrathea.storageengine.infrastructure.filesystem;
 
 import com.example.magrathea.storageengine.application.port.BucketCapacityPort;
 import com.example.magrathea.storageengine.application.port.BucketQuotaExceededException;
+import com.example.magrathea.storageengine.application.port.ConfiguredBucketCapacityAuditSource;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -11,11 +12,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -25,7 +31,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * persists quota and rejection telemetry; its used-byte field is only a compatible snapshot and
  * is cleared and reconstructed from references on every process start.</p>
  */
-public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
+public final class FileSystemBucketCapacityStore
+        implements BucketCapacityPort, ConfiguredBucketCapacityAuditSource {
     static final int LEGACY_SCHEMA_VERSION = 0;
     static final int CURRENT_SCHEMA_VERSION = 1;
     static final String SCHEMA_VERSION_PROPERTY = "capacity.schemaVersion";
@@ -36,6 +43,12 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
     private final Map<String, Reservation> reservations = new HashMap<>();
     private final Map<String, AtomicReference<BucketCapacity>> maintenanceObservations =
             new ConcurrentHashMap<>();
+    private final Set<String> durablyConfiguredBuckets = ConcurrentHashMap.newKeySet();
+    private final ConcurrentSkipListMap<String, AtomicReference<BucketCapacity>>
+            configuredCapacityObservations = new ConcurrentSkipListMap<>();
+    private final String configuredCapacityProcessEpoch = UUID.randomUUID().toString();
+    private final AtomicInteger activeConfiguredCapacityMutations = new AtomicInteger();
+    private final AtomicLong configuredCapacityGeneration = new AtomicLong();
 
     public FileSystemBucketCapacityStore(Path storageRoot) {
         this.ledger = storageRoot.resolve("metadata").resolve("bucket-capacity.properties");
@@ -46,6 +59,7 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
             // Rewrite only a legacy transient-reservation snapshot. The write also records the
             // freshly reconstructed usage, but future object commits do not publish this cache.
             persist();
+            durablyConfiguredBuckets.addAll(capacities.keySet());
         }
         publishAllMaintenanceSnapshots();
         // Reservations are process-local. Committed usage survives through authoritative latest
@@ -116,18 +130,25 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
     @Override
     public Mono<BucketCapacity> configureQuota(String bucket, long quotaBytes) {
         return blocking(() -> {
-            if (quotaBytes < 0) {
-                throw new IllegalArgumentException("quotaBytes must be non-negative");
-            }
-            synchronized (monitor) {
-                MutableCapacity state = capacities.computeIfAbsent(bucket, ignored -> new MutableCapacity());
-                if (state.usedBytes + state.reservedBytes > quotaBytes) {
-                    throw new IllegalArgumentException("quotaBytes is below current used plus reserved bytes");
+            activeConfiguredCapacityMutations.incrementAndGet();
+            try {
+                if (quotaBytes < 0) {
+                    throw new IllegalArgumentException("quotaBytes must be non-negative");
                 }
-                state.quotaBytes = quotaBytes;
-                persist();
-                publishMaintenanceSnapshot(bucket, state);
-                return snapshot(bucket, state);
+                synchronized (monitor) {
+                    MutableCapacity state = capacities.computeIfAbsent(bucket, ignored -> new MutableCapacity());
+                    if (state.usedBytes + state.reservedBytes > quotaBytes) {
+                        throw new IllegalArgumentException("quotaBytes is below current used plus reserved bytes");
+                    }
+                    state.quotaBytes = quotaBytes;
+                    persist();
+                    markCurrentEntriesDurable();
+                    publishMaintenanceSnapshot(bucket, state);
+                    return snapshot(bucket, state);
+                }
+            } finally {
+                configuredCapacityGeneration.incrementAndGet();
+                activeConfiguredCapacityMutations.decrementAndGet();
             }
         });
     }
@@ -150,6 +171,53 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                 maintenanceObservations.get(bucket);
         return observation == null
                 ? Optional.empty() : Optional.ofNullable(observation.get());
+    }
+
+    @Override
+    public ConfiguredCapacityPage configuredCapacityAuditPageAfter(
+            Optional<String> afterExclusive, long maximumRecords) {
+        if (maximumRecords <= 0) {
+            throw new IllegalArgumentException(
+                    "configured capacity audit maximumRecords must be positive");
+        }
+        String epochBefore = configuredCapacityProcessEpoch;
+        long generationBefore = configuredCapacityGeneration.get();
+        int activeBefore = activeConfiguredCapacityMutations.get();
+        var source = afterExclusive
+                .map(bucket -> configuredCapacityObservations.tailMap(bucket, false))
+                .orElse(configuredCapacityObservations);
+        var records = new java.util.ArrayList<ConfiguredCapacityObservation>(
+                (int) Math.min(maximumRecords, 256L));
+        var iterator = source.entrySet().iterator();
+        while (iterator.hasNext() && records.size() < maximumRecords) {
+            var entry = iterator.next();
+            BucketCapacity snapshot = entry.getValue().get();
+            if (snapshot != null) {
+                records.add(toConfiguredObservation(snapshot));
+            }
+        }
+        int activeAfter = activeConfiguredCapacityMutations.get();
+        long generationAfter = configuredCapacityGeneration.get();
+        boolean stable = activeBefore == 0
+                && activeAfter == 0
+                && generationBefore == generationAfter;
+        return new ConfiguredCapacityPage(
+                new ConfiguredCapacityIdentity(epochBefore, generationBefore),
+                List.copyOf(records), stable);
+    }
+
+    @Override
+    public ConfiguredCapacityState currentConfiguredCapacityAuditState() {
+        String epochBefore = configuredCapacityProcessEpoch;
+        long generationBefore = configuredCapacityGeneration.get();
+        int activeBefore = activeConfiguredCapacityMutations.get();
+        int activeAfter = activeConfiguredCapacityMutations.get();
+        long generationAfter = configuredCapacityGeneration.get();
+        return new ConfiguredCapacityState(
+                new ConfiguredCapacityIdentity(epochBefore, generationBefore),
+                activeBefore == 0
+                        && activeAfter == 0
+                        && generationBefore == generationAfter);
     }
 
     @Override
@@ -204,16 +272,23 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
     private <T> Mono<T> persistRejectionAndPropagate(
             BucketQuotaExceededException rejection) {
         return blocking(() -> {
-            synchronized (monitor) {
-                persist();
-                MutableCapacity state = capacities.get(
-                        rejection.capacity().bucket());
-                if (state != null) {
-                    publishMaintenanceSnapshot(
-                            rejection.capacity().bucket(), state);
+            activeConfiguredCapacityMutations.incrementAndGet();
+            try {
+                synchronized (monitor) {
+                    persist();
+                    markCurrentEntriesDurable();
+                    MutableCapacity state = capacities.get(
+                            rejection.capacity().bucket());
+                    if (state != null) {
+                        publishMaintenanceSnapshot(
+                                rejection.capacity().bucket(), state);
+                    }
                 }
+                return Boolean.TRUE;
+            } finally {
+                configuredCapacityGeneration.incrementAndGet();
+                activeConfiguredCapacityMutations.decrementAndGet();
             }
-            return Boolean.TRUE;
         }).then(Mono.error(rejection));
     }
 
@@ -237,6 +312,37 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
         BucketCapacity snapshot = snapshot(bucket, state);
         maintenanceObservations.computeIfAbsent(
                 bucket, ignored -> new AtomicReference<>()).set(snapshot);
+        if (durablyConfiguredBuckets.contains(bucket)) {
+            publishConfiguredCapacitySnapshot(bucket, snapshot);
+        }
+    }
+
+    private void publishConfiguredCapacitySnapshot(
+            String bucket, BucketCapacity snapshot) {
+        activeConfiguredCapacityMutations.incrementAndGet();
+        try {
+            configuredCapacityObservations.computeIfAbsent(
+                    bucket, ignored -> new AtomicReference<>()).set(snapshot);
+        } finally {
+            configuredCapacityGeneration.incrementAndGet();
+            activeConfiguredCapacityMutations.decrementAndGet();
+        }
+    }
+
+    private void markCurrentEntriesDurable() {
+        capacities.forEach((bucket, state) -> {
+            if (durablyConfiguredBuckets.add(bucket)) {
+                publishConfiguredCapacitySnapshot(bucket, snapshot(bucket, state));
+            }
+        });
+    }
+
+    private static ConfiguredCapacityObservation toConfiguredObservation(
+            BucketCapacity snapshot) {
+        return new ConfiguredCapacityObservation(
+                snapshot.bucket(), snapshot.usedBytes(), snapshot.reservedBytes(),
+                snapshot.quotaBytes(), snapshot.rejectedReservations(),
+                snapshot.lastRejectedBytes());
     }
 
     /** Returns whether a legacy non-zero reservation snapshot must be rewritten. */
@@ -257,12 +363,15 @@ public final class FileSystemBucketCapacityStore implements BucketCapacityPort {
                     .filter(name -> name.lastIndexOf('.') > 0)
                     .map(name -> name.substring(0, name.lastIndexOf('.')))
                     .distinct()
-                    .forEach(bucket -> capacities.put(bucket, new MutableCapacity(
-                            number(properties, bucket + ".usedBytes", 0),
-                            0,
-                            number(properties, bucket + ".quotaBytes", -1),
-                            number(properties, bucket + ".rejectedReservations", 0),
-                            number(properties, bucket + ".lastRejectedBytes", 0))));
+                    .forEach(bucket -> {
+                        capacities.put(bucket, new MutableCapacity(
+                                number(properties, bucket + ".usedBytes", 0),
+                                0,
+                                number(properties, bucket + ".quotaBytes", -1),
+                                number(properties, bucket + ".rejectedReservations", 0),
+                                number(properties, bucket + ".lastRejectedBytes", 0)));
+                        durablyConfiguredBuckets.add(bucket);
+                    });
             return properties.stringPropertyNames().stream()
                     .filter(name -> name.endsWith(".reservedBytes"))
                     .anyMatch(name -> number(properties, name, 0) != 0);

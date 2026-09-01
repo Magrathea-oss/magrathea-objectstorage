@@ -1,6 +1,7 @@
 package com.example.magrathea.bootstrap;
 
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.LocalBucketCapacityAuditTask;
+import com.example.magrathea.objectstorage.repository.storageengine.adapter.LocalConfiguredEmptyBucketCapacityAuditTask;
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveS3ObjectRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
@@ -14,6 +15,7 @@ import com.example.magrathea.s3api.security.S3SecurityAuditSink;
 import com.example.magrathea.storageengine.application.observability.StorageObservabilityRegistrySource;
 import com.example.magrathea.storageengine.application.observability.StorageTraceRetentionSource;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventListener;
+import com.example.magrathea.storageengine.application.port.ConfiguredBucketCapacityAuditSource;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemCertificateHealthTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
@@ -133,6 +135,25 @@ public class SystemHealthMaintenanceConfig {
     SystemHealthTask localBucketCapacityAuditTask(
             LocalBucketCapacityAuditTask provider) {
         return new BucketCapacityAuditSystemTask(provider);
+    }
+
+    @Bean
+    @Profile("!cluster")
+    LocalConfiguredEmptyBucketCapacityAuditTask
+            localConfiguredEmptyBucketCapacityAuditProvider(
+                    StorageEngineReactiveS3ObjectRepository repository,
+                    ConfiguredBucketCapacityAuditSource capacities,
+                    @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}")
+                    String storageRoot) {
+        return new LocalConfiguredEmptyBucketCapacityAuditTask(
+                repository, capacities, Path.of(storageRoot));
+    }
+
+    @Bean
+    @Profile("!cluster")
+    SystemHealthTask localConfiguredEmptyBucketCapacityAuditTask(
+            LocalConfiguredEmptyBucketCapacityAuditTask provider) {
+        return new ConfiguredEmptyBucketCapacityAuditSystemTask(provider);
     }
 
     @Bean

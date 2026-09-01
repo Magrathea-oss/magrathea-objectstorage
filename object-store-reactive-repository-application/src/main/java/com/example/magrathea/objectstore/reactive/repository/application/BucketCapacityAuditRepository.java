@@ -24,6 +24,12 @@ public interface BucketCapacityAuditRepository {
     /** Revalidates the reference identity after page processing and before publishing a finding. */
     SnapshotState currentCapacityAuditSnapshot();
 
+    /**
+     * Performs one constant-time canonical-map lookup for committed reference membership.
+     * The returned identity lets a caller reject a lookup that raced a logical mutation.
+     */
+    BucketReferencePresence capacityAuditBucketPresence(String bucket);
+
     /** Returns lock-free process-local admission evidence, if the capacity provider supports it. */
     Optional<CapacityObservation> capacityObservation(String bucket);
 
@@ -73,6 +79,15 @@ public interface BucketCapacityAuditRepository {
 
     record SnapshotState(SnapshotIdentity identity, boolean stable) {
         public SnapshotState {
+            Objects.requireNonNull(identity, "identity must not be null");
+        }
+    }
+
+    record BucketReferencePresence(
+            SnapshotIdentity identity,
+            boolean referenced,
+            boolean stable) {
+        public BucketReferencePresence {
             Objects.requireNonNull(identity, "identity must not be null");
         }
     }

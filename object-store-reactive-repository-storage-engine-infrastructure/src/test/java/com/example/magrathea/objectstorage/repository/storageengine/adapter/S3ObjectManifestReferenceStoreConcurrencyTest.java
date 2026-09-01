@@ -394,6 +394,30 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
     }
 
     @Test
+    void capacityAuditBucketPresenceUsesTheSameLogicalIdentityAcrossAddAndDelete() {
+        S3ObjectManifestReferenceStore store = newStore();
+        var absent = store.capacityAuditBucketPresence("configured-empty");
+        assertTrue(absent.stable());
+        assertFalse(absent.referenced());
+
+        var reference = withSize(
+            selfConsistentReference("configured-empty", "objects/value", 1, 1), 30);
+        store.commitLatest("configured-empty", "objects/value",
+            ignored -> Optional.of(reference)).block();
+        var present = store.capacityAuditBucketPresence("configured-empty");
+        assertTrue(present.stable());
+        assertTrue(present.referenced());
+        assertEquals(absent.processEpoch(), present.processEpoch());
+        assertEquals(absent.generation() + 1, present.generation());
+
+        store.delete("configured-empty", "objects/value").block();
+        var deleted = store.capacityAuditBucketPresence("configured-empty");
+        assertTrue(deleted.stable());
+        assertFalse(deleted.referenced());
+        assertEquals(present.generation() + 1, deleted.generation());
+    }
+
+    @Test
     void visibleReferenceIsReconciledWhenAtomicReplacementReportsUncertainty() {
         AtomicBoolean failAfterMove = new AtomicBoolean();
         S3ObjectManifestReferenceStore.ReferencePublication atomic =

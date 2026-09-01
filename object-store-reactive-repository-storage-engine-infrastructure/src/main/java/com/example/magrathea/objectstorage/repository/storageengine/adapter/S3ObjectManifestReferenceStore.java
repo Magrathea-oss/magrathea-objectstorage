@@ -207,6 +207,30 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                 && epochBefore.equals(epochAfter));
     }
 
+    /** Performs one canonical-map lookup for a bucket's committed reference membership. */
+    CapacityAuditBucketPresence capacityAuditBucketPresence(String bucket) {
+        if (bucket == null || bucket.isBlank()) {
+            throw new IllegalArgumentException(
+                "capacity audit bucket must not be blank");
+        }
+        String epochBefore = capacityAuditEpoch.get();
+        long generationBefore = completedLogicalMutationGeneration.get();
+        int activeBefore = activeLogicalMutations.get();
+        String prefix = bucket + "\u0000";
+        var candidate = currentReferences.ceilingEntry(prefix);
+        boolean referenced = candidate != null
+            && candidate.getKey().startsWith(prefix);
+        int activeAfter = activeLogicalMutations.get();
+        long generationAfter = completedLogicalMutationGeneration.get();
+        String epochAfter = capacityAuditEpoch.get();
+        boolean stable = activeBefore == 0
+            && activeAfter == 0
+            && generationBefore == generationAfter
+            && epochBefore.equals(epochAfter);
+        return new CapacityAuditBucketPresence(
+            epochBefore, generationBefore, referenced, stable);
+    }
+
     /** Returns one stable-at-a-point bounded page for referenced-bucket capacity observation. */
     CapacityAuditPage findCapacityAuditPageAfter(
             Optional<CapacityAuditCoordinate> afterExclusive,
@@ -625,6 +649,20 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             if (length < 0) {
                 throw new IllegalArgumentException(
                     "capacity audit length must be non-negative");
+            }
+        }
+    }
+
+    record CapacityAuditBucketPresence(
+            String processEpoch,
+            long generation,
+            boolean referenced,
+            boolean stable) {
+        CapacityAuditBucketPresence {
+            if (processEpoch == null || processEpoch.isBlank()
+                    || generation < 0) {
+                throw new IllegalArgumentException(
+                    "capacity audit bucket presence identity is invalid");
             }
         }
     }

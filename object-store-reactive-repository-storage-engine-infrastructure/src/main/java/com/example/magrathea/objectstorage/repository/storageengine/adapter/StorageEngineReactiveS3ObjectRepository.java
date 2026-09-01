@@ -188,6 +188,16 @@ public class StorageEngineReactiveS3ObjectRepository
     }
 
     @Override
+    public BucketReferencePresence capacityAuditBucketPresence(String bucket) {
+        S3ObjectManifestReferenceStore.CapacityAuditBucketPresence presence =
+            referenceStore.capacityAuditBucketPresence(bucket);
+        return new BucketReferencePresence(
+            new SnapshotIdentity(
+                presence.processEpoch(), presence.generation()),
+            presence.referenced(), presence.stable());
+    }
+
+    @Override
     public Optional<CapacityObservation> capacityObservation(String bucket) {
         return bucketCapacity.maintenanceSnapshot(bucket)
             .map(observation -> new CapacityObservation(

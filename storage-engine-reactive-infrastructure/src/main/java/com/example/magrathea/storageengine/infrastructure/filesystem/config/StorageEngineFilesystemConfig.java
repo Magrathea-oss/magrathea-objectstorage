@@ -1,7 +1,6 @@
 package com.example.magrathea.storageengine.infrastructure.filesystem.config;
 
 import com.example.magrathea.storageengine.application.port.AlterationPort;
-import com.example.magrathea.storageengine.application.port.BucketCapacityPort;
 import com.example.magrathea.storageengine.application.port.ChunkStorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
 import com.example.magrathea.storageengine.application.port.DataTransformPort;
@@ -97,7 +96,7 @@ public class StorageEngineFilesystemConfig {
     }
 
     @Bean
-    public BucketCapacityPort bucketCapacityPort(
+    public FileSystemBucketCapacityStore bucketCapacityPort(
             @Value("${storage.engine.filesystem.root:}") String root) {
         Path storageRoot = (root == null || root.isBlank())
                 ? Path.of(System.getProperty("java.io.tmpdir"), "magrathea-objectstorage", "storage-engine")

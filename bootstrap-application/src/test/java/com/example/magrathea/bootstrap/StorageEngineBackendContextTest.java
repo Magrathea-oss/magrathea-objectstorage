@@ -26,6 +26,7 @@ import com.example.magrathea.s3api.security.FileS3SecurityAuditIntegrityTask;
 import com.example.magrathea.s3api.security.FileS3SecurityAuditSink;
 import com.example.magrathea.s3api.security.S3SecurityAuditSink;
 import com.example.magrathea.storageengine.application.observability.StorageTraceRetentionSource;
+import com.example.magrathea.storageengine.application.port.ConfiguredBucketCapacityAuditSource;
 import com.example.magrathea.storageengine.application.port.DiskSetCatalog;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
@@ -164,10 +165,13 @@ class StorageEngineBackendContextTest {
             .contains("local-expired-multipart-cleanup",
                 "local-orphan-multipart-cleanup",
                 "local-referenced-capacity-audit",
+                ConfiguredEmptyBucketCapacityAuditSystemTask.TASK_ID,
                 AuditIntegritySystemTask.TASK_ID,
                 MetricsRegistryHealthSystemTask.TASK_ID,
                 TraceRetentionHealthSystemTask.TASK_ID);
         assertThat(context.getBeansOfType(MeterRegistry.class)).hasSize(1);
+        assertThat(context.getBeansOfType(ConfiguredBucketCapacityAuditSource.class))
+            .hasSize(1);
         assertThat(context.getBeansOfType(Tracer.class)).hasSize(1);
         assertThat(context.getBean("openTelemetryStorageEventListener"))
             .isInstanceOf(StorageTraceRetentionSource.class);

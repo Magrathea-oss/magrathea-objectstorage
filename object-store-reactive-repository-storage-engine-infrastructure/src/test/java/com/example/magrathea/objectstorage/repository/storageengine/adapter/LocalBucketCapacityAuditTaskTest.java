@@ -94,6 +94,12 @@ class LocalBucketCapacityAuditTaskTest {
         }
 
         @Override
+        public BucketReferencePresence capacityAuditBucketPresence(String bucket) {
+            return new BucketReferencePresence(
+                terminalIdentity.get(), true, true);
+        }
+
+        @Override
         public Optional<CapacityObservation> capacityObservation(String bucket) {
             return Optional.of(observation.get());
         }

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
@@ -16,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FileSystemBucketCapacityStoreTest {
 
@@ -213,6 +215,39 @@ class FileSystemBucketCapacityStoreTest {
         assertEquals(0, restarted.reservedBytes());
         assertEquals(1, restarted.rejectedReservations());
         assertEquals(30, restarted.lastRejectedBytes());
+    }
+
+    @Test
+    void configuredCapacityInventoryPagesCanonicallyAndChangesIdentityOnPublication() {
+        FileSystemBucketCapacityStore store =
+            new FileSystemBucketCapacityStore(storageRoot);
+        store.configureQuota("configured-c", 3_000).block();
+        store.configureQuota("configured-a", 1_000).block();
+        store.configureQuota("configured-b", 2_000).block();
+        store.capacity("namespace-only").block();
+
+        var first = store.configuredCapacityAuditPageAfter(Optional.empty(), 2);
+        assertEquals(List.of("configured-a", "configured-b"),
+            first.records().stream().map(record -> record.bucket()).toList());
+        var second = store.configuredCapacityAuditPageAfter(
+            Optional.of("configured-b"), 2);
+        assertEquals(List.of("configured-c"),
+            second.records().stream().map(record -> record.bucket()).toList());
+        assertEquals(3_000, second.records().getFirst().quotaBytes());
+
+        var before = store.currentConfiguredCapacityAuditState();
+        var reservation = store.reserve(
+            "configured-a", "fault/empty.bin", 25, 0).block();
+        store.commit(reservation, 25).block();
+        var after = store.currentConfiguredCapacityAuditState();
+        assertEquals(before.identity().processEpoch(),
+            after.identity().processEpoch());
+        assertTrue(before.stable());
+        assertTrue(after.stable());
+        assertTrue(after.identity().generation() > before.identity().generation());
+        assertEquals(25,
+            store.configuredCapacityAuditPageAfter(Optional.empty(), 1)
+                .records().getFirst().usedBytes());
     }
 
     private void writeReference(String bucket, String key, long size) throws Exception {
