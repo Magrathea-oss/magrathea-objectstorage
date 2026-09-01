@@ -324,7 +324,7 @@ public final class SignedMaintenanceTimeProofSteps {
                 "invalid proof changed consensus authority");
     }
 
-    @When("every voter snapshots and restarts from the resulting control state")
+    @When("every voter snapshots and restarts from the signed-time control state")
     public void snapshotAndRestart() throws Exception {
         for (NodeIdentity identity : List.of(A, B, C)) cluster.snapshot(identity);
         cluster.close();

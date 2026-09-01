@@ -301,7 +301,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When exact owner A and process session "a-signed-time-session" recover token 1 for a later due identity with a newly signed coherent majority and finite deadline
       Then consensus commits token 2 with acquisition outcome "RECLAIMED_EXPIRED" and no renewal
       And an unknown signer, duplicate signer, wrong CA, wrong URI SAN, altered challenge field, altered instant, invalid signature, absent majority, or majority above the finite skew fails closed without lease, token, replay, or repair authority
-      When every voter snapshots and restarts from the resulting control state
+      When every voter snapshots and restarts from the signed-time control state
       Then the signed-quorum lease summary and exact command replays are restored without revalidating against a process wall clock
 
   Rule: Claim generation and process session jointly reject stale workers
