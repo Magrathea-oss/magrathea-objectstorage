@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 785
+* Scenarios discovered: 787
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -31,7 +31,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@config-only` |69
 |`@implemented-and-validated` |469
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |29
+|`@not-implemented` |31
 |`@partial` |11
 |`@placeholder` |9
 |`unknown/not-tagged` |178
@@ -45,7 +45,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@admin-api-contract-required` |21
 |`@admin-real-listener-required` |3
 |`@admin-server-contract-required` |8
-|`@awscli-required` |87
+|`@awscli-required` |88
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
@@ -70,7 +70,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@plain-put-thread-diagnostic-required` |1
 |`@pooled-buffer-leak-tracking-required` |2
 |`@real-listener-required` |2
-|`@real-process-required` |5
+|`@real-process-required` |6
 |`@runtime-backpressure-required` |1
 |`@s3-diagnostic-contract-required` |1
 |`@single-node-no-ec-performance-required` |1
@@ -80,8 +80,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
-|`@webclient-required` |324
-|`unknown/not-tagged` |231
+|`@webclient-required` |325
+|`unknown/not-tagged` |232
 |===
 
 ==== Classification tag counts
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |510
-|`@non-functional-requirement` |436
+|`@functional-requirement` |512
+|`@non-functional-requirement` |438
 |`unknown/not-tagged` |205
 |===
 
@@ -2723,6 +2723,84 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 | multi-node-aws-cli-expiry
 |===
 
+====== Scenario Outline: One fast signer cannot recover a discovery page before a coherent voter majority reaches its deadline
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:381`
+|Rule |Signed fixed-voter time governs discovery-lease expiry and recovery
+|Requirement ID(s) |`REQ-HEALTH-005`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@signed-quorum-time`, `@repair`, `@calendarization`, `@request-isolation`, `@consensus`, `@fencing`, `@deadline`, `@security`, `@admin-api`
+|Validation mode tags |`@webclient-required`, `@awscli-required`, `@real-process-required`
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-HEALTH-005`, `@signed-quorum-time`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@calendarization`, `@request-isolation`, `@consensus`, `@fencing`, `@deadline`, `@security`, `@admin-api`, `@webclient-required`, `@awscli-required`, `@real-process-required`, `@not-implemented`
+|===
+
+.Rule description
+----
+This focused workflow replaces caller-local expiry decisions with a majority proof from the fixed
+A/B/C voters. Each attestation is signed by the voter's mounted control-plane identity, binds the
+exact command and lease facts, and is carried through the internal UUID-bound mTLS channel. A
+coherent majority may exclude one valid but skewed signer. The deterministic Ratis state machine
+validates certificate trust, stable voter identity, signature, command binding, distinct signers,
+quorum size, and finite skew without reading a wall clock. Same-term expired recovery remains
+restricted to the exact owner and process session; process-session loss fails closed until a later
+committed term replaces the authority. This slice does not add lease renewal, Byzantine-clock
+tolerance, external time services, dynamic membership, EC or cleanup leases, distributed budgets,
+or generalized recovery.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
+  And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+  And every system-health calendar is paused before the repair obligation exists
+  And each node has a distinct mounted control-plane certificate whose URI SAN binds its fixed voter UUID to the common cluster trust
+  And node A's maintenance-time signer is ten minutes fast while B and C remain coherent within one second
+  And ordinary Ratis leadership transfer makes A the sole leader-ready discovery node in a recorded committed term
+  And current consensus generation 24 for bucket "ep10-health-signed-time" and key "evidence/2026/calendar-signed-time-fence.bin" names immutable whole-object artifact "whole-health-signed-time-24" on A, B, and C with the exact 134-byte fixture facts
+  But that artifact is missing only from B while A and C retain checksum-valid copies
+  And repair execution on B is paused before any claim can be proposed
+  And A's discovery checkpoint is armed after its missing-target probe and before repair ensure
+  When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+  Then consensus grants A active discovery token f1 using fresh attestations from coherent voters B and C
+  And the signed proof excludes A's valid but incoherent fast sample without trusting A's caller-local time
+  And sanitized Admin evidence reports signed fixed-voter quorum, 2 selected signers, 3 presented attestations, bounded skew, and no certificate, signature, process session, or command payload
+  When the lifecycle-owned hard deadline passes before A's discovery checkpoint is released
+  Then the coordinator cancels the page and token f1 remains active but expired without a repair job, renewal, or replacement
+  When the checkpoint is released only after cancellation
+  Then the cancelled token-f1 page creates no repair job and cannot complete itself
+  When the next independently scheduled page is admitted in the same committed term and process session
+  Then ordinary acquisition reports "EXPIRED_RECOVERY_REQUIRED"
+  And explicit recovery succeeds only after fresh coherent B-and-C attestations bind the exact expired token, later due identity, owner, process session, term, and finite deadline
+  And consensus commits monotonic token f2 with acquisition outcome "RECLAIMED_EXPIRED"
+  And the recovered page commits exactly one deduplicated READY repair job for B before completing token f2
+  When repair execution on B resumes
+  Then B durably publishes and verifies the exact artifact before consensus completion "SUCCEEDED"
+  When node C stops and A and B retain control quorum
+  And the S3 client sends GetObject for the signed-time bucket and key to B
+  Then the response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
+  And no S3 or Admin request signaled time attestation, discovery, recovery, repair dispatch, or lease acquisition
+----
+
+.Examples: Multi-node WebTestClient signed-time validation `@webclient`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-webtestclient-signed-time
+|===
+
+.Examples: Multi-node AWS CLI signed-time validation `@awscli`
+[cols="1",options="header"]
+|===
+| validation_mode
+| multi-node-aws-cli-signed-time
+|===
+
 ===== REQ-CLUSTER-030
 
 ====== Scenario Outline: GET through another node returns the exact current one-stripe EC object after one shard becomes unavailable
@@ -2730,7 +2808,7 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:371`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:425`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2777,7 +2855,7 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:396`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:450`
 |Rule |Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 |Requirement ID(s) |`REQ-CLUSTER-030`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2824,7 +2902,7 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:421`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:475`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2878,7 +2956,7 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:453`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:507`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2927,7 +3005,7 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:480`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:534`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -2973,7 +3051,7 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:509`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:563`
 |Rule |Clustered S3 GET reconstructs one representative current parameterized EC 3+4 generation
 |Requirement ID(s) |`REQ-CLUSTER-036`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -3025,7 +3103,7 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:539`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:593`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-006`
 |Classification |`@functional-requirement`
@@ -3052,7 +3130,7 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:546`
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature:600`
 |Rule |Broader S3 transfer semantics remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-007`
 |Classification |`@functional-requirement`
@@ -19088,6 +19166,44 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
   And no renewal command, filesystem, probe, payload, client request, timer, random value, or wall-clock read occurs inside a deterministic lease transaction
 ----
 
+====== Scenario: Deterministic consensus excludes one skewed signer and fails closed after process-session loss
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:288`
+|Rule |A signed fixed-voter majority is the only time authority for discovery-lease expiry
+|Requirement ID(s) |`REQ-HEALTH-005`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@signed-quorum-time`, `@consensus`, `@calendarization`, `@fencing`, `@deadline`, `@security`, `@mtls`, `@restart-safety`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@not-implemented`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-HEALTH-005`, `@signed-quorum-time`, `@functional-requirement`, `@non-functional-requirement`, `@consensus`, `@calendarization`, `@fencing`, `@deadline`, `@security`, `@mtls`, `@restart-safety`, `@not-implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given fixed voters A, B, and C trust one control-plane CA and each mounted leaf certificate has exactly one URI SAN for its stable voter UUID
+  And an acquire challenge binds command "signed-time-acquire-1", task "cluster-whole-replica-discovery", due identity "2026-09-01T12:00:00Z", owner A, process session "a-signed-time-session", the actual committed Ratis term, and deadline "2026-09-01T12:00:05Z"
+  When A attests "2026-09-01T12:10:00Z", B attests "2026-09-01T12:00:00.100Z", and C attests "2026-09-01T12:00:00.200Z" with their distinct control-plane private keys
+  Then every signature binds the exact canonical challenge, signer UUID, and observed instant
+  And the deterministic state machine validates CA trust, URI identity, fixed membership, distinct signers, signatures, command binding, majority size, and at most one-second selected skew without reading a clock
+  And it selects coherent signers B and C, records conservative authoritative time "2026-09-01T12:00:00.100Z", and excludes A's valid but incoherent sample
+  And token 1 has persisted signed-quorum evidence without retaining a private key or exposing a certificate or signature through Admin status
+  When an ordinary later-due acquire presents a fresh coherent quorum at "2026-09-01T12:00:04.900Z"
+  Then consensus preserves unexpired token 1 and returns "HELD_BY_CURRENT_TERM" without recovery authority
+  When a fresh coherent quorum reaches "2026-09-01T12:00:05Z"
+  Then ordinary acquisition returns "EXPIRED_RECOVERY_REQUIRED" without minting a token
+  But explicit recovery by a different owner or process session is rejected as "STALE_FENCE" even with valid expiry proof
+  When exact owner A and process session "a-signed-time-session" recover token 1 for a later due identity with a newly signed coherent majority and finite deadline
+  Then consensus commits token 2 with acquisition outcome "RECLAIMED_EXPIRED" and no renewal
+  And an unknown signer, duplicate signer, wrong CA, wrong URI SAN, altered challenge field, altered instant, invalid signature, absent majority, or majority above the finite skew fails closed without lease, token, replay, or repair authority
+  When every voter snapshots and restarts from the resulting control state
+  Then the signed-quorum lease summary and exact command replays are restored without revalidating against a process wall clock
+----
+
 ===== REQ-CLUSTER-023
 
 ====== Scenario: A restarted worker cannot complete its predecessor's reclaimed claim
@@ -19095,7 +19211,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:288`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:310`
 |Rule |Claim generation and process session jointly reject stale workers
 |Requirement ID(s) |`REQ-CLUSTER-023`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19131,7 +19247,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:306`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:328`
 |Rule |Repair remains idempotent across worker crashes process restarts snapshots and leader changes
 |Requirement ID(s) |`REQ-CLUSTER-024`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19191,7 +19307,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:345`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:367`
 |Rule |A repair job cannot outlive the exact current-reference obligation
 |Requirement ID(s) |`REQ-CLUSTER-025`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19232,7 +19348,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:365`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:387`
 |Rule |Snapshot version 2 recovers repair state and safely migrates version 1
 |Requirement ID(s) |`REQ-CLUSTER-026`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19267,7 +19383,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:389`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:411`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-015`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19296,7 +19412,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:400`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:422`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-015`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19331,7 +19447,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:417`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:439`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-015`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19369,7 +19485,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:432`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:454`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-016`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19398,7 +19514,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:441`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:463`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-027`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19438,7 +19554,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:468`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:490`
 |Rule |Capabilities beyond the first fixed three-node slice remain explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-027`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19478,7 +19594,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:490`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:512`
 |Rule |Deterministic committed EC shard faults remain bounded test tooling
 |Requirement ID(s) |`REQ-CLUSTER-028`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19505,7 +19621,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:499`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:521`
 |Rule |Deterministic committed EC shard faults remain bounded test tooling
 |Requirement ID(s) |`REQ-CLUSTER-028`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19534,7 +19650,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:510`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:532`
 |Rule |Deterministic committed EC shard faults remain bounded test tooling
 |Requirement ID(s) |`REQ-CLUSTER-028`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19563,7 +19679,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:521`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:543`
 |Rule |Deterministic committed EC shard faults remain bounded test tooling
 |Requirement ID(s) |`REQ-CLUSTER-028`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19601,7 +19717,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:538`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:560`
 |Rule |Deterministic committed EC shard faults remain bounded test tooling
 |Requirement ID(s) |`REQ-CLUSTER-028`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19632,7 +19748,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:551`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:573`
 |Rule |Consensus owns bounded repair of one current committed EC shard
 |Requirement ID(s) |`REQ-CLUSTER-029`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19661,7 +19777,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:562`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:584`
 |Rule |Consensus owns bounded repair of one current committed EC shard
 |Requirement ID(s) |`REQ-CLUSTER-029`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19689,7 +19805,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:572`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:594`
 |Rule |Consensus owns bounded repair of one current committed EC shard
 |Requirement ID(s) |`REQ-CLUSTER-029`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19717,7 +19833,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:582`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:604`
 |Rule |Consensus owns bounded repair of one current committed EC shard
 |Requirement ID(s) |`REQ-CLUSTER-029`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19747,7 +19863,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:594`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:616`
 |Rule |A bounded fixed-EC rebalance changes placement only after verified copy and consensus publication
 |Requirement ID(s) |`REQ-CLUSTER-031`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19775,7 +19891,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:604`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:626`
 |Rule |A bounded fixed-EC rebalance changes placement only after verified copy and consensus publication
 |Requirement ID(s) |`REQ-CLUSTER-031`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19802,7 +19918,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:613`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:635`
 |Rule |A bounded fixed-EC rebalance changes placement only after verified copy and consensus publication
 |Requirement ID(s) |`REQ-CLUSTER-031`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19828,7 +19944,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:621`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:643`
 |Rule |A bounded fixed-EC rebalance changes placement only after verified copy and consensus publication
 |Requirement ID(s) |`REQ-CLUSTER-031`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19857,7 +19973,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:632`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:654`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-032`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19884,7 +20000,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:641`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:663`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-032`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19910,7 +20026,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:649`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:671`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-032`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19936,7 +20052,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:657`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:679`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-032`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19965,7 +20081,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:666`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:688`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -19991,7 +20107,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:674`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:696`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20017,7 +20133,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:682`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:704`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20042,7 +20158,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:689`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:711`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20068,7 +20184,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:697`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:719`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-033`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20097,7 +20213,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:706`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:728`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20123,7 +20239,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:714`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:736`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20150,7 +20266,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:723`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:745`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20176,7 +20292,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:731`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:753`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20201,7 +20317,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:738`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:760`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-034`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20230,7 +20346,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:747`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:769`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-035`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20257,7 +20373,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:756`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:778`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-035`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20284,7 +20400,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:765`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:787`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-035`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20309,7 +20425,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:772`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:794`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-035`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20334,7 +20450,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:779`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:801`
 |Rule |Fenced cleanup deletes only exact permanently retired EC shard locations
 |Requirement ID(s) |`REQ-CLUSTER-035`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20366,7 +20482,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:793`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:815`
 |Rule |One request-scoped parameterized EC 3+4 swap copies before versioned authority without destructive lifecycle rights
 |Requirement ID(s) |`REQ-CLUSTER-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20405,7 +20521,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:822`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:844`
 |Rule |One request-scoped parameterized EC 3+4 swap copies before versioned authority without destructive lifecycle rights
 |Requirement ID(s) |`REQ-CLUSTER-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20435,7 +20551,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:834`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:856`
 |Rule |One request-scoped parameterized EC 3+4 swap copies before versioned authority without destructive lifecycle rights
 |Requirement ID(s) |`REQ-CLUSTER-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20475,7 +20591,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:853`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:875`
 |Rule |One request-scoped parameterized EC 3+4 swap copies before versioned authority without destructive lifecycle rights
 |Requirement ID(s) |`REQ-CLUSTER-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20503,7 +20619,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:863`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:885`
 |Rule |One request-scoped parameterized EC 3+4 swap copies before versioned authority without destructive lifecycle rights
 |Requirement ID(s) |`REQ-CLUSTER-037`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20540,7 +20656,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:882`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:904`
 |Rule |Consensus may retire only the two exact superseded EC 3+4 source pairs without executing cleanup
 |Requirement ID(s) |`REQ-CLUSTER-038`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20574,7 +20690,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:909`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:931`
 |Rule |Consensus may retire only the two exact superseded EC 3+4 source pairs without executing cleanup
 |Requirement ID(s) |`REQ-CLUSTER-038`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20626,7 +20742,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:940`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:962`
 |Rule |Consensus may retire only the two exact superseded EC 3+4 source pairs without executing cleanup
 |Requirement ID(s) |`REQ-CLUSTER-038`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20657,7 +20773,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:953`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:975`
 |Rule |Consensus may retire only the two exact superseded EC 3+4 source pairs without executing cleanup
 |Requirement ID(s) |`REQ-CLUSTER-038`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20688,7 +20804,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:966`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:988`
 |Rule |Consensus may retire only the two exact superseded EC 3+4 source pairs without executing cleanup
 |Requirement ID(s) |`REQ-CLUSTER-038`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20726,7 +20842,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:986`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1008`
 |Rule |Only the two retired EC 3+4 source pairs may enter version-isolated target-local cleanup
 |Requirement ID(s) |`REQ-CLUSTER-039`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20771,7 +20887,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1013`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1035`
 |Rule |Only the two retired EC 3+4 source pairs may enter version-isolated target-local cleanup
 |Requirement ID(s) |`REQ-CLUSTER-039`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20814,7 +20930,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1035`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1057`
 |Rule |Only the two retired EC 3+4 source pairs may enter version-isolated target-local cleanup
 |Requirement ID(s) |`REQ-CLUSTER-039`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20854,7 +20970,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1054`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1076`
 |Rule |Only the two retired EC 3+4 source pairs may enter version-isolated target-local cleanup
 |Requirement ID(s) |`REQ-CLUSTER-039`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20896,7 +21012,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1075`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1097`
 |Rule |Only the two retired EC 3+4 source pairs may enter version-isolated target-local cleanup
 |Requirement ID(s) |`REQ-CLUSTER-039`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20936,7 +21052,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1094`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1116`
 |Rule |Only the two retired EC 3+4 source pairs may enter version-isolated target-local cleanup
 |Requirement ID(s) |`REQ-CLUSTER-039`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -20973,7 +21089,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1113`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1135`
 |Rule |Only the two retired EC 3+4 source pairs may enter version-isolated target-local cleanup
 |Requirement ID(s) |`REQ-CLUSTER-039`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21007,7 +21123,7 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1133`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1155`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-040`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21046,7 +21162,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1150`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1172`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-040`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21098,7 +21214,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1173`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1195`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-040`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21138,7 +21254,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1187`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1209`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-040`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21194,7 +21310,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1214`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1236`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-040`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21231,7 +21347,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1225`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1247`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-040`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21270,7 +21386,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1238`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1260`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-040`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21320,7 +21436,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1259`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1281`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-040`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21358,7 +21474,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1271`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1293`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-040`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21397,7 +21513,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1282`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1304`
 |Rule |The final schema-1 replica-frame fault is deterministic and cannot weaken whole-object quorum
 |Requirement ID(s) |`REQ-CLUSTER-017`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21434,7 +21550,7 @@ Its declared semantic and resource modes are implemented and validated; no S3 ru
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1307`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1329`
 |Rule |Independent control-voter and replica-data lifecycles preserve quorum publication authority
 |Requirement ID(s) |`REQ-CLUSTER-041`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21480,7 +21596,7 @@ And payload-free lifecycle, active-role, transfer, acknowledgement, preparation,
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1318`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1340`
 |Rule |Independent control-voter and replica-data lifecycles preserve quorum publication authority
 |Requirement ID(s) |`REQ-CLUSTER-041`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21528,7 +21644,7 @@ And payload-free lifecycle, active-role, transfer, acknowledgement, preparation,
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1331`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1353`
 |Rule |Independent control-voter and replica-data lifecycles preserve quorum publication authority
 |Requirement ID(s) |`REQ-CLUSTER-041`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21575,7 +21691,7 @@ And payload-free lifecycle, active-role, transfer, acknowledgement, preparation,
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1343`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1365`
 |Rule |Independent control-voter and replica-data lifecycles preserve quorum publication authority
 |Requirement ID(s) |`REQ-CLUSTER-041`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21625,7 +21741,7 @@ And payload-free lifecycle, active-role, transfer, acknowledgement, preparation,
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1358`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1380`
 |Rule |Independent control-voter and replica-data lifecycles preserve quorum publication authority
 |Requirement ID(s) |`REQ-CLUSTER-041`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21675,7 +21791,7 @@ And payload-free lifecycle, active-role, transfer, acknowledgement, preparation,
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1373`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1395`
 |Rule |Independent control-voter and replica-data lifecycles preserve quorum publication authority
 |Requirement ID(s) |`REQ-CLUSTER-041`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21723,7 +21839,7 @@ And payload-free lifecycle, active-role, transfer, acknowledgement, preparation,
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1401`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1423`
 |Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-042`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21772,7 +21888,7 @@ And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, d
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1414`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1436`
 |Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-042`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21822,7 +21938,7 @@ And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, d
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1428`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1450`
 |Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-042`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21871,7 +21987,7 @@ And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, d
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1441`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1463`
 |Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-042`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21920,7 +22036,7 @@ And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, d
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1454`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1476`
 |Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-042`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -21970,7 +22086,7 @@ And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, d
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1468`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1490`
 |Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-042`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22029,7 +22145,7 @@ And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, d
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1488`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1510`
 |Rule |Deterministic receiver-observed delivery anomalies preserve sink sequencing and quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-042`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22085,7 +22201,7 @@ And payload-free selected, fired, delayed, sink-accepted, sequencing-rejected, d
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1524`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1546`
 |Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
 |Requirement ID(s) |`REQ-CLUSTER-043`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22134,7 +22250,7 @@ And payload-free accepted-connection, closed-connection, preflight, prefix-obser
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1536`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1558`
 |Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
 |Requirement ID(s) |`REQ-CLUSTER-043`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22185,7 +22301,7 @@ And payload-free accepted-connection, closed-connection, preflight, prefix-obser
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1550`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1572`
 |Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
 |Requirement ID(s) |`REQ-CLUSTER-043`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22235,7 +22351,7 @@ And payload-free accepted-connection, closed-connection, preflight, prefix-obser
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1563`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1585`
 |Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
 |Requirement ID(s) |`REQ-CLUSTER-043`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22286,7 +22402,7 @@ And payload-free accepted-connection, closed-connection, preflight, prefix-obser
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1577`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1599`
 |Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
 |Requirement ID(s) |`REQ-CLUSTER-043`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22335,7 +22451,7 @@ And payload-free accepted-connection, closed-connection, preflight, prefix-obser
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1589`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1611`
 |Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
 |Requirement ID(s) |`REQ-CLUSTER-043`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22385,7 +22501,7 @@ And payload-free accepted-connection, closed-connection, preflight, prefix-obser
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1602`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1624`
 |Rule |TLS-transparent replica-data proxies expose bounded directional stream loss without weakening quorum
 |Requirement ID(s) |`REQ-CLUSTER-043`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22436,7 +22552,7 @@ And payload-free accepted-connection, closed-connection, preflight, prefix-obser
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1637`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1659`
 |Rule |Coordinator-only Ratis client ingress loss preserves direct peer quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-044`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22490,7 +22606,7 @@ And payload-free route-selected, route-activated, route-restored, accepted-conne
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1649`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1671`
 |Rule |Coordinator-only Ratis client ingress loss preserves direct peer quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-044`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22546,7 +22662,7 @@ And payload-free route-selected, route-activated, route-restored, accepted-conne
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1663`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1685`
 |Rule |Coordinator-only Ratis client ingress loss preserves direct peer quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-044`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22601,7 +22717,7 @@ And payload-free route-selected, route-activated, route-restored, accepted-conne
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1676`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1698`
 |Rule |Coordinator-only Ratis client ingress loss preserves direct peer quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-044`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22655,7 +22771,7 @@ And payload-free route-selected, route-activated, route-restored, accepted-conne
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1688`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1710`
 |Rule |Coordinator-only Ratis client ingress loss preserves direct peer quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-044`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22709,7 +22825,7 @@ And payload-free route-selected, route-activated, route-restored, accepted-conne
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1700`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1722`
 |Rule |Coordinator-only Ratis client ingress loss preserves direct peer quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-044`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22764,7 +22880,7 @@ And payload-free route-selected, route-activated, route-restored, accepted-conne
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1713`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1735`
 |Rule |Coordinator-only Ratis client ingress loss preserves direct peer quorum authority
 |Requirement ID(s) |`REQ-CLUSTER-044`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22820,7 +22936,7 @@ And payload-free route-selected, route-activated, route-restored, accepted-conne
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1754`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1776`
 |Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
 |Requirement ID(s) |`REQ-CLUSTER-045`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22880,7 +22996,7 @@ And payload-free accepted-connection, closed-connection, direction-selected, dir
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1766`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1788`
 |Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
 |Requirement ID(s) |`REQ-CLUSTER-045`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -22944,7 +23060,7 @@ And payload-free accepted-connection, closed-connection, direction-selected, dir
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1782`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1804`
 |Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
 |Requirement ID(s) |`REQ-CLUSTER-045`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23007,7 +23123,7 @@ And payload-free accepted-connection, closed-connection, direction-selected, dir
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1797`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1819`
 |Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
 |Requirement ID(s) |`REQ-CLUSTER-045`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23069,7 +23185,7 @@ And payload-free accepted-connection, closed-connection, direction-selected, dir
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1811`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1833`
 |Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
 |Requirement ID(s) |`REQ-CLUSTER-045`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23130,7 +23246,7 @@ And payload-free accepted-connection, closed-connection, direction-selected, dir
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1824`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1846`
 |Rule |Target-wide opaque peer-stream ingress isolation preserves committed quorum without validating broad partition semantics
 |Requirement ID(s) |`REQ-CLUSTER-045`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23193,7 +23309,7 @@ And payload-free accepted-connection, closed-connection, direction-selected, dir
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1862`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1884`
 |Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
 |Requirement ID(s) |`REQ-CLUSTER-046`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23247,7 +23363,7 @@ And payload-free leader-sample, term, route-state, accepted-connection, closed-c
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1872`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1894`
 |Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
 |Requirement ID(s) |`REQ-CLUSTER-046`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23305,7 +23421,7 @@ And payload-free leader-sample, term, route-state, accepted-connection, closed-c
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1886`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1908`
 |Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
 |Requirement ID(s) |`REQ-CLUSTER-046`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23359,7 +23475,7 @@ And payload-free leader-sample, term, route-state, accepted-connection, closed-c
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1896`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1918`
 |Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
 |Requirement ID(s) |`REQ-CLUSTER-046`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23417,7 +23533,7 @@ And payload-free leader-sample, term, route-state, accepted-connection, closed-c
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1910`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1932`
 |Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
 |Requirement ID(s) |`REQ-CLUSTER-046`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23477,7 +23593,7 @@ And payload-free leader-sample, term, route-state, accepted-connection, closed-c
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1926`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1948`
 |Rule |A bounded target-ingress fault elects one higher-term leader, fences old A, and preserves one durable publication
 |Requirement ID(s) |`REQ-CLUSTER-046`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23539,7 +23655,7 @@ And payload-free leader-sample, term, route-state, accepted-connection, closed-c
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1967`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1989`
 |Rule |Total target-ingress isolation denies quorum authority and recovers one publication without split brain
 |Requirement ID(s) |`REQ-CLUSTER-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23596,7 +23712,7 @@ And payload-free route-state, accepted-connection, closed-connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1980`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2002`
 |Rule |Total target-ingress isolation denies quorum authority and recovers one publication without split brain
 |Requirement ID(s) |`REQ-CLUSTER-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23655,7 +23771,7 @@ And payload-free route-state, accepted-connection, closed-connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:1995`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2017`
 |Rule |Total target-ingress isolation denies quorum authority and recovers one publication without split brain
 |Requirement ID(s) |`REQ-CLUSTER-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23710,7 +23826,7 @@ And payload-free route-state, accepted-connection, closed-connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2014`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2036`
 |Rule |Total target-ingress isolation denies quorum authority and recovers one publication without split brain
 |Requirement ID(s) |`REQ-CLUSTER-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23768,7 +23884,7 @@ And payload-free route-state, accepted-connection, closed-connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2028`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2050`
 |Rule |Total target-ingress isolation denies quorum authority and recovers one publication without split brain
 |Requirement ID(s) |`REQ-CLUSTER-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23827,7 +23943,7 @@ And payload-free route-state, accepted-connection, closed-connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2043`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2065`
 |Rule |Total target-ingress isolation denies quorum authority and recovers one publication without split brain
 |Requirement ID(s) |`REQ-CLUSTER-047`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23890,7 +24006,7 @@ And payload-free route-state, accepted-connection, closed-connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2084`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2106`
 |Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
 |Requirement ID(s) |`REQ-CLUSTER-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -23948,7 +24064,7 @@ And payload-free direction-state, direction-epoch, fence, connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2107`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2129`
 |Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
 |Requirement ID(s) |`REQ-CLUSTER-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -24008,7 +24124,7 @@ And payload-free direction-state, direction-epoch, fence, connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2124`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2146`
 |Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
 |Requirement ID(s) |`REQ-CLUSTER-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -24069,7 +24185,7 @@ And payload-free direction-state, direction-epoch, fence, connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2148`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2170`
 |Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
 |Requirement ID(s) |`REQ-CLUSTER-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -24124,7 +24240,7 @@ And payload-free direction-state, direction-epoch, fence, connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2160`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2182`
 |Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
 |Requirement ID(s) |`REQ-CLUSTER-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -24185,7 +24301,7 @@ And payload-free direction-state, direction-epoch, fence, connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2178`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2200`
 |Rule |Established Ratis peer response-path loss preserves uncertain commit authority and reconciles generation one
 |Requirement ID(s) |`REQ-CLUSTER-048`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -24249,7 +24365,7 @@ And payload-free direction-state, direction-epoch, fence, connection, forwarded-
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2199`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature:2221`
 |Rule |Broad packet and partition behavior remains explicit backlog
 |Requirement ID(s) |`REQ-CLUSTER-018`
 |Classification |`@functional-requirement`, `@non-functional-requirement`

@@ -365,6 +365,60 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
         | validation_mode            |
         | multi-node-aws-cli-expiry  |
 
+  Rule: Signed fixed-voter time governs discovery-lease expiry and recovery
+    This focused workflow replaces caller-local expiry decisions with a majority proof from the fixed
+    A/B/C voters. Each attestation is signed by the voter's mounted control-plane identity, binds the
+    exact command and lease facts, and is carried through the internal UUID-bound mTLS channel. A
+    coherent majority may exclude one valid but skewed signer. The deterministic Ratis state machine
+    validates certificate trust, stable voter identity, signature, command binding, distinct signers,
+    quorum size, and finite skew without reading a wall clock. Same-term expired recovery remains
+    restricted to the exact owner and process session; process-session loss fails closed until a later
+    committed term replaces the authority. This slice does not add lease renewal, Byzantine-clock
+    tolerance, external time services, dynamic membership, EC or cleanup leases, distributed budgets,
+    or generalized recovery.
+
+    @REQ-HEALTH-005 @signed-quorum-time @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @consensus @fencing @deadline @security @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
+    Scenario Outline: One fast signer cannot recover a discovery page before a coherent voter majority reaches its deadline
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
+      And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+      And every system-health calendar is paused before the repair obligation exists
+      And each node has a distinct mounted control-plane certificate whose URI SAN binds its fixed voter UUID to the common cluster trust
+      And node A's maintenance-time signer is ten minutes fast while B and C remain coherent within one second
+      And ordinary Ratis leadership transfer makes A the sole leader-ready discovery node in a recorded committed term
+      And current consensus generation 24 for bucket "ep10-health-signed-time" and key "evidence/2026/calendar-signed-time-fence.bin" names immutable whole-object artifact "whole-health-signed-time-24" on A, B, and C with the exact 134-byte fixture facts
+      But that artifact is missing only from B while A and C retain checksum-valid copies
+      And repair execution on B is paused before any claim can be proposed
+      And A's discovery checkpoint is armed after its missing-target probe and before repair ensure
+      When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+      Then consensus grants A active discovery token f1 using fresh attestations from coherent voters B and C
+      And the signed proof excludes A's valid but incoherent fast sample without trusting A's caller-local time
+      And sanitized Admin evidence reports signed fixed-voter quorum, 2 selected signers, 3 presented attestations, bounded skew, and no certificate, signature, process session, or command payload
+      When the lifecycle-owned hard deadline passes before A's discovery checkpoint is released
+      Then the coordinator cancels the page and token f1 remains active but expired without a repair job, renewal, or replacement
+      When the checkpoint is released only after cancellation
+      Then the cancelled token-f1 page creates no repair job and cannot complete itself
+      When the next independently scheduled page is admitted in the same committed term and process session
+      Then ordinary acquisition reports "EXPIRED_RECOVERY_REQUIRED"
+      And explicit recovery succeeds only after fresh coherent B-and-C attestations bind the exact expired token, later due identity, owner, process session, term, and finite deadline
+      And consensus commits monotonic token f2 with acquisition outcome "RECLAIMED_EXPIRED"
+      And the recovered page commits exactly one deduplicated READY repair job for B before completing token f2
+      When repair execution on B resumes
+      Then B durably publishes and verifies the exact artifact before consensus completion "SUCCEEDED"
+      When node C stops and A and B retain control quorum
+      And the S3 client sends GetObject for the signed-time bucket and key to B
+      Then the response body is byte-for-byte equal to the fixture with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and ETag "1ae14a405348c337d00821e272868e71"
+      And no S3 or Admin request signaled time attestation, discovery, recovery, repair dispatch, or lease acquisition
+
+      @webclient
+      Examples: Multi-node WebTestClient signed-time validation
+        | validation_mode                      |
+        | multi-node-webtestclient-signed-time |
+
+      @awscli
+      Examples: Multi-node AWS CLI signed-time validation
+        | validation_mode                 |
+        | multi-node-aws-cli-signed-time  |
+
   Rule: Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 
     @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @read-availability @integrity @streaming @webclient-required @awscli-required @implemented-and-validated

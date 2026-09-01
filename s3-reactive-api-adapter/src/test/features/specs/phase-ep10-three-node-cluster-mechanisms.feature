@@ -282,6 +282,28 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then snapshot schema 9 restores completed token 2, the expiry-recovery outcome, exact acquire/recovery/completion replays, and one READY repair job
       And no renewal command, filesystem, probe, payload, client request, timer, random value, or wall-clock read occurs inside a deterministic lease transaction
 
+  Rule: A signed fixed-voter majority is the only time authority for discovery-lease expiry
+
+    @REQ-HEALTH-005 @spec @signed-quorum-time @functional-requirement @non-functional-requirement @cluster @consensus @calendarization @fencing @deadline @security @mtls @restart-safety @not-implemented
+    Scenario: Deterministic consensus excludes one skewed signer and fails closed after process-session loss
+      Given fixed voters A, B, and C trust one control-plane CA and each mounted leaf certificate has exactly one URI SAN for its stable voter UUID
+      And an acquire challenge binds command "signed-time-acquire-1", task "cluster-whole-replica-discovery", due identity "2026-09-01T12:00:00Z", owner A, process session "a-signed-time-session", the actual committed Ratis term, and deadline "2026-09-01T12:00:05Z"
+      When A attests "2026-09-01T12:10:00Z", B attests "2026-09-01T12:00:00.100Z", and C attests "2026-09-01T12:00:00.200Z" with their distinct control-plane private keys
+      Then every signature binds the exact canonical challenge, signer UUID, and observed instant
+      And the deterministic state machine validates CA trust, URI identity, fixed membership, distinct signers, signatures, command binding, majority size, and at most one-second selected skew without reading a clock
+      And it selects coherent signers B and C, records conservative authoritative time "2026-09-01T12:00:00.100Z", and excludes A's valid but incoherent sample
+      And token 1 has persisted signed-quorum evidence without retaining a private key or exposing a certificate or signature through Admin status
+      When an ordinary later-due acquire presents a fresh coherent quorum at "2026-09-01T12:00:04.900Z"
+      Then consensus preserves unexpired token 1 and returns "HELD_BY_CURRENT_TERM" without recovery authority
+      When a fresh coherent quorum reaches "2026-09-01T12:00:05Z"
+      Then ordinary acquisition returns "EXPIRED_RECOVERY_REQUIRED" without minting a token
+      But explicit recovery by a different owner or process session is rejected as "STALE_FENCE" even with valid expiry proof
+      When exact owner A and process session "a-signed-time-session" recover token 1 for a later due identity with a newly signed coherent majority and finite deadline
+      Then consensus commits token 2 with acquisition outcome "RECLAIMED_EXPIRED" and no renewal
+      And an unknown signer, duplicate signer, wrong CA, wrong URI SAN, altered challenge field, altered instant, invalid signature, absent majority, or majority above the finite skew fails closed without lease, token, replay, or repair authority
+      When every voter snapshots and restarts from the resulting control state
+      Then the signed-quorum lease summary and exact command replays are restored without revalidating against a process wall clock
+
   Rule: Claim generation and process session jointly reject stale workers
 
     @REQ-CLUSTER-023 @functional-requirement @non-functional-requirement @repair @consensus @fencing @process-session @split-brain-safety @implemented-and-validated
