@@ -92,8 +92,9 @@ public final class SignedMaintenanceTimeProofSteps {
         cluster = new FixedThreeNodeRatisCluster(
                 membership, roots("identity"), roots("ratis"), tls, tls.get(A));
         cluster.start(List.of(A, B, C)).block(Duration.ofSeconds(12));
-        if (!cluster.leaderIdentity().orElseThrow().equals(A)) {
-            cluster.transferLeadership(cluster.leaderIdentity().orElseThrow(), A);
+        NodeIdentity initialLeader = awaitAnyLeader();
+        if (!initialLeader.equals(A)) {
+            cluster.transferLeadership(initialLeader, A);
             awaitLeader(A);
         }
         committedTerm = cluster.currentTerm(A);
@@ -425,6 +426,15 @@ public final class SignedMaintenanceTimeProofSteps {
                     "invalid proof failed for unexpected reason: "
                             + expected.getMessage());
         }
+    }
+
+    private NodeIdentity awaitAnyLeader() throws Exception {
+        for (int index = 0; index < 200; index++) {
+            var leader = cluster.leaderIdentity();
+            if (leader.isPresent()) return leader.orElseThrow();
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Ratis leader did not become ready");
     }
 
     private void awaitLeader(NodeIdentity expected) throws Exception {
