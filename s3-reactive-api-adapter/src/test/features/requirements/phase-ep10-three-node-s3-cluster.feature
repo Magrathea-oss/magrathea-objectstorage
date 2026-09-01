@@ -419,6 +419,54 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
         | validation_mode                 |
         | multi-node-aws-cli-signed-time  |
 
+  Rule: Cluster multipart expiry reclaims expired quorum-durable part payloads with consensus and signed-voter time
+    This focused workflow extends ADR 0103 signed fixed-voter time to a second consumer: cluster multipart
+    expiry. Expiry is decided only from committed consensus multipart state and a coherent fixed-voter
+    signed-time majority, never from a caller-local clock. A leader-ready expiry page durably commits a
+    terminal abort in consensus before reclaiming any quorum-durable part object, and each removed part
+    object consumes one physical-deletion unit. Foreground UploadPart, UploadPartCopy, CompleteMultipartUpload,
+    and AbortMultipartUpload acquire the same non-waiting fence and never wait for cleanup. This slice does
+    not add renewal, cross-owner same-term takeover, dynamic trust, EC/cleanup discovery leases, distributed
+    budgets, or generalized recovery.
+
+    @REQ-CLUSTER-057 @functional-requirement @non-functional-requirement @multipart @expiry @durability @restart-safety @consensus @fencing @deadline @security @calendarization @request-isolation @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
+    Scenario Outline: Expired cluster multipart part payloads are reclaimed only after consensus abort and signed-voter time
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-057"
+      And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+      And every system-health calendar is paused before the multipart obligation exists
+      And each node has a distinct mounted control-plane certificate whose URI SAN binds its fixed voter UUID to the common cluster trust
+      And node A's maintenance-time signer is ten minutes fast while B and C remain coherent within one second
+      And bucket "ep10-cluster-multipart-expiry" has consensus multipart upload "expired-ledger" for key "exports/2026/expired-ledger.bin" with latest committed activity strictly older than the signed-voter cutoff
+      And the multipart-expiry page admits at most 1 upload and 2 charged part-object deletions with no request notification
+      And one foreground UploadPart operation holds the consensus fence for "expired-ledger" before the first due instant
+      When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+      Then consensus grants the leader a cluster multipart expiry claim using fresh attestations from coherent voters B and C
+      And the signed proof excludes A's valid but incoherent fast sample without trusting A's caller-local time
+      And sanitized Admin evidence reports signed fixed-voter quorum and selected signers without certificate, signature, process session, or command payload
+      When the leader's expiry page inspects "expired-ledger"
+      Then it reports one foreground-fenced multipart upload, reclaims no part object, advances no cursor, and leaves both consensus state and part payloads unchanged
+      When that held foreground operation commits "part-4.bin" with newer activity and releases its fence without signalling maintenance
+      Then the next independently scheduled page treats "expired-ledger" as current, reclaims nothing, completes, and retains no cursor
+      When the signed-voter cutoff advances past the upload's latest committed activity without an S3 or Admin maintenance signal
+      Then the next independently scheduled page durably aborts "expired-ledger" in consensus before reclaiming exactly 2 part objects, stops at "DELETION_LIMIT", and does not advance past that upload
+      When the remaining part objects are reclaimed in a later independently scheduled page
+      Then the page durably reclaims the remaining part objects through the replica object path, each charged against the physical-deletion budget, and completes
+      And the five pages cumulatively inspect exactly 6 multipart-state entries and charge exactly 5 part-object deletions while retaining the terminal consensus aborted state
+      When one expiry participant JVM stops and A and B retain control quorum
+      And the S3 client sends ListParts for the expired bucket and key
+      Then the response reports the upload as aborted with no readable part payloads
+      And no S3 or Admin request signaled time attestation, expiry, or reclaim dispatch
+
+      @webclient
+      Examples: Multi-node WebTestClient multipart-expiry validation
+        | validation_mode                          |
+        | multi-node-webtestclient-multipart-expiry |
+
+      @awscli
+      Examples: Multi-node AWS CLI multipart-expiry validation
+        | validation_mode                     |
+        | multi-node-aws-cli-multipart-expiry  |
+
   Rule: Clustered S3 GET reconstructs the current fixed EC 4+2 generation from authoritative survivors
 
     @REQ-CLUSTER-030 @functional-requirement @non-functional-requirement @s3-api @erasure-coding @read-availability @integrity @streaming @webclient-required @awscli-required @implemented-and-validated
