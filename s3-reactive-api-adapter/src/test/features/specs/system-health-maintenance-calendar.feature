@@ -307,6 +307,48 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       Then its next independent due truthfully reports zero active, blocked, and completed retained request-parent evidence without a cursor or fabricated prior-process backlog
       And the prior listener and exporter remain unchanged and no provider-owned timer, scheduler, executor, thread, queue, subscription, retry, span expiry, exporter flush, request callback, or readiness transition exists
 
+  Rule: Explicit in-memory storage span-recorder retention is finite and health receives counts only
+    This focused process-local slice applies only when an InMemoryStorageSpanRecorder is explicitly
+    configured. The recorder retains the first 256 completed safe StorageSpan records. A later offer
+    at capacity is counted and discarded without evicting or overwriting an admitted record. The
+    timer-free health task receives a separate immutable count-only projection, never the recorder or
+    a StorageSpan, and reads it only on a calendar due. A deployment without this optional recorder
+    publishes neither a tracing listener for it nor a health task; absence is not fabricated as zero.
+    Process reconstruction around one recorder preserves its process-local counts, while a genuinely
+    new process starts at zero without cursor or replay. Automatic expiry, record deletion, external
+    OpenTelemetry SDK/exporter queues, durable telemetry, cross-node aggregation, sampling, transport,
+    readiness policy, and production-default recorder configuration remain outside this slice.
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @span-recorder @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Finite span-recorder admission preserves retained records and calendar health remains payload-blind
+      Given validation mode "production storage tracing listener, explicitly configured in-memory recorder, real lifecycle coordinator, separate immutable count-only source, and sanitized atomic task status" is selected for the span-recorder slice of requirement "REQ-HEALTH-003"
+      And the recorder admits at most 256 completed safe span records while the health task receives neither recorder nor span object
+      When 257 distinct foreground terminal stage-success events are recorded sequentially before the first calendar due
+      Then all 257 foreground trace events complete without invoking the health task
+      And exactly 256 span records remain retained, one retention offer is blocked, the first admitted record is unchanged, and the blocked record is absent
+      When 257 further distinct terminal stage-success events are recorded
+      Then retained records remain exactly 256 without eviction or overwrite, the first admitted record is unchanged, and blocked offers total 258
+      When one real independent calendar due observes span-recorder retention
+      Then the task scans one atomic source, reports retained 256 of 256, 258 blocked offers, generation 514, zero bytes, no cursor, no failure, and a sanitized finding outcome
+      And the due enumerates, evicts, overwrites, clears, exports, and deletes no span record and leaves recorder state unchanged
+      And status exposes no span name, attribute, correlation id, request id, stage, bucket, object key, manifest, filesystem path, exporter endpoint, credential, or secret
+      And neither trace events nor status reads enqueue, wake, retry, or wait for maintenance
+
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @span-recorder @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    Scenario: Concurrent span-recorder saturation cannot overshoot or fabricate an absent provider after restart
+      Given validation mode "production storage tracing listener, explicitly configured in-memory recorder, 16 concurrent callers, real lifecycle coordinator, process reconstruction, and sanitized atomic task status" is selected for the concurrent span-recorder slice of requirement "REQ-HEALTH-003"
+      And a fresh process-local recorder has no retained, blocked, or replayed span evidence
+      When 512 distinct terminal stage-success events are concurrently recorded through 16 foreground callers
+      Then all 512 foreground events complete without error or maintenance invocation
+      And retained span records never exceed 256 while exactly 256 offers are blocked and no admitted record is overwritten
+      When task adapter and coordinator reconstruct around the unchanged recorder and one real due runs
+      Then one aggregate source reports retained 256 of 256, 256 blocked offers, and no recorder mutation or span-payload access
+      When a fresh recorder, count-only source, task adapter, and coordinator represent a new process with no telemetry replay
+      Then its next independent due truthfully reports zero retained and blocked span evidence without a cursor or fabricated prior-process backlog
+      When configuration represents a deployment with no StorageSpanRecorder bean
+      Then the storage span-recorder listener is a no-op and the span-recorder health task is unavailable rather than reporting fabricated zero state
+      And the prior recorder remains unchanged and no provider-owned timer, scheduler, executor, thread, queue, listener, subscription, retry, expiry, eviction, deletion, request callback, or readiness transition exists
+
   Rule: Expired multipart cleanup commits terminal authority before deleting local part artifacts
     This focused process-local slice does not claim orphan-directory cleanup or cluster-wide expiry.
     An active upload is expired only when its latest committed activity — initiation or persisted part
