@@ -155,7 +155,7 @@ public final class SignedMaintenanceTimeProofSteps {
         }
     }
 
-    @Then("the deterministic state machine validates CA trust, URI identity, fixed membership, distinct signers, signatures, command binding, majority size, and at most one-second selected skew without reading a clock")
+    @Then("the deterministic state machine validates CA trust, certificate validity at each signed observation, URI identity, fixed membership, distinct signers, signatures, command binding, majority size, and at most one-second selected skew without reading a clock")
     public void deterministicStateMachineValidatesProof() {
         verifiedEvidence = verifier.verify(acquireProof);
         acquireCommand = new MaintenanceCycleCommands.Acquire(
