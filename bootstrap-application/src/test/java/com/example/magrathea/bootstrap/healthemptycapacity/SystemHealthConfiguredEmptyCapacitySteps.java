@@ -362,8 +362,11 @@ public class SystemHealthConfiguredEmptyCapacitySteps {
                         "AtomicReference")
                 .doesNotContain("configuredCapacityAuditPageAfter(String bucket) {\n        synchronized");
         assertThat(references)
-                .contains("ceilingEntry", "capacityAuditBucketPresence")
-                .doesNotContain("collectSortedList");
+                .contains("capacityAuditBucketPresence",
+                        "committedBucketReferenceCounts",
+                        "committedBucketReferenceCounts.containsKey(bucket)")
+                .doesNotContain("currentReferences.ceilingEntry(prefix)",
+                        "collectSortedList");
         assertThat(LocalConfiguredEmptyBucketCapacityAuditTask.class
                 .getConstructors()).singleElement().satisfies(constructor ->
                         assertThat(constructor.getParameterTypes()).containsExactly(

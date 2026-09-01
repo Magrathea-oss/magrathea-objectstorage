@@ -418,6 +418,30 @@ class S3ObjectManifestReferenceStoreConcurrencyTest {
     }
 
     @Test
+    void capacityAuditBucketPresenceKeepsOtherKeysAndRebuildsItsHashIndex() {
+        S3ObjectManifestReferenceStore store = newStore();
+        var first = withSize(
+            selfConsistentReference("configured-empty", "objects/first", 1, 1), 30);
+        var second = withSize(
+            selfConsistentReference("configured-empty", "objects/second", 2, 2), 40);
+        store.commitLatest("configured-empty", "objects/first",
+            ignored -> Optional.of(first)).block();
+        store.commitLatest("configured-empty", "objects/second",
+            ignored -> Optional.of(second)).block();
+
+        store.delete("configured-empty", "objects/first").block();
+        assertTrue(store.capacityAuditBucketPresence("configured-empty").referenced(),
+            "deleting one key cannot hide another committed key in the bucket");
+
+        S3ObjectManifestReferenceStore restarted = newStore();
+        assertTrue(restarted.capacityAuditBucketPresence("configured-empty").referenced(),
+            "startup must rebuild constant-time bucket membership from durable references");
+
+        restarted.delete("configured-empty", "objects/second").block();
+        assertFalse(restarted.capacityAuditBucketPresence("configured-empty").referenced());
+    }
+
+    @Test
     void visibleReferenceIsReconciledWhenAtomicReplacementReportsUncertainty() {
         AtomicBoolean failAfterMove = new AtomicBoolean();
         S3ObjectManifestReferenceStore.ReferencePublication atomic =
