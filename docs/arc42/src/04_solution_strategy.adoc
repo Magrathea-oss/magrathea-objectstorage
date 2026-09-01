@@ -346,7 +346,7 @@ atomically renamed before its atomic presence/result becomes visible. Reconstruc
 that cursor; losing it safely repeats only a bounded read-only page. Operator task status maps no
 device ID or filesystem path and performs no I/O. The provider owns no timer, scheduler,
 subscription, listener, retry, or thread. Configured-empty-bucket audit, automatic capacity correction, broader certificate-chain/lifecycle health,
-audit rotation/retention, OpenTelemetry active-span/external-exporter retention, durable/cross-node telemetry, Admin e2e findings presentation, and the broad catalog remain open.
+audit rotation/retention, finished-span exporter/batch-processor retention, `StorageSpanRecorder`, automatic abandoned-parent age expiry, durable/cross-node telemetry, Admin e2e findings presentation, and the broad catalog remain open.
 
 === Fenced bounded local multipart expiry (accepted ADR 0098)
 
@@ -474,10 +474,36 @@ exactly 512 blocked offers and no overshoot; a previously admitted meter remains
 process-local registry reports zero without replay or fabricated backlog.
 
 The task never receives `MeterRegistry` and cannot enumerate, evict, clear, close, export, compact,
-or delete metrics. Events and status reads do not signal it. This slice establishes no
-OpenTelemetry active-span policy, exporter queue/backend behavior, durable or cross-node telemetry,
-automated retention, readiness policy, Admin e2e findings, performance, packaging, sizing, or
-production readiness.
+or delete metrics. Events and status reads do not signal it. ADR 0100 separately bounds
+listener-retained OpenTelemetry request parents. Exporter queue/backend behavior,
+`StorageSpanRecorder`, durable or cross-node telemetry, automated age expiry, readiness policy,
+Admin e2e findings, performance, packaging, sizing, and production readiness remain open.
+
+=== Finite OpenTelemetry request-parent retention and read-only health (accepted ADR 0100)
+
+Exact `536105e2` completes the eighth focused provider under `REQ-HEALTH-003`.
+`OpenTelemetryStorageEventListener` retains at most 256 request parents between a stage start and its
+terminal event. CAS admission prevents concurrent overshoot. A start offered at capacity increments
+saturating blocked/generation evidence without retaining the correlation or a parent; later stages
+finish standalone. An admitted terminal removes and ends exactly one parent and frees its slot.
+Failed span setup ends any started span and releases its reservation, while terminal release remains
+in an outer `finally` even when stage publication fails.
+
+`StorageTraceRetentionSource` publishes only source category plus active/maximum/blocked/completed/
+generation counts through one `AtomicReference`. Spring composes
+`local-storage-trace-retention-health` at order 69 only against an actual `Tracer`-backed listener.
+One due reads one source, scans one, consumes zero bytes, and owns no cursor. The task receives no
+tracer, span, SDK provider, processor, sampler, or exporter and therefore cannot end, evict, expire,
+sample, flush, shut down, or export spans.
+
+Sequential evidence admits 256 of 257 starts, completes one admitted parent, leaves the blocked
+terminal parentless, and reuses the slot. A separate 16-caller fixture completes 512 starts and 512
+terminal stages with exact 256 admitted/blocked/completed and zero active, then admits 256 later
+starts. A reconstructed task changes no listener/exporter state; a fresh process reports zero
+without cursor or replay. Real PutObject/GetObject also finishes with zero active/blocked retention.
+Finished-span exporter queues/backends, batch processors, `StorageSpanRecorder`, automatic
+abandoned-parent age expiry, durable/cross-node telemetry, readiness policy, Admin e2e findings,
+performance, packaging, sizing, and production readiness remain open.
 
 === Process-local signed maintenance contention (accepted ADR 0098)
 

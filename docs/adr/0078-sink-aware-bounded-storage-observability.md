@@ -35,7 +35,9 @@ traces are requirements; work for an absent sink and repeated instrument constru
    identities after either hard bound now reuse one fixed overflow instrument instead of registering
    another original identity.
 5. OpenTelemetry's existing no-tracer short circuit and operational failure logging remain
-   unchanged. The change removes no configured metric, trace, or safe-field security guarantee.
+   unchanged. ADR 0100 later hard-bounds the configured listener's retained cross-event request
+   parents at 256 without giving health tracer/exporter authority. Neither decision removes a
+   configured metric, trace, or safe-field security guarantee.
 
 ## Validation
 
@@ -67,5 +69,6 @@ traces are requirements; work for an absent sink and repeated instrument constru
 - Deployments with a recorder intentionally retain trace cost and safe resource hashes.
 - Meter lookup still allocates a small immutable key per measured event; instrument builders and
   registrations are reused. ADR 0099 later makes retained registry identity finite at 514 managed
-  meters and adds calendar-only aggregate health observation. Further allocation work requires new
-  evidence rather than removing observability.
+  meters, and ADR 0100 bounds listener-retained OpenTelemetry request parents at 256; both add
+  calendar-only aggregate health observation. Further allocation work requires new evidence rather
+  than removing observability.

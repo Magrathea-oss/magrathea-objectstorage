@@ -325,6 +325,12 @@ ifndef::imagesdir[:imagesdir: ../images]
 |Metrics-registry health observation
 |Count-only `StorageObservabilityRegistrySource.RegistryObservation` read by order-68 `local-storage-metrics-registry-health` only on a calendar due. It contains retained/capacity/overflow counts and saturating generation only—no metric name, tag, stage, request/workload field, credential, endpoint, or payload. The task scans one source, uses zero bytes, owns no cursor, receives no `MeterRegistry`, and cannot enumerate, evict, clear, close, export, compact, or delete metrics. A new process starts at zero without telemetry replay
 
+|OpenTelemetry request-parent admission
+|ADR 0100 process-local boundary validated at exact `536105e2`. The storage listener retains at most 256 request-level parent spans between stage start and terminal delivery. A start offered at capacity increments blocked evidence but retains no rejected correlation or parent; its later stage spans finish standalone. Exact terminal success/failure/cancellation removes and ends one admitted parent and frees one slot. This is finite listener-owned retention, not finished-span exporter or automatic expiry policy
+
+|Trace-retention health observation
+|Count-only `StorageTraceRetentionSource.RetentionObservation` read by order-69 `local-storage-trace-retention-health` only on a calendar due. It contains safe source category plus active/maximum/blocked/completed/generation counts—no correlation, request, trace, span, stage, resource, attribute, credential, sampler, processor, or exporter identity. The task scans one source, uses zero bytes, owns no cursor, receives no tracing API/SDK object, and cannot end, expire, sample, flush, shut down, or export spans. A new process starts at zero without telemetry replay
+
 |System-health pressure observation
 |Process-local ADR 0098 snapshot polled only by the calendar/status path from existing atomic active-S3 and shared-filesystem-AIO active/queued counters. Crossing a configured threshold skips before cycle/task/worker activation. Requests update ordinary capacity/AIO counters but never submit, wake, or signal maintenance. Exact `12f84c03` validates `ACTIVE_S3_REQUEST_LIMIT` and `FILESYSTEM_AIO_ACTIVE_LIMIT`; it establishes no cluster or throughput authority
 

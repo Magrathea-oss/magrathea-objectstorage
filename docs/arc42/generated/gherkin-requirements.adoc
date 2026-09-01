@@ -19,7 +19,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 === Summary
 
 * Feature files scanned: 39
-* Scenarios discovered: 780
+* Scenarios discovered: 782
 * Protocol-smoke scenarios: 122
 
 ==== Status tag counts
@@ -29,7 +29,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |464
+|`@implemented-and-validated` |466
 |`@implemented-not-e2e-validated` |22
 |`@not-implemented` |29
 |`@partial` |11
@@ -49,7 +49,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
 |`@ci-load-required` |10
-|`@component-spec-required` |46
+|`@component-spec-required` |48
 |`@connection-validation-required` |2
 |`@docker-build-required` |1
 |`@docker-release-required` |1
@@ -89,8 +89,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |505
-|`@non-functional-requirement` |431
+|`@functional-requirement` |507
+|`@non-functional-requirement` |433
 |`unknown/not-tagged` |205
 |===
 
@@ -27821,12 +27821,112 @@ this slice.
   And the prior registry remains unchanged and no provider-owned timer, scheduler, executor, thread, queue, listener, subscription, retry, retention deletion, request callback, or readiness transition exists
 ----
 
+====== Scenario: Finite request-parent admission releases only on terminal events and calendar health remains read-only
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:277`
+|Rule |Process-local OpenTelemetry request-parent retention is finite and health has no span-lifecycle authority
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@observability`, `@tracing`, `@opentelemetry`, `@retention`, `@idempotence`, `@resource-bounds`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@observability`, `@tracing`, `@opentelemetry`, `@retention`, `@idempotence`, `@resource-bounds`, `@bounded-memory`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This focused process-local slice bounds only the request-level OpenTelemetry Span handles retained
+by the storage listener between a stage-start event and its terminal event. At most 256 distinct
+correlations may retain request parents. A later stage-start offered at capacity is counted but
+retains no correlation or parent handle; its stage events still finish as standalone spans. A
+terminal event for an admitted correlation ends and removes exactly that request parent and frees
+one admission slot. The timer-free health task reads one immutable count-only snapshot only on a
+calendar due. It receives neither Tracer, Span, SDK provider, processor, nor exporter authority and
+cannot end, evict, flush, sample, or export spans. An admitted request abandoned without a terminal
+event remains until process shutdown, but retention cannot exceed the hard bound. Finished-span
+exporter queues/backends, timeout recovery, durable telemetry, cross-node aggregation, sampling,
+automatic span expiry, and readiness policy remain outside this slice.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "production OpenTelemetry listener, SDK tracer and in-memory exporter, real lifecycle coordinator, immutable count-only retention source, and sanitized atomic task status" is selected for the trace-retention slice of requirement "REQ-HEALTH-003"
+  And the listener admits at most 256 active request-parent spans while the health task receives no tracer, span, SDK, processor, or exporter object
+  When 257 distinct foreground stage-start events are recorded sequentially before the first calendar due
+  Then all 257 foreground trace events complete without invoking the health task
+  And exactly 256 request parents remain active, one request-parent admission is blocked, and no request span has finished
+  When terminal success events arrive for admitted correlation "trace-000" and blocked correlation "trace-256"
+  Then the admitted request parent ends exactly once, the blocked correlation creates no retained request parent, both terminal stage spans finish, active retention becomes 255, and the blocked count remains 1
+  When new correlation "trace-257" starts after that terminal release
+  Then it occupies the freed slot without another blocked admission and active retention returns to 256
+  When one real independent calendar due observes trace retention
+  Then the task scans one atomic source, reports active 256 of 256, one blocked admission, one completed admitted request span, zero bytes, no cursor, no failure, and a sanitized finding outcome
+  And the due ends, evicts, flushes, samples, and exports no span and leaves both listener retention and finished exporter evidence unchanged
+  And status exposes no span name, attribute, trace id, span id, correlation id, request id, stage, bucket, object key, manifest, exporter endpoint, credential, or secret
+  And neither trace events nor status reads enqueue, wake, retry, or wait for maintenance
+----
+
+====== Scenario: Concurrent request-parent saturation cannot overshoot and a new process fabricates no prior trace state
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:294`
+|Rule |Process-local OpenTelemetry request-parent retention is finite and health has no span-lifecycle authority
+|Requirement ID(s) |`REQ-HEALTH-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@observability`, `@tracing`, `@opentelemetry`, `@retention`, `@concurrency`, `@idempotence`, `@resource-bounds`, `@bounded-memory`
+|Validation mode tags |`@component-spec-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@spec`, `@system-health`, `@maintenance`, `@calendarization`, `@request-isolation`, `@storage-engine`, `@REQ-HEALTH-003`, `@functional-requirement`, `@non-functional-requirement`, `@observability`, `@tracing`, `@opentelemetry`, `@retention`, `@concurrency`, `@idempotence`, `@resource-bounds`, `@bounded-memory`, `@component-spec-required`, `@implemented-and-validated`
+|===
+
+.Rule description
+----
+This focused process-local slice bounds only the request-level OpenTelemetry Span handles retained
+by the storage listener between a stage-start event and its terminal event. At most 256 distinct
+correlations may retain request parents. A later stage-start offered at capacity is counted but
+retains no correlation or parent handle; its stage events still finish as standalone spans. A
+terminal event for an admitted correlation ends and removes exactly that request parent and frees
+one admission slot. The timer-free health task reads one immutable count-only snapshot only on a
+calendar due. It receives neither Tracer, Span, SDK provider, processor, nor exporter authority and
+cannot end, evict, flush, sample, or export spans. An admitted request abandoned without a terminal
+event remains until process shutdown, but retention cannot exceed the hard bound. Finished-span
+exporter queues/backends, timeout recovery, durable telemetry, cross-node aggregation, sampling,
+automatic span expiry, and readiness policy remain outside this slice.
+----
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given validation mode "production OpenTelemetry listener, SDK tracer and in-memory exporter, 16 concurrent callers, real lifecycle coordinator, process reconstruction, and sanitized atomic task status" is selected for the concurrent trace-retention slice of requirement "REQ-HEALTH-003"
+  And a fresh process-local listener has no active, blocked, or completed retained request-parent evidence
+  When 512 distinct stage-start events are concurrently recorded through 16 foreground callers
+  Then all 512 starts complete without error or maintenance invocation
+  And active request-parent retention never exceeds 256 while exactly 256 admission offers are blocked
+  When terminal cancellation events for all 512 correlations are concurrently recorded through 16 foreground callers
+  Then all 512 terminal stage spans finish, exactly 256 admitted request parents end once, blocked correlations create no hidden parent, and active retention becomes zero
+  When 256 later correlations start after those releases
+  Then all 256 are admitted and the cumulative blocked count remains 256
+  When task adapter and coordinator reconstruct around that unchanged listener and one real due runs
+  Then one aggregate source reports active 256 of 256, 256 blocked admissions, 256 completed admitted request spans, and no listener or exporter mutation
+  When a fresh tracer, exporter, listener, task adapter, and coordinator represent a new process with no telemetry replay
+  Then its next independent due truthfully reports zero active, blocked, and completed retained request-parent evidence without a cursor or fabricated prior-process backlog
+  And the prior listener and exporter remain unchanged and no provider-owned timer, scheduler, executor, thread, queue, subscription, retry, span expiry, exporter flush, request callback, or readiness transition exists
+----
+
 ====== Scenario: Restarted bounded pages abort expired upload authority before resuming physical part deletion
 
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:274`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:321`
 |Rule |Expired multipart cleanup commits terminal authority before deleting local part artifacts
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27877,7 +27977,7 @@ physical-deletion unit; directory removal is uncharged, and terminal upload stat
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:308`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:355`
 |Rule |State-free multipart artifacts require durable prior-process provenance and exact absence authority
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27935,7 +28035,7 @@ or provenance record consumes one physical-deletion unit; empty-directory remova
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:349`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:396`
 |Rule |Bounded referenced-bucket capacity audit reports drift without mutating admission authority
 |Requirement ID(s) |`REQ-HEALTH-003`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -27986,7 +28086,7 @@ mismatch is a visible blocked finding, never automatic quota, reservation, rejec
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:388`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:435`
 |Rule |One admitted cycle shares numeric quotas across ordered task providers
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28031,7 +28131,7 @@ REQ-HEALTH-011; task result accounting cannot redefine one deletion or replace p
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:422`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:469`
 |Rule |Maintenance yields to foreground traffic and has a finite blast radius
 |Requirement ID(s) |`REQ-HEALTH-004`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28086,7 +28186,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:452`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:499`
 |Rule |Cluster scheduling preserves consensus and target-local ownership
 |Requirement ID(s) |`REQ-HEALTH-005`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28117,7 +28217,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:465`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:512`
 |Rule |Operators can distinguish healthy idle overdue blocked and unavailable maintenance
 |Requirement ID(s) |`REQ-HEALTH-006`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28146,7 +28246,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:476`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:523`
 |Rule |Readiness degradation follows an explicit calendar-freshness policy
 |Requirement ID(s) |`REQ-HEALTH-008`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28181,7 +28281,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:493`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:540`
 |Rule |Registered task status is complete before and after its first bounded page
 |Requirement ID(s) |`REQ-HEALTH-009`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28213,7 +28313,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:507`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:554`
 |Rule |Sustained foreground traffic stays isolated and converges only after calendar admission
 |Requirement ID(s) |`REQ-HEALTH-010`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28248,7 +28348,7 @@ remain separately governed by REQ-HEALTH-005 and are not inferred from local pre
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:535`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:582`
 |Rule |Local obsolete-generation collection charges every physical deletion
 |Requirement ID(s) |`REQ-HEALTH-011`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -28291,7 +28391,7 @@ incomplete and restart-safe.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:550`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature:597`
 |Rule |Fast-path performance remains a release gate
 |Requirement ID(s) |`REQ-HEALTH-007`
 |Classification |`@non-functional-requirement`

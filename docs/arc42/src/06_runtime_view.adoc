@@ -792,7 +792,7 @@ image::../../c4/images/AuditIntegrityRuntime.png[Audit Integrity Runtime, width=
 
 [NOTE]
 ====
-Status: *implemented-and-validated for two focused process-local `REQ-HEALTH-003` metrics-registry outcomes at exact `220346c9`*. This proves finite identity retention for the storage Micrometer listener and calendar-only aggregate observation. OpenTelemetry active request spans, exporter queues/backends, durable or cross-node telemetry, automatic retention, readiness policy, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
+Status: *implemented-and-validated for two focused process-local `REQ-HEALTH-003` metrics-registry outcomes at exact `220346c9`*. This proves finite identity retention for the storage Micrometer listener and calendar-only aggregate observation. ADR 0100 separately bounds listener-retained OpenTelemetry request parents. Exporter queues/backends, batch processors, `StorageSpanRecorder`, durable or cross-node telemetry, automatic age expiry, readiness policy, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
 ====
 
 .Runtime — storage metric identities remain finite without health-side registry authority
@@ -805,6 +805,25 @@ image::../../c4/images/MetricsRegistryHealthRuntime.png[Metrics Registry Health 
 5. A separate fresh fixture sends 512 distinct events through 16 callers. All complete; exactly 256 timer and 256 counter originals plus two overflow instruments remain, exactly 512 offers are blocked, and one admitted identity remains usable after saturation.
 6. Reconstructing task/coordinator around that listener reports the same count-only state. A new process-local listener/registry reports truthful zero retained/blocked state on its due; it reconstructs no cursor or telemetry history and leaves the prior registry unchanged.
 7. Health receives no `MeterRegistry`, names, tags, stages, request/workload fields, credentials, or exporter details. Neither foreground event handling nor the provider owns a maintenance timer, executor, queue, subscription, retry, registry enumeration, eviction, clearing, closure, export, compaction, retention deletion, request callback, or readiness transition.
+
+=== Scenario 6j.9 — Finite OpenTelemetry request-parent retention and read-only health (accepted ADR 0100)
+
+[NOTE]
+====
+Status: *implemented-and-validated for two focused process-local `REQ-HEALTH-003` trace-retention outcomes at exact `536105e2`*. This proves finite listener-owned request-parent retention and calendar-only count observation. Finished-span exporter queues/backends, batch processors, `StorageSpanRecorder`, automatic abandoned-parent age expiry, durable/cross-node telemetry, readiness policy, Admin e2e presentation, performance, packaging, sizing, and production readiness are not implied.
+====
+
+.Runtime — OpenTelemetry request parents remain finite without health-side span lifecycle authority
+image::../../c4/images/TraceRetentionHealthRuntime.png[Trace Retention Health Runtime, width=600]
+
+1. A fresh listener retains zero request parents. Before any calendar due, 257 distinct foreground stage-start events complete sequentially without task invocation.
+2. The first 256 starts retain request parents. Start 257 increments the immutable blocked-admission count but retains neither its correlation nor a parent; no request span has finished.
+3. Terminal success for admitted `trace-000` ends/removes that parent exactly once. Terminal success for blocked `trace-256` emits a standalone stage span with no valid parent and creates no hidden retained request. Active retention becomes 255 and completed admitted parents becomes one.
+4. Start `trace-257` reuses the released slot without another blocked admission. At independent due `d1`, order-69 health reads one `AtomicReference` snapshot: active 256/256, blocked one, completed one, one source scanned, zero bytes, no cursor, and no failure. The due ends, evicts, expires, samples, flushes, or exports nothing.
+5. A separate fixture sends 512 distinct starts through 16 callers. All complete with exact 256 active and 256 blocked. The same callers then send all 512 terminal cancellations: 512 stage spans finish, exactly 256 admitted request parents end once, 256 blocked stages remain parentless, and active retention reaches zero.
+6. Another 256 correlations are admitted after those releases without increasing the blocked total. Reconstructing task/coordinator around that listener reports active 256, blocked 256, completed 256 without listener/exporter mutation.
+7. A fresh tracer/exporter/listener/task process reports truthful zero active/blocked/completed state on its independent due; it reconstructs no cursor or telemetry history and leaves the prior listener/exporter unchanged.
+8. The health task receives no `Tracer`, `Span`, SDK provider, processor, sampler, exporter, name, attribute, ID, workload field, credential, or endpoint. Neither foreground tracing nor observation creates a maintenance timer, scheduler, executor, queue, subscription, retry, expiry path, request callback, or readiness transition.
 
 === Scenario 6k — Bounded Periodic Current-reference Discovery and Repair (accepted ADR 0031)
 
