@@ -29,9 +29,9 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |469
+|`@implemented-and-validated` |471
 |`@implemented-not-e2e-validated` |22
-|`@not-implemented` |31
+|`@not-implemented` |29
 |`@partial` |11
 |`@placeholder` |9
 |`unknown/not-tagged` |178
@@ -2734,9 +2734,9 @@ same-term takeover, cluster-wide numeric budgets, generalized recovery, or produ
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@business-need`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@signed-quorum-time`, `@repair`, `@calendarization`, `@request-isolation`, `@consensus`, `@fencing`, `@deadline`, `@security`, `@admin-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`, `@real-process-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-HEALTH-005`, `@signed-quorum-time`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@calendarization`, `@request-isolation`, `@consensus`, `@fencing`, `@deadline`, `@security`, `@admin-api`, `@webclient-required`, `@awscli-required`, `@real-process-required`, `@not-implemented`
+|All tags |`@business-need`, `@requirement`, `@phase-ep10`, `@s3-api`, `@multi-node`, `@cluster`, `@REQ-HEALTH-005`, `@signed-quorum-time`, `@functional-requirement`, `@non-functional-requirement`, `@repair`, `@calendarization`, `@request-isolation`, `@consensus`, `@fencing`, `@deadline`, `@security`, `@admin-api`, `@webclient-required`, `@awscli-required`, `@real-process-required`, `@implemented-and-validated`
 |===
 
 .Rule description
@@ -19177,9 +19177,9 @@ generated as 196625 bytes where byte at zero-based offset i is i modulo 251. Its
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@signed-quorum-time`, `@consensus`, `@calendarization`, `@fencing`, `@deadline`, `@security`, `@mtls`, `@restart-safety`
 |Validation mode tags |unknown/not-tagged
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-HEALTH-005`, `@signed-quorum-time`, `@functional-requirement`, `@non-functional-requirement`, `@consensus`, `@calendarization`, `@fencing`, `@deadline`, `@security`, `@mtls`, `@restart-safety`, `@not-implemented`
+|All tags |`@spec`, `@phase-ep10`, `@cluster`, `@multi-node`, `@internal-api`, `@REQ-HEALTH-005`, `@signed-quorum-time`, `@functional-requirement`, `@non-functional-requirement`, `@consensus`, `@calendarization`, `@fencing`, `@deadline`, `@security`, `@mtls`, `@restart-safety`, `@implemented-and-validated`
 |===
 
 .Rule description

@@ -377,7 +377,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
     tolerance, external time services, dynamic membership, EC or cleanup leases, distributed budgets,
     or generalized recovery.
 
-    @REQ-HEALTH-005 @signed-quorum-time @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @consensus @fencing @deadline @security @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
+    @REQ-HEALTH-005 @signed-quorum-time @functional-requirement @non-functional-requirement @repair @calendarization @request-isolation @consensus @fencing @deadline @security @admin-api @webclient-required @awscli-required @real-process-required @implemented-and-validated
     Scenario Outline: One fast signer cannot recover a discovery page before a coherent voter majority reaches its deadline
       Given validation mode "<validation_mode>" is selected for requirement "REQ-HEALTH-005"
       And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking

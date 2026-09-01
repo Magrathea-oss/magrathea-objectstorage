@@ -287,7 +287,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     voter when the other two voters form a coherent majority. An included untrusted, identity-mismatched,
     or invalid attestation fails the proof closed rather than claiming Byzantine-signature tolerance.
 
-    @REQ-HEALTH-005 @spec @signed-quorum-time @functional-requirement @non-functional-requirement @cluster @consensus @calendarization @fencing @deadline @security @mtls @restart-safety @not-implemented
+    @REQ-HEALTH-005 @spec @signed-quorum-time @functional-requirement @non-functional-requirement @cluster @consensus @calendarization @fencing @deadline @security @mtls @restart-safety @implemented-and-validated
     Scenario: Deterministic consensus excludes one skewed signer and fails closed after process-session loss
       Given fixed voters A, B, and C trust one control-plane CA and each mounted leaf certificate has exactly one URI SAN for its stable voter UUID
       And an acquire challenge binds command "signed-time-acquire-1", task "cluster-whole-replica-discovery", due identity "2026-09-01T12:00:00Z", owner A, process session "a-signed-time-session", the actual committed Ratis term, and deadline "2026-09-01T12:00:05Z"
