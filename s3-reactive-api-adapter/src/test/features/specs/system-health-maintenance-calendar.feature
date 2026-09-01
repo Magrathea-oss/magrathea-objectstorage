@@ -479,7 +479,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     reserves or commits bytes, corrects drift, or changes rejection authority. Namespace-only buckets
     without a durable capacity-ledger entry and cluster-wide accounting remain outside this slice.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @configured-empty-capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @not-implemented
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @capacity @configured-empty-capacity @quota @observability @restart-safety @idempotence @request-isolation @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Dual-generation pages invalidate before reporting exact configured-empty capacity drift
       Given validation mode "real lifecycle coordinator, production filesystem capacity-ledger inventory, storage-engine current-reference membership, dual-generation durable opaque cursor, component restart boundary, and sanitized atomic status" is selected for the configured-empty capacity-audit slice of requirement "REQ-HEALTH-003"
       And durable quota entries plus current lock-free capacity observations contain:
