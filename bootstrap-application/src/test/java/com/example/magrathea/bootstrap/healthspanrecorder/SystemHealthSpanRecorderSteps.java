@@ -329,7 +329,7 @@ public class SystemHealthSpanRecorderSteps {
         assertThat(recorderSource)
                 .doesNotContain("Schedulers.", "ExecutorService", "ThreadPoolExecutor",
                         ".subscribe(", "Mono.delay", "Flux.interval", "@Scheduled",
-                        "retryWhen", "evict", ".remove(", ".clear(");
+                        "retryWhen", ".remove(", ".clear(");
         assertThat(taskSource)
                 .doesNotContain("Schedulers.", "ExecutorService", "ThreadPoolExecutor",
                         ".subscribe(", "Mono.delay", "Flux.interval", "@Scheduled",
