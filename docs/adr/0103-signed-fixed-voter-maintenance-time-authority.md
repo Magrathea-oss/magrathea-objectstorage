@@ -48,6 +48,8 @@ The existing internal `ClusterHealthService` adds unary `AttestTime`. The RPC:
 
 The local voter invokes the same signer directly; the other two observations use the internal RPC. Collection suppresses one unavailable/rejected source but never fabricates an attestation. No PUT, GET, DELETE, Admin request, gRPC request handler, status read, startup callback, or completion event initiates proof collection. Only the lifecycle-owned calendar's lease coordinator does so.
 
+**Executor isolation is an explicit boundary.** Each `AttestTime` handler signs one challenge inline on the gRPC server's bounded two-thread `ioExecutor` that serves the UUID-bound peer-mTLS listener. Signing is a single short, deterministic RSA operation with no unbounded queue, detached submission, or retained work, so it needs no separate signing executor; adding one would introduce hidden-worker machinery without addressing an unbounded concern. The dedicated one-worker/16-entry `AbortPolicy` `probeExecutor` is reserved for the artifact status-only probe and is never used for attestation. Under control-plane load, an attestation briefly shares the two-thread listener executor with transfer/health handlers and competes for its bounded slots; the configured finite RPC deadline and rejection behavior keep that contention bounded.
+
 ### 4. Consensus selects one deterministic conservative quorum
 
 The Ratis state machine validates the committed proof without reading `Clock`, `Instant.now`, `System.currentTimeMillis`, filesystem state, or a network service. For every presented attestation it deterministically validates:

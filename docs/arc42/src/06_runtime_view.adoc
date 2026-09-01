@@ -890,7 +890,7 @@ Status: *implemented-and-validated for focused `REQ-HEALTH-005` whole-replica Ac
 ====
 
 1. Independent calendar due `d1` admits leader-ready A. The coordinator creates an Acquire challenge bound to command/task/d1/A/process-session/actual committed term/token 0/hard deadline e1.
-2. A signs one local observation with its mounted control key. Deadline-bounded UUID-bound-mTLS `AttestTime` calls ask B and C to sign the exact challenge; the RPC executes no maintenance or object operation.
+2. A signs one local observation with its mounted control key. Deadline-bounded UUID-bound-mTLS `AttestTime` calls ask B and C to sign the exact challenge; the RPC executes no maintenance or object operation. Each handler signs one bounded challenge inline on the listener's two-thread executor; the one-worker/16-entry `AbortPolicy` probe executor is reserved for the artifact status-only probe and is never used for attestation.
 3. A's valid sample is ten minutes fast. B/C are within one second. The proof carries three bounded attestations into the Ratis command.
 4. Every state-machine replica validates common CA and usage, leaf validity at the signed observation, exact Magrathea URI UUID, fixed membership, signer uniqueness, challenge equality, and signature without reading a local clock.
 5. Deterministic selection excludes A, chooses B/C, records their earliest observation plus sanitized signer/presented/skew evidence, verifies actual commit term, and commits active f1.
