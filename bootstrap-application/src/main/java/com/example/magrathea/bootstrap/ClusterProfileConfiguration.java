@@ -10,6 +10,7 @@ import com.example.magrathea.storageengine.cluster.application.ClusterEcRebalanc
 import com.example.magrathea.storageengine.cluster.application.ClusterRepairCoordinator;
 import com.example.magrathea.storageengine.cluster.application.ClusterWriteCoordinator;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeSource;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 import com.example.magrathea.storageengine.cluster.application.ReferencePublicationBarrier;
 import com.example.magrathea.storageengine.cluster.application.RepairExecutionGate;
@@ -35,14 +36,17 @@ public class ClusterProfileConfiguration {
             ObjectProvider<ReferencePublicationBarrier> publicationBarrier,
             ObjectProvider<RepairExecutionGate> repairExecutionGate,
             ObjectProvider<ClusterEcReadCheckpoint> ecReadCheckpoint,
-            ObjectProvider<ClusterDiscoveryCheckpoint> discoveryCheckpoint) throws IOException {
+            ObjectProvider<ClusterDiscoveryCheckpoint> discoveryCheckpoint,
+            ObjectProvider<MaintenanceTimeSource> maintenanceTimeSource) throws IOException {
         return new ClusterNodeRuntime(
                 properties,
                 transferFaultPlan.getIfAvailable(ReplicaTransferFaultPlan::none),
                 publicationBarrier.getIfAvailable(ReferencePublicationBarrier::none),
                 repairExecutionGate.getIfAvailable(RepairExecutionGate::open),
                 ecReadCheckpoint.getIfAvailable(ClusterEcReadCheckpoint::none),
-                discoveryCheckpoint.getIfAvailable(ClusterDiscoveryCheckpoint::none));
+                discoveryCheckpoint.getIfAvailable(ClusterDiscoveryCheckpoint::none),
+                maintenanceTimeSource.getIfAvailable(
+                        MaintenanceTimeSource::systemUtc));
     }
 
     @Bean

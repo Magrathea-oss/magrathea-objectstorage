@@ -107,12 +107,17 @@ public class ClusterProfileProperties {
     public static class Deadlines {
         private Duration transfer = Duration.ofSeconds(5);
         private Duration read = Duration.ofSeconds(5);
+        private Duration timeAttestation = Duration.ofSeconds(1);
         private Duration slowReplicaAcceptance = Duration.ZERO;
 
         public Duration getTransfer() { return transfer; }
         public void setTransfer(Duration transfer) { this.transfer = transfer; }
         public Duration getRead() { return read; }
         public void setRead(Duration read) { this.read = read; }
+        public Duration getTimeAttestation() { return timeAttestation; }
+        public void setTimeAttestation(Duration timeAttestation) {
+            this.timeAttestation = timeAttestation;
+        }
         public Duration getSlowReplicaAcceptance() { return slowReplicaAcceptance; }
         public void setSlowReplicaAcceptance(Duration slowReplicaAcceptance) {
             this.slowReplicaAcceptance = slowReplicaAcceptance;

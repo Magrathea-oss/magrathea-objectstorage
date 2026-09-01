@@ -8,6 +8,7 @@ import com.example.magrathea.storageengine.cluster.application.ClusterObjectMeta
 import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceCycleFence;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeSource;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 import com.example.magrathea.storageengine.cluster.application.ObjectReferenceGeneration;
 import com.example.magrathea.storageengine.cluster.application.PublicationProposal;
@@ -19,6 +20,7 @@ import com.example.magrathea.storageengine.cluster.application.TransferRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerResponse;
@@ -26,6 +28,7 @@ import reactor.core.publisher.Mono;
 
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
@@ -47,6 +50,14 @@ class Ep10AcceptanceControlConfiguration {
     private static final NodeIdentity A = NodeIdentity.parse("11111111-1111-4111-8111-111111111111");
     private static final NodeIdentity B = NodeIdentity.parse("22222222-2222-4222-8222-222222222222");
     private static final NodeIdentity C = NodeIdentity.parse("33333333-3333-4333-8333-333333333333");
+    @Bean
+    MaintenanceTimeSource acceptanceMaintenanceTimeSource(
+            @Value("${magrathea.acceptance.maintenance-time-offset:PT0S}")
+            Duration offset) {
+        Clock clock = Clock.offset(Clock.systemUTC(), offset);
+        return clock::instant;
+    }
+
     @Bean
     MutableReplicaFaultPlan acceptanceReplicaFaultPlan() {
         return new MutableReplicaFaultPlan();

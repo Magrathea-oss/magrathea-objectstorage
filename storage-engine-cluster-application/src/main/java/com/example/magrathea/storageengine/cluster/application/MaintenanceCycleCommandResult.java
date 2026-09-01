@@ -21,6 +21,7 @@ public record MaintenanceCycleCommandResult(
         STALE_TERM,
         STALE_FENCE,
         INVALID_DEADLINE,
+        UNTRUSTED_TIME,
         NOT_FOUND
     }
 

@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -34,25 +35,27 @@ public final class GrpcReplicaServer implements AutoCloseable {
                              ReplicaTransferMetrics metrics, Duration slowAcceptance) throws IOException {
         this(address, tls, artifacts, metrics, slowAcceptance,
                 ReplicaTransferLimits.defaults(), ReplicaTransferFaultPlan.none(),
-                ReplicaFrameFaultAdapter.disabled());
+                ReplicaFrameFaultAdapter.disabled(), null);
     }
     public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
                              ReplicaTransferMetrics metrics, Duration slowAcceptance,
                              ReplicaTransferFaultPlan faultPlan) throws IOException {
         this(address, tls, artifacts, metrics, slowAcceptance,
-                ReplicaTransferLimits.defaults(), faultPlan, ReplicaFrameFaultAdapter.disabled());
+                ReplicaTransferLimits.defaults(), faultPlan,
+                ReplicaFrameFaultAdapter.disabled(), null);
     }
     public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
                              ReplicaTransferMetrics metrics, Duration slowAcceptance,
                              ReplicaTransferLimits limits) throws IOException {
         this(address, tls, artifacts, metrics, slowAcceptance, limits,
-                ReplicaTransferFaultPlan.none(), ReplicaFrameFaultAdapter.disabled());
+                ReplicaTransferFaultPlan.none(),
+                ReplicaFrameFaultAdapter.disabled(), null);
     }
     public GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
                              ReplicaTransferMetrics metrics, Duration slowAcceptance,
                              ReplicaTransferLimits limits, ReplicaTransferFaultPlan faultPlan) throws IOException {
         this(address, tls, artifacts, metrics, slowAcceptance, limits, faultPlan,
-                ReplicaFrameFaultAdapter.disabled());
+                ReplicaFrameFaultAdapter.disabled(), null);
     }
 
     /** Non-production frame-fault composition; the server depends only on the adapter contract. */
@@ -60,13 +63,29 @@ public final class GrpcReplicaServer implements AutoCloseable {
                              ReplicaTransferMetrics metrics, Duration slowAcceptance,
                              ReplicaTransferLimits limits, ReplicaFrameFaultAdapter frameFaults) throws IOException {
         this(address, tls, artifacts, metrics, slowAcceptance, limits,
-                ReplicaTransferFaultPlan.none(), frameFaults);
+                ReplicaTransferFaultPlan.none(), frameFaults, null);
+    }
+
+    /** Production composition with command-bound control-identity time signing. */
+    public GrpcReplicaServer(
+            InetSocketAddress address,
+            ReplicaTlsConfig tls,
+            LocalArtifactPort artifacts,
+            ReplicaTransferMetrics metrics,
+            Duration slowAcceptance,
+            ReplicaTransferLimits limits,
+            ReplicaTransferFaultPlan faultPlan,
+            X509MaintenanceTimeAttestationSigner timeSigner) throws IOException {
+        this(address, tls, artifacts, metrics, slowAcceptance, limits,
+                faultPlan, ReplicaFrameFaultAdapter.disabled(),
+                Objects.requireNonNull(timeSigner, "timeSigner"));
     }
 
     private GrpcReplicaServer(InetSocketAddress address, ReplicaTlsConfig tls, LocalArtifactPort artifacts,
                               ReplicaTransferMetrics metrics, Duration slowAcceptance,
                               ReplicaTransferLimits limits, ReplicaTransferFaultPlan faultPlan,
-                              ReplicaFrameFaultAdapter frameFaults) throws IOException {
+                              ReplicaFrameFaultAdapter frameFaults,
+                              X509MaintenanceTimeAttestationSigner timeSigner) throws IOException {
         Objects.requireNonNull(tls, "cluster mode requires replica-data mTLS certificate, key, and trust paths");
         this.frameFaults = Objects.requireNonNull(frameFaults, "frameFaults");
         ioExecutor = Executors.newFixedThreadPool(2, Thread.ofPlatform().name("replica-data-io-", 0).factory());
@@ -84,7 +103,8 @@ public final class GrpcReplicaServer implements AutoCloseable {
                         slowAcceptance, limits, Objects.requireNonNull(faultPlan, "faultPlan"),
                         frameFaults), identityInterceptor);
         var healthService = ServerInterceptors.intercept(
-                new HealthService(tls.localIdentity(), artifacts, probeExecutor),
+                new HealthService(tls.localIdentity(), artifacts,
+                        probeExecutor, timeSigner),
                 identityInterceptor);
         server = NettyServerBuilder.forAddress(address).sslContext(ssl).executor(ioExecutor)
                 .maxInboundMessageSize(limits.maxInboundMessageBytes())
@@ -105,14 +125,17 @@ public final class GrpcReplicaServer implements AutoCloseable {
         private final NodeIdentity local;
         private final LocalArtifactPort artifacts;
         private final Executor probeExecutor;
+        private final X509MaintenanceTimeAttestationSigner timeSigner;
 
         private HealthService(
                 NodeIdentity local,
                 LocalArtifactPort artifacts,
-                Executor probeExecutor) {
+                Executor probeExecutor,
+                X509MaintenanceTimeAttestationSigner timeSigner) {
             this.local = local;
             this.artifacts = artifacts;
             this.probeExecutor = probeExecutor;
+            this.timeSigner = timeSigner;
         }
 
         @Override
@@ -126,6 +149,85 @@ public final class GrpcReplicaServer implements AutoCloseable {
                             : HealthCheckResponse.ServingStatus.NOT_SERVING)
                     .build());
             response.onCompleted();
+        }
+
+        @Override
+        public void attestTime(
+                MaintenanceTimeAttestationRequest request,
+                StreamObserver<MaintenanceTimeAttestationResponse> response) {
+            if (timeSigner == null) {
+                response.onError(Status.UNIMPLEMENTED
+                        .withDescription(
+                                "maintenance time attestation is not configured")
+                        .asRuntimeException());
+                return;
+            }
+            if (!request.getExpectedNodeId().equals(local.toString())) {
+                response.onError(Status.PERMISSION_DENIED
+                        .withDescription(
+                                "maintenance time attestation target identity mismatch")
+                        .asRuntimeException());
+                return;
+            }
+            try {
+                NodeIdentity requester = PeerIdentityInterceptor.PEER_IDENTITY.get();
+                NodeIdentity owner = NodeIdentity.parse(
+                        request.getOwnerNodeId());
+                if (requester == null || !requester.equals(owner)) {
+                    throw Status.PERMISSION_DENIED
+                            .withDescription(
+                                    "maintenance time challenge owner differs from mTLS peer")
+                            .asRuntimeException();
+                }
+                MaintenanceTimeChallenge.Action action = switch (
+                        request.getAction()) {
+                    case ACQUIRE -> MaintenanceTimeChallenge.Action.ACQUIRE;
+                    case RECOVER_EXPIRED -> MaintenanceTimeChallenge.Action
+                            .RECOVER_EXPIRED;
+                    default -> throw new IllegalArgumentException(
+                            "maintenance time challenge action is unspecified");
+                };
+                MaintenanceTimeChallenge challenge =
+                        new MaintenanceTimeChallenge(
+                                action,
+                                request.getCommandId(),
+                                request.getTaskId(),
+                                Instant.ofEpochSecond(
+                                        request.getCycleDueEpochSecond(),
+                                        request.getCycleDueNano()),
+                                owner,
+                                request.getProcessSession(),
+                                request.getLeaderTerm(),
+                                request.getFencingToken(),
+                                Instant.ofEpochSecond(
+                                        request.getDeadlineEpochSecond(),
+                                        request.getDeadlineNano()));
+                MaintenanceTimeAttestation attestation =
+                        timeSigner.attest(challenge);
+                response.onNext(MaintenanceTimeAttestationResponse.newBuilder()
+                        .setNodeId(attestation.signer().toString())
+                        .setObservedAtEpochSecond(
+                                attestation.observedAt().getEpochSecond())
+                        .setObservedAtNano(attestation.observedAt().getNano())
+                        .setCertificateDer(ByteString.copyFrom(
+                                attestation.certificateDer()))
+                        .setSignature(ByteString.copyFrom(
+                                attestation.signature()))
+                        .build());
+                response.onCompleted();
+            } catch (StatusRuntimeException rejected) {
+                response.onError(rejected);
+            } catch (IllegalArgumentException rejected) {
+                response.onError(Status.INVALID_ARGUMENT
+                        .withDescription(
+                                "maintenance time challenge is invalid")
+                        .asRuntimeException());
+            } catch (RuntimeException failed) {
+                response.onError(Status.INTERNAL
+                        .withDescription(
+                                "maintenance time attestation failed")
+                        .asRuntimeException());
+            }
         }
 
         @Override

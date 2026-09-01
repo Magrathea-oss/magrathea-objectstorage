@@ -16,7 +16,8 @@ public record MaintenanceCycleLease(
         State state,
         AcquisitionOutcome acquisitionOutcome,
         Instant updatedAt,
-        Instant completedAt) {
+        Instant completedAt,
+        MaintenanceTimeEvidence timeEvidence) {
 
     public enum State { ACTIVE, COMPLETED }
 
@@ -25,6 +26,24 @@ public record MaintenanceCycleLease(
         NEXT_CYCLE,
         REPLACED_HIGHER_TERM,
         RECLAIMED_EXPIRED
+    }
+
+    public MaintenanceCycleLease(
+            String taskId,
+            Instant cycleDue,
+            NodeIdentity owner,
+            String processSession,
+            long leaderTerm,
+            long fencingToken,
+            Instant acquiredAt,
+            Instant deadline,
+            State state,
+            AcquisitionOutcome acquisitionOutcome,
+            Instant updatedAt,
+            Instant completedAt) {
+        this(taskId, cycleDue, owner, processSession, leaderTerm, fencingToken,
+                acquiredAt, deadline, state, acquisitionOutcome, updatedAt,
+                completedAt, MaintenanceTimeEvidence.callerLocal(acquiredAt));
     }
 
     public MaintenanceCycleLease {
@@ -46,6 +65,11 @@ public record MaintenanceCycleLease(
         Objects.requireNonNull(state, "state");
         Objects.requireNonNull(acquisitionOutcome, "acquisitionOutcome");
         Objects.requireNonNull(updatedAt, "updatedAt");
+        Objects.requireNonNull(timeEvidence, "timeEvidence");
+        if (!timeEvidence.authoritativeAt().equals(acquiredAt)) {
+            throw new IllegalArgumentException(
+                    "lease acquisition must equal its time-authority instant");
+        }
         if (updatedAt.isBefore(acquiredAt)) {
             throw new IllegalArgumentException("lease update precedes acquisition");
         }

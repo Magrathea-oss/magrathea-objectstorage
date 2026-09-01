@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -17,12 +19,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseable {
     private final ManagedChannel channel; private final ExecutorService producer; private final ReplicaTransferLimits limits;
     private final NodeIdentity expectedServer;
+    private final NodeIdentity localIdentity;
     public GrpcReplicaClient(InetSocketAddress address, ReplicaTlsConfig tls, NodeIdentity expectedServer) throws IOException {
         this(address,tls,expectedServer,ReplicaTransferLimits.defaults());
     }
     public GrpcReplicaClient(InetSocketAddress address, ReplicaTlsConfig tls, NodeIdentity expectedServer, ReplicaTransferLimits limits) throws IOException {
         this.limits=limits;
         this.expectedServer=expectedServer;
+        this.localIdentity=tls.localIdentity();
         var ssl=GrpcSslContexts.forClient().keyManager(tls.certificateChain().toFile(),tls.privateKey().toFile())
                 .trustManager(tls.trustCertificate().toFile()).build();
         channel=NettyChannelBuilder.forAddress(address).sslContext(ssl).overrideAuthority(expectedServer.toString())
@@ -87,6 +91,91 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
                     }
                     @Override public void onCompleted() {
                         if (!result.isDone()) result.complete(false);
+                    }
+                });
+        return result;
+    }
+
+    /** Obtains one command-bound control-identity time attestation from the UUID-bound peer. */
+    public CompletionStage<MaintenanceTimeAttestation> attestTime(
+            MaintenanceTimeChallenge challenge,
+            Duration deadline) {
+        if (challenge == null || !challenge.owner().equals(localIdentity)) {
+            throw new IllegalArgumentException(
+                    "maintenance time challenge owner must be the local mTLS identity");
+        }
+        if (deadline == null || deadline.isZero() || deadline.isNegative()
+                || deadline.compareTo(limits.maximumRpcDeadline()) > 0) {
+            throw new IllegalArgumentException(
+                    "maintenance time attestation deadline must be positive and finite");
+        }
+        MaintenanceTimeAttestationRequest.Action action = switch (
+                challenge.action()) {
+            case ACQUIRE -> MaintenanceTimeAttestationRequest.Action.ACQUIRE;
+            case RECOVER_EXPIRED -> MaintenanceTimeAttestationRequest.Action
+                    .RECOVER_EXPIRED;
+        };
+        MaintenanceTimeAttestationRequest request =
+                MaintenanceTimeAttestationRequest.newBuilder()
+                        .setExpectedNodeId(expectedServer.toString())
+                        .setAction(action)
+                        .setCommandId(challenge.commandId())
+                        .setTaskId(challenge.taskId())
+                        .setCycleDueEpochSecond(
+                                challenge.cycleDue().getEpochSecond())
+                        .setCycleDueNano(challenge.cycleDue().getNano())
+                        .setOwnerNodeId(challenge.owner().toString())
+                        .setProcessSession(challenge.processSession())
+                        .setLeaderTerm(challenge.leaderTerm())
+                        .setFencingToken(challenge.fencingToken())
+                        .setDeadlineEpochSecond(
+                                challenge.deadline().getEpochSecond())
+                        .setDeadlineNano(challenge.deadline().getNano())
+                        .build();
+        CompletableFuture<MaintenanceTimeAttestation> result =
+                new CompletableFuture<>();
+        ClusterHealthServiceGrpc.newStub(channel)
+                .withDeadlineAfter(deadline.toNanos(), TimeUnit.NANOSECONDS)
+                .attestTime(request, new StreamObserver<>() {
+                    @Override
+                    public void onNext(
+                            MaintenanceTimeAttestationResponse response) {
+                        if (!response.getNodeId().equals(
+                                expectedServer.toString())) {
+                            result.completeExceptionally(new TransferException(
+                                    TransferError.IDENTITY_MISMATCH,
+                                    "maintenance time peer identity mismatch"));
+                            return;
+                        }
+                        try {
+                            result.complete(new MaintenanceTimeAttestation(
+                                    expectedServer,
+                                    Instant.ofEpochSecond(
+                                            response.getObservedAtEpochSecond(),
+                                            response.getObservedAtNano()),
+                                    Base64.getEncoder().encodeToString(
+                                            response.getCertificateDer()
+                                                    .toByteArray()),
+                                    Base64.getEncoder().encodeToString(
+                                            response.getSignature()
+                                                    .toByteArray())));
+                        } catch (IllegalArgumentException malformed) {
+                            result.completeExceptionally(new TransferException(
+                                    TransferError.PROTOCOL_ERROR,
+                                    "maintenance time response is malformed"));
+                        }
+                    }
+
+                    @Override public void onError(Throwable failure) {
+                        result.completeExceptionally(failure);
+                    }
+
+                    @Override public void onCompleted() {
+                        if (!result.isDone()) {
+                            result.completeExceptionally(new TransferException(
+                                    TransferError.PROTOCOL_ERROR,
+                                    "maintenance time response is absent"));
+                        }
                     }
                 });
         return result;

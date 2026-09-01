@@ -19,11 +19,14 @@ import reactor.netty.http.client.HttpClient;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -146,6 +149,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     private boolean expiryRecoveryObserved;
     private boolean expiryTargetRecovered;
     private String expiryRequestIsolationSignature;
+    private boolean signedTimeFastAConfigured;
 
     @Before
     public void reset() throws Exception {
@@ -230,6 +234,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         expiryRecoveryObserved = false;
         expiryTargetRecovered = false;
         expiryRequestIsolationSignature = null;
+        signedTimeFastAConfigured = false;
         originalIdentities.clear();
     }
 
@@ -248,7 +253,9 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 "unexpected requirement selector");
         require(Set.of("multi-node-webtestclient", "multi-node-aws-cli",
                         "multi-node-webtestclient-restart", "multi-node-aws-cli-restart",
-                        "multi-node-webtestclient-expiry", "multi-node-aws-cli-expiry")
+                        "multi-node-webtestclient-expiry", "multi-node-aws-cli-expiry",
+                        "multi-node-webtestclient-signed-time",
+                        "multi-node-aws-cli-signed-time")
                         .contains(mode),
                 "unexpected validation mode");
         validationMode = mode;
@@ -713,6 +720,69 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         }
     }
 
+    @Given("each node has a distinct mounted control-plane certificate whose URI SAN binds its fixed voter UUID to the common cluster trust")
+    public void signedTimeCertificatesBindFixedVoters() throws Exception {
+        Set<String> encodings = new java.util.HashSet<>();
+        for (int index = 0; index < NAMES.length; index++) {
+            Path certificatePath = PKI.resolve("nodes")
+                    .resolve(NAMES[index]).resolve("tls.crt");
+            X509Certificate certificate;
+            try (InputStream input = Files.newInputStream(certificatePath)) {
+                certificate = (X509Certificate) CertificateFactory
+                        .getInstance("X.509").generateCertificate(input);
+            }
+            String expectedId = IDS[index];
+            long matchingUris = certificate.getSubjectAlternativeNames().stream()
+                    .filter(name -> name.size() > 1
+                            && Integer.valueOf(6).equals(name.get(0))
+                            && ("urn:magrathea:node:" + expectedId)
+                                    .equals(name.get(1)))
+                    .count();
+            require(matchingUris == 1
+                            && encodings.add(Base64.getEncoder().encodeToString(
+                                    certificate.getEncoded())),
+                    "control certificate does not bind one distinct voter "
+                            + NAMES[index]);
+        }
+        require(Files.isRegularFile(PKI.resolve("ca").resolve("ca.crt")),
+                "common cluster trust certificate is absent");
+    }
+
+    @Given("node A's maintenance-time signer is ten minutes fast while B and C remain coherent within one second")
+    public void configureOneFastMaintenanceTimeSigner() {
+        require(validationMode != null
+                        && validationMode.endsWith("-signed-time")
+                        && signedTimeFastAConfigured,
+                "the focused signed-time fixture did not configure only A fast");
+    }
+
+    @Given("ordinary Ratis leadership transfer makes A the sole leader-ready discovery node in a recorded committed term")
+    public void transferSignedTimeLeadershipToA() throws Exception {
+        waitFor(() -> leaderReadyNodes(processes.keySet()).size() == 1,
+                Duration.ofSeconds(30),
+                "signed-time cluster lacks one initial leader");
+        String leader = leaderReadyNodes(processes.keySet()).get(0);
+        if ("A".equals(leader)) {
+            acceptancePost("A", "/__acceptance/voter/transfer/B");
+            waitFor(() -> leaderReadyNodes(processes.keySet())
+                            .equals(List.of("B")),
+                    Duration.ofSeconds(30),
+                    "intermediate ordinary leadership transfer to B failed");
+            leader = "B";
+        }
+        acceptancePost(leader, "/__acceptance/voter/transfer/A");
+        waitFor(() -> leaderReadyNodes(processes.keySet()).equals(List.of("A")),
+                Duration.ofSeconds(30),
+                "ordinary leadership transfer did not make A sole leader");
+        healthTarget = "A";
+        healthInitialTerm = numberField(discoveryAuthority("A"), "term");
+        healthInitialSession = stringField(
+                acceptanceStatus("A"), "processSession");
+        healthInitialAuthorityUnique = true;
+        require(healthInitialTerm > 0,
+                "signed-time leader has no committed positive term");
+    }
+
     @Given("trusted-mode real Admin backend-status listeners identify exactly one leader-ready discovery node and its current Ratis term")
     public void identifyOneLeaderReadyDiscoveryNode() throws Exception {
         waitFor(() -> leaderReadyNodes(processes.keySet()).size() == 1,
@@ -744,7 +814,11 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 && "ep10-health-expiry".equals(bucket)
                 && "evidence/2026/calendar-expired-page-recovery.bin".equals(key)
                 && "whole-health-expired-page-23".equals(artifact);
-        require(restartRecovery || inFlightFence || expiryRecovery,
+        boolean signedTime = generation == 24
+                && "ep10-health-signed-time".equals(bucket)
+                && "evidence/2026/calendar-signed-time-fence.bin".equals(key)
+                && "whole-health-signed-time-24".equals(artifact);
+        require(restartRecovery || inFlightFence || expiryRecovery || signedTime,
                 "unexpected health-recovery reference facts");
         require(leaderReadyNodes(processes.keySet()).equals(List.of(healthTarget))
                         && numberField(discoveryAuthority(healthTarget), "term")
@@ -762,7 +836,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
             leaseMissingTarget = followers.get(0);
             leaseSuccessor = followers.get(1);
         }
-        if (expiryRecovery) {
+        if (expiryRecovery || signedTime) {
             expiryLeader = healthTarget;
             List<String> followers = Arrays.stream(NAMES)
                     .filter(node -> !node.equals(expiryLeader))
@@ -1397,6 +1471,266 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 + " jobState=SUCCEEDED length=" + downloaded.length
                 + " sha256=" + sha256(downloaded)
                 + " requestTriggeredMaintenance=false");
+    }
+
+    @Given("that artifact is missing only from B while A and C retain checksum-valid copies")
+    public void signedTimeArtifactIsMissingOnlyFromB() throws Exception {
+        require("A".equals(expiryLeader)
+                        && "B".equals(expiryTarget)
+                        && "C".equals(expirySource),
+                "signed-time roles are not fixed A leader, B target, C source");
+        for (String node : NAMES) {
+            Path artifact = nodeRoot(node).resolve("objects")
+                    .resolve(repairArtifact + ".artifact");
+            if ("B".equals(node)) {
+                require(!Files.exists(artifact),
+                        "signed-time target B artifact is not missing");
+            } else {
+                byte[] bytes = Files.readAllBytes(artifact);
+                require(Arrays.equals(bytes, fixture)
+                                && sha256(bytes).equals(FIXTURE_SHA),
+                        "signed-time source artifact differs on " + node);
+            }
+        }
+    }
+
+    @Given("repair execution on B is paused before any claim can be proposed")
+    public void pauseSignedTimeTargetRepair() throws Exception {
+        require(acceptancePost("B", "/__acceptance/repair/pause")
+                        .contains("repairPaused>true"),
+                "signed-time target B repair was not paused");
+    }
+
+    @Given("A's discovery checkpoint is armed after its missing-target probe and before repair ensure")
+    public void armSignedTimeDiscoveryCheckpoint() throws Exception {
+        require(acceptancePost("A", "/__acceptance/discovery/arm")
+                        .contains("discoveryArmed>true"),
+                "signed-time discovery checkpoint was not armed");
+    }
+
+    @Then("consensus grants A active discovery token f1 using fresh attestations from coherent voters B and C")
+    public void signedTimeQuorumGrantsFirstToken() throws Exception {
+        waitFor(() -> booleanField(acceptanceStatus("A"),
+                        "discoveryCheckpointReached", false),
+                Duration.ofSeconds(30),
+                "signed-time leader did not reach its discovery checkpoint");
+        String lease = discoveryLeaseStatus("A");
+        expiryTokenOne = numberField(lease, "fencingToken");
+        expiryDeadline = Instant.parse(stringField(lease, "deadline"));
+        expiryCyclesFailedBefore = numberField(
+                adminObject(adminStatus("A"), "maintenance"),
+                "cyclesFailed");
+        expiryRecoveriesBefore = numberField(lease, "expiredRecoveries");
+        expiryJobsBefore = repairJobs("A");
+        require(expiryTokenOne > 0
+                        && "SIGNED_FIXED_VOTER_QUORUM".equals(
+                                stringField(lease, "timeAuthority"))
+                        && numberField(lease, "timeSignerCount") == 2
+                        && lease.contains("\"timeSigners\":[\"" + IDS[1]
+                                + "\",\"" + IDS[2] + "\"]")
+                        && numberField(lease,
+                                "timePresentedAttestations") == 3,
+                "signed-time token did not use coherent B/C quorum: " + lease);
+    }
+
+    @Then("the signed proof excludes A's valid but incoherent fast sample without trusting A's caller-local time")
+    public void signedProofExcludesFastA() throws Exception {
+        String lease = discoveryLeaseStatus("A");
+        Instant authoritativeAt = Instant.parse(
+                stringField(lease, "timeAuthoritativeAt"));
+        require(authoritativeAt.isBefore(Instant.now().plusSeconds(5))
+                        && authoritativeAt.isAfter(Instant.now().minusSeconds(10))
+                        && expiryDeadline.isAfter(authoritativeAt)
+                        && Duration.between(authoritativeAt, expiryDeadline)
+                                .compareTo(Duration.ofSeconds(3)) <= 0,
+                "fast A sample influenced authoritative time or deadline");
+    }
+
+    @Then("sanitized Admin evidence reports signed fixed-voter quorum, {int} selected signers, {int} presented attestations, bounded skew, and no certificate, signature, process session, or command payload")
+    public void signedTimeAdminEvidenceIsSanitized(
+            int selected, int presented) throws Exception {
+        String lease = discoveryLeaseStatus("A");
+        require(selected == 2 && presented == 3
+                        && numberField(lease, "timeSignerCount") == selected
+                        && numberField(lease,
+                                "timePresentedAttestations") == presented
+                        && numberField(lease, "timeSkewMillis") <= 1_000
+                        && !lease.toLowerCase().contains("certificate")
+                        && !lease.toLowerCase().contains("signature")
+                        && !lease.contains("processSession")
+                        && !lease.contains("commandId")
+                        && !lease.contains(currentKey)
+                        && !lease.contains(repairArtifact),
+                "signed-time Admin evidence is absent or unsanitized: " + lease);
+    }
+
+    @When("the lifecycle-owned hard deadline passes before A's discovery checkpoint is released")
+    public void signedTimeHardDeadlinePasses() throws Exception {
+        waitFor(() -> {
+            String maintenance = adminObject(adminStatus("A"), "maintenance");
+            return Instant.now().isAfter(expiryDeadline)
+                    && numberField(maintenance, "cyclesFailed")
+                            > expiryCyclesFailedBefore
+                    && numberField(maintenance, "cyclesTimedOut") >= 1;
+        }, Duration.ofSeconds(20),
+                "signed-time lifecycle hard deadline did not cancel the page");
+        acceptancePost("A", "/__acceptance/maintenance/pause");
+        expiryTimedOut = true;
+    }
+
+    @Then("the coordinator cancels the page and token f1 remains active but expired without a repair job, renewal, or replacement")
+    public void signedTimeCancelledPageRetainsExpiredToken() throws Exception {
+        String lease = discoveryLeaseStatus("A");
+        require(expiryTimedOut
+                        && "ACTIVE".equals(stringField(lease, "state"))
+                        && numberField(lease, "fencingToken") == expiryTokenOne
+                        && Instant.parse(stringField(lease, "deadline"))
+                                .equals(expiryDeadline)
+                        && repairJobs("A").equals(expiryJobsBefore),
+                "signed-time cancellation renewed or replaced token f1");
+    }
+
+    @When("the checkpoint is released only after cancellation")
+    public void releaseSignedTimeCheckpointAfterCancellation() throws Exception {
+        require(expiryTimedOut,
+                "signed-time checkpoint release preceded cancellation");
+        acceptancePost("A", "/__acceptance/discovery/release");
+        Thread.sleep(250);
+    }
+
+    @Then("the cancelled token-f1 page creates no repair job and cannot complete itself")
+    public void cancelledSignedTimePageHasNoEffects() throws Exception {
+        String lease = discoveryLeaseStatus("A");
+        require(repairJobs("A").equals(expiryJobsBefore)
+                        && "ACTIVE".equals(stringField(lease, "state"))
+                        && numberField(lease, "fencingToken") == expiryTokenOne,
+                "cancelled signed-time page retained effects");
+    }
+
+    @When("the next independently scheduled page is admitted in the same committed term and process session")
+    public void admitNextSignedTimePage() throws Exception {
+        require(leaderReadyNodes(processes.keySet()).equals(List.of("A"))
+                        && numberField(discoveryAuthority("A"), "term")
+                                == expiryTerm
+                        && stringField(acceptanceStatus("A"), "processSession")
+                                .equals(expiryProcessSession),
+                "signed-time recovery lost owner/session/term preconditions");
+        acceptancePost("A", "/__acceptance/maintenance/resume");
+        waitFor(() -> {
+            String lease = discoveryLeaseStatus("A");
+            return numberField(lease, "fencingToken") > expiryTokenOne
+                    && "RECLAIMED_EXPIRED".equals(
+                            stringField(lease, "acquisitionOutcome"));
+        }, Duration.ofSeconds(30),
+                "signed-time next page did not recover token f1");
+        expiryTokenTwo = numberField(
+                discoveryLeaseStatus("A"), "fencingToken");
+        expiryRecoveryObserved = true;
+    }
+
+    @Then("ordinary acquisition reports {string}")
+    public void signedTimeOrdinaryAcquireReportsRecoveryRequired(String code)
+            throws Exception {
+        String lease = discoveryLeaseStatus("A");
+        require("EXPIRED_RECOVERY_REQUIRED".equals(code)
+                        && numberField(lease, "expiredRecoveryRequired") >= 1
+                        && numberField(lease, "expiredRecoveries")
+                                > expiryRecoveriesBefore,
+                "signed-time coordinator did not report explicit recovery");
+    }
+
+    @Then("explicit recovery succeeds only after fresh coherent B-and-C attestations bind the exact expired token, later due identity, owner, process session, term, and finite deadline")
+    public void signedTimeRecoveryUsesFreshExactProof() throws Exception {
+        String lease = discoveryLeaseStatus("A");
+        require(expiryRecoveryObserved
+                        && numberField(lease, "fencingToken") == expiryTokenTwo
+                        && numberField(lease, "leaderTerm") == expiryTerm
+                        && numberField(lease, "timeSignerCount") == 2
+                        && lease.contains("\"timeSigners\":[\"" + IDS[1]
+                                + "\",\"" + IDS[2] + "\"]")
+                        && numberField(lease,
+                                "timePresentedAttestations") == 3,
+                "signed-time recovery proof differs: " + lease);
+    }
+
+    @Then("consensus commits monotonic token f2 with acquisition outcome {string}")
+    public void signedTimeRecoveryCommitsSecondToken(String outcome)
+            throws Exception {
+        String lease = discoveryLeaseStatus("A");
+        require(expiryTokenTwo > expiryTokenOne
+                        && "RECLAIMED_EXPIRED".equals(outcome)
+                        && outcome.equals(stringField(
+                                lease, "acquisitionOutcome")),
+                "signed-time recovery did not commit monotonic token f2");
+    }
+
+    @Then("the recovered page commits exactly one deduplicated READY repair job for B before completing token f2")
+    public void signedTimeRecoveredPageCommitsOneJob() throws Exception {
+        waitFor(() -> {
+            String jobs = repairJobs("A");
+            String lease = discoveryLeaseStatus("A");
+            return occurrences(jobs, "generation=24") == 1
+                    && jobs.contains("target=" + IDS[1])
+                    && jobs.contains("state=READY")
+                    && "COMPLETED".equals(stringField(lease, "state"))
+                    && numberField(lease, "fencingToken") == expiryTokenTwo;
+        }, Duration.ofSeconds(30),
+                "signed-time recovered page did not ensure and complete once");
+        acceptancePost("A", "/__acceptance/maintenance/pause");
+    }
+
+    @When("repair execution on B resumes")
+    public void resumeSignedTimeTargetRepair() throws Exception {
+        acceptancePost("B", "/__acceptance/repair/release");
+    }
+
+    @Then("B durably publishes and verifies the exact artifact before consensus completion {string}")
+    public void signedTimeTargetCompletesRepair(String state) throws Exception {
+        require("SUCCEEDED".equals(state),
+                "unexpected signed-time repair terminal state");
+        waitFor(() -> repairJobs("B").contains("state=SUCCEEDED"),
+                Duration.ofSeconds(30),
+                "signed-time target B did not complete repair");
+        byte[] repaired = Files.readAllBytes(nodeRoot("B").resolve("objects")
+                .resolve(repairArtifact + ".artifact"));
+        require(Arrays.equals(repaired, fixture)
+                        && sha256(repaired).equals(FIXTURE_SHA),
+                "signed-time repaired B artifact differs");
+        expiryTargetRecovered = true;
+    }
+
+    @When("node C stops and A and B retain control quorum")
+    public void stopSignedTimeSourceC() throws Exception {
+        Process process = processes.remove("C");
+        require(process != null, "signed-time source C was not running");
+        process.destroyForcibly();
+        process.waitFor(10, TimeUnit.SECONDS);
+        clients.remove("C");
+        adminClients.remove("C");
+        waitFor(() -> listBuckets("A") == 200 && listBuckets("B") == 200,
+                Duration.ofSeconds(30),
+                "A and repaired B did not retain control quorum");
+        expiryRequestIsolationSignature = leaseIsolationSignature("B");
+    }
+
+    @When("the S3 client sends GetObject for the signed-time bucket and key to B")
+    public void getSignedTimeObjectFromB() throws Exception {
+        applyGet(getObjectThroughSelectedClient("B", currentBucket, currentKey));
+    }
+
+    @Then("no S3 or Admin request signaled time attestation, discovery, recovery, repair dispatch, or lease acquisition")
+    public void signedTimeRequestsRemainMaintenanceIsolated() throws Exception {
+        require(expiryTimedOut && expiryRecoveryObserved
+                        && expiryTargetRecovered
+                        && expiryRequestIsolationSignature.equals(
+                                leaseIsolationSignature("B")),
+                "final signed-time S3/Admin requests changed maintenance state");
+        System.out.println("REQ_HEALTH_005_SIGNED_TIME mode=" + validationMode
+                + " leader=A term=" + expiryTerm
+                + " excludedFastSigner=A selectedSigners=B,C"
+                + " expiredToken=" + expiryTokenOne
+                + " recoveredToken=" + expiryTokenTwo
+                + " repairedTarget=B requestTriggeredMaintenance=false");
     }
 
     @Given("that artifact is missing only from the expiry-recovery follower target while the leader and the other follower retain checksum-valid copies")
@@ -2205,12 +2539,20 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         command.add("--spring.profiles.active=storage-engine,cluster");
         command.add("--magrathea.acceptance.enabled=true");
         command.add("--magrathea.acceptance.seed-order=" + seedOrder);
+        if (validationMode != null
+                && validationMode.endsWith("-signed-time")
+                && "A".equals(name)) {
+            command.add("--magrathea.acceptance.maintenance-time-offset=PT10M");
+            signedTimeFastAConfigured = true;
+        }
         command.add("--magrathea.cluster.deadlines.transfer=750ms");
         if (Set.of("REQ-CLUSTER-019", "REQ-CLUSTER-020", "REQ-HEALTH-005")
                 .contains(requirement)) {
             command.add("--storage.health.cron=*/1 * * * * *");
             command.add("--storage.health.jitter=0s");
-            if (validationMode != null && validationMode.endsWith("-expiry")) {
+            if (validationMode != null
+                    && (validationMode.endsWith("-expiry")
+                            || validationMode.endsWith("-signed-time"))) {
                 command.add("--storage.health.maximum-cycle-duration=2s");
             }
         } else {

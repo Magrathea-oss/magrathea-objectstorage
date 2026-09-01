@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import org.apache.ratis.protocol.Message;
 import org.apache.ratis.server.RaftServer;
 import org.apache.ratis.server.protocol.TermIndex;
@@ -31,6 +32,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private static final int SNAPSHOT_VERSION_9 = 9;
     private final MembershipSnapshot membership;
     private final ControlSnapshotCheckpoint snapshotCheckpoint;
+    private final Function<MaintenanceTimeProof, MaintenanceTimeEvidence>
+            maintenanceTimeVerifier;
     private final SimpleStateMachineStorage storage = new SimpleStateMachineStorage();
     private final NavigableMap<String, BucketNamespace> buckets = new TreeMap<>();
     private final NavigableMap<String, ObjectReferenceGeneration> references = new TreeMap<>();
@@ -51,14 +54,31 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             maintenanceCycleResults = new TreeMap<>();
 
     ClusterControlStateMachine(MembershipSnapshot membership) {
-        this(membership, ControlSnapshotCheckpoint.open());
+        this(membership, ControlSnapshotCheckpoint.open(), proof -> {
+            throw new IllegalArgumentException(
+                    "signed maintenance time verifier is not configured");
+        });
     }
 
     ClusterControlStateMachine(
-            MembershipSnapshot membership, ControlSnapshotCheckpoint snapshotCheckpoint) {
+            MembershipSnapshot membership,
+            ControlSnapshotCheckpoint snapshotCheckpoint) {
+        this(membership, snapshotCheckpoint, proof -> {
+            throw new IllegalArgumentException(
+                    "signed maintenance time verifier is not configured");
+        });
+    }
+
+    ClusterControlStateMachine(
+            MembershipSnapshot membership,
+            ControlSnapshotCheckpoint snapshotCheckpoint,
+            Function<MaintenanceTimeProof, MaintenanceTimeEvidence>
+                    maintenanceTimeVerifier) {
         this.membership = Objects.requireNonNull(membership, "membership");
         this.snapshotCheckpoint = Objects.requireNonNull(
                 snapshotCheckpoint, "snapshotCheckpoint");
+        this.maintenanceTimeVerifier = Objects.requireNonNull(
+                maintenanceTimeVerifier, "maintenanceTimeVerifier");
     }
 
     @Override
@@ -1343,10 +1363,28 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     "declared leader term differs from committed log term");
         }
         requireMaintenanceOwner(command.owner());
+        MaintenanceTimeEvidence time = verifyMaintenanceTime(
+                command.timeProof());
+        if (time == null) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.UNTRUSTED_TIME, current,
+                    "signed fixed-voter maintenance time proof is invalid");
+        }
+        java.time.Instant authoritativeAt = time.authoritativeAt();
+        if (command.cycleDue().isAfter(authoritativeAt)
+                || !command.deadline().isAfter(authoritativeAt)
+                || command.deadline().isAfter(authoritativeAt.plus(
+                        MaintenanceCycleCommands.MAXIMUM_LEASE_DURATION))) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.INVALID_DEADLINE,
+                    current, authoritativeAt,
+                    "signed maintenance time does not admit due identity and finite deadline");
+        }
         if (current != null
                 && command.cycleDue().isBefore(current.cycleDue())) {
             return maintenanceResult(command, false,
                     MaintenanceCycleCommandResult.Code.STALE_TERM, current,
+                    authoritativeAt,
                     "maintenance due identity precedes current authority");
         }
         if (current != null
@@ -1354,6 +1392,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 && command.cycleDue().equals(current.cycleDue())) {
             return maintenanceResult(command, false,
                     MaintenanceCycleCommandResult.Code.STALE_FENCE, current,
+                    authoritativeAt,
                     "completed due identity cannot be reacquired");
         }
         if (current != null
@@ -1361,26 +1400,28 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 && command.leaderTerm() < current.leaderTerm()) {
             return maintenanceResult(command, false,
                     MaintenanceCycleCommandResult.Code.STALE_TERM, current,
+                    authoritativeAt,
                     "maintenance acquisition term precedes active authority");
         }
         if (current != null
                 && current.state() == MaintenanceCycleLease.State.ACTIVE
                 && command.leaderTerm() == current.leaderTerm()) {
-            if (!command.occurredAt().isBefore(current.deadline())) {
+            if (!authoritativeAt.isBefore(current.deadline())) {
                 return maintenanceResult(command, false,
                         MaintenanceCycleCommandResult.Code
                                 .EXPIRED_RECOVERY_REQUIRED,
-                        current,
+                        current, authoritativeAt,
                         "expired maintenance authority requires explicit token recovery");
             }
             if (sameMaintenanceOwnerAndCycle(current, command)) {
                 return maintenanceResult(command, true,
                         MaintenanceCycleCommandResult.Code.NO_CHANGE, current,
+                        authoritativeAt,
                         "exact unexpired maintenance authority already exists");
             }
             return maintenanceResult(command, false,
                     MaintenanceCycleCommandResult.Code.HELD_BY_CURRENT_TERM,
-                    current,
+                    current, authoritativeAt,
                     "an unexpired current-term maintenance lease is active");
         }
 
@@ -1397,11 +1438,11 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 command.taskId(), command.cycleDue(), command.owner(),
                 command.processSession(), command.leaderTerm(),
                 current == null ? 1 : current.fencingToken() + 1,
-                command.occurredAt(), command.deadline(), outcome);
+                authoritativeAt, command.deadline(), outcome, time);
         maintenanceCycleLeases.put(command.taskId(), acquired);
         return maintenanceResult(command, true,
                 MaintenanceCycleCommandResult.Code.APPLIED, acquired,
-                "maintenance cycle lease acquired");
+                authoritativeAt, "maintenance cycle lease acquired");
     }
 
     private MaintenanceCycleCommandResult recoverExpiredMaintenanceCycle(
@@ -1415,9 +1456,27 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     "declared recovery term differs from committed log term");
         }
         requireMaintenanceOwner(command.owner());
+        MaintenanceTimeEvidence time = verifyMaintenanceTime(
+                command.timeProof());
+        if (time == null) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.UNTRUSTED_TIME, current,
+                    "signed fixed-voter maintenance time proof is invalid");
+        }
+        java.time.Instant authoritativeAt = time.authoritativeAt();
+        if (command.cycleDue().isAfter(authoritativeAt)
+                || !command.deadline().isAfter(authoritativeAt)
+                || command.deadline().isAfter(authoritativeAt.plus(
+                        MaintenanceCycleCommands.MAXIMUM_LEASE_DURATION))) {
+            return maintenanceResult(command, false,
+                    MaintenanceCycleCommandResult.Code.INVALID_DEADLINE,
+                    current, authoritativeAt,
+                    "signed recovery time does not admit due identity and finite deadline");
+        }
         if (current == null) {
             return maintenanceResult(command, false,
                     MaintenanceCycleCommandResult.Code.NOT_FOUND, null,
+                    authoritativeAt,
                     "expired maintenance authority is absent");
         }
         if (current.state() != MaintenanceCycleLease.State.ACTIVE
@@ -1427,27 +1486,31 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 || !current.processSession().equals(command.processSession())) {
             return maintenanceResult(command, false,
                     MaintenanceCycleCommandResult.Code.STALE_FENCE, current,
+                    authoritativeAt,
                     "explicit recovery does not cite exact active authority");
         }
         if (!command.cycleDue().isAfter(current.cycleDue())) {
             return maintenanceResult(command, false,
                     MaintenanceCycleCommandResult.Code.STALE_FENCE, current,
+                    authoritativeAt,
                     "explicit recovery requires a later due identity");
         }
-        if (command.occurredAt().isBefore(current.deadline())) {
+        if (authoritativeAt.isBefore(current.deadline())) {
             return maintenanceResult(command, false,
                     MaintenanceCycleCommandResult.Code.HELD_BY_CURRENT_TERM,
-                    current, "maintenance authority has not expired");
+                    current, authoritativeAt,
+                    "maintenance authority has not expired");
         }
         MaintenanceCycleLease recovered = activeMaintenanceLease(
                 command.taskId(), command.cycleDue(), command.owner(),
                 command.processSession(), command.leaderTerm(),
-                current.fencingToken() + 1, command.occurredAt(),
+                current.fencingToken() + 1, authoritativeAt,
                 command.deadline(), MaintenanceCycleLease.AcquisitionOutcome
-                        .RECLAIMED_EXPIRED);
+                        .RECLAIMED_EXPIRED, time);
         maintenanceCycleLeases.put(command.taskId(), recovered);
         return maintenanceResult(command, true,
                 MaintenanceCycleCommandResult.Code.APPLIED, recovered,
+                authoritativeAt,
                 "expired maintenance cycle lease explicitly recovered");
     }
 
@@ -1468,6 +1531,15 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 && command.leaderTerm() == current.leaderTerm();
     }
 
+    private MaintenanceTimeEvidence verifyMaintenanceTime(
+            MaintenanceTimeProof proof) {
+        try {
+            return maintenanceTimeVerifier.apply(proof);
+        } catch (IllegalArgumentException rejected) {
+            return null;
+        }
+    }
+
     private static MaintenanceCycleLease activeMaintenanceLease(
             String taskId,
             java.time.Instant cycleDue,
@@ -1477,12 +1549,13 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             long fencingToken,
             java.time.Instant acquiredAt,
             java.time.Instant deadline,
-            MaintenanceCycleLease.AcquisitionOutcome outcome) {
+            MaintenanceCycleLease.AcquisitionOutcome outcome,
+            MaintenanceTimeEvidence timeEvidence) {
         return new MaintenanceCycleLease(
                 taskId, cycleDue, owner, processSession, leaderTerm,
                 fencingToken, acquiredAt, deadline,
                 MaintenanceCycleLease.State.ACTIVE, outcome,
-                acquiredAt, null);
+                acquiredAt, null, timeEvidence);
     }
 
     private MaintenanceCycleCommandResult completeMaintenanceCycle(
@@ -1513,7 +1586,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 current.fencingToken(), current.acquiredAt(),
                 current.deadline(), MaintenanceCycleLease.State.COMPLETED,
                 current.acquisitionOutcome(), command.occurredAt(),
-                command.occurredAt());
+                command.occurredAt(), current.timeEvidence());
         maintenanceCycleLeases.put(command.taskId(), completed);
         return maintenanceResult(command, true,
                 MaintenanceCycleCommandResult.Code.APPLIED, completed,
@@ -1549,9 +1622,20 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             MaintenanceCycleCommandResult.Code code,
             MaintenanceCycleLease lease,
             String reason) {
+        return maintenanceResult(command, accepted, code, lease,
+                command.occurredAt(), reason);
+    }
+
+    private static MaintenanceCycleCommandResult maintenanceResult(
+            MaintenanceCycleCommands.Command command,
+            boolean accepted,
+            MaintenanceCycleCommandResult.Code code,
+            MaintenanceCycleLease lease,
+            java.time.Instant occurredAt,
+            String reason) {
         return new MaintenanceCycleCommandResult(
                 command.commandId(), command.taskId(), accepted, code,
-                lease, command.occurredAt(), reason);
+                lease, occurredAt, reason);
     }
 
     private RepairCommandResult applyRepair(

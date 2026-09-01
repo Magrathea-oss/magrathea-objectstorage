@@ -11,6 +11,7 @@ option java_package = "com.example.magrathea.cluster.protocol.v1";
 service ClusterHealthService {
   rpc Check(HealthCheckRequest) returns (HealthCheckResponse);
   rpc ProbeArtifact(ArtifactProbeRequest) returns (ArtifactProbeResponse);
+  rpc AttestTime(MaintenanceTimeAttestationRequest) returns (MaintenanceTimeAttestationResponse);
 }
 
 service ReplicaTransferService {
@@ -52,6 +53,35 @@ message ArtifactProbeResponse {
   ProbeStatus status = 2;
   int64 actual_length = 3;
   string actual_sha256 = 4;
+}
+
+message MaintenanceTimeAttestationRequest {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACQUIRE = 1;
+    RECOVER_EXPIRED = 2;
+  }
+
+  string expected_node_id = 1;
+  Action action = 2;
+  string command_id = 3;
+  string task_id = 4;
+  int64 cycle_due_epoch_second = 5;
+  int32 cycle_due_nano = 6;
+  string owner_node_id = 7;
+  string process_session = 8;
+  int64 leader_term = 9;
+  int64 fencing_token = 10;
+  int64 deadline_epoch_second = 11;
+  int32 deadline_nano = 12;
+}
+
+message MaintenanceTimeAttestationResponse {
+  string node_id = 1;
+  int64 observed_at_epoch_second = 2;
+  int32 observed_at_nano = 3;
+  bytes certificate_der = 4;
+  bytes signature = 5;
 }
 
 message ReplicaStageMetadata {

@@ -14,6 +14,7 @@ public final class ClusterDiscoveryLeaseCoordinator {
     private final String processSession;
     private final ClusterControlPlanePort controlPlane;
     private final Clock clock;
+    private final MaintenanceTimeProofSource timeProofSource;
     private final AtomicLong expiredRecoveryRequired = new AtomicLong();
     private final AtomicLong expiredRecoveries = new AtomicLong();
     private final AtomicLong expiredRecoveryFailures = new AtomicLong();
@@ -23,10 +24,22 @@ public final class ClusterDiscoveryLeaseCoordinator {
             String processSession,
             ClusterControlPlanePort controlPlane,
             Clock clock) {
+        this(localNode, processSession, controlPlane, clock,
+                challenge -> Mono.just(MaintenanceTimeProof.unsigned(challenge)));
+    }
+
+    public ClusterDiscoveryLeaseCoordinator(
+            NodeIdentity localNode,
+            String processSession,
+            ClusterControlPlanePort controlPlane,
+            Clock clock,
+            MaintenanceTimeProofSource timeProofSource) {
         this.localNode = Objects.requireNonNull(localNode, "localNode");
         this.processSession = requireText(processSession, "process session");
         this.controlPlane = Objects.requireNonNull(controlPlane, "controlPlane");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.timeProofSource = Objects.requireNonNull(
+                timeProofSource, "timeProofSource");
     }
 
     public Mono<LeaseHandle> acquire(
@@ -35,11 +48,16 @@ public final class ClusterDiscoveryLeaseCoordinator {
             Instant deadline,
             long leaderTerm) {
         Instant now = clock.instant();
-        MaintenanceCycleCommands.Acquire command =
-                new MaintenanceCycleCommands.Acquire(
-                        commandId("acquire"), taskId, cycleDue, localNode,
-                        processSession, leaderTerm, now, deadline);
-        return controlPlane.acquireMaintenanceCycle(command)
+        String acquireCommandId = commandId("acquire");
+        MaintenanceTimeChallenge challenge = new MaintenanceTimeChallenge(
+                MaintenanceTimeChallenge.Action.ACQUIRE,
+                acquireCommandId, taskId, cycleDue, localNode,
+                processSession, leaderTerm, 0, deadline);
+        return timeProofSource.prove(challenge)
+                .map(proof -> new MaintenanceCycleCommands.Acquire(
+                        acquireCommandId, taskId, cycleDue, localNode,
+                        processSession, leaderTerm, now, deadline, proof))
+                .flatMap(controlPlane::acquireMaintenanceCycle)
                 .flatMap(result -> result.code()
                                 == MaintenanceCycleCommandResult.Code
                                         .EXPIRED_RECOVERY_REQUIRED
@@ -61,12 +79,18 @@ public final class ClusterDiscoveryLeaseCoordinator {
             return Mono.just(acquisition);
         }
         expiredRecoveryRequired.incrementAndGet();
-        MaintenanceCycleCommands.RecoverExpired command =
-                new MaintenanceCycleCommands.RecoverExpired(
-                        commandId("recover-expired"), taskId, cycleDue,
+        String recoveryCommandId = commandId("recover-expired");
+        MaintenanceTimeChallenge challenge = new MaintenanceTimeChallenge(
+                MaintenanceTimeChallenge.Action.RECOVER_EXPIRED,
+                recoveryCommandId, taskId, cycleDue, localNode,
+                processSession, leaderTerm, expired.fencingToken(), deadline);
+        Instant now = clock.instant();
+        return timeProofSource.prove(challenge)
+                .map(proof -> new MaintenanceCycleCommands.RecoverExpired(
+                        recoveryCommandId, taskId, cycleDue,
                         localNode, processSession, leaderTerm,
-                        expired.fencingToken(), clock.instant(), deadline);
-        return controlPlane.recoverExpiredMaintenanceCycle(command)
+                        expired.fencingToken(), now, deadline, proof))
+                .flatMap(controlPlane::recoverExpiredMaintenanceCycle)
                 .doOnNext(result -> {
                     if (result.accepted()) {
                         expiredRecoveries.incrementAndGet();

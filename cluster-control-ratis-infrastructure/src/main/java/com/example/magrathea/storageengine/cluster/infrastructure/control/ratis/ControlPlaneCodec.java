@@ -15,7 +15,8 @@ import com.example.magrathea.storageengine.cluster.application.*;
 final class ControlPlaneCodec {
     private static final int REPAIR_COMMAND_VERSION = 1;
     private static final int FENCED_REPAIR_ENSURE_VERSION = 2;
-    private static final int MAINTENANCE_CYCLE_COMMAND_VERSION = 1;
+    private static final int LEGACY_MAINTENANCE_CYCLE_COMMAND_VERSION = 1;
+    private static final int MAINTENANCE_CYCLE_COMMAND_VERSION = 2;
     private static final int CLEANUP_COMMAND_VERSION = 1;
     private static final int PARAMETERIZED_CLEANUP_COMMAND_VERSION = 2;
     private static final int PARAMETERIZED_CLEANUP_JOB_MAGIC = 0x45524332;
@@ -255,7 +256,19 @@ final class ControlPlaneCodec {
                 case MaintenanceCycleCommands.Complete ignored -> 62;
                 case MaintenanceCycleCommands.RecoverExpired ignored -> 64;
             });
-            out.writeInt(MAINTENANCE_CYCLE_COMMAND_VERSION);
+            int version = switch (command) {
+                case MaintenanceCycleCommands.Acquire acquire ->
+                        acquire.timeProof().signed()
+                                ? MAINTENANCE_CYCLE_COMMAND_VERSION
+                                : LEGACY_MAINTENANCE_CYCLE_COMMAND_VERSION;
+                case MaintenanceCycleCommands.RecoverExpired recover ->
+                        recover.timeProof().signed()
+                                ? MAINTENANCE_CYCLE_COMMAND_VERSION
+                                : LEGACY_MAINTENANCE_CYCLE_COMMAND_VERSION;
+                case MaintenanceCycleCommands.Complete ignored ->
+                        LEGACY_MAINTENANCE_CYCLE_COMMAND_VERSION;
+            };
+            out.writeInt(version);
             out.writeUTF(command.commandId());
             out.writeUTF(command.taskId());
             writeInstant(out, command.occurredAt());
@@ -266,6 +279,9 @@ final class ControlPlaneCodec {
                     out.writeUTF(acquire.processSession());
                     out.writeLong(acquire.leaderTerm());
                     writeInstant(out, acquire.deadline());
+                    if (version == MAINTENANCE_CYCLE_COMMAND_VERSION) {
+                        writeMaintenanceTimeProof(out, acquire.timeProof());
+                    }
                 }
                 case MaintenanceCycleCommands.RecoverExpired recover -> {
                     writeInstant(out, recover.cycleDue());
@@ -274,6 +290,9 @@ final class ControlPlaneCodec {
                     out.writeLong(recover.leaderTerm());
                     out.writeLong(recover.expiredFencingToken());
                     writeInstant(out, recover.deadline());
+                    if (version == MAINTENANCE_CYCLE_COMMAND_VERSION) {
+                        writeMaintenanceTimeProof(out, recover.timeProof());
+                    }
                 }
                 case MaintenanceCycleCommands.Complete complete -> {
                     writeInstant(out, complete.cycleDue());
@@ -485,24 +504,54 @@ final class ControlPlaneCodec {
                         cleanupVersion);
             }
             if (type == 61 || type == 62 || type == 64) {
-                requireMaintenanceCycleVersion(in);
+                int version = readMaintenanceCycleVersion(in);
                 String commandId = in.readUTF();
                 String taskId = in.readUTF();
                 Instant occurredAt = readInstant(in);
                 if (type == 61) {
+                    Instant cycleDue = readInstant(in);
+                    NodeIdentity owner = NodeIdentity.parse(in.readUTF());
+                    String processSession = in.readUTF();
+                    long leaderTerm = in.readLong();
+                    Instant deadline = readInstant(in);
+                    MaintenanceTimeChallenge challenge =
+                            new MaintenanceTimeChallenge(
+                                    MaintenanceTimeChallenge.Action.ACQUIRE,
+                                    commandId, taskId, cycleDue, owner,
+                                    processSession, leaderTerm, 0, deadline);
+                    MaintenanceTimeProof proof = version
+                            == MAINTENANCE_CYCLE_COMMAND_VERSION
+                            ? readMaintenanceTimeProof(in, challenge)
+                            : MaintenanceTimeProof.unsigned(challenge);
                     return new MaintenanceCycleWrite(
                             new MaintenanceCycleCommands.Acquire(
-                                    commandId, taskId, readInstant(in),
-                                    NodeIdentity.parse(in.readUTF()), in.readUTF(),
-                                    in.readLong(), occurredAt, readInstant(in)));
+                                    commandId, taskId, cycleDue, owner,
+                                    processSession, leaderTerm, occurredAt,
+                                    deadline, proof));
                 }
                 if (type == 64) {
+                    Instant cycleDue = readInstant(in);
+                    NodeIdentity owner = NodeIdentity.parse(in.readUTF());
+                    String processSession = in.readUTF();
+                    long leaderTerm = in.readLong();
+                    long expiredToken = in.readLong();
+                    Instant deadline = readInstant(in);
+                    MaintenanceTimeChallenge challenge =
+                            new MaintenanceTimeChallenge(
+                                    MaintenanceTimeChallenge.Action
+                                            .RECOVER_EXPIRED,
+                                    commandId, taskId, cycleDue, owner,
+                                    processSession, leaderTerm, expiredToken,
+                                    deadline);
+                    MaintenanceTimeProof proof = version
+                            == MAINTENANCE_CYCLE_COMMAND_VERSION
+                            ? readMaintenanceTimeProof(in, challenge)
+                            : MaintenanceTimeProof.unsigned(challenge);
                     return new MaintenanceCycleWrite(
                             new MaintenanceCycleCommands.RecoverExpired(
-                                    commandId, taskId, readInstant(in),
-                                    NodeIdentity.parse(in.readUTF()), in.readUTF(),
-                                    in.readLong(), in.readLong(), occurredAt,
-                                    readInstant(in)));
+                                    commandId, taskId, cycleDue, owner,
+                                    processSession, leaderTerm, expiredToken,
+                                    occurredAt, deadline, proof));
                 }
                 return new MaintenanceCycleWrite(
                         new MaintenanceCycleCommands.Complete(
@@ -511,7 +560,7 @@ final class ControlPlaneCodec {
                                 in.readLong(), in.readLong(), occurredAt));
             }
             if (type == 63) {
-                requireMaintenanceCycleVersion(in);
+                readMaintenanceCycleVersion(in);
                 return new QueryMaintenanceCycle(in.readUTF());
             }
             if (type == 52) {
@@ -552,16 +601,60 @@ final class ControlPlaneCodec {
             out.writeUTF(lease.acquisitionOutcome().name());
             writeInstant(out, lease.updatedAt());
             writeNullableInstant(out, lease.completedAt());
+            out.writeUTF(lease.timeEvidence().mode().name());
+            writeInstant(out, lease.timeEvidence().authoritativeAt());
+            out.writeInt(lease.timeEvidence().signers().size());
+            for (NodeIdentity signer : lease.timeEvidence().signers()) {
+                out.writeUTF(signer.toString());
+            }
+            out.writeInt(lease.timeEvidence().presentedAttestations());
+            out.writeLong(lease.timeEvidence().selectedSkewMillis());
         });
     }
 
     static MaintenanceCycleLease decodeMaintenanceCycleLease(String encoded) {
-        return decodeBinary(encoded, in -> new MaintenanceCycleLease(
-                in.readUTF(), readInstant(in), NodeIdentity.parse(in.readUTF()),
-                in.readUTF(), in.readLong(), in.readLong(), readInstant(in),
-                readInstant(in), MaintenanceCycleLease.State.valueOf(in.readUTF()),
-                MaintenanceCycleLease.AcquisitionOutcome.valueOf(in.readUTF()),
-                readInstant(in), readNullableInstant(in)));
+        return decodeBinary(encoded, in -> {
+            String taskId = in.readUTF();
+            Instant cycleDue = readInstant(in);
+            NodeIdentity owner = NodeIdentity.parse(in.readUTF());
+            String processSession = in.readUTF();
+            long leaderTerm = in.readLong();
+            long fencingToken = in.readLong();
+            Instant acquiredAt = readInstant(in);
+            Instant deadline = readInstant(in);
+            MaintenanceCycleLease.State state =
+                    MaintenanceCycleLease.State.valueOf(in.readUTF());
+            MaintenanceCycleLease.AcquisitionOutcome outcome =
+                    MaintenanceCycleLease.AcquisitionOutcome.valueOf(
+                            in.readUTF());
+            Instant updatedAt = readInstant(in);
+            Instant completedAt = readNullableInstant(in);
+            MaintenanceTimeEvidence evidence;
+            if (in.available() == 0) {
+                evidence = MaintenanceTimeEvidence.callerLocal(acquiredAt);
+            } else {
+                MaintenanceTimeEvidence.Mode mode =
+                        MaintenanceTimeEvidence.Mode.valueOf(in.readUTF());
+                Instant authoritativeAt = readInstant(in);
+                int signerCount = in.readInt();
+                if (signerCount < 0
+                        || signerCount > MaintenanceTimeProof.MAXIMUM_ATTESTATIONS) {
+                    throw new IOException(
+                            "maintenance time evidence signer count is invalid");
+                }
+                List<NodeIdentity> signers = new ArrayList<>(signerCount);
+                for (int index = 0; index < signerCount; index++) {
+                    signers.add(NodeIdentity.parse(in.readUTF()));
+                }
+                evidence = new MaintenanceTimeEvidence(
+                        mode, authoritativeAt, signers, in.readInt(),
+                        in.readLong());
+            }
+            return new MaintenanceCycleLease(
+                    taskId, cycleDue, owner, processSession, leaderTerm,
+                    fencingToken, acquiredAt, deadline, state, outcome,
+                    updatedAt, completedAt, evidence);
+        });
     }
 
     static String encode(MaintenanceCycleCommandResult result) {
@@ -1138,13 +1231,43 @@ final class ControlPlaneCodec {
         int version = in.readInt(); if (version != REPAIR_COMMAND_VERSION) throw new IOException("unsupported repair command version " + version);
     }
 
-    private static void requireMaintenanceCycleVersion(
+    private static int readMaintenanceCycleVersion(
             DataInputStream in) throws IOException {
         int version = in.readInt();
-        if (version != MAINTENANCE_CYCLE_COMMAND_VERSION) {
+        if (version != LEGACY_MAINTENANCE_CYCLE_COMMAND_VERSION
+                && version != MAINTENANCE_CYCLE_COMMAND_VERSION) {
             throw new IOException("unsupported maintenance cycle command version "
                     + version);
         }
+        return version;
+    }
+
+    private static void writeMaintenanceTimeProof(
+            DataOutputStream out, MaintenanceTimeProof proof) throws IOException {
+        out.writeInt(proof.attestations().size());
+        for (MaintenanceTimeAttestation attestation : proof.attestations()) {
+            out.writeUTF(attestation.signer().toString());
+            writeInstant(out, attestation.observedAt());
+            out.writeUTF(attestation.certificateDerBase64());
+            out.writeUTF(attestation.signatureBase64());
+        }
+    }
+
+    private static MaintenanceTimeProof readMaintenanceTimeProof(
+            DataInputStream in,
+            MaintenanceTimeChallenge challenge) throws IOException {
+        int count = in.readInt();
+        if (count < 1 || count > MaintenanceTimeProof.MAXIMUM_ATTESTATIONS) {
+            throw new IOException(
+                    "maintenance time attestation count is outside fixed bounds");
+        }
+        List<MaintenanceTimeAttestation> attestations = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            attestations.add(new MaintenanceTimeAttestation(
+                    NodeIdentity.parse(in.readUTF()),
+                    readInstant(in), in.readUTF(), in.readUTF()));
+        }
+        return new MaintenanceTimeProof(challenge, attestations);
     }
 
     private static void writeMaintenanceFence(

@@ -6,6 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +16,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import org.springframework.context.SmartLifecycle;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
@@ -22,6 +26,8 @@ import com.example.magrathea.cluster.data.grpc.GrpcReplicaServer;
 import com.example.magrathea.cluster.data.grpc.ReplicaTlsConfig;
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferFaultPlan;
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferMetrics;
+import com.example.magrathea.cluster.data.grpc.ReplicaTransferLimits;
+import com.example.magrathea.cluster.data.grpc.X509MaintenanceTimeAttestationSigner;
 import com.example.magrathea.storageengine.cluster.application.ClusterAntiEntropyTask;
 import com.example.magrathea.storageengine.cluster.application.ClusterArtifactProbePort;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
@@ -50,6 +56,10 @@ import com.example.magrathea.storageengine.cluster.application.EcReferencePublic
 import com.example.magrathea.storageengine.cluster.application.EcRebalanceMetrics;
 import com.example.magrathea.storageengine.cluster.application.FixedEc42Placement;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeAttestation;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProof;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProofSource;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeSource;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 import com.example.magrathea.storageengine.cluster.application.ReferencePageQuery;
@@ -75,6 +85,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     private final ClusterControlPlanePort controlPlane;
     private final ReplicaTlsConfig dataTls;
     private final ReplicaTransferFaultPlan transferFaultPlan;
+    private final X509MaintenanceTimeAttestationSigner timeSigner;
     private final Map<NodeIdentity, GrpcReplicaClient> clients = new HashMap<>();
     private final ReplicaTransferPort transfers;
     private final ReplicaReadPort reads;
@@ -138,6 +149,19 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
             RepairExecutionGate repairExecutionGate,
             ClusterEcReadCheckpoint ecReadCheckpoint,
             ClusterDiscoveryCheckpoint discoveryCheckpoint) throws IOException {
+        this(properties, transferFaultPlan, publicationBarrier,
+                repairExecutionGate, ecReadCheckpoint, discoveryCheckpoint,
+                MaintenanceTimeSource.systemUtc());
+    }
+
+    public ClusterNodeRuntime(
+            ClusterProfileProperties properties,
+            ReplicaTransferFaultPlan transferFaultPlan,
+            ReferencePublicationBarrier publicationBarrier,
+            RepairExecutionGate repairExecutionGate,
+            ClusterEcReadCheckpoint ecReadCheckpoint,
+            ClusterDiscoveryCheckpoint discoveryCheckpoint,
+            MaintenanceTimeSource maintenanceTimeSource) throws IOException {
         this.properties = Objects.requireNonNull(properties, "properties");
         this.transferFaultPlan = Objects.requireNonNull(transferFaultPlan, "transferFaultPlan");
         this.membership = membership(properties);
@@ -160,6 +184,12 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                 requiredFile(properties.getTls().getData().getTrustCertificate(), "data trust certificate"),
                 localIdentity,
                 voters);
+        this.timeSigner = new X509MaintenanceTimeAttestationSigner(
+                localIdentity,
+                controlTls.certificateChain(),
+                controlTls.privateKey(),
+                Objects.requireNonNull(
+                        maintenanceTimeSource, "maintenanceTimeSource"));
         this.artifacts = new FileLocalArtifactStore(
                 properties.getRoots().getObjects(), properties.getRoots().getTemporary(), localIdentity);
         this.voter = new SingleNodeRatisVoter(
@@ -222,8 +252,39 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                 localIdentity, controlPlane, repairWorker, Clock.systemUTC());
         this.repairCoordinator = new ClusterRepairCoordinator(
                 localIdentity, controlPlane, repairMetrics, Clock.systemUTC());
+        Duration timeAttestationDeadline = positive(
+                properties.getDeadlines().getTimeAttestation(),
+                "maintenance time attestation deadline");
+        if (timeAttestationDeadline.compareTo(
+                ReplicaTransferLimits.defaults().maximumRpcDeadline()) > 0) {
+            throw new IllegalArgumentException(
+                    "maintenance time attestation deadline exceeds internal RPC maximum");
+        }
+        MaintenanceTimeProofSource timeProofSource = challenge -> {
+            List<Mono<MaintenanceTimeAttestation>> sources =
+                    new ArrayList<>();
+            sources.add(Mono.fromCallable(() -> timeSigner.attest(challenge)));
+            clients.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                    .forEach(entry -> sources.add(Mono.defer(() ->
+                                    Mono.fromCompletionStage(entry.getValue()
+                                            .attestTime(challenge,
+                                                    timeAttestationDeadline)))
+                            .onErrorResume(ignored -> Mono.empty())));
+            return Flux.merge(sources)
+                    .collectList()
+                    .flatMap(attestations -> attestations.size() >= 2
+                            ? Mono.just(new MaintenanceTimeProof(
+                                    challenge,
+                                    attestations.stream()
+                                            .sorted(Comparator.comparing(
+                                                    MaintenanceTimeAttestation::signer))
+                                            .toList()))
+                            : Mono.error(new IllegalStateException(
+                                    "signed maintenance time quorum is unavailable")));
+        };
         this.discoveryLeaseCoordinator = new ClusterDiscoveryLeaseCoordinator(
-                localIdentity, processSession, controlPlane, Clock.systemUTC());
+                localIdentity, processSession, controlPlane, Clock.systemUTC(),
+                timeProofSource);
         ClusterProfileProperties.AntiEntropy antiEntropy = Objects.requireNonNull(
                 properties.getAntiEntropy(), "antiEntropy");
         int antiEntropyPageSize = antiEntropy.getPageSize();
@@ -329,7 +390,9 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
             dataServer = new GrpcReplicaServer(
                     localMember.dataAddress(), dataTls, artifacts,
                     new ReplicaTransferMetrics(),
-                    properties.getDeadlines().getSlowReplicaAcceptance(), transferFaultPlan).start();
+                    properties.getDeadlines().getSlowReplicaAcceptance(),
+                    ReplicaTransferLimits.defaults(), transferFaultPlan,
+                    timeSigner).start();
             running = true;
         } catch (IOException | RuntimeException failure) {
             ecCleanupTask.close();

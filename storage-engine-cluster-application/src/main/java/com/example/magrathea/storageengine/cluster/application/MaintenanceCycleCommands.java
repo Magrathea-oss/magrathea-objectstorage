@@ -24,7 +24,25 @@ public final class MaintenanceCycleCommands {
             String processSession,
             long leaderTerm,
             Instant occurredAt,
-            Instant deadline) implements Command {
+            Instant deadline,
+            MaintenanceTimeProof timeProof) implements Command {
+        public Acquire(
+                String commandId,
+                String taskId,
+                Instant cycleDue,
+                NodeIdentity owner,
+                String processSession,
+                long leaderTerm,
+                Instant occurredAt,
+                Instant deadline) {
+            this(commandId, taskId, cycleDue, owner, processSession,
+                    leaderTerm, occurredAt, deadline,
+                    MaintenanceTimeProof.unsigned(new MaintenanceTimeChallenge(
+                            MaintenanceTimeChallenge.Action.ACQUIRE,
+                            commandId, taskId, cycleDue, owner, processSession,
+                            leaderTerm, 0, deadline)));
+        }
+
         public Acquire {
             requireHeader(commandId, taskId, occurredAt);
             Objects.requireNonNull(cycleDue, "cycleDue");
@@ -43,6 +61,22 @@ public final class MaintenanceCycleCommands {
                 throw new IllegalArgumentException(
                         "maintenance lease deadline exceeds finite bound");
             }
+            Objects.requireNonNull(timeProof, "timeProof");
+            MaintenanceTimeChallenge expected = new MaintenanceTimeChallenge(
+                    MaintenanceTimeChallenge.Action.ACQUIRE,
+                    commandId, taskId, cycleDue, owner, processSession,
+                    leaderTerm, 0, deadline);
+            if (!timeProof.challenge().equals(expected)) {
+                throw new IllegalArgumentException(
+                        "maintenance acquire time proof differs from command facts");
+            }
+        }
+
+        public MaintenanceTimeChallenge timeChallenge() {
+            return new MaintenanceTimeChallenge(
+                    MaintenanceTimeChallenge.Action.ACQUIRE,
+                    commandId, taskId, cycleDue, owner, processSession,
+                    leaderTerm, 0, deadline);
         }
     }
 
@@ -59,7 +93,26 @@ public final class MaintenanceCycleCommands {
             long leaderTerm,
             long expiredFencingToken,
             Instant occurredAt,
-            Instant deadline) implements Command {
+            Instant deadline,
+            MaintenanceTimeProof timeProof) implements Command {
+        public RecoverExpired(
+                String commandId,
+                String taskId,
+                Instant cycleDue,
+                NodeIdentity owner,
+                String processSession,
+                long leaderTerm,
+                long expiredFencingToken,
+                Instant occurredAt,
+                Instant deadline) {
+            this(commandId, taskId, cycleDue, owner, processSession,
+                    leaderTerm, expiredFencingToken, occurredAt, deadline,
+                    MaintenanceTimeProof.unsigned(new MaintenanceTimeChallenge(
+                            MaintenanceTimeChallenge.Action.RECOVER_EXPIRED,
+                            commandId, taskId, cycleDue, owner, processSession,
+                            leaderTerm, expiredFencingToken, deadline)));
+        }
+
         public RecoverExpired {
             requireHeader(commandId, taskId, occurredAt);
             Objects.requireNonNull(cycleDue, "cycleDue");
@@ -82,6 +135,22 @@ public final class MaintenanceCycleCommands {
                 throw new IllegalArgumentException(
                         "recovered maintenance lease deadline exceeds finite bound");
             }
+            Objects.requireNonNull(timeProof, "timeProof");
+            MaintenanceTimeChallenge expected = new MaintenanceTimeChallenge(
+                    MaintenanceTimeChallenge.Action.RECOVER_EXPIRED,
+                    commandId, taskId, cycleDue, owner, processSession,
+                    leaderTerm, expiredFencingToken, deadline);
+            if (!timeProof.challenge().equals(expected)) {
+                throw new IllegalArgumentException(
+                        "maintenance recovery time proof differs from command facts");
+            }
+        }
+
+        public MaintenanceTimeChallenge timeChallenge() {
+            return new MaintenanceTimeChallenge(
+                    MaintenanceTimeChallenge.Action.RECOVER_EXPIRED,
+                    commandId, taskId, cycleDue, owner, processSession,
+                    leaderTerm, expiredFencingToken, deadline);
         }
     }
 

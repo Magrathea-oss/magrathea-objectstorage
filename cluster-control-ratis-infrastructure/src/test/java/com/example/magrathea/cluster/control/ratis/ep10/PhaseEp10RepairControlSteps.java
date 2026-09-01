@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.apache.ratis.util.MD5FileUtil;
 import com.example.magrathea.cluster.data.grpc.FileLocalArtifactStore;
+import com.example.magrathea.cluster.data.grpc.X509MaintenanceTimeAttestationSigner;
 import com.example.magrathea.storageengine.cluster.application.*;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.FixedThreeNodeRatisCluster;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.RatisTlsConfig;
@@ -78,6 +79,8 @@ public final class PhaseEp10RepairControlSteps {
     private MaintenanceCycleCommandResult maintenanceExpiredRecoveryResult;
     private MaintenanceCycleCommandResult maintenanceExpiredCompleteResult;
     private RepairCommandResult maintenanceExpiredEnsureResult;
+    private Map<NodeIdentity, TestCertificateAuthority.Material>
+            maintenanceTimeMaterials = Map.of();
 
     @Before
     public void reset() throws Exception {
@@ -262,7 +265,7 @@ public final class PhaseEp10RepairControlSteps {
             String taskId, String dueText, String session,
             String deadlineText, long expectedToken) {
         Instant due = Instant.parse(dueText);
-        maintenanceOldAcquire = new MaintenanceCycleCommands.Acquire(
+        maintenanceOldAcquire = signedAcquire(
                 "maintenance-acquire-a", taskId, due, A, session,
                 maintenanceInitialTerm, due, Instant.parse(deadlineText));
         MaintenanceCycleCommandResult result = port.acquireMaintenanceCycle(
@@ -282,12 +285,11 @@ public final class PhaseEp10RepairControlSteps {
     @Then("another owner in that same committed term cannot acquire overlapping discovery authority")
     public void sameTermOverlapRejected() {
         Instant due = maintenanceOldAcquire.cycleDue();
-        MaintenanceCycleCommands.Acquire overlap =
-                new MaintenanceCycleCommands.Acquire(
-                        "maintenance-overlap-b",
-                        maintenanceOldAcquire.taskId(), due, B,
-                        "b-overlap-session", maintenanceInitialTerm,
-                        due.plusSeconds(1), due.plusSeconds(29));
+        MaintenanceCycleCommands.Acquire overlap = signedAcquire(
+                "maintenance-overlap-b",
+                maintenanceOldAcquire.taskId(), due, B,
+                "b-overlap-session", maintenanceInitialTerm,
+                due.plusSeconds(1), due.plusSeconds(29));
         maintenanceOverlapResult = port.acquireMaintenanceCycle(overlap)
                 .block(Duration.ofSeconds(8));
         require(maintenanceOverlapResult != null
@@ -312,7 +314,7 @@ public final class PhaseEp10RepairControlSteps {
     public void higherTermReplacesMaintenanceLease(
             String session, long expectedToken) {
         Instant due = maintenanceOldAcquire.cycleDue().plusSeconds(1);
-        maintenanceNewAcquire = new MaintenanceCycleCommands.Acquire(
+        maintenanceNewAcquire = signedAcquire(
                 "maintenance-acquire-c", maintenanceOldAcquire.taskId(),
                 due, C, session, maintenanceLaterTerm, due,
                 due.plusSeconds(30));
@@ -453,7 +455,7 @@ public final class PhaseEp10RepairControlSteps {
             String taskId, String dueText, String session,
             String deadlineText, long expectedToken) {
         Instant due = Instant.parse(dueText);
-        maintenanceOldAcquire = new MaintenanceCycleCommands.Acquire(
+        maintenanceOldAcquire = signedAcquire(
                 "maintenance-expiry-acquire-a", taskId, due, A, session,
                 maintenanceInitialTerm, due, Instant.parse(deadlineText));
         MaintenanceCycleCommandResult result = port.acquireMaintenanceCycle(
@@ -471,7 +473,7 @@ public final class PhaseEp10RepairControlSteps {
     @When("that same owner and session ordinarily acquire later due identity {string} after token 1's deadline in the same committed term")
     public void ordinaryAcquireAfterMaintenanceExpiry(String dueText) {
         Instant due = Instant.parse(dueText);
-        maintenanceExpiredOrdinaryAcquire = new MaintenanceCycleCommands.Acquire(
+        maintenanceExpiredOrdinaryAcquire = signedAcquire(
                 "maintenance-expiry-ordinary-acquire",
                 maintenanceOldAcquire.taskId(), due, A,
                 maintenanceOldAcquire.processSession(), maintenanceInitialTerm,
@@ -501,7 +503,7 @@ public final class PhaseEp10RepairControlSteps {
     @When("explicit recovery cites expired token {long}, the later due identity, the same owner and session, that committed term, and finite deadline {string}")
     public void explicitlyRecoverExpiredMaintenanceLease(
             long expiredToken, String deadlineText) {
-        maintenanceExpiredRecovery = new MaintenanceCycleCommands.RecoverExpired(
+        maintenanceExpiredRecovery = signedRecovery(
                 "maintenance-expiry-recover",
                 maintenanceOldAcquire.taskId(),
                 maintenanceExpiredOrdinaryAcquire.cycleDue(), A,
@@ -998,11 +1000,68 @@ public final class PhaseEp10RepairControlSteps {
 
     private RepairJob job() { return port.repairJob(jobId).block(Duration.ofSeconds(8)); }
 
+    private MaintenanceCycleCommands.Acquire signedAcquire(
+            String commandId,
+            String taskId,
+            Instant cycleDue,
+            NodeIdentity owner,
+            String processSession,
+            long leaderTerm,
+            Instant occurredAt,
+            Instant deadline) {
+        MaintenanceTimeChallenge challenge = new MaintenanceTimeChallenge(
+                MaintenanceTimeChallenge.Action.ACQUIRE,
+                commandId, taskId, cycleDue, owner, processSession,
+                leaderTerm, 0, deadline);
+        return new MaintenanceCycleCommands.Acquire(
+                commandId, taskId, cycleDue, owner, processSession,
+                leaderTerm, occurredAt, deadline,
+                signedTimeProof(challenge, occurredAt));
+    }
+
+    private MaintenanceCycleCommands.RecoverExpired signedRecovery(
+            String commandId,
+            String taskId,
+            Instant cycleDue,
+            NodeIdentity owner,
+            String processSession,
+            long leaderTerm,
+            long expiredToken,
+            Instant occurredAt,
+            Instant deadline) {
+        MaintenanceTimeChallenge challenge = new MaintenanceTimeChallenge(
+                MaintenanceTimeChallenge.Action.RECOVER_EXPIRED,
+                commandId, taskId, cycleDue, owner, processSession,
+                leaderTerm, expiredToken, deadline);
+        return new MaintenanceCycleCommands.RecoverExpired(
+                commandId, taskId, cycleDue, owner, processSession,
+                leaderTerm, expiredToken, occurredAt, deadline,
+                signedTimeProof(challenge, occurredAt));
+    }
+
+    private MaintenanceTimeProof signedTimeProof(
+            MaintenanceTimeChallenge challenge, Instant observedAt) {
+        List<NodeIdentity> identities = List.of(A, B, C);
+        return new MaintenanceTimeProof(challenge,
+                java.util.stream.IntStream.range(0, identities.size())
+                        .mapToObj(index -> {
+                            NodeIdentity identity = identities.get(index);
+                            TestCertificateAuthority.Material material =
+                                    maintenanceTimeMaterials.get(identity);
+                            return new X509MaintenanceTimeAttestationSigner(
+                                    identity, material.certificate(), material.key(),
+                                    Clock.fixed(observedAt.plusMillis(index * 10L),
+                                            ZoneOffset.UTC))
+                                    .attest(challenge);
+                        }).toList());
+    }
+
     private void start() {
         if (cluster != null) return;
         try {
             TestCertificateAuthority authority = new TestCertificateAuthority(ROOT.getParent().resolve("pki"));
             TestCertificateAuthority.Material a = authority.create("A", A), b = authority.create("B", B), c = authority.create("C", C);
+            maintenanceTimeMaterials = Map.of(A, a, B, b, C, c);
             Map<NodeIdentity, RatisTlsConfig> tls = Map.of(A, tls(a, A), B, tls(b, B), C, tls(c, C));
             cluster = new FixedThreeNodeRatisCluster(membership, roots("identity"), roots("ratis"), tls, tls.get(A));
             cluster.start(List.of(A, B, C)).block(Duration.ofSeconds(12)); port = cluster.controlPlane();

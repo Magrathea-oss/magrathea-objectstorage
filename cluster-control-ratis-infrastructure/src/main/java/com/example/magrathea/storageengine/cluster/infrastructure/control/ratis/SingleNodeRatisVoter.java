@@ -24,6 +24,7 @@ import org.apache.ratis.server.RaftServerConfigKeys;
 import org.apache.ratis.util.TimeDuration;
 import com.example.magrathea.storageengine.cluster.application.ClusterMember;
 import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallenge;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 import reactor.core.publisher.Mono;
@@ -104,7 +105,12 @@ public final class SingleNodeRatisVoter implements AutoCloseable {
         RaftServerConfigKeys.Snapshot.setAutoTriggerEnabled(properties, true);
         RaftServerConfigKeys.Snapshot.setAutoTriggerThreshold(properties, 8);
         RaftServerConfigKeys.Snapshot.setTriggerWhenStopEnabled(properties, true);
-        stateMachine = new ClusterControlStateMachine(membership, snapshotCheckpoint);
+        X509MaintenanceTimeProofVerifier timeVerifier =
+                new X509MaintenanceTimeProofVerifier(
+                        tls.trustCertificate(), membership,
+                        MaintenanceTimeChallenge.MAXIMUM_SELECTED_SKEW);
+        stateMachine = new ClusterControlStateMachine(
+                membership, snapshotCheckpoint, timeVerifier::verify);
         try {
             server = RaftServer.newBuilder()
                     .setServerId(RaftPeerId.valueOf(localIdentity.toString()))

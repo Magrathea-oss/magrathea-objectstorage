@@ -163,6 +163,19 @@ public final class ClusterAdminBackendStatusProvider implements AdminBackendStat
                 leaseStatus.put("deadline", current.deadline().toString());
                 leaseStatus.put("acquisitionOutcome",
                         current.acquisitionOutcome().name());
+                leaseStatus.put("timeAuthority",
+                        current.timeEvidence().mode().name());
+                leaseStatus.put("timeAuthoritativeAt",
+                        current.timeEvidence().authoritativeAt().toString());
+                leaseStatus.put("timeSignerCount",
+                        current.timeEvidence().signers().size());
+                leaseStatus.put("timeSigners",
+                        current.timeEvidence().signers().stream()
+                                .map(Object::toString).toList());
+                leaseStatus.put("timePresentedAttestations",
+                        current.timeEvidence().presentedAttestations());
+                leaseStatus.put("timeSkewMillis",
+                        current.timeEvidence().selectedSkewMillis());
             } else {
                 leaseStatus.put("available", false);
                 leaseStatus.put("state", "NOT_OBSERVED");
