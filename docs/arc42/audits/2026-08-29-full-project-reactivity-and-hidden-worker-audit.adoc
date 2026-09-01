@@ -170,7 +170,7 @@ Required action:
 
 Single-node startup synchronously:
 
-* walks every latest-reference file into three in-memory maps;
+* walks every latest-reference file into four in-memory maps, including the restart-rebuilt committed-bucket count index used by ADR 0102;
 * reconciles bucket capacity by walking every reference;
 * resumes pending GC;
 * calls orphan reconciliation with `Integer.MAX_VALUE`;
@@ -206,6 +206,8 @@ Remediation update, 2026-09-01: exact `220346c9` bounds the real storage Microme
 A later exact `536105e2` bounds the configured OpenTelemetry listener at 256 cross-event request parents. Starts offered at capacity retain no correlation/parent; terminal events release admitted parents, and failed span setup or stage publication cannot strand a reservation. `local-storage-trace-retention-health` at order 69 reads only active/maximum/blocked/completed/generation counts on calendar due and receives no tracing API/SDK/exporter authority or owned execution resource.
 
 Exact `c3bf9a22` separately bounds the disabled-by-default optional `InMemoryStorageSpanRecorder`: explicit property activation retains the first 256 immutable completed safe spans and counts/drops later offers without eviction or overwrite. Order-66 `local-storage-span-recorder-health` reads a separate retained/maximum/blocked/generation projection only on calendar due and has no recorder/span payload or mutation authority; missing/false creates no provider. Finished-span exporter queues/backends, batch processors, other recorders, production-default diagnostic recording, automatic expiry/deletion, durable/cross-node telemetry, and readiness policy remain open.
+
+Exact `33304b11` adds one read-only configured-empty capacity provider. Order-61 health seeks only durable capacity-ledger entries in finite canonical pages, performs one O(1) membership lookup per scanned bucket against a restart-rebuilt reference-count hash index, and publishes only dual-identity-fenced aggregate drift. It has no accounting mutation or execution authority. This closes that focused visibility slice but does not bound the full startup reference scan/index cardinality, create namespace-only bucket coverage, correct drift, establish cluster accounting, or complete the remaining provider/backlog/readiness catalog.
 
 === HIGH — OpenTelemetry request span retention is unbounded on missing terminal events
 

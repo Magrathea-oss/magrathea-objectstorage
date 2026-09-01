@@ -894,7 +894,28 @@ Exact `cbdac0a2` validates six real due pages and five supplementary mechanisms:
 |Registers `local-referenced-capacity-audit` at order 60 between multipart cleanup and device health, receives only remaining record/deadline/pressure quota, and maps identity-free aggregate matched/drifted/blocked evidence into task status.
 |===
 
-Exact `bf55bd05` validates seven real due pages. Reconstruction and a committed-length change invalidate two partial accumulators; stable pages scan nine records with at most three retained, report one `190 != 170` blocked finding and one 150-byte match, and preserve all capacity authority. Configured empty buckets, automatic correction, cluster accounting, signed/distributed time, and broad `REQ-HEALTH-003` remain partial/open.
+Exact `bf55bd05` validates seven real due pages. Reconstruction and a committed-length change invalidate two partial accumulators; stable pages scan nine records with at most three retained, report one `190 != 170` blocked finding and one 150-byte match, and preserve all capacity authority. Durable configured-empty entries are covered separately below; automatic correction, cluster accounting, signed/distributed time, and broad `REQ-HEALTH-003` remain partial/open.
+
+==== Dual-source bounded configured-empty capacity-audit components (accepted ADR 0102)
+
+[cols="3,5",options="header"]
+|===
+|Component |Implemented responsibility
+
+|**`ConfiguredBucketCapacityAuditSource` / `FileSystemBucketCapacityStore`**
+|Exposes only entries already committed to the durable capacity ledger in canonical bucket pages. An immutable lock-free snapshot supplies one process epoch, configured-generation, used/reserved/quota/rejection evidence, and stability; the source has no bucket creation, quota configuration, reserve, commit, release, correction, or deletion method.
+
+|**`BucketCapacityAuditRepository.capacityAuditBucketPresence` / `S3ObjectManifestReferenceStore`**
+|Performs one `ConcurrentHashMap.containsKey` lookup per scanned bucket and returns the exact latest-reference epoch/generation/stability. A count index is rebuilt from durable references on startup and updated across publication/deletion, so sibling references preserve bucket membership. No ordered-map seek or full reference collection occurs per candidate.
+
+|**`LocalConfiguredEmptyBucketCapacityAuditTask`**
+|Retains only the caller-offered configured records plus one lookahead, one active candidate, and one membership result for that candidate. Its forced schema-1 cursor binds the exclusive bucket coordinate to both source identities. Restart, either mutation, unstable lookup, or terminal identity mismatch removes progress and suppresses findings as `SOURCE_CHANGED`. Unreferenced observed usage is compared with authoritative zero; referenced buckets are skipped; no accounting authority changes.
+
+|**`ConfiguredEmptyBucketCapacityAuditSystemTask`**
+|Registers `local-configured-empty-capacity-audit` at order 61, receives only remaining record/deadline/pressure quota, and maps availability, cursor presence, aggregate scan/match/skip/drift evidence, sanitized failure category, and exhausted budget. It owns no execution resource or readiness transition.
+|===
+
+Exact `33304b11` validates one Ability / 20 steps three times plus capacity-store/reference-index mechanisms and all affected/broad gates. Eight real due pages scan 10 ledger entries with at most three retained, perform 10 O(1) membership checks, match five empty observations, skip one referenced observation, and publish four exact zero-versus-25/30 blocked findings. Reconstruction, configured mutation, reference deletion, and terminal dual-identity change suppress stale evidence. Namespace-only buckets without ledger entries, correction, cluster accounting, distributed budgets/time, Admin e2e findings, and broad `REQ-HEALTH-003` remain partial/open.
 
 ==== Bounded mounted-certificate health components (accepted ADR 0098)
 

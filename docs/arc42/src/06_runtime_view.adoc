@@ -738,7 +738,7 @@ image::../../c4/images/MultipartOrphanCleanupRuntime.png[Multipart Orphan Cleanu
 
 [NOTE]
 ====
-Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-003` referenced-bucket observation outcome at exact `bf55bd05`*. Configured empty buckets, automatic correction, cluster accounting, signed/distributed time, Admin e2e findings, performance, packaging, and production readiness are not implied.
+Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-003` referenced-bucket observation outcome at exact `bf55bd05`*. Durable configured-empty ledger entries are covered separately by ADR 0102. Automatic correction, cluster accounting, signed/distributed time, Admin e2e findings, performance, packaging, and production readiness are not implied.
 ====
 
 .Runtime — reference epoch/generation fencing precedes non-mutating drift evidence
@@ -752,7 +752,25 @@ image::../../c4/images/CapacityAuditRuntime.png[Capacity Audit Runtime, width=60
 6. Due `d7` scans the final archive-B reference, revalidates the same epoch/generation, confirms authoritative and observed usage 150, completes, and removes the cursor.
 7. Across seven pages nine records are accepted and no page retains more than three. Used, reserved, quota, rejection count, and last-rejected bytes remain unchanged. Status maps no bucket/key/manifest/root identity and the provider owns no timer, scheduler, thread, subscription, listener, retry, mutation, or request callback.
 
-=== Scenario 6j.6 — Bounded mounted cluster-certificate observation (accepted ADR 0098)
+=== Scenario 6j.6 — Dual-source bounded configured-empty capacity audit (accepted ADR 0102)
+
+[NOTE]
+====
+Status: *implemented-and-validated for the focused process-local `REQ-HEALTH-003` configured-empty capacity-ledger outcome at exact `33304b11`*. Namespace-only buckets without durable ledger entries, automatic correction, cluster accounting, distributed budgets/time, Admin e2e findings, performance, packaging, sizing, and production readiness are not implied.
+====
+
+.Runtime — both source identities remain stable before zero-usage drift publication
+image::../../c4/images/ConfiguredEmptyCapacityAuditRuntime.png[Configured Empty Capacity Audit Runtime, width=600]
+
+1. Due `d1` reads three canonical durable ledger entries—two offered configured buckets plus one continuation. For each accepted bucket it performs one lookup in the restart-rebuilt reference-count hash index under one latest-reference identity. Configured A matches authoritative zero; configured B reports aggregate authoritative zero versus observed 25; the dual-identity cursor advances after B.
+2. Capacity store/reference repository/provider/task/coordinator reconstruction rotates both process epochs. Due `d2` rejects the old identities before comparison, removes the cursor, scans zero accepted entries, and reports `SOURCE_CHANGED`. No request signals another page.
+3. Foreground reintroduces B's process-local 25-byte drift. Independent due `d3` safely repeats A/B, publishes the same exact finding, and recreates progress. Foreground quota configuration for referenced D changes 1,000 to 1,200 and advances only the configured generation; due `d4` suppresses stale progress/findings as `SOURCE_CHANGED`.
+4. Due `d5` independently repeats A/B and the same drift. A crash-boundary fixture then removes D's final 30-byte committed latest reference before capacity commit. The reference count/index and completed reference generation change without a maintenance signal; due `d6` rejects the stale reference identity and removes progress.
+5. Foreground remediates B to zero. Dues `d7` and `d8` scan A/B then referenced C/newly empty D. Ten O(1) membership lookups correspond to the 10 accepted ledger entries across all pages. C is skipped because one committed reference remains; D reports authoritative zero versus observed 30. Terminal revalidation of both identities succeeds, the pass completes, and the cursor is removed.
+6. Cumulative evidence is 10 scans, five configured-empty matches, one referenced skip, and four exact drift findings with maximum-three ledger entries and one membership result per scanned bucket. A separate terminal-race mechanism changes both identities after an observation and proves `SOURCE_CHANGED`, one charged scan/lookup, no finding, and no cursor.
+7. Status maps no bucket/key/quota/reference/manifest/credential/path identity. The provider receives read-only inventory/membership projections and owns no timer, scheduler, executor, thread, queue, subscription, listener, retry, bucket creation, quota/reservation/commit/release/correction/deletion authority, request callback, or readiness transition.
+
+=== Scenario 6j.7 — Bounded mounted cluster-certificate observation (accepted ADR 0098)
 
 [NOTE]
 ====
@@ -770,7 +788,7 @@ image::../../c4/images/CertificateHealthRuntime.png[Certificate Health Runtime, 
 6. Reconstructed due offers only the 627-byte valid data trust, detects `BYTE_LIMIT` before open, scans/reads zero, and leaves the cursor byte-identical. A later independently configured 8,192-byte offer reads that one file, reports valid, completes, and removes progress. Catalog reads are exactly `4/1/1`.
 7. Status contains provider/cursor/record/byte/blocked/failed/incomplete/budget aggregates only. The provider owns no timer, scheduler, thread, subscription, listener, retry, rotation, reload, trust mutation, request callback, or direct readiness authority.
 
-=== Scenario 6j.7 — Pinned bounded local file-audit integrity observation (accepted ADR 0098)
+=== Scenario 6j.8 — Pinned bounded local file-audit integrity observation (accepted ADR 0098)
 
 [NOTE]
 ====
@@ -788,7 +806,7 @@ image::../../c4/images/AuditIntegrityRuntime.png[Audit Integrity Runtime, width=
 6. After all six sources become the same valid 318-byte record and content generation advances, six independent due pages invalidate old progress, verify once, and complete. A production sink close/reopen changes source session; the next page invalidates its partial cursor and safely starts at genesis.
 7. Status contains provider/cursor/record/byte/blocked/failed/incomplete/budget aggregates only. The provider never acquires the append monitor and owns no timer, scheduler, executor, thread, queue, listener, subscription, retry, append, rotation, retention, truncation, audit-record deletion, upload, repair, request callback, or readiness transition.
 
-=== Scenario 6j.8 — Finite storage-metric identity admission and read-only health (accepted ADR 0099)
+=== Scenario 6j.9 — Finite storage-metric identity admission and read-only health (accepted ADR 0099)
 
 [NOTE]
 ====
@@ -806,7 +824,7 @@ image::../../c4/images/MetricsRegistryHealthRuntime.png[Metrics Registry Health 
 6. Reconstructing task/coordinator around that listener reports the same count-only state. A new process-local listener/registry reports truthful zero retained/blocked state on its due; it reconstructs no cursor or telemetry history and leaves the prior registry unchanged.
 7. Health receives no `MeterRegistry`, names, tags, stages, request/workload fields, credentials, or exporter details. Neither foreground event handling nor the provider owns a maintenance timer, executor, queue, subscription, retry, registry enumeration, eviction, clearing, closure, export, compaction, retention deletion, request callback, or readiness transition.
 
-=== Scenario 6j.9 — Finite OpenTelemetry request-parent retention and read-only health (accepted ADR 0100)
+=== Scenario 6j.10 — Finite OpenTelemetry request-parent retention and read-only health (accepted ADR 0100)
 
 [NOTE]
 ====
@@ -825,7 +843,7 @@ image::../../c4/images/TraceRetentionHealthRuntime.png[Trace Retention Health Ru
 7. A fresh tracer/exporter/listener/task process reports truthful zero active/blocked/completed state on its independent due; it reconstructs no cursor or telemetry history and leaves the prior listener/exporter unchanged.
 8. The health task receives no `Tracer`, `Span`, SDK provider, processor, sampler, exporter, name, attribute, ID, workload field, credential, or endpoint. Neither foreground tracing nor observation creates a maintenance timer, scheduler, executor, queue, subscription, retry, expiry path, request callback, or readiness transition.
 
-=== Scenario 6j.10 — Finite optional storage span-recorder retention and read-only health (accepted ADR 0101)
+=== Scenario 6j.11 — Finite optional storage span-recorder retention and read-only health (accepted ADR 0101)
 
 [NOTE]
 ====

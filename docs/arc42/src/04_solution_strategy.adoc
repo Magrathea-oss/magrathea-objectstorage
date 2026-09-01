@@ -345,8 +345,7 @@ health, eligibility, placement, policy, or capacity. A schema-1 opaque cursor is
 atomically renamed before its atomic presence/result becomes visible. Reconstruction resumes after
 that cursor; losing it safely repeats only a bounded read-only page. Operator task status maps no
 device ID or filesystem path and performs no I/O. The provider owns no timer, scheduler,
-subscription, listener, retry, or thread. Configured-empty-bucket audit, automatic capacity correction, broader certificate-chain/lifecycle health,
-audit rotation/retention, finished-span exporter/batch-processor retention, other recorder types, automatic span expiry/deletion, production-default diagnostic recording, durable/cross-node telemetry, Admin e2e findings presentation, and the broad catalog remain open.
+subscription, listener, retry, or thread. Durable configured-empty capacity-ledger entries are covered separately by ADR 0102. Namespace-only buckets without ledger entries, automatic capacity correction, broader certificate-chain/lifecycle health, audit rotation/retention, finished-span exporter/batch-processor retention, other recorder types, automatic span expiry/deletion, production-default diagnostic recording, durable/cross-node telemetry, Admin e2e findings presentation, and the broad catalog remain open.
 
 === Fenced bounded local multipart expiry (accepted ADR 0098)
 
@@ -393,9 +392,43 @@ while the audit reads them without acquiring the foreground monitor. Non-zero re
 makes comparison defer. A stable used-byte mismatch becomes one aggregate blocked finding and changes
 no used, reserved, quota, rejection-count, last-rejected, reference, or object authority. Seven real due
 pages validate two reconstruction/mutation invalidations, nine scans with maximum-three retention,
-authoritative 190 versus observed 170, one exact 150 match, cursor lifecycle, and redaction. Configured
-empty buckets, automatic correction, cluster accounting, signed/distributed time, and Admin e2e findings
-remain open.
+authoritative 190 versus observed 170, one exact 150 match, cursor lifecycle, and redaction. Durable
+configured-empty ledger entries are covered separately below; automatic correction, cluster accounting,
+signed/distributed time, and Admin e2e findings remain open.
+
+=== Dual-source bounded configured-empty capacity audit (accepted ADR 0102)
+
+Exact `33304b11` completes the tenth focused process-local provider under `REQ-HEALTH-003`.
+`FileSystemBucketCapacityStore` exposes only entries already committed to its durable capacity ledger
+through `ConfiguredBucketCapacityAuditSource`. It emits canonical bucket pages of the offered count
+plus one continuation from an immutable lock-free snapshot. Process reconstruction rotates its epoch;
+every completed durable configured-capacity mutation attempt advances its generation, and any active
+such mutation makes a page unstable. Ordinary reservation/usage observations remain lock-free and are
+fenced separately by foreground-pressure and latest-reference evidence. The provider receives no
+`BucketCapacityPort` or accounting mutation API.
+
+For each accepted ledger entry, `BucketCapacityAuditRepository.capacityAuditBucketPresence` performs
+one `ConcurrentHashMap.containsKey` lookup against a committed bucket-count index. The reference store
+rebuilds that index from durable current references on startup and updates counts across publication
+and deletion, so deleting one object does not mark a bucket empty while a sibling reference remains.
+Each result carries the exact latest-reference epoch/generation and stability bit. This is O(1)
+membership, not a seek into or collection of the ordered current-reference catalog.
+
+The schema-1 opaque cursor retains only its exclusive bucket coordinate and both source identities.
+Restart, either foreground mutation, unstable per-candidate membership, or failed terminal
+revalidation deletes progress and findings as `SOURCE_CHANGED`; only a later independent due repeats
+the bounded page. An unreferenced durable ledger entry has authoritative logical usage zero. A
+referenced entry is skipped to the referenced-bucket provider above. Drift becomes one aggregate
+blocked finding and never creates a bucket/ledger entry or changes quota, reservation, used bytes,
+rejections, references, or correction state.
+
+`local-configured-empty-capacity-audit` registers at order 61 and owns no timer, scheduler, executor,
+thread, queue, subscription, listener, retry, request callback, or readiness transition. Eight real
+due pages scan 10 ledger entries, perform 10 membership checks, match five empty observations, skip
+one referenced observation, and publish four exact zero-versus-25/30 findings. Reconstruction,
+configured-generation change, reference deletion, and terminal dual-identity change all suppress
+stale findings. Namespace-only buckets without durable ledger entries, correction, cluster
+accounting, distributed budgets/time, Admin e2e findings, and broad `REQ-HEALTH-003` remain open.
 
 === Provenance-safe state-free multipart cleanup (accepted ADR 0098)
 
