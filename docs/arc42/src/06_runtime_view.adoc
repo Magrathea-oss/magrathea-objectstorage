@@ -865,10 +865,10 @@ image::../../c4/images/SpanRecorderHealthRuntime.png[Span Recorder Health Runtim
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated for bounded `REQ-CLUSTER-027` plus three focused `REQ-HEALTH-005` outcomes*. Exact `3b8c629f` adds two post-commit leader-loss/restart examples; exact `5c042950` adds two in-flight higher-term lease-fence examples; exact `7d0204b7` adds two real expired-page recovery examples and a second lease mechanism. Renewable pages, cross-owner same-term takeover, signed-clock authority, EC/cleanup lease, distributed budget, broad rebalance/orphan cleanup, wider topology, scale, and production readiness are not implied.
+Status: *implementation-informed / implemented-and-validated for bounded `REQ-CLUSTER-027` plus four focused `REQ-HEALTH-005` outcomes*. Exact `3b8c629f` adds two post-commit leader-loss/restart examples; exact `5c042950` adds two in-flight higher-term lease-fence examples; exact `7d0204b7` adds two real expired-page recovery examples; exact `0e24a4ec` adds two signed fixed-voter time examples and the third lease mechanism. Renewable pages, cross-owner same-term takeover, EC/cleanup/multipart lease, signed time for other authority, distributed budget, broad rebalance/orphan cleanup, wider topology, scale, and production readiness are not implied.
 ====
 
-1. Every fixed node owns one process-level UTC system-health calendar, but only the Ratis leader-ready node may admit whole-replica discovery. Followers publish `SKIPPED_NOT_LEADER` without issuing a page query. Before querying, the leader commits one finite task lease carrying due identity, stable UUID, process session, hard non-renewable deadline, declared leader term, and monotonic token; the deterministic transaction accepts that declared term only when it equals the actual committed Ratis log term.
+1. Every fixed node owns one process-level UTC system-health calendar, but only the Ratis leader-ready node may admit whole-replica discovery. Followers publish `SKIPPED_NOT_LEADER` without issuing a page query. Before querying, the leader commits one finite task lease carrying due identity, stable UUID, process session, hard non-renewable deadline, declared leader term, monotonic token, and ADR 0103 signed-time evidence; the deterministic transaction accepts that declared term only when it equals the actual committed Ratis log term.
 2. The leader serially considers every target UUID named by each non-EC current reference. Its own target uses the dedicated maintenance scheduler for filesystem inspection; remote targets use a UUID-bound-mTLS unary probe backed by one lazy worker and a 16-entry queue. The probe returns missing/exact/invalid plus length/checksum evidence and no payload.
 3. Exact targets produce no work. A missing or corrupt target may ensure ADR 0029's canonical target-specific job only while the page's term/token remains the current active lease. No dispatcher is signaled: each node's later calendar-owned target task queries consensus and filters strictly to its local UUID. PA-6 plans do not count as execution.
 4. Existing repair claim generation/process-session fencing selects a different named verified source, transfers over grpc-java with UUID-bound mTLS, rechecks current authority before publication, and publishes only exact fsynced bytes. Payload never enters Ratis and discovery never rewrites the reference.
@@ -878,7 +878,29 @@ Status: *implementation-informed / implemented-and-validated for bounded `REQ-CL
 8. Exact `5c042950` pauses the old leader after a missing-target probe, transfers actual Ratis leadership while all JVM/data servers remain, commits a higher-term replacement token, rejects the released old-token ensure as `STALE_CYCLE_LEASE`, lets the successor ensure one job, and reaches target-local `SUCCEEDED` plus exact S3 readback in both modes. Snapshot schema 9 restores lease/replay/job facts. Requests leave maintenance authority and counters unchanged.
 9. Exact `7d0204b7` holds the stable leader at the same post-probe boundary until a real two-second lifecycle timeout cancels the page. The expired token remains active with no job. After checkpoint release, the next one-second due page observes `EXPIRED_RECOVERY_REQUIRED`, explicitly recovers the cited token into a newer token in the same term/session, ensures one target job, completes, and reaches exact S3 readback after target-local repair and source loss in both modes. The mechanism also rejects delayed old-token ensure/completion and restores exact recovery replay through schema 9.
 
+10. Exact `0e24a4ec` transfers ordinary leadership to A while A's signer is ten minutes fast. B/C form the only coherent two-voter subset, so consensus grants f1 at their conservative earliest time without trusting A's local command time. After real lifecycle cancellation, ordinary acquisition preserves expired f1; fresh B/C proof bound to the exact owner/session/token/later due/deadline authorizes f2. Invalid trust, interval, URI, challenge, instant, signature, identity, majority, or skew returns `UNTRUSTED_TIME`. One B-target job reaches `SUCCEEDED`; C stops; both clients read exact bytes through B. Requests change no time-proof or maintenance authority.
+
 This is an eventually repeated sequence of bounded current-state pages, not a frozen consensus snapshot spanning the sweep. The cursor is neither logged nor snapshotted. Broad `REQ-CLUSTER-017` remains partial because wider healing/topologies, scheduled/capacity-driven broad rebalance and broad/legacy orphan collection remain absent; ADR 0037/0038 separately validate one request-scoped swap and its exact old-source cleanup.
+
+=== Scenario 6l — Signed Fixed-voter Discovery Expiry Authority (accepted ADR 0103)
+
+[NOTE]
+====
+Status: *implemented-and-validated for focused `REQ-HEALTH-005` whole-replica Acquire/RecoverExpired at exact `0e24a4ec`*. The flow assumes fixed A/B/C membership and one common mounted control-plane trust. It proves neither renewal, cross-owner same-term takeover, other lease families, dynamic trust, nor generalized Byzantine time.
+====
+
+1. Independent calendar due `d1` admits leader-ready A. The coordinator creates an Acquire challenge bound to command/task/d1/A/process-session/actual committed term/token 0/hard deadline e1.
+2. A signs one local observation with its mounted control key. Deadline-bounded UUID-bound-mTLS `AttestTime` calls ask B and C to sign the exact challenge; the RPC executes no maintenance or object operation.
+3. A's valid sample is ten minutes fast. B/C are within one second. The proof carries three bounded attestations into the Ratis command.
+4. Every state-machine replica validates common CA and usage, leaf validity at the signed observation, exact Magrathea URI UUID, fixed membership, signer uniqueness, challenge equality, and signature without reading a local clock.
+5. Deterministic selection excludes A, chooses B/C, records their earliest observation plus sanitized signer/presented/skew evidence, verifies actual commit term, and commits active f1.
+6. Discovery observes missing B and pauses before ensure. The lifecycle-owned hard deadline cancels the page; no job, renewal, or completion is committed and f1 remains active but expired.
+7. At later independent due `d2`, ordinary Acquire uses fresh proof and returns `EXPIRED_RECOVERY_REQUIRED`; expiry itself mints no token.
+8. The coordinator constructs RecoverExpired bound to f1 and the exact same owner/session/term plus d2 and finite e2. Fresh coherent B/C proof reaches e1, so consensus commits monotonic f2 with `RECLAIMED_EXPIRED`.
+9. Discovery under f2 ensures exactly one B-target job and completes f2. A later B-local calendar page transfers, verifies, fsyncs, publishes, and commits `SUCCEEDED` outside Ratis payload state.
+10. C stops. WebTestClient and AWS CLI GET through B return the exact 134-byte object. S3/Admin requests caused no attestation, acquisition, recovery, discovery, or dispatch.
+11. Admin exposes mode, authoritative instant, selected signer UUIDs/count, presented count, and skew only. It omits leaf/signature/private key, command payload/ID, process session, workload identity, and roots.
+12. Log replay initially validates the same committed proof; exact command replay and schema-9 restore preserve its decision without consulting a process wall clock. Long-duration replay retention/compaction remains separate.
 
 === Scenario 7 — Reactive Chain Pattern
 
