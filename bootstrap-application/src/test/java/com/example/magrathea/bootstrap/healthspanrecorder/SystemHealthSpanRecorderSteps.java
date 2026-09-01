@@ -78,6 +78,13 @@ public class SystemHealthSpanRecorderSteps {
         initializeFreshProcess();
     }
 
+    @Given("property {string} is {string} for the optional recorder while missing or false keeps it unavailable")
+    public void optionalRecorderProperty(String property, String value) {
+        assertThat(property).isEqualTo(
+                "storage.observability.in-memory-span-recorder.enabled");
+        assertThat(value).isEqualTo("true");
+    }
+
     @Given("the recorder admits at most {int} completed safe span records while the health task receives neither recorder nor span object")
     public void recorderBoundAndTaskBoundary(int maximum) throws IOException {
         assertThat(maximum).isEqualTo(RETENTION_LIMIT)
@@ -105,8 +112,8 @@ public class SystemHealthSpanRecorderSteps {
                         ".remove(", ".export(");
 
         configuredContextRunner()
-                .withBean(InMemoryStorageSpanRecorder.class,
-                        InMemoryStorageSpanRecorder::new)
+                .withPropertyValues(
+                        "storage.observability.in-memory-span-recorder.enabled=true")
                 .run(context -> {
                     assertThat(context).hasSingleBean(InMemoryStorageSpanRecorder.class);
                     assertThat(context).hasSingleBean(SpanRecorderHealthSystemTask.class);
@@ -296,8 +303,10 @@ public class SystemHealthSpanRecorderSteps {
                 .containsEntry("incomplete", false);
     }
 
-    @When("configuration represents a deployment with no StorageSpanRecorder bean")
-    public void configurationWithoutRecorder() {
+    @When("configuration omits or disables property {string} and has no StorageSpanRecorder bean")
+    public void configurationWithoutRecorder(String property) {
+        assertThat(property).isEqualTo(
+                "storage.observability.in-memory-span-recorder.enabled");
         configuredContextRunner().run(context -> {
             assertThat(context).doesNotHaveBean(InMemoryStorageSpanRecorder.class);
             assertThat(context).doesNotHaveBean(SpanRecorderHealthSystemTask.class);

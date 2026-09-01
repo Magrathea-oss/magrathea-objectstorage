@@ -308,8 +308,9 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And the prior listener and exporter remain unchanged and no provider-owned timer, scheduler, executor, thread, queue, subscription, retry, span expiry, exporter flush, request callback, or readiness transition exists
 
   Rule: Explicit in-memory storage span-recorder retention is finite and health receives counts only
-    This focused process-local slice applies only when an InMemoryStorageSpanRecorder is explicitly
-    configured. The recorder retains the first 256 completed safe StorageSpan records. A later offer
+    This focused process-local slice applies only when property
+    `storage.observability.in-memory-span-recorder.enabled=true` explicitly configures an
+    InMemoryStorageSpanRecorder. The recorder retains the first 256 completed safe StorageSpan records. A later offer
     at capacity is counted and discarded without evicting or overwriting an admitted record. The
     timer-free health task receives a separate immutable count-only projection, never the recorder or
     a StorageSpan, and reads it only on a calendar due. A deployment without this optional recorder
@@ -322,6 +323,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @span-recorder @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
     Scenario: Finite span-recorder admission preserves retained records and calendar health remains payload-blind
       Given validation mode "production storage tracing listener, explicitly configured in-memory recorder, real lifecycle coordinator, separate immutable count-only source, and sanitized atomic task status" is selected for the span-recorder slice of requirement "REQ-HEALTH-003"
+      And property "storage.observability.in-memory-span-recorder.enabled" is "true" for the optional recorder while missing or false keeps it unavailable
       And the recorder admits at most 256 completed safe span records while the health task receives neither recorder nor span object
       When 257 distinct foreground terminal stage-success events are recorded sequentially before the first calendar due
       Then all 257 foreground trace events complete without invoking the health task
@@ -337,6 +339,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @span-recorder @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @not-implemented
     Scenario: Concurrent span-recorder saturation cannot overshoot or fabricate an absent provider after restart
       Given validation mode "production storage tracing listener, explicitly configured in-memory recorder, 16 concurrent callers, real lifecycle coordinator, process reconstruction, and sanitized atomic task status" is selected for the concurrent span-recorder slice of requirement "REQ-HEALTH-003"
+      And property "storage.observability.in-memory-span-recorder.enabled" is "true" for the optional recorder while missing or false keeps it unavailable
       And a fresh process-local recorder has no retained, blocked, or replayed span evidence
       When 512 distinct terminal stage-success events are concurrently recorded through 16 foreground callers
       Then all 512 foreground events complete without error or maintenance invocation
@@ -345,7 +348,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       Then one aggregate source reports retained 256 of 256, 256 blocked offers, and no recorder mutation or span-payload access
       When a fresh recorder, count-only source, task adapter, and coordinator represent a new process with no telemetry replay
       Then its next independent due truthfully reports zero retained and blocked span evidence without a cursor or fabricated prior-process backlog
-      When configuration represents a deployment with no StorageSpanRecorder bean
+      When configuration omits or disables property "storage.observability.in-memory-span-recorder.enabled" and has no StorageSpanRecorder bean
       Then the storage span-recorder listener is a no-op and the span-recorder health task is unavailable rather than reporting fabricated zero state
       And the prior recorder remains unchanged and no provider-owned timer, scheduler, executor, thread, queue, listener, subscription, retry, expiry, eviction, deletion, request callback, or readiness transition exists
 
