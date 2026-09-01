@@ -71,6 +71,8 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     private final ConcurrentSkipListMap<String, Reference> currentReferences;
     private final ConcurrentHashMap<UUID, Integer> liveManifestReferenceCounts;
     private final ConcurrentHashMap<String, Long> committedSizesByKey;
+    private final ConcurrentHashMap<String, Integer>
+        committedBucketReferenceCounts;
     private final AtomicReference<String> capacityAuditEpoch =
         new AtomicReference<>(UUID.randomUUID().toString());
     private final AtomicInteger activeLogicalMutations = new AtomicInteger();
@@ -113,6 +115,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         this.currentReferences = new ConcurrentSkipListMap<>();
         this.liveManifestReferenceCounts = new ConcurrentHashMap<>();
         this.committedSizesByKey = new ConcurrentHashMap<>();
+        this.committedBucketReferenceCounts = new ConcurrentHashMap<>();
         try {
             publication.createDirectories(referencesRoot);
             rebuildLiveManifestIndex();
@@ -207,7 +210,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                 && epochBefore.equals(epochAfter));
     }
 
-    /** Performs one canonical-map lookup for a bucket's committed reference membership. */
+    /** Performs one hash-index lookup for a bucket's committed reference membership. */
     CapacityAuditBucketPresence capacityAuditBucketPresence(String bucket) {
         if (bucket == null || bucket.isBlank()) {
             throw new IllegalArgumentException(
@@ -216,10 +219,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         String epochBefore = capacityAuditEpoch.get();
         long generationBefore = completedLogicalMutationGeneration.get();
         int activeBefore = activeLogicalMutations.get();
-        String prefix = bucket + "\u0000";
-        var candidate = currentReferences.ceilingEntry(prefix);
-        boolean referenced = candidate != null
-            && candidate.getKey().startsWith(prefix);
+        boolean referenced = committedBucketReferenceCounts.containsKey(bucket);
         int activeAfter = activeLogicalMutations.get();
         long generationAfter = completedLogicalMutationGeneration.get();
         String epochAfter = capacityAuditEpoch.get();
@@ -284,6 +284,9 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         liveManifestReferenceCounts.putAll(snapshot.liveManifestCounts());
         committedSizesByKey.clear();
         committedSizesByKey.putAll(snapshot.committedSizes());
+        committedBucketReferenceCounts.clear();
+        committedBucketReferenceCounts.putAll(
+            snapshot.committedBucketReferenceCounts());
         capacityAuditEpoch.set(UUID.randomUUID().toString());
         completedLogicalMutationGeneration.set(0);
         activeLogicalMutations.set(0);
@@ -296,6 +299,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         Map<String, Reference> references = new java.util.HashMap<>();
         Map<UUID, Integer> live = new java.util.HashMap<>();
         Map<String, Long> sizes = new java.util.HashMap<>();
+        Map<String, Integer> bucketCounts = new java.util.HashMap<>();
         try {
             Files.walkFileTree(referencesRoot, new SimpleFileVisitor<>() {
                 @Override
@@ -313,6 +317,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                     }
                     live.merge(reference.manifestId().value(), 1, Integer::sum);
                     sizes.put(coordinate, reference.size());
+                    bucketCounts.merge(reference.bucket(), 1, Integer::sum);
                     return FileVisitResult.CONTINUE;
                 }
 
@@ -327,7 +332,8 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                 }
             });
             return new ReferenceIndexSnapshot(
-                Map.copyOf(references), Map.copyOf(live), Map.copyOf(sizes));
+                Map.copyOf(references), Map.copyOf(live), Map.copyOf(sizes),
+                Map.copyOf(bucketCounts));
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to list S3 object references", error);
         }
@@ -354,6 +360,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                 currentReferences.put(coordinate, committed);
                 committedSizesByKey.put(coordinate, committed.size());
             }
+            updateCommittedBucketReferenceCounts(current, next);
 
             UUID currentId = current.map(
                 reference -> reference.manifestId().value()).orElse(null);
@@ -377,12 +384,32 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
         }
     }
 
+    private void updateCommittedBucketReferenceCounts(
+            Optional<Reference> current, Optional<Reference> next) {
+        String currentBucket = current.map(Reference::bucket).orElse(null);
+        String nextBucket = next.map(Reference::bucket).orElse(null);
+        if (java.util.Objects.equals(currentBucket, nextBucket)) {
+            return;
+        }
+        if (currentBucket != null) {
+            committedBucketReferenceCounts.computeIfPresent(
+                currentBucket, (ignored, count) -> count > 1 ? count - 1 : null);
+        }
+        if (nextBucket != null) {
+            committedBucketReferenceCounts.merge(nextBucket, 1, Integer::sum);
+        }
+    }
+
     private static boolean logicalCapacityChanged(
             Optional<Reference> current, Optional<Reference> next) {
         if (current.isEmpty() || next.isEmpty()) {
             return !current.equals(next);
         }
-        return current.orElseThrow().size() != next.orElseThrow().size();
+        Reference before = current.orElseThrow();
+        Reference after = next.orElseThrow();
+        return before.size() != after.size()
+            || !before.bucket().equals(after.bucket())
+            || !before.key().equals(after.key());
     }
 
     Mono<Void> delete(String bucket, String key) {
@@ -696,10 +723,12 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     private record ReferenceIndexSnapshot(
         Map<String, Reference> references,
         Map<UUID, Integer> liveManifestCounts,
-        Map<String, Long> committedSizes) {
+        Map<String, Long> committedSizes,
+        Map<String, Integer> committedBucketReferenceCounts) {
 
         private static ReferenceIndexSnapshot empty() {
-            return new ReferenceIndexSnapshot(Map.of(), Map.of(), Map.of());
+            return new ReferenceIndexSnapshot(
+                Map.of(), Map.of(), Map.of(), Map.of());
         }
     }
 
