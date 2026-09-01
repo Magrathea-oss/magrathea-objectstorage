@@ -1,0 +1,20 @@
+package com.example.magrathea.bootstrap.ep10;
+
+import org.junit.platform.suite.api.ConfigurationParameter;
+import org.junit.platform.suite.api.SelectClasspathResource;
+import org.junit.platform.suite.api.Suite;
+
+import static io.cucumber.junit.platform.engine.Constants.FILTER_TAGS_PROPERTY_NAME;
+import static io.cucumber.junit.platform.engine.Constants.GLUE_PROPERTY_NAME;
+import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
+
+/** Focused real-process runner for signed fixed-voter maintenance time authority. */
+@Suite
+@SelectClasspathResource("requirements/phase-ep10-three-node-s3-cluster.feature")
+@ConfigurationParameter(key = GLUE_PROPERTY_NAME,
+        value = "com.example.magrathea.bootstrap.ep10")
+@ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME,
+        value = "@REQ-HEALTH-005 and @signed-quorum-time")
+@ConfigurationParameter(key = PLUGIN_PROPERTY_NAME,
+        value = "pretty,json:target/cucumber-json/system-health-cluster-signed-time.json")
+public class SystemHealthClusterSignedTimeRealProcessCucumberTest { }
