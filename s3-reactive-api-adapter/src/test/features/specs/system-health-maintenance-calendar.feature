@@ -273,7 +273,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     exporter queues/backends, timeout recovery, durable telemetry, cross-node aggregation, sampling,
     automatic span expiry, and readiness policy remain outside this slice.
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @opentelemetry @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @partial
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @opentelemetry @retention @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Finite request-parent admission releases only on terminal events and calendar health remains read-only
       Given validation mode "production OpenTelemetry listener, SDK tracer and in-memory exporter, real lifecycle coordinator, immutable count-only retention source, and sanitized atomic task status" is selected for the trace-retention slice of requirement "REQ-HEALTH-003"
       And the listener admits at most 256 active request-parent spans while the health task receives no tracer, span, SDK, processor, or exporter object
@@ -290,7 +290,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And status exposes no span name, attribute, trace id, span id, correlation id, request id, stage, bucket, object key, manifest, exporter endpoint, credential, or secret
       And neither trace events nor status reads enqueue, wake, retry, or wait for maintenance
 
-    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @opentelemetry @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @partial
+    @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @observability @tracing @opentelemetry @retention @concurrency @request-isolation @idempotence @resource-bounds @bounded-memory @component-spec-required @implemented-and-validated
     Scenario: Concurrent request-parent saturation cannot overshoot and a new process fabricates no prior trace state
       Given validation mode "production OpenTelemetry listener, SDK tracer and in-memory exporter, 16 concurrent callers, real lifecycle coordinator, process reconstruction, and sanitized atomic task status" is selected for the concurrent trace-retention slice of requirement "REQ-HEALTH-003"
       And a fresh process-local listener has no active, blocked, or completed retained request-parent evidence
