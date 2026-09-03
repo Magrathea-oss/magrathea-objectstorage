@@ -125,7 +125,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       When a different owner proposes the same expiry claim in the same term
       Then it fails closed with no terminal transition
       When an expiry claim arrives with an invalid, insufficient, or out-of-interval signed proof
-      Then it returns UNTRUSTED_TIME and leaves the upload active
+      Then it returns UNTRUSTED_TIME and leaves the multipart authority unchanged
       When all voters write snapshot version 9 and restart from their isolated roots
       Then the aborted multipart upload restores with terminal state and sanitized expiry evidence
       And no multipart payload bytes or private key occur in the Ratis command, log, or snapshot

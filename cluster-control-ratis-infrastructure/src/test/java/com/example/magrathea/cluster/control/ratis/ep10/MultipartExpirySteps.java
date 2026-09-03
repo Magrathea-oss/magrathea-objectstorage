@@ -298,15 +298,16 @@ public final class MultipartExpirySteps {
                 .block(Duration.ofSeconds(8));
     }
 
-    @Then("it returns UNTRUSTED_TIME and leaves the upload active")
-    public void returnsUntrustedTimeAndLeavesActive() {
+    @Then("it returns UNTRUSTED_TIME and leaves the multipart authority unchanged")
+    public void returnsUntrustedTimeAndLeavesAuthorityUnchanged() {
         require(invalidProofResult != null && !invalidProofResult.accepted()
                         && invalidProofResult.code()
                         == MultipartExpiryCommandResult.Code.UNTRUSTED_TIME,
                 "invalid expiry proof did not return UNTRUSTED_TIME");
-        ClusterMultipartUploadState stillActive = port.multipart(uploadId)
+        ClusterMultipartUploadState unchanged = port.multipart(uploadId)
                 .block(Duration.ofSeconds(8));
-        require(stillActive != null && stillActive.active(),
+        require(unchanged != null && unchanged.aborted()
+                        && unchanged.revision() == 3,
                 "invalid expiry proof changed multipart authority");
     }
 
