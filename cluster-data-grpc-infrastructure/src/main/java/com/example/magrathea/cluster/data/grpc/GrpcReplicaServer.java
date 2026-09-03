@@ -184,6 +184,7 @@ public final class GrpcReplicaServer implements AutoCloseable {
                     case ACQUIRE -> MaintenanceTimeChallenge.Action.ACQUIRE;
                     case RECOVER_EXPIRED -> MaintenanceTimeChallenge.Action
                             .RECOVER_EXPIRED;
+                    case EXPIRE -> MaintenanceTimeChallenge.Action.EXPIRE;
                     default -> throw new IllegalArgumentException(
                             "maintenance time challenge action is unspecified");
                 };

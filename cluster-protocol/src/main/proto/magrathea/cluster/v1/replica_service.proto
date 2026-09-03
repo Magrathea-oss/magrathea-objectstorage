@@ -60,6 +60,7 @@ message MaintenanceTimeAttestationRequest {
     ACTION_UNSPECIFIED = 0;
     ACQUIRE = 1;
     RECOVER_EXPIRED = 2;
+    EXPIRE = 3;
   }
 
   string expected_node_id = 1;

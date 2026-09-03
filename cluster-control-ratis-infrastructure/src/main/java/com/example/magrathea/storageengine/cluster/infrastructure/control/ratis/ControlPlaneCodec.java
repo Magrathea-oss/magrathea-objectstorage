@@ -305,6 +305,32 @@ final class ControlPlaneCodec {
         });
     }
 
+    static byte[] multipartExpiry(MultipartExpiryCommands.Expire command) {
+        return write(out -> {
+            out.writeByte(66);
+            out.writeInt(MAINTENANCE_CYCLE_COMMAND_VERSION);
+            out.writeUTF(command.commandId());
+            out.writeUTF(command.uploadId());
+            out.writeUTF(command.taskId());
+            writeInstant(out, command.occurredAt());
+            out.writeUTF(command.owner().toString());
+            out.writeUTF(command.processSession());
+            out.writeLong(command.leaderTerm());
+            writeInstant(out, command.deadline());
+            out.writeLong(command.fencingToken());
+            out.writeLong(command.expectedRevision());
+            writeInstant(out, command.latestActivity());
+            writeMaintenanceTimeProof(out, command.timeProof());
+        });
+    }
+
+    static byte[] queryMultipartExpiry(String uploadId) {
+        if (uploadId == null || uploadId.isBlank()) {
+            throw new IllegalArgumentException("multipart upload ID is required");
+        }
+        return write(out -> { out.writeByte(67); out.writeUTF(uploadId); });
+    }
+
     static byte[] queryMaintenanceCycle(String taskId) {
         if (taskId == null || taskId.isBlank()) {
             throw new IllegalArgumentException("maintenance task ID is required");
@@ -563,6 +589,40 @@ final class ControlPlaneCodec {
                 readMaintenanceCycleVersion(in);
                 return new QueryMaintenanceCycle(in.readUTF());
             }
+            if (type == 66) {
+                int version = readMaintenanceCycleVersion(in);
+                String commandId = in.readUTF();
+                String uploadId = in.readUTF();
+                String taskId = in.readUTF();
+                Instant occurredAt = readInstant(in);
+                NodeIdentity owner = NodeIdentity.parse(in.readUTF());
+                String processSession = in.readUTF();
+                long leaderTerm = in.readLong();
+                Instant deadline = readInstant(in);
+                long fencingToken = in.readLong();
+                long expectedRevision = in.readLong();
+                Instant latestActivity = readInstant(in);
+                MaintenanceTimeChallenge challenge =
+                        new MaintenanceTimeChallenge(
+                                MaintenanceTimeChallenge.Action.EXPIRE,
+                                commandId, taskId, occurredAt, owner,
+                                processSession, leaderTerm, fencingToken,
+                                deadline);
+                MaintenanceTimeProof proof = version
+                        == MAINTENANCE_CYCLE_COMMAND_VERSION
+                        ? readMaintenanceTimeProof(in, challenge)
+                        : MaintenanceTimeProof.unsigned(challenge);
+                return new MultipartExpiryWrite(
+                        new MultipartExpiryCommands.Expire(
+                                commandId, uploadId, taskId, owner,
+                                processSession, leaderTerm, occurredAt,
+                                deadline, fencingToken, expectedRevision,
+                                latestActivity, proof));
+            }
+            if (type == 67) {
+                readMaintenanceCycleVersion(in);
+                return new QueryMultipartExpiry(in.readUTF());
+            }
             if (type == 52) {
                 int cleanupVersion = readCleanupQueryVersion(in);
                 NodeIdentity target = NodeIdentity.parse(in.readUTF());
@@ -683,6 +743,41 @@ final class ControlPlaneCodec {
             return new MaintenanceCycleCommandResult(
                     commandId, taskId, accepted, code, lease,
                     readInstant(in), in.readUTF());
+        });
+    }
+
+    static String encode(MultipartExpiryCommandResult result) {
+        return encodeBinary(out -> {
+            out.writeUTF(result.commandId());
+            out.writeUTF(result.uploadId());
+            out.writeBoolean(result.accepted());
+            out.writeUTF(result.code().name());
+            out.writeLong(result.revision());
+            out.writeLong(result.fencingToken());
+            out.writeBoolean(result.timeEvidence() != null);
+            if (result.timeEvidence() != null) {
+                writeMaintenanceTimeEvidence(out, result.timeEvidence());
+            }
+            writeInstant(out, result.occurredAt());
+            out.writeUTF(result.reason());
+        });
+    }
+
+    static MultipartExpiryCommandResult decodeMultipartExpiryResult(
+            String encoded) {
+        return decodeBinary(encoded, in -> {
+            String commandId = in.readUTF();
+            String uploadId = in.readUTF();
+            boolean accepted = in.readBoolean();
+            MultipartExpiryCommandResult.Code code =
+                    MultipartExpiryCommandResult.Code.valueOf(in.readUTF());
+            long revision = in.readLong();
+            long fencingToken = in.readLong();
+            MaintenanceTimeEvidence evidence = in.readBoolean()
+                    ? readMaintenanceTimeEvidence(in) : null;
+            return new MultipartExpiryCommandResult(
+                    commandId, uploadId, accepted, code, revision,
+                    fencingToken, evidence, readInstant(in), in.readUTF());
         });
     }
     static BucketNamespace decodeBucket(String value) { String[] f = value.split("\\t", -1); return new BucketNamespace(f[0], Long.parseLong(f[1])); }
@@ -1242,6 +1337,38 @@ final class ControlPlaneCodec {
         return version;
     }
 
+    private static void writeMaintenanceTimeEvidence(
+            DataOutputStream out, MaintenanceTimeEvidence evidence)
+            throws IOException {
+        out.writeUTF(evidence.mode().name());
+        writeInstant(out, evidence.authoritativeAt());
+        out.writeInt(evidence.signers().size());
+        for (NodeIdentity signer : evidence.signers()) {
+            out.writeUTF(signer.toString());
+        }
+        out.writeInt(evidence.presentedAttestations());
+        out.writeLong(evidence.selectedSkewMillis());
+    }
+
+    private static MaintenanceTimeEvidence readMaintenanceTimeEvidence(
+            DataInputStream in) throws IOException {
+        MaintenanceTimeEvidence.Mode mode =
+                MaintenanceTimeEvidence.Mode.valueOf(in.readUTF());
+        Instant authoritativeAt = readInstant(in);
+        int signerCount = in.readInt();
+        if (signerCount < 0
+                || signerCount > MaintenanceTimeProof.MAXIMUM_ATTESTATIONS) {
+            throw new IOException(
+                    "maintenance time evidence signer count is invalid");
+        }
+        List<NodeIdentity> signers = new ArrayList<>(signerCount);
+        for (int index = 0; index < signerCount; index++) {
+            signers.add(NodeIdentity.parse(in.readUTF()));
+        }
+        return new MaintenanceTimeEvidence(
+                mode, authoritativeAt, signers, in.readInt(), in.readLong());
+    }
+
     private static void writeMaintenanceTimeProof(
             DataOutputStream out, MaintenanceTimeProof proof) throws IOException {
         out.writeInt(proof.attestations().size());
@@ -1347,7 +1474,8 @@ final class ControlPlaneCodec {
             QueryReference, QueryBuckets, QueryReferences, QueryObjectGeneration, QueryTombstone,
             QueryMultipart, QueryMultiparts,
             RepairWrite, QueryRepair, QueryRepairs, CleanupWrite, QueryCleanup,
-            QueryCleanups, MaintenanceCycleWrite, QueryMaintenanceCycle {}
+            QueryCleanups, MaintenanceCycleWrite, QueryMaintenanceCycle,
+            MultipartExpiryWrite, QueryMultipartExpiry {}
     record CreateBucket(String bucket) implements Command {}
     record DeleteObject(ObjectDeleteProposal proposal) implements Command {}
     record SaveMultipart(MultipartStateProposal proposal) implements Command {}
@@ -1410,6 +1538,9 @@ final class ControlPlaneCodec {
     record MaintenanceCycleWrite(
             MaintenanceCycleCommands.Command command) implements Command {}
     record QueryMaintenanceCycle(String taskId) implements Command {}
+    record MultipartExpiryWrite(
+            MultipartExpiryCommands.Expire command) implements Command {}
+    record QueryMultipartExpiry(String uploadId) implements Command {}
     record RepairWrite(RepairCommands.Command command) implements Command {}
     record QueryRepair(RepairJobId jobId) implements Command {}
     record QueryRepairs(RepairJobQuery query) implements Command {}

@@ -23,7 +23,7 @@ public record MaintenanceTimeChallenge(
     private static final int CANONICAL_VERSION = 1;
     private static final int MAX_TEXT_LENGTH = 256;
 
-    public enum Action { ACQUIRE, RECOVER_EXPIRED }
+    public enum Action { ACQUIRE, RECOVER_EXPIRED, EXPIRE }
 
     public MaintenanceTimeChallenge {
         Objects.requireNonNull(action, "action");
@@ -42,6 +42,10 @@ public record MaintenanceTimeChallenge(
         if (action == Action.RECOVER_EXPIRED && fencingToken < 1) {
             throw new IllegalArgumentException(
                     "recovery time challenge requires the expired fencing token");
+        }
+        if (action == Action.EXPIRE && fencingToken != 0) {
+            throw new IllegalArgumentException(
+                    "multipart expiry time challenge cannot cite a fencing token");
         }
         Objects.requireNonNull(deadline, "deadline");
         if (!deadline.isAfter(cycleDue)) {

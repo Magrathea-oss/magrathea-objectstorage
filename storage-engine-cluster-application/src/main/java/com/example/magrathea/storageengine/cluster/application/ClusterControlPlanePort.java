@@ -69,6 +69,19 @@ public interface ClusterControlPlanePort {
                 "cluster multipart state is not implemented"));
     }
 
+    /** Consensus-fences and durably aborts one expired cluster multipart upload. */
+    default Mono<MultipartExpiryCommandResult> expireMultipart(
+            MultipartExpiryCommands.Expire command) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster multipart expiry is not implemented"));
+    }
+
+    /** Reads the committed expiry claim/result for one multipart upload. */
+    default Mono<MultipartExpiryCommandResult> multipartExpiry(String uploadId) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster multipart expiry is not implemented"));
+    }
+
     /** Atomically installs one permanent EC artifact/location tombstone and cleanup job. */
     default Mono<EcCleanupJob> retireEcArtifact(EcCleanupCommands.Retire command) {
         return Mono.error(new UnsupportedOperationException("EC cleanup is not implemented"));
