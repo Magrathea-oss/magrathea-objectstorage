@@ -311,7 +311,7 @@ public final class MultipartExpirySteps {
                 "invalid expiry proof changed multipart authority");
     }
 
-    @When("all voters write snapshot version 9 and restart from their isolated roots")
+    @When("all voters write snapshot version 9 and restart from their isolated roots for the expiry claim")
     public void snapshotAndRestart() throws Exception {
         for (NodeIdentity identity : List.of(A, B, C)) {
             cluster.snapshot(identity);
