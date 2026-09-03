@@ -185,6 +185,9 @@ public final class MultipartExpirySteps {
                 proof);
         expiryResult = port.expireMultipart(expiryCommand)
                 .block(Duration.ofSeconds(8));
+        System.err.println("DEBUG expiryResult=" + expiryResult
+                + " uploadId=" + uploadId + " expectedRevision="
+                + expiryCommand.expectedRevision());
         require(expiryResult != null && expiryResult.accepted(),
                 "signed multipart expiry was not committed");
     }
@@ -195,8 +198,9 @@ public final class MultipartExpirySteps {
                 "consensus must commit revision-3 aborted state");
         ClusterMultipartUploadState aborted = port.multipart(uploadId)
                 .block(Duration.ofSeconds(8));
+        System.err.println("DEBUG aborted=" + aborted);
         require(aborted != null && aborted.aborted() && !aborted.completed()
-                        && aborted.revision() == 2,
+                        && aborted.revision() == 3,
                 "consensus did not commit terminal aborted state");
         require(expiryResult.timeEvidence().mode()
                         == MaintenanceTimeEvidence.Mode.SIGNED_FIXED_VOTER_QUORUM
