@@ -685,7 +685,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 .anyMatch(job -> job.retirement.parameterized()
                         && job.state != EcCleanupState.READY);
         int snapshotVersion = !maintenanceCycleLeases.isEmpty()
-                || !maintenanceCycleResults.isEmpty() ? SNAPSHOT_VERSION_9
+                || !maintenanceCycleResults.isEmpty()
+                || !multipartExpiryResults.isEmpty() ? SNAPSHOT_VERSION_9
                 : !multipartUploads.isEmpty() ? SNAPSHOT_VERSION_8
                 : !tombstones.isEmpty() ? SNAPSHOT_VERSION_7
                 : parameterizedLifecycle ? SNAPSHOT_VERSION_6
