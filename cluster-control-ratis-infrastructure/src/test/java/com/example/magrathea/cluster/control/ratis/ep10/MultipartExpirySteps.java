@@ -67,6 +67,8 @@ public final class MultipartExpirySteps {
     private MultipartExpiryCommandResult expiryResult;
     private MultipartExpiryCommands.Expire replayCommand;
     private MultipartExpiryCommandResult replayResult;
+    private MultipartExpiryCommandResult differentOwnerResult;
+    private MultipartExpiryCommandResult invalidProofResult;
 
     @Before("@REQ-CLUSTER-057 and @spec")
     public void reset() throws Exception {
@@ -220,11 +222,21 @@ public final class MultipartExpirySteps {
                 upload.revision(),
                 latestActivity(upload),
                 proof);
-        MultipartExpiryCommandResult result = port.expireMultipart(command)
+        differentOwnerResult = port.expireMultipart(command)
                 .block(Duration.ofSeconds(8));
-        require(result != null && !result.accepted()
-                        && result.code() == MultipartExpiryCommandResult.Code.FENCED,
+    }
+
+    @Then("it fails closed with no terminal transition")
+    public void failsClosedWithNoTerminalTransition() {
+        require(differentOwnerResult != null && !differentOwnerResult.accepted()
+                        && differentOwnerResult.code()
+                        == MultipartExpiryCommandResult.Code.FENCED,
                 "different-owner expiry claim did not fail closed");
+        ClusterMultipartUploadState unchanged = port.multipart(uploadId)
+                .block(Duration.ofSeconds(8));
+        require(unchanged != null && unchanged.aborted()
+                        && unchanged.revision() == 2,
+                "fenced different-owner claim caused a terminal transition");
     }
 
     @When("an expiry claim arrives with an invalid, insufficient, or out-of-interval signed proof")
@@ -254,10 +266,15 @@ public final class MultipartExpirySteps {
                 upload.revision(),
                 latestActivity(upload),
                 proof);
-        MultipartExpiryCommandResult result = port.expireMultipart(command)
+        invalidProofResult = port.expireMultipart(command)
                 .block(Duration.ofSeconds(8));
-        require(result != null && !result.accepted()
-                        && result.code() == MultipartExpiryCommandResult.Code.UNTRUSTED_TIME,
+    }
+
+    @Then("it returns UNTRUSTED_TIME and leaves the upload active")
+    public void returnsUntrustedTimeAndLeavesActive() {
+        require(invalidProofResult != null && !invalidProofResult.accepted()
+                        && invalidProofResult.code()
+                        == MultipartExpiryCommandResult.Code.UNTRUSTED_TIME,
                 "invalid expiry proof did not return UNTRUSTED_TIME");
         ClusterMultipartUploadState stillActive = port.multipart(uploadId)
                 .block(Duration.ofSeconds(8));
