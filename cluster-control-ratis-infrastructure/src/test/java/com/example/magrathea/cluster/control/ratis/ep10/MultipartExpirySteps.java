@@ -205,7 +205,7 @@ public final class MultipartExpirySteps {
         require(expiryResult.timeEvidence().mode()
                         == MaintenanceTimeEvidence.Mode.SIGNED_FIXED_VOTER_QUORUM
                         && expiryResult.timeEvidence().signers().equals(List.of(B, C))
-                        && expiryResult.timeEvidence().presentedAttestations() == 3,
+                        && expiryResult.timeEvidence().presentedAttestations() == 2,
                 "expiry result did not retain sanitized quorum evidence");
         String summary = expiryResult.timeEvidence().toString().toLowerCase();
         require(!summary.contains("certificate")
