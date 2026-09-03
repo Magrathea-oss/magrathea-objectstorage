@@ -83,10 +83,11 @@ public final class MultipartExpirySteps {
         port = null;
     }
 
-    @Given("a fixed A\\/B\\/C Ratis quorum and active multipart upload {string} at revision {int} with two parts and latest committed activity strictly older than the signed-voter cutoff")
-    public void activeMultipartUpload(String uploadId, Integer revision) throws Exception {
-        require(revision != null && revision == 1,
-                "active multipart upload must start at revision 1");
+    @Given("a fixed A\\/B\\/C Ratis quorum and an active multipart upload {string} initiated at revision {int} with two parts committed at revision {int} and latest committed activity strictly older than the signed-voter cutoff")
+    public void activeMultipartUpload(String uploadId, Integer initRevision, Integer partsRevision) throws Exception {
+        require(initRevision != null && initRevision == 1
+                        && partsRevision != null && partsRevision == 2,
+                "multipart upload must be initiated at revision 1 then carry two parts at revision 2");
         this.uploadId = uploadId;
         TestCertificateAuthority authority =
                 new TestCertificateAuthority(ROOT.resolve("pki"));
@@ -113,7 +114,25 @@ public final class MultipartExpirySteps {
                 a.ca(), membership, Duration.ofSeconds(1));
 
         Instant activity = Instant.parse("2026-08-01T00:00:00Z");
-        ClusterMultipartUploadState desired = new ClusterMultipartUploadState(
+        ClusterMultipartUploadState initial = new ClusterMultipartUploadState(
+                "aggregate-" + uploadId,
+                "bucket-expiry-057",
+                "bucket-expiry-057",
+                "exports/2026/expired-ledger.bin",
+                uploadId,
+                activity,
+                List.of(),
+                false,
+                false,
+                1);
+        ClusterMultipartUploadState initiated = port.saveMultipart(
+                new MultipartStateProposal(
+                        0, "multipart-expiry-init-" + uploadId, initial))
+                .block(Duration.ofSeconds(8));
+        require(initiated != null && initiated.revision() == 1
+                        && initiated.active() && initiated.parts().isEmpty(),
+                "multipart upload was not initiated at revision 1");
+        ClusterMultipartUploadState withParts = new ClusterMultipartUploadState(
                 "aggregate-" + uploadId,
                 "bucket-expiry-057",
                 "bucket-expiry-057",
@@ -125,12 +144,13 @@ public final class MultipartExpirySteps {
                         new ClusterMultipartPart(2, "etag-2", 5L, activity)),
                 false,
                 false,
-                1);
+                2);
         upload = port.saveMultipart(new MultipartStateProposal(
-                0, "multipart-expiry-init-" + uploadId, desired))
+                1, "multipart-expiry-parts-" + uploadId, withParts))
                 .block(Duration.ofSeconds(8));
-        require(upload != null && upload.revision() == 1 && upload.active(),
-                "active multipart upload was not committed");
+        require(upload != null && upload.revision() == 2 && upload.active()
+                        && upload.parts().size() == 2,
+                "active multipart upload with two parts was not committed at revision 2");
     }
 
     @When("a leader-ready expiry claim proposes terminal abort with a coherent B-and-C signed proof")
@@ -171,8 +191,8 @@ public final class MultipartExpirySteps {
 
     @Then("consensus commits revision-{int} aborted state and records sanitized signer\\/presented\\/skew evidence")
     public void consensusCommitsAbortedState(Integer revision) {
-        require(revision != null && revision == 2,
-                "consensus must commit revision-2 aborted state");
+        require(revision != null && revision == 3,
+                "consensus must commit revision-3 aborted state");
         ClusterMultipartUploadState aborted = port.multipart(uploadId)
                 .block(Duration.ofSeconds(8));
         require(aborted != null && aborted.aborted() && !aborted.completed()
@@ -239,7 +259,7 @@ public final class MultipartExpirySteps {
         ClusterMultipartUploadState unchanged = port.multipart(uploadId)
                 .block(Duration.ofSeconds(8));
         require(unchanged != null && unchanged.aborted()
-                        && unchanged.revision() == 2,
+                        && unchanged.revision() == 3,
                 "fenced different-owner claim caused a terminal transition");
     }
 
@@ -311,7 +331,7 @@ public final class MultipartExpirySteps {
         MultipartExpiryCommandResult replay = port.expireMultipart(replayCommand)
                 .block(Duration.ofSeconds(8));
         require(restored != null && restored.aborted() && !restored.completed()
-                        && restored.revision() == 2
+                        && restored.revision() == 3
                         && replay != null && replay.equals(expiryResult),
                 "schema-9 restore did not preserve terminal aborted state and replay");
     }
