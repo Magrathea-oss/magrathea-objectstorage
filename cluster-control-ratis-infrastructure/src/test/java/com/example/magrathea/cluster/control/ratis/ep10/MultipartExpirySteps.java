@@ -83,8 +83,10 @@ public final class MultipartExpirySteps {
         port = null;
     }
 
-    @Given("a fixed A/B/C Ratis quorum and active multipart upload {string} at revision 1 with two parts and latest committed activity strictly older than the signed-voter cutoff")
-    public void activeMultipartUpload(String uploadId) throws Exception {
+    @Given("a fixed A/B/C Ratis quorum and active multipart upload {string} at revision {int} with two parts and latest committed activity strictly older than the signed-voter cutoff")
+    public void activeMultipartUpload(String uploadId, Integer revision) throws Exception {
+        require(revision != null && revision == 1,
+                "active multipart upload must start at revision 1");
         this.uploadId = uploadId;
         TestCertificateAuthority authority =
                 new TestCertificateAuthority(ROOT.resolve("pki"));
@@ -167,8 +169,10 @@ public final class MultipartExpirySteps {
                 "signed multipart expiry was not committed");
     }
 
-    @Then("consensus commits revision-2 aborted state and records sanitized signer/presented/skew evidence")
-    public void consensusCommitsAbortedState() {
+    @Then("consensus commits revision-{int} aborted state and records sanitized signer/presented/skew evidence")
+    public void consensusCommitsAbortedState(Integer revision) {
+        require(revision != null && revision == 2,
+                "consensus must commit revision-2 aborted state");
         ClusterMultipartUploadState aborted = port.multipart(uploadId)
                 .block(Duration.ofSeconds(8));
         require(aborted != null && aborted.aborted() && !aborted.completed()
