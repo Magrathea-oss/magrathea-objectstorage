@@ -114,6 +114,7 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
             case ACQUIRE -> MaintenanceTimeAttestationRequest.Action.ACQUIRE;
             case RECOVER_EXPIRED -> MaintenanceTimeAttestationRequest.Action
                     .RECOVER_EXPIRED;
+            case EXPIRE -> MaintenanceTimeAttestationRequest.Action.EXPIRE;
         };
         MaintenanceTimeAttestationRequest request =
                 MaintenanceTimeAttestationRequest.newBuilder()
