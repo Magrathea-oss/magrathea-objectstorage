@@ -83,7 +83,7 @@ public final class MultipartExpirySteps {
         port = null;
     }
 
-    @Given("a fixed A/B/C Ratis quorum and active multipart upload {string} at revision {int} with two parts and latest committed activity strictly older than the signed-voter cutoff")
+    @Given("a fixed A\\/B\\/C Ratis quorum and active multipart upload {string} at revision {int} with two parts and latest committed activity strictly older than the signed-voter cutoff")
     public void activeMultipartUpload(String uploadId, Integer revision) throws Exception {
         require(revision != null && revision == 1,
                 "active multipart upload must start at revision 1");
@@ -169,7 +169,7 @@ public final class MultipartExpirySteps {
                 "signed multipart expiry was not committed");
     }
 
-    @Then("consensus commits revision-{int} aborted state and records sanitized signer/presented/skew evidence")
+    @Then("consensus commits revision-{int} aborted state and records sanitized signer\\/presented\\/skew evidence")
     public void consensusCommitsAbortedState(Integer revision) {
         require(revision != null && revision == 2,
                 "consensus must commit revision-2 aborted state");
