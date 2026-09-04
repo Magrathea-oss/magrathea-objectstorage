@@ -116,7 +116,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
 
   Rule: Consensus multipart expiry fences, verifies signed time, and durably aborts before reclaim authority
 
-    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @multipart @expiry @consensus @fencing @deadline @security @mtls @restart-safety @component-spec-required @not-implemented
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @multipart @expiry @consensus @fencing @deadline @security @mtls @restart-safety @component-spec-required @implemented-and-validated
     Scenario: A later due expiry claim fails closed on a fenced upload and stale or invalid signed proof
       Given a fixed A/B/C Ratis quorum and an active multipart upload "upload-expiry-057" initiated at revision 1 with two parts committed at revision 2 and latest committed activity strictly older than the signed-voter cutoff
       When a leader-ready expiry claim proposes terminal abort with a coherent B-and-C signed proof

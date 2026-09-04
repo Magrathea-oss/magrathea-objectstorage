@@ -4,6 +4,7 @@
 - Date: 2026-09-01
 - Requirements: focused `REQ-HEALTH-005` signed-time Business Need and supplementary Ability
 - Extends: ADR 0098 calendar-owned request-isolated system-health maintenance
+- Extended by: ADR 0104 consensus cluster multipart expiry authority for signed-voter multipart expiry
 - Preserves: fixed A/B/C membership, actual committed-term checking, hard non-renewable page deadlines, exact owner/process-session/token fencing, target-local repair execution, and the internal-only gRPC boundary
 
 ## Context

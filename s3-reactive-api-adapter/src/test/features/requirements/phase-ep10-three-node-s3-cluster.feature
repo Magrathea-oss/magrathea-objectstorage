@@ -429,7 +429,7 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
     not add renewal, cross-owner same-term takeover, dynamic trust, EC/cleanup discovery leases, distributed
     budgets, or generalized recovery.
 
-    @REQ-CLUSTER-057 @functional-requirement @non-functional-requirement @multipart @expiry @durability @restart-safety @consensus @fencing @deadline @security @calendarization @request-isolation @admin-api @webclient-required @awscli-required @real-process-required @not-implemented
+    @REQ-CLUSTER-057 @functional-requirement @non-functional-requirement @multipart @expiry @durability @restart-safety @consensus @fencing @deadline @security @calendarization @request-isolation @admin-api @webclient-required @awscli-required @real-process-required @partial
     Scenario Outline: Expired cluster multipart part payloads are reclaimed only after consensus abort and signed-voter time
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-057"
       And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking

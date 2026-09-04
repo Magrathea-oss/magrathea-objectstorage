@@ -368,8 +368,11 @@ so cancellation, cursor loss, or component reconstruction can safely repeat it.
 Five real due pages validate a held foreground refresh, exact-cutoff non-expiry, later expiry,
 `0/0/2/2/1` charged deletions, terminal-state reconstruction, cursor advance/removal, aggregate
 redaction, and zero provider-owned timer/scheduler/thread/subscription/listener/retry. Provenance-safe
-state-free cleanup is validated separately below; cluster multipart expiry, signed/distributed time,
-Admin e2e findings, and the broad catalog remain open.
+state-free cleanup is validated separately below. The consensus cluster multipart expiry authority is
+now implemented separately via ADR 0104: a signed-voter `EXPIRE` claim durably aborts an expired cluster
+upload before reclaim, while the S3-side expiry page, part reclaim/physical-deletion budgeting, and
+real-process WebTestClient/AWS CLI workflows remain `@partial`; signed/distributed time for other
+lease families, Admin e2e findings, and the broad catalog remain open.
 
 === Stable-generation bounded referenced-bucket capacity audit (accepted ADR 0098)
 
@@ -576,7 +579,7 @@ Exact `0e24a4ec` replaces caller-local time for whole-replica lease Acquire and 
 
 The deterministic Ratis verifier checks common self-signed CA authority/key usage, leaf validity at each signed observation, stable-voter URI identity, fixed membership, distinct signers, exact challenge equality, and signature. It chooses a coherent two-of-three subset whose skew is at most one second and uses the earliest selected instant. Unknown, duplicate, untrusted, expired, mismatched, altered, invalid, insufficient, or excessively skewed evidence returns `UNTRUSTED_TIME`; replay/application reads no local clock. One ten-minute-fast A is excluded while coherent B/C authorize exact same-owner/session/token recovery. Persisted/Admin lease evidence contains only mode, conservative time, signer IDs/count, presented count, and skew; raw proof remains internal committed command evidence and private keys never leave their mounted signer.
 
-This strategy is fixed-HA3 and acquisition/recovery-only. It adds neither renewal nor cross-owner same-term takeover and establishes no EC/cleanup/multipart lease, distributed budget, dynamic membership/trust lifecycle, long-duration replay-compaction, performance, packaging, or production-readiness claim.
+This strategy is fixed-HA3 and acquisition/recovery-only. It adds neither renewal nor cross-owner same-term takeover and establishes no EC/cleanup lease, distributed budget, dynamic membership/trust lifecycle, long-duration replay-compaction, performance, packaging, or production-readiness claim. ADR 0104 extends the same signed-voter authority to consensus cluster multipart expiry: a new `EXPIRE` challenge with a zero fencing token binds a command-bound claim that passes deterministic replay/term/owner/time/deadline/CAS/activity checks before durably aborting an expired upload; the S3-side expiry page and real-process validation remain `@partial`.
 
 === Consensus-owned Durable Current-generation Repair (accepted ADR 0029)
 

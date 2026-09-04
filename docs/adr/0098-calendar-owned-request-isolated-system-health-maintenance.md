@@ -5,7 +5,7 @@
 - Requirements: `REQ-HEALTH-001..011`, `REQ-ADMIN-050..052`
 - Supersedes for production dispatch: request-triggered local retirement in ADR 0073/0093, request-facing repair activation in ADR 0029, and the independent timer ownership in ADR 0031/0035/0038/0046
 - Preserves: consensus repair/retirement/cleanup authority and fencing, foreground write durability, mandatory security audit, bounded request deadlines, and the accepted stateless-SigV4/shared-AIO result in ADR 0094
-- Extended by: ADR 0103 signed fixed-voter maintenance-time authority for focused whole-replica discovery acquisition and expired-token recovery
+- Extended by: ADR 0103 signed fixed-voter maintenance-time authority for focused whole-replica discovery acquisition and expired-token recovery; ADR 0104 consensus cluster multipart expiry authority for signed-voter multipart expiry
 
 ## Context
 
