@@ -11,7 +11,7 @@ import java.util.Objects;
  * time majority that admits its deadline, and the upload's latest committed activity
  * observed by the proposing leader. The expected revision is the CAS fence: a foreground
  * UploadPart/Complete/Abort that bumps the committed revision makes a stale claim fail
- * closed, so cleanup never waits on foreground multipart mutation. No part payload bytes
+ * closed, so cleanup never waits on foreground multipart mutation. No part data bytes
  * or private material ever occur in this command.</p>
  */
 public final class MultipartExpiryCommands {
