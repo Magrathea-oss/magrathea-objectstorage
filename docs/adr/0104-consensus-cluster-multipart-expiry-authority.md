@@ -1,6 +1,6 @@
 # ADR 0104: Consensus cluster multipart expiry authority
 
-- Status: Accepted; consensus mechanism implemented and validated, S3 expiry page and real-process validation remain
+- Status: Accepted; consensus mechanism implemented and validated, S3 expiry page implemented (mechanism-validated) with real-process validation remaining
 - Date: 2026-09-04
 - Requirements: focused `REQ-CLUSTER-057` Business Need and supplementary Ability
 - Extends: ADR 0098 calendar-owned request-isolated system-health maintenance, ADR 0103 signed fixed-voter maintenance-time authority
@@ -48,7 +48,7 @@ Only a claim that passes all checks commits a terminal aborted state with the ne
 
 ### 3. Abort-before-delete and charged reclaim remain outside this ADR's accepted scope
 
-Consensus durably aborts the upload first; the leader's later expiry page may then reclaim part objects through the replica object path, each charged against the physical-deletion budget. The S3-side expiry page (`ClusterS3MultipartPartStore.cleanupUploadPage`), the bounded page admission, the `DELETION_LIMIT`, and the real-process WebTestClient/AWS CLI workflow are separate requirements and remain unimplemented (`@partial`).
+Consensus durably aborts the upload first; the leader's later expiry page may then reclaim part objects through the replica object path, each charged against the physical-deletion budget. The S3-side expiry page (`ClusterMultipartPartReclaimStore.cleanupUploadPage`, composed in the bootstrap module because the S3 adapter must not depend on the cluster application) and the leader `ClusterMultipartExpiryTask` dispatcher are implemented (exact `09a65927`), mechanism-validated through the focused multipart-expiry Cucumber plus the cluster control/TLS/repair/lease and bootstrap health regressions; the real-process WebTestClient/AWS CLI workflow remains `@partial`.
 
 ### 4. Codec, replay, snapshot, and evidence remain deterministic
 
@@ -79,4 +79,4 @@ Exact implementation revision `9da284fde794a5d6e445fdd8613fcea646c3fd6d` passed 
 - the focused `MultipartExpiryCucumberTest` mechanism (216 tests, 0 failures/errors) covering signed-voter quorum, term/owner/CAS fencing, invalid-proof rejection, exact replay, schema-9 snapshot restore, and payload/private-material source inspection;
 - core Ratis control, TLS, repair, lease, and signed-time regressions (`PhaseEp10ControlPlaneCucumberTest`, `PhaseEp10ControlPlaneTlsCucumberTest`, `PhaseEp10RepairControlCucumberTest`, `MaintenanceCycleLeaseCucumberTest`) with zero failures/errors.
 
-This ADR validates only the consensus cluster multipart expiry authority. It does not validate the S3-side expiry page, bounded page admission, part-object reclaim/physical-deletion budgeting, real-process WebTestClient/AWS CLI workflows, EC healing/cleanup leases, distributed budgets, performance, packaging, or production readiness.
+This ADR validates only the consensus cluster multipart expiry authority. The S3-side expiry page and the leader dispatcher are implemented (exact `09a65927`) and mechanism-validated, but the real-process WebTestClient/AWS CLI workflows, EC healing/cleanup leases, distributed budgets, performance, packaging, or production readiness remain separate and unvalidated (`@partial`).
