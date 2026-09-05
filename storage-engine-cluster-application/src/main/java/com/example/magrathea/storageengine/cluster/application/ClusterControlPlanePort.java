@@ -69,6 +69,12 @@ public interface ClusterControlPlanePort {
                 "cluster multipart state is not implemented"));
     }
 
+    /** Lists every committed multipart upload in upload-ID order for expiry inspection. */
+    default Flux<ClusterMultipartUploadState> multipartUploads() {
+        return Flux.error(new UnsupportedOperationException(
+                "cluster multipart enumeration is not implemented"));
+    }
+
     /** Consensus-fences and durably aborts one expired cluster multipart upload. */
     default Mono<MultipartExpiryCommandResult> expireMultipart(
             MultipartExpiryCommands.Expire command) {

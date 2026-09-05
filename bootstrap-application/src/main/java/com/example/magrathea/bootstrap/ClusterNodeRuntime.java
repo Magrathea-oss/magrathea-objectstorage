@@ -96,6 +96,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     private final ClusterRepairDispatchTask repairDispatchTask;
     private final ClusterRepairCoordinator repairCoordinator;
     private final ClusterDiscoveryLeaseCoordinator discoveryLeaseCoordinator;
+    private final MaintenanceTimeProofSource timeProofSource;
     private final ClusterAntiEntropyTask antiEntropyTask;
     private final ClusterEcShardHealingMetrics ecShardHealingMetrics;
     private final ClusterEcShardHealingTask ecShardHealingTask;
@@ -282,6 +283,7 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                             : Mono.error(new IllegalStateException(
                                     "signed maintenance time quorum is unavailable")));
         };
+        this.timeProofSource = timeProofSource;
         this.discoveryLeaseCoordinator = new ClusterDiscoveryLeaseCoordinator(
                 localIdentity, processSession, controlPlane, Clock.systemUTC(),
                 timeProofSource);
@@ -348,6 +350,9 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
     public ClusterRepairCoordinator repairCoordinator() { return repairCoordinator; }
     public ClusterDiscoveryLeaseCoordinator discoveryLeaseCoordinator() {
         return discoveryLeaseCoordinator;
+    }
+    public MaintenanceTimeProofSource timeProofSource() {
+        return timeProofSource;
     }
     public ClusterRepairMetrics repairMetrics() { return repairMetrics; }
     public ClusterRepairDispatchTask repairDispatchTask() { return repairDispatchTask; }

@@ -4,6 +4,7 @@ import com.example.magrathea.objectstorage.repository.storageengine.adapter.Loca
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.LocalConfiguredEmptyBucketCapacityAuditTask;
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveS3ObjectRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
+import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
 import com.example.magrathea.s3api.adapter.web.S3MultipartPartStore;
 import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
@@ -428,6 +429,79 @@ public class SystemHealthMaintenanceConfig {
                                     Math.max(0, after.blocked() - before.blocked()),
                                     failures, false,
                                     failures == 0 ? "NONE" : "EcCleanupFailure");
+                        });
+            }
+        };
+    }
+
+    @Bean
+    @Profile("cluster")
+    ClusterMultipartPartReclaimStore clusterMultipartPartReclaimStore(
+            ReactiveObjectService objectService,
+            com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort controlPlane) {
+        return new ClusterMultipartPartReclaimStore(objectService, controlPlane);
+    }
+
+    @Bean
+    @Profile("cluster")
+    com.example.magrathea.s3api.adapter.web.S3MultipartPartStore clusterS3MultipartPartStore(
+            ClusterMultipartPartReclaimStore partStore) {
+        return partStore;
+    }
+
+    @Bean
+    @Profile("cluster")
+    ClusterMultipartExpiryTask clusterMultipartExpiryProvider(
+            ClusterNodeRuntime runtime,
+            MultipartUploadAccessFence fence,
+            ClusterMultipartPartReclaimStore partStore) {
+        return new ClusterMultipartExpiryTask(
+                runtime.localIdentity(), runtime.processSession(),
+                "cluster-multipart-expiry", runtime.controlPlane(),
+                runtime.timeProofSource(), Clock.systemUTC(), fence, partStore);
+    }
+
+    @Bean
+    @Profile("cluster")
+    SystemHealthTask clusterMultipartExpiryTask(
+            ClusterNodeRuntime runtime,
+            ClusterMultipartExpiryTask provider) {
+        return new SystemHealthTask() {
+            @Override public String id() { return "cluster-multipart-expiry"; }
+            @Override public int order() { return 65; }
+
+            @Override
+            public reactor.core.publisher.Mono<Result> run(Context context) {
+                if (!runtime.localVoterLeaderReady()) {
+                    return reactor.core.publisher.Mono.just(new Result(
+                            id(), "SKIPPED_NOT_LEADER",
+                            0, 0, 0, 0, 0, 0, false,
+                            "NONE", "NONE"));
+                }
+                long leaderTerm = runtime.localVoterTerm();
+                var before = provider.status();
+                return provider.runCycle(
+                                leaderTerm, context.cycleDueAt(),
+                                context.cycleDeadline(),
+                                context.maximumDeletions(),
+                                context::foregroundBusy)
+                        .thenReturn(provider.status())
+                        .map(after -> {
+                            long failures = Math.max(0,
+                                    after.failures() - before.failures());
+                            long blocked = Math.max(0,
+                                    after.blocked() - before.blocked());
+                            boolean incomplete = after.scanActive();
+                            return new Result(
+                                    id(), failures == 0
+                                            ? "COMPLETED" : "COMPLETED_WITH_FAILURES",
+                                    Math.max(0, after.aborted() - before.aborted()),
+                                    Math.max(0, after.reclaimed() - before.reclaimed()),
+                                    0,
+                                    Math.max(0, after.skipped() - before.skipped()),
+                                    blocked, failures, incomplete,
+                                    failures == 0 ? "NONE" : "MultipartExpiryFailure",
+                                    incomplete ? "TASK_CONTINUATION" : "NONE");
                         });
             }
         };

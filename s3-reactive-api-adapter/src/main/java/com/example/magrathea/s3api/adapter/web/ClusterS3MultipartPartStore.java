@@ -10,18 +10,24 @@ import org.springframework.core.io.buffer.DataBuffer;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 
-/** Stores multipart part payloads through the normal quorum-durable cluster object path. */
-public final class ClusterS3MultipartPartStore extends S3MultipartPartStore {
+/**
+ * Stores multipart part payloads through the normal quorum-durable cluster object path.
+ *
+ * <p>Cluster composition wires the reclaim and expiry behaviour in the bootstrap module; this
+ * adapter-side subclass keeps only the replica-path payload operations so the S3 adapter never
+ * depends on the cluster application module.</p>
+ */
+public class ClusterS3MultipartPartStore extends S3MultipartPartStore {
 
     private final ReactiveObjectService objectService;
 
     public ClusterS3MultipartPartStore(ReactiveObjectService objectService) {
-        this.objectService = objectService;
+        this.objectService = Objects.requireNonNull(
+                objectService, "objectService");
     }
 
     @Override
@@ -44,16 +50,6 @@ public final class ClusterS3MultipartPartStore extends S3MultipartPartStore {
         return Flux.fromIterable(upload.parts())
                 .concatMap(part -> deletePart(upload, part.partNumber()))
                 .then();
-    }
-
-    @Override
-    public Mono<CleanupPage> cleanupUploadPage(
-            com.example.magrathea.objectstore.domain.valueobject.UploadId uploadId,
-            int maximumDeletions,
-            Instant cycleDeadline,
-            BooleanSupplier foregroundPressure) {
-        return Mono.error(new UnsupportedOperationException(
-                "cluster multipart cleanup requires consensus authority"));
     }
 
     @Override

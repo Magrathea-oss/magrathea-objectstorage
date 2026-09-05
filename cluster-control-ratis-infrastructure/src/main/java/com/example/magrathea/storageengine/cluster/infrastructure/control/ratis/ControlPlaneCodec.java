@@ -128,6 +128,9 @@ final class ControlPlaneCodec {
     static byte[] queryMultiparts(String bucketId) {
         return write(out -> { out.writeByte(19); out.writeUTF(bucketId); });
     }
+    static byte[] queryMultipartUploads() {
+        return write(out -> { out.writeByte(68); });
+    }
 
     static byte[] repair(RepairCommands.Command command) {
         return write(out -> {
@@ -443,6 +446,7 @@ final class ControlPlaneCodec {
             if (type == 17) return new QueryTombstone(in.readUTF(), in.readUTF());
             if (type == 18) return new QueryMultipart(in.readUTF());
             if (type == 19) return new QueryMultiparts(in.readUTF());
+            if (type == 68) return new QueryMultipartUploads();
             if (type >= 21 && type <= 28) {
                 int repairVersion = readRepairVersion(in, type);
                 String commandId = in.readUTF(); RepairJobId jobId = new RepairJobId(in.readUTF()); Instant at = readInstant(in);
@@ -1472,7 +1476,7 @@ final class ControlPlaneCodec {
     sealed interface Command permits CreateBucket, Publish, DeleteObject, SaveMultipart,
             EcPublish, RebalanceEc, RebalanceEcParameterized, QueryMembership, QueryBucket,
             QueryReference, QueryBuckets, QueryReferences, QueryObjectGeneration, QueryTombstone,
-            QueryMultipart, QueryMultiparts,
+            QueryMultipart, QueryMultiparts, QueryMultipartUploads,
             RepairWrite, QueryRepair, QueryRepairs, CleanupWrite, QueryCleanup,
             QueryCleanups, MaintenanceCycleWrite, QueryMaintenanceCycle,
             MultipartExpiryWrite, QueryMultipartExpiry {}
@@ -1535,6 +1539,7 @@ final class ControlPlaneCodec {
     record QueryTombstone(String bucket, String key) implements Command {}
     record QueryMultipart(String uploadId) implements Command {}
     record QueryMultiparts(String bucketId) implements Command {}
+    record QueryMultipartUploads() implements Command {}
     record MaintenanceCycleWrite(
             MaintenanceCycleCommands.Command command) implements Command {}
     record QueryMaintenanceCycle(String taskId) implements Command {}

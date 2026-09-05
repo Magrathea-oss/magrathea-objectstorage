@@ -457,6 +457,13 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     .toList();
             return "OK\tV\t" + ControlPlaneCodec.encodeMultiparts(values);
         }
+        if (command instanceof ControlPlaneCodec.QueryMultipartUploads) {
+            List<ClusterMultipartUploadState> values = multipartUploads.values().stream()
+                    .sorted(java.util.Comparator.comparing(
+                            ClusterMultipartUploadState::uploadId))
+                    .toList();
+            return "OK\tV\t" + ControlPlaneCodec.encodeMultiparts(values);
+        }
         if (command instanceof ControlPlaneCodec.QueryMultipartExpiry query) {
             MultipartExpiryCommandResult value = multipartExpiryResults.values().stream()
                     .filter(replay -> replay.command().uploadId().equals(query.uploadId()))

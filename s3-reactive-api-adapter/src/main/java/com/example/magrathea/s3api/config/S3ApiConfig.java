@@ -3,7 +3,6 @@ package com.example.magrathea.s3api.config;
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveMultipartUploadService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
-import com.example.magrathea.s3api.adapter.web.ClusterS3MultipartPartStore;
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
 import com.example.magrathea.s3api.adapter.web.S3BucketConfigHandler;
 import com.example.magrathea.s3api.adapter.web.S3BucketMetadataHandler;
@@ -163,13 +162,6 @@ public class S3ApiConfig {
                 root.resolve("metadata/s3-multipart-part-provenance"),
                 java.time.Clock.systemUTC(),
                 java.util.UUID.randomUUID().toString().replace("-", ""));
-    }
-
-    @Bean
-    @Profile("cluster")
-    public S3MultipartPartStore clusterS3MultipartPartStore(
-            ReactiveObjectService objectService) {
-        return new ClusterS3MultipartPartStore(objectService);
     }
 
     @Bean
