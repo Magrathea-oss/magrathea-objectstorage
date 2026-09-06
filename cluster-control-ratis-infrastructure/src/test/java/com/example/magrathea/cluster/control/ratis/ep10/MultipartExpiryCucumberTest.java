@@ -14,7 +14,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME,
         value = "com.example.magrathea.cluster.control.ratis.ep10")
 @ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME,
-        value = "@REQ-CLUSTER-057")
+        value = "@REQ-CLUSTER-057 and @component-spec-required")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME,
         value = "pretty,json:target/cucumber-json/multipart-expiry.json")
 public class MultipartExpiryCucumberTest { }
