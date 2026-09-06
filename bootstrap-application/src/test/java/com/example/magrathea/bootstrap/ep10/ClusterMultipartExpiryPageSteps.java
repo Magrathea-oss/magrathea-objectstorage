@@ -371,10 +371,10 @@ public final class ClusterMultipartExpiryPageSteps {
         cycleDue = Instant.now();
         cycleDeadline = cycleDue.plusSeconds(30);
         beforeStatus = task.status();
-        afterStatus = task.runCycle(committedTerm, cycleDue, cycleDeadline,
+        task.runCycle(committedTerm, cycleDue, cycleDeadline,
                         maximumDeletions, () -> false)
-                .then(Mono.fromCallable(task::status))
                 .block(WAIT);
+        afterStatus = task.status();
         require(afterStatus != null && !afterStatus.scanActive(),
                 "cycle must complete without an active scan");
     }
