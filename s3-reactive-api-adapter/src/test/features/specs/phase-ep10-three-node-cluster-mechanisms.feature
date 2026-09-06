@@ -136,28 +136,28 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     Scenario: A consensus-aborted expired multipart upload reclaims one bounded page of charged part deletions and continues in later cycles
       Given validation mode "real three-voter consensus multipart state, real cluster part-store key derivation, real object service over in-memory repositories, real process-local CAS cleanup fence, bounded page admission, and object inspection" is selected for the S3-side multipart expiry page slice of requirement "REQ-CLUSTER-057"
       And a fixed A/B/C Ratis quorum and active multipart uploads whose latest committed activity is one hour before the signed-voter cutoff:
-        | upload id                | internal part objects |
-        | upload-expiry-057-page-a | 2                     |
-        | upload-expiry-057-page-b | 1                     |
+        | upload id                    | internal part objects |
+        | uploadexpiry057pagea        | 2                     |
+        | uploadexpiry057pageb        | 1                     |
       And the leader-side expiry task enumerates committed multipart state through the control plane and acquires the shared non-waiting cleanup fence before branching to abort or reclaim
-      When a foreground multipart lease holds the shared cleanup fence for "upload-expiry-057-page-b" before the first due instant
+      When a foreground multipart lease holds the shared cleanup fence for "uploadexpiry057pageb" before the first due instant
       And the first due cycle runs with per-cycle deletion limit one
-      Then consensus durably aborts "upload-expiry-057-page-a" at revision 3 before any part payload reclaim
-      And the first page for "upload-expiry-057-page-a" stops with stop reason DELETION_LIMIT and one charged deletion
-      And the task reports "upload-expiry-057-page-b" as blocked, performs no expiry or reclaim for it, and leaves its authority and part object unchanged
+      Then consensus durably aborts "uploadexpiry057pagea" at revision 3 before any part payload reclaim
+      And the first page for "uploadexpiry057pagea" stops with stop reason DELETION_LIMIT and one charged deletion
+      And the task reports "uploadexpiry057pageb" as blocked, performs no expiry or reclaim for it, and leaves its authority and part object unchanged
       When the foreground lease is released without signalling maintenance
       And the next due cycle runs with per-cycle deletion limit two
-      Then the next page for "upload-expiry-057-page-a" reclaims its remaining part with one charged deletion and completes
-      And the next cycle durably aborts "upload-expiry-057-page-b" at revision 3 and reclaims its part object with one charged deletion
-      And "upload-expiry-057-page-a" and "upload-expiry-057-page-b" report only the terminal aborted state with no readable part payloads
+      Then the next page for "uploadexpiry057pagea" reclaims its remaining part with one charged deletion and completes
+      And the next cycle durably aborts "uploadexpiry057pageb" at revision 3 and reclaims its part object with one charged deletion
+      And "uploadexpiry057pagea" and "uploadexpiry057pageb" report only the terminal aborted state with no readable part payloads
       And the physical-deletion budget charges exactly the deleted part objects and nothing else
-      When a separate expired upload "upload-expiry-057-page-d" with two internal part objects is durably aborted by consensus outside the task cycles
+      When a separate expired upload "uploadexpiry057paged" with two internal part objects is durably aborted by consensus outside the task cycles
       And its first reclaim page is attempted with per-cycle deletion limit one
       Then the page deletes one charged part object and stops with stop reason DELETION_LIMIT
       And its reclaim page is attempted after the cycle deadline has passed
       Then the page fails closed with stop reason CYCLE_DEADLINE and retains its remaining part object for a later cycle
       And the next page with an open deadline reclaims that remaining part object with one charged deletion
-      When a fresh active upload "upload-expiry-057-page-c" with one internal part object is presented to the reclaim store while still active
+      When a fresh active upload "uploadexpiry057pagec" with one internal part object is presented to the reclaim store while still active
       Then it fails closed with NOT_ABORTED and deletes nothing
 
   Rule: Direct replica streaming has finite demand and prompt terminal cleanup

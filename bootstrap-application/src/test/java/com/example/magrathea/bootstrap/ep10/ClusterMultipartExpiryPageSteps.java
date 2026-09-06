@@ -295,7 +295,7 @@ public final class ClusterMultipartExpiryPageSteps {
 
     @When("its first reclaim page is attempted with per-cycle deletion limit one")
     public void attemptFirstPage() {
-        String uploadId = "upload-expiry-057-page-d";
+        String uploadId = "uploadexpiry057paged";
         S3MultipartPartStore.CleanupPage page = partStore.cleanupUploadPage(
                 UploadId.of(uploadId), 1, Instant.now().plusSeconds(30), () -> false)
                 .block(WAIT);
@@ -304,7 +304,7 @@ public final class ClusterMultipartExpiryPageSteps {
 
     @Then("the page deletes one charged part object and stops with stop reason {string}")
     public void pageDeletesOne(String stopReason) {
-        String uploadId = "upload-expiry-057-page-d";
+        String uploadId = "uploadexpiry057paged";
         S3MultipartPartStore.CleanupPage page = pages.get(uploadId + ":first");
         require(page != null && page.deleted() == 1 && page.failed() == 0
                         && page.incomplete() && stopReason.equals(page.stopReason()),
@@ -315,7 +315,7 @@ public final class ClusterMultipartExpiryPageSteps {
 
     @When("its reclaim page is attempted after the cycle deadline has passed")
     public void attemptDeadlinePage() {
-        String uploadId = "upload-expiry-057-page-d";
+        String uploadId = "uploadexpiry057paged";
         S3MultipartPartStore.CleanupPage page = partStore.cleanupUploadPage(
                 UploadId.of(uploadId), 2, Instant.now().minusSeconds(1), () -> false)
                 .block(WAIT);
@@ -324,7 +324,7 @@ public final class ClusterMultipartExpiryPageSteps {
 
     @Then("the page fails closed with stop reason {string} and retains its remaining part object for a later cycle")
     public void pageFailsClosed(String stopReason) {
-        String uploadId = "upload-expiry-057-page-d";
+        String uploadId = "uploadexpiry057paged";
         S3MultipartPartStore.CleanupPage page = pages.get(uploadId + ":deadline");
         require(page != null && page.deleted() == 0 && page.failed() == 0
                         && page.incomplete() && stopReason.equals(page.stopReason()),
@@ -335,7 +335,7 @@ public final class ClusterMultipartExpiryPageSteps {
 
     @When("the next page with an open deadline reclaims that remaining part object with one charged deletion")
     public void nextPageOpenDeadline() {
-        String uploadId = "upload-expiry-057-page-d";
+        String uploadId = "uploadexpiry057paged";
         S3MultipartPartStore.CleanupPage page = partStore.cleanupUploadPage(
                 UploadId.of(uploadId), 2, Instant.now().plusSeconds(30), () -> false)
                 .block(WAIT);
@@ -356,7 +356,7 @@ public final class ClusterMultipartExpiryPageSteps {
 
     @Then("it fails closed with {string} and deletes nothing")
     public void failsClosed(String stopReason) {
-        String uploadId = "upload-expiry-057-page-c";
+        String uploadId = "uploadexpiry057pagec";
         S3MultipartPartStore.CleanupPage page = partStore.cleanupUploadPage(
                 UploadId.of(uploadId), 2, Instant.now().plusSeconds(30), () -> false)
                 .block(WAIT);
