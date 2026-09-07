@@ -485,7 +485,7 @@ public class SystemHealthMaintenanceConfig {
                                 context.cycleDeadline(),
                                 context.maximumDeletions(),
                                 context::foregroundBusy)
-                        .thenReturn(provider.status())
+                        .then(reactor.core.publisher.Mono.fromSupplier(provider::status))
                         .map(after -> {
                             long failures = Math.max(0,
                                     after.failures() - before.failures());

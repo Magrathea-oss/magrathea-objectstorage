@@ -94,7 +94,9 @@ public final class ClusterMultipartExpiryTask implements AutoCloseable {
                 return Mono.empty();
             }
             scans.incrementAndGet();
-            return controlPlane.multipartUploads()
+            return Mono.<Void, Boolean>using(
+                    () -> Boolean.TRUE,
+                    ignored -> controlPlane.multipartUploads()
                     .concatMap(upload -> {
                         if (upload.completed()) {
                             skipped.incrementAndGet();
@@ -105,8 +107,9 @@ public final class ClusterMultipartExpiryTask implements AutoCloseable {
                                 maximumDeletions, foregroundPressure);
                     }, 1)
                     .then()
-                    .doOnError(ignored -> failures.incrementAndGet())
-                    .doFinally(ignored -> scanActive.set(false));
+                    .doOnError(failure -> failures.incrementAndGet()),
+                    ignored -> scanActive.set(false),
+                    true);
         });
     }
 

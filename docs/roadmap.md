@@ -1,6 +1,8 @@
 # Magrathea ObjectStore — Public Roadmap
 
 > **Status:** Reconciled on 2026-09-01 against the ARC42 implementation-status source and executable requirements. Completion claims are limited to the declared and validated scope; this roadmap is not a promise of delivery dates. **EP-10 remains the active implementation phase.** ARC42 owns architecture risks and deferred quality-review items; those items do not replace the EP sequence.
+>
+> **Remaining-work index (planning update, 2026-09-06):** [Consolidated standby backlog](roadmaps/standby-backlog.md) — paused work, validation gaps, architecture/product decisions and future tracks — together with the [complete reactive-execution plan](roadmaps/reactive-execution.md). This update adds no runtime evidence or support-status promotion.
 
 ---
 
@@ -63,6 +65,54 @@ Focused `REQ-HEALTH-005` additionally validates four request-isolated whole-repl
 
 The authoritative workflow and status are the shared Gherkin requirements, with architecture decisions in ADR 0057, ADR 0098, and ADR 0103 and observed evidence in `docs/test-report.md`. This roadmap intentionally does not duplicate their scenario text, mechanism inventory, or execution logs. Any next cluster outcome must begin as a new or refreshed shared Business Need; dynamic membership and broader topology are not implied by fixed A/B/C reconstruction.
 
+### Comprehensive Reactive-Execution Remediation — Planning Track
+
+The requested [complete reactive-execution roadmap](roadmaps/reactive-execution.md) covers all
+remaining boundaries, not only high-impact request paths: S3/Admin, local persistence, gRPC/Ratis,
+CPU/EC work, maintenance, startup/shutdown, audit, legacy adapters and opt-in fault execution.
+Its [source coverage ledger](roadmaps/reactive-execution-inventory.md) assigns all 125 initial
+candidate files at `8f10d691`, plus additional caller/lifecycle boundaries, to mandatory review waves.
+The candidate count is not a defect count or a completion claim.
+
+RX-00 establishes method-level coverage and explicit resource/residual contracts; RX-01 first restores
+trustworthy multipart expiry results and shared-budget accounting; RX-02..11 deliver the remaining
+vertical capabilities; RX-12 requires semantic/runtime closure of every high- and low-impact entry.
+The three narrow Reactor corrections are now applied: deferred page emission, pre-terminal scan-guard
+release, and post-cycle wrapper-status sampling. The complete existing `REQ-CLUSTER-057` component
+scenario passes on `.157` (22/22 steps, Maven exit 0), including a rerun without debug logging.
+RX-01 remains open: dedicated wrapper semantic validation, typed outcomes, shared deletion accounting,
+failure/absence distinction, continuation and bounded record/cursor work are still pending. See the
+[focused evidence report](reports/expiry-three-reactor-fixes.md); no EP-10 support status is promoted.
+
+This sequence is proposed planning, not an architecture acceptance or an automatic change to EP
+support statuses. Shared Gherkin must be refreshed before each implementation wave, decisions belong
+in ADRs, and unavoidable synchronous platform residuals must be explicitly approved and reported as
+isolated rather than eliminated. No delivery dates are asserted; only explicitly cited validation
+results constitute execution evidence.
+
+### Consolidated Standby — All Known Remaining Work
+
+The [standby backlog](roadmaps/standby-backlog.md) adds 46 named work items with planning state,
+source/requirement anchors, dependencies, resumption gates and review ownership. It includes:
+
+- explicitly held PARANOID_MODE, schema-4/inverse history, DEDUP evolution and transform performance;
+- cluster expiry, remaining authority/budget families, history compaction, broader recovery/topology,
+  membership, partitions, rolling maintenance and DR;
+- PKI, key lifecycle/external KMS, secured browser integration, human EP-7 visual acceptance,
+  credential/tenant administration and missing operational providers;
+- all recorded S3 configuration/semantic gaps, conformance/data-lake work, domain/naming debt;
+- resource/GC/power-loss validation, coverage, vulnerability assessment, SBOM, native packaging,
+  hosted CI, documentation reconciliation, tooling decisions and the optional/future KA/adapter tracks.
+
+Its source-coverage table accounts for all 140 single non-final, ten mixed-status and 178 untagged
+scenario definitions found among 790 definitions in 39 shared features. These are declaration
+counts, not failed-test or missing-implementation counts. Mixed tags require human reconciliation;
+untagged legacy checks are reviewed before treating them as new functionality.
+
+Reactive boundaries keep their RX owner rather than becoming duplicate tasks. Explicit user holds
+remain in force; validated subsets are preserved; future/optional scope is not silently made a
+release requirement. This is an execution-order proposal, not authorization to start the backlog.
+
 ---
 
 ## Phase 3 — Killer-App Track (KA-1 .. KA-6)
@@ -91,7 +141,7 @@ The authoritative workflow and status are the shared Gherkin requirements, with 
 
 ## How to Read This Roadmap
 
-- **Architecture authority:** ARC42 is the central integrated architecture and mutable risk/status source. This public roadmap schedules/summarizes work and must not broaden a status beyond the linked ARC42 scope.
+- **Requirements and architecture authority:** shared Gherkin owns executable requirements and their declared scope/status; ADRs own architectural decisions; ARC42 integrates the architecture. This public roadmap schedules/summarizes work and must not broaden the authoritative scope or replace observed validation evidence.
 - **Status tags** follow the AGENTS.md convention: `@implemented-and-validated`, `@implemented-not-e2e-validated`, `@partial`, `@config-only`, `@placeholder`, `@absent`, `@not-implemented`.
 - No capability is marked done until the production code implements promised behavior and semantic tests validate observable outcomes.
 - Route counts, handler names, and README claims are not completion evidence — only passing requirement scenarios count.

@@ -375,7 +375,6 @@ public final class ClusterMultipartExpiryPageSteps {
                         maximumDeletions, () -> false)
                 .block(WAIT);
         afterStatus = task.status();
-        System.err.println("EXPIRY-PAGE-DEBUG status=" + afterStatus);
         require(afterStatus != null && !afterStatus.scanActive(),
                 "cycle must complete without an active scan");
     }

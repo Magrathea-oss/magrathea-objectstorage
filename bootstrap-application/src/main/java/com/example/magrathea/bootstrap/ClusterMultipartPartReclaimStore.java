@@ -110,10 +110,9 @@ public final class ClusterMultipartPartReclaimStore extends ClusterS3MultipartPa
                                 return Mono.empty();
                             });
                 })
-                .then()
-                .map(ignored -> new CleanupPage(
+                .then(Mono.fromSupplier(() -> new CleanupPage(
                         deleted.get(), failed.get(),
-                        !"NONE".equals(stopReason.get()), stopReason.get()));
+                        !"NONE".equals(stopReason.get()), stopReason.get())));
     }
 
     private Mono<Boolean> deletePartCharged(
