@@ -61,6 +61,14 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
       And the calendar thread, worker thread, scheduled deadline, next due instant, and pending slot terminate within five seconds
 
   Rule: Authoritative state is the only maintenance discovery source
+    Cluster multipart expiry must apply a consensus-bound idle-age policy to committed activity,
+    not merely compare a supplied timestamp with signed current time. A committed abort and a
+    logical reference retirement are not physical replica deletions. Each node charges actual
+    local artifact removal against its remaining shared cycle allowance, reserves before effects,
+    and retains exact continuation or uncertainty across failure, cancellation and restart.
+    Bounded upload and part queries must bound examined records and encoded/decoded bytes before
+    aggregation. The complete cross-node workflow is shared REQ-CLUSTER-057 and remains partial;
+    its source and in-memory mechanism checks do not validate this health-provider contract.
 
     @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @not-implemented
     Scenario: A calendar cycle discovers every supported health obligation without request notifications
@@ -74,6 +82,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
         | whole-replica anti-entropy              | consensus current references plus target-local artifact evidence     | canonical consensus repair work                                 |
         | EC shard health and repair              | consensus EC layouts plus target-local shard evidence                | geometry-fenced canonical shard repair                          |
         | consensus-authorized cleanup            | committed retirement jobs, fences, and deletion tokens               | exact target-local deletion and completion                      |
+        | cluster multipart expiry                | signed time, committed upload activity, agreed idle age and exact retired replica identities | abort due uploads and bound actual target-local deletion         |
         | device and certificate health           | configured devices, filesystem facts, and certificate validity       | sanitized operator status without automatic authority changes  |
         | observability-state retention           | bounded span, metric, and report registries                           | expiration or compaction under declared retention               |
       When one due cycle starts after requests have stopped and after the process has restarted

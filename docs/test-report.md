@@ -1,6 +1,13 @@
 # Magrathea ObjectStorage Test Report
 
-Updated: 2026-09-01
+Historical report updated: 2026-09-01
+
+**Scoped bootstrap correction (2026-09-08):** the duplicate `S3MultipartPartStore` definitions observed
+in the [RX-00 baseline](reports/rx00-runtime-resource-baseline.md) are replaced by one shared bean with
+a retained Spring alias. The [wiring-fix receipt](reports/cluster-multipart-bean-wiring-fix.md) records
+requirement-first RED/GREEN, three real cluster JVMs, shared S3/expiry identity and an ordinary
+`java -jar` S3/Admin workflow. REQ-CLUSTER-050/051/052/055 remain `@partial` until their complete HA
+workflows are revalidated; earlier dated receipts below are unchanged. No RX-01 implementation follows.
 
 > ⚠️ **Report status: EVIDENCE-ONLY / NOT A COMPLETION CLAIM**
 >

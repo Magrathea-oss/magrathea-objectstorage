@@ -1,0 +1,722 @@
+{
+  "schema_version": 1,
+  "status": "partial",
+  "purpose": "finite review obligations and reanalysis of preserved post-fix runtime evidence",
+  "production_changed_this_increment": false,
+  "runtime_run_this_increment": false,
+  "new_test_added": false,
+  "rx01_authorized": false,
+  "native_residuals_approved": false,
+  "budgets_approved": false,
+  "ha_status_promoted": false,
+  "requirements": "s3-reactive-api-adapter/src/test/features/specs/reactive-runtime-resources.feature",
+  "open_batches": [
+    {
+      "decision": "RXD-002",
+      "batch": "RXD-002/C1",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-002",
+      "batch": "RXD-002/C2",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-002",
+      "batch": "RXD-002/C3",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-002",
+      "batch": "RXD-002/C4",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-005",
+      "batch": "RXD-005/L1",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-005",
+      "batch": "RXD-005/L2",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-005",
+      "batch": "RXD-005/L3",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-005",
+      "batch": "RXD-005/L4",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-006",
+      "batch": "RXD-006/B1",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-006",
+      "batch": "RXD-006/B2",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-006",
+      "batch": "RXD-006/B3",
+      "status": "open"
+    },
+    {
+      "decision": "RXD-006",
+      "batch": "RXD-006/B4",
+      "status": "open"
+    }
+  ],
+  "existing_inventory": {
+    "production_files": 659,
+    "ledger_anchors": 145,
+    "initial_candidates": 125,
+    "non_ledger_files": 514,
+    "scopes": 12503,
+    "checked_reviewed_scopes": 796,
+    "checked_review_groups": 26,
+    "checked_target_files": 47,
+    "source_guards": 72,
+    "ledger_files_without_targeted_review": 111
+  },
+  "runtime_evidence": {
+    "bootstrap_jar_sha256": "8307e26ac734bddc6cbdd1a87dc1b8b328baea34eff0b14a24c320a9e9650294",
+    "tested_source_archive_sha256": "faeaae7023978642703ee0a6f2e14bdb7895dcf4397361244cdbb46d436ae7ec",
+    "production_source_manifest_sha256": "581c7ad3efd9ac915bb064889ad7c51747400c6da6d9bbb8d490197f71f16727",
+    "evidence_archive_sha256": "a0cb6445005cb73dca9d2e7e92feb57642d9abed0baa8c650dff821a05972c6d",
+    "verified_manifest_entries": 98,
+    "cluster_receipt": "target/rx00-runtime-11968466643039527047.json",
+    "cluster_receipt_sha256": "fc8db86a49946a26e840816b674cdf288749564095c18eced482db20fd781bc2",
+    "diagnostic_overrides": {
+      "active_processors": 2,
+      "admin_security": false,
+      "client_attempts": 1,
+      "health_cron": "0 0 0 1 1 *",
+      "health_enabled": true,
+      "health_jitter": "0s",
+      "health_zone": "UTC",
+      "open_module": "java.base/java.util.concurrent=ALL-UNNAMED",
+      "s3_security": "temporary SigV4 credential with file audit and local key file"
+    },
+    "observation_delay_ms": 2000,
+    "cluster_nodes": [
+      {
+        "name": "A",
+        "resource_paths": 84,
+        "resource_identities": 45,
+        "executor_service_handles": 33,
+        "terminated_handles": 32,
+        "non_terminated_handles": {
+          "resource-182": {
+            "state": {
+              "active_sample": 0,
+              "class": "java.util.concurrent.ThreadPoolExecutor",
+              "core_workers": 0,
+              "maximum_workers": 2147483647,
+              "queue_class": "java.util.concurrent.SynchronousQueue",
+              "queued_sample": 0,
+              "rejection_handler": "java.util.concurrent.ThreadPoolExecutor$AbortPolicy",
+              "remaining_queue_capacity_sample": 0,
+              "shutdown": false,
+              "terminated": false
+            },
+            "paths": [
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-0/executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-0/transportServer/protocolNegotiator/val$executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-1/executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-1/transportServer/protocolNegotiator/val$executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-2/executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-2/transportServer/protocolNegotiator/val$executor"
+            ]
+          }
+        },
+        "tls_contexts": {
+          "bean/clusterNodeRuntime/clients/item-0/channel/delegate/transportFactory/delegate/protocolNegotiator/sslContext": {
+            "class": "io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslClientContext",
+            "identity": "resource-24",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/clients/item-1/channel/delegate/transportFactory/delegate/protocolNegotiator/sslContext": {
+            "class": "io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslClientContext",
+            "identity": "resource-48",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/dataServer/server/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-210",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-0/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "org.apache.ratis.thirdparty.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-181",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-1/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "org.apache.ratis.thirdparty.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-196",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-2/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "org.apache.ratis.thirdparty.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-200",
+            "resource_kind": "tls-context"
+          }
+        },
+        "ec_scheduler_bean_class": "reactor.core.scheduler.BoundedElasticScheduler",
+        "ec_scheduler_resource_paths": [],
+        "root_appenders": [
+          "ch.qos.logback.core.ConsoleAppender"
+        ],
+        "reflection_gaps": [],
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "name": "B",
+        "resource_paths": 84,
+        "resource_identities": 45,
+        "executor_service_handles": 33,
+        "terminated_handles": 32,
+        "non_terminated_handles": {
+          "resource-182": {
+            "state": {
+              "active_sample": 0,
+              "class": "java.util.concurrent.ThreadPoolExecutor",
+              "core_workers": 0,
+              "maximum_workers": 2147483647,
+              "queue_class": "java.util.concurrent.SynchronousQueue",
+              "queued_sample": 0,
+              "rejection_handler": "java.util.concurrent.ThreadPoolExecutor$AbortPolicy",
+              "remaining_queue_capacity_sample": 0,
+              "shutdown": false,
+              "terminated": false
+            },
+            "paths": [
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-0/executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-0/transportServer/protocolNegotiator/val$executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-1/executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-1/transportServer/protocolNegotiator/val$executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-2/executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-2/transportServer/protocolNegotiator/val$executor"
+            ]
+          }
+        },
+        "tls_contexts": {
+          "bean/clusterNodeRuntime/clients/item-0/channel/delegate/transportFactory/delegate/protocolNegotiator/sslContext": {
+            "class": "io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslClientContext",
+            "identity": "resource-24",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/clients/item-1/channel/delegate/transportFactory/delegate/protocolNegotiator/sslContext": {
+            "class": "io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslClientContext",
+            "identity": "resource-48",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/dataServer/server/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-210",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-0/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "org.apache.ratis.thirdparty.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-181",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-1/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "org.apache.ratis.thirdparty.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-196",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-2/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "org.apache.ratis.thirdparty.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-200",
+            "resource_kind": "tls-context"
+          }
+        },
+        "ec_scheduler_bean_class": "reactor.core.scheduler.BoundedElasticScheduler",
+        "ec_scheduler_resource_paths": [],
+        "root_appenders": [
+          "ch.qos.logback.core.ConsoleAppender"
+        ],
+        "reflection_gaps": [],
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "name": "C",
+        "resource_paths": 84,
+        "resource_identities": 45,
+        "executor_service_handles": 33,
+        "terminated_handles": 32,
+        "non_terminated_handles": {
+          "resource-182": {
+            "state": {
+              "active_sample": 0,
+              "class": "java.util.concurrent.ThreadPoolExecutor",
+              "core_workers": 0,
+              "maximum_workers": 2147483647,
+              "queue_class": "java.util.concurrent.SynchronousQueue",
+              "queued_sample": 0,
+              "rejection_handler": "java.util.concurrent.ThreadPoolExecutor$AbortPolicy",
+              "remaining_queue_capacity_sample": 0,
+              "shutdown": false,
+              "terminated": false
+            },
+            "paths": [
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-0/executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-0/transportServer/protocolNegotiator/val$executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-1/executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-1/transportServer/protocolNegotiator/val$executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-2/executor",
+              "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-2/transportServer/protocolNegotiator/val$executor"
+            ]
+          }
+        },
+        "tls_contexts": {
+          "bean/clusterNodeRuntime/clients/item-0/channel/delegate/transportFactory/delegate/protocolNegotiator/sslContext": {
+            "class": "io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslClientContext",
+            "identity": "resource-24",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/clients/item-1/channel/delegate/transportFactory/delegate/protocolNegotiator/sslContext": {
+            "class": "io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslClientContext",
+            "identity": "resource-48",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/dataServer/server/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "io.grpc.netty.shaded.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-210",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-0/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "org.apache.ratis.thirdparty.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-181",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-1/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "org.apache.ratis.thirdparty.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-196",
+            "resource_kind": "tls-context"
+          },
+          "bean/clusterNodeRuntime/voter/server/serverRpc/servers/item-2/transportServer/protocolNegotiator/val$sslContext": {
+            "class": "org.apache.ratis.thirdparty.io.netty.handler.ssl.OpenSslServerContext",
+            "identity": "resource-200",
+            "resource_kind": "tls-context"
+          }
+        },
+        "ec_scheduler_bean_class": "reactor.core.scheduler.BoundedElasticScheduler",
+        "ec_scheduler_resource_paths": [],
+        "root_appenders": [
+          "ch.qos.logback.core.ConsoleAppender"
+        ],
+        "reflection_gaps": [],
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      }
+    ],
+    "single_node_delayed_handles": {
+      "captured": 9,
+      "terminated": 9
+    },
+    "admin_bind_failure_delayed_handles": {
+      "captured": 4,
+      "terminated": 4
+    },
+    "limits": [
+      "Handles include wrappers; not independent worker pools.",
+      "No refcount, memory growth, DNS workload or universal drain measurement.",
+      "Only inbound Ratis server TLS contexts appear in captured SSL-context paths.",
+      "Observer retains object identities and can perturb lifetime/timing."
+    ]
+  },
+  "bounded_source_reads": {
+    "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/AdminServerConfig.java": "8eb368cfe76d1ce9c722a6f870c3a92a76af479793f3bec9923436c7ddf75794",
+    "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/LocalS3KeyManagementAdminAdapter.java": "2363eb2db97a0de67466d69da9b1fe819e4d021433319b3303068e84f1ea6075",
+    "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/S3KeyManagementAdminConfig.java": "9df1e68ac96b98870924a15caca11ce5e7eed816e575dc09ce9a8206a5541503",
+    "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/LocalS3KeyManagementService.java": "5e5186b35db886ee97d54e6829f071dd6ff23ddfb31c0d5674172a9fc5b54731",
+    "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/config/StorageEnginePipelineConfig.java": "1734c977f3a17c789884784f7fdc1cbb1a5702ae88a551a414c122b57c2a2430",
+    "scripts/reactive-inventory/RuntimeResources.java": "2b87dbc9800ae9ce8758030028212c0295cf21f177dec8b3b3bbf795e82957e2"
+  },
+  "library_source_entries": [
+    {
+      "repository_path": "org/apache/ratis/ratis-thirdparty-misc/1.0.11/ratis-thirdparty-misc-1.0.11-sources.jar",
+      "source_jar_sha256": "72102ba62c292d116f8b84c52d21a31f16bc48ea0cd5920499d13ede0078e466",
+      "entry": "org/apache/ratis/thirdparty/io/grpc/internal/SharedResourceHolder.java",
+      "extracted_path": "ratis-thirdparty-misc-1.0.11-sources/org/apache/ratis/thirdparty/io/grpc/internal/SharedResourceHolder.java",
+      "entry_sha256": "0fb49a49cc2d31b6c5e55ce625e4936f79917fed4a873c7e378d09a572132492"
+    },
+    {
+      "repository_path": "org/apache/ratis/ratis-thirdparty-misc/1.0.11/ratis-thirdparty-misc-1.0.11-sources.jar",
+      "source_jar_sha256": "72102ba62c292d116f8b84c52d21a31f16bc48ea0cd5920499d13ede0078e466",
+      "entry": "org/apache/ratis/thirdparty/io/grpc/internal/ServerImpl.java",
+      "extracted_path": "ratis-thirdparty-misc-1.0.11-sources/org/apache/ratis/thirdparty/io/grpc/internal/ServerImpl.java",
+      "entry_sha256": "bf17d842bda812f50c454d82319882d00985a2164b5268dc24494be44a9e534b"
+    },
+    {
+      "repository_path": "org/apache/ratis/ratis-thirdparty-misc/1.0.11/ratis-thirdparty-misc-1.0.11-sources.jar",
+      "source_jar_sha256": "72102ba62c292d116f8b84c52d21a31f16bc48ea0cd5920499d13ede0078e466",
+      "entry": "org/apache/ratis/thirdparty/io/grpc/netty/ProtocolNegotiators.java",
+      "extracted_path": "ratis-thirdparty-misc-1.0.11-sources/org/apache/ratis/thirdparty/io/grpc/netty/ProtocolNegotiators.java",
+      "entry_sha256": "3b9088a1833f2b4c0230575396444dd784d70a456822d5a8f42fea245dca7cf8"
+    },
+    {
+      "repository_path": "org/apache/ratis/ratis-thirdparty-misc/1.0.11/ratis-thirdparty-misc-1.0.11-sources.jar",
+      "source_jar_sha256": "72102ba62c292d116f8b84c52d21a31f16bc48ea0cd5920499d13ede0078e466",
+      "entry": "org/apache/ratis/thirdparty/io/grpc/netty/NettyServer.java",
+      "extracted_path": "ratis-thirdparty-misc-1.0.11-sources/org/apache/ratis/thirdparty/io/grpc/netty/NettyServer.java",
+      "entry_sha256": "22449d3ea2363b2f91a627b633447ea21b17a17b88fab6ee4c6798efbde780bf"
+    },
+    {
+      "repository_path": "ch/qos/logback/logback-core/1.5.21/logback-core-1.5.21-sources.jar",
+      "source_jar_sha256": "a08a4fe5dc73cf2240422506b844dbf031c042f072ddcc21bf974ee6f9cc4e6d",
+      "entry": "ch/qos/logback/core/OutputStreamAppender.java",
+      "extracted_path": "logback-core-1.5.21-sources/ch/qos/logback/core/OutputStreamAppender.java",
+      "entry_sha256": "7eae665154b04426dd994909989296d447d2a2250f9c7fbeb494d53a1c1bd04e"
+    },
+    {
+      "repository_path": "ch/qos/logback/logback-core/1.5.21/logback-core-1.5.21-sources.jar",
+      "source_jar_sha256": "a08a4fe5dc73cf2240422506b844dbf031c042f072ddcc21bf974ee6f9cc4e6d",
+      "entry": "ch/qos/logback/core/ConsoleAppender.java",
+      "extracted_path": "logback-core-1.5.21-sources/ch/qos/logback/core/ConsoleAppender.java",
+      "entry_sha256": "2e27f1da6f19667301b768d502c87a0435fef0bc17f1f8491bfb56a51e64793f"
+    },
+    {
+      "repository_path": "ch/qos/logback/logback-core/1.5.21/logback-core-1.5.21-sources.jar",
+      "source_jar_sha256": "a08a4fe5dc73cf2240422506b844dbf031c042f072ddcc21bf974ee6f9cc4e6d",
+      "entry": "ch/qos/logback/core/UnsynchronizedAppenderBase.java",
+      "extracted_path": "logback-core-1.5.21-sources/ch/qos/logback/core/UnsynchronizedAppenderBase.java",
+      "entry_sha256": "2d7ad63383f13ac4ec34964ae1c94536e4aec0d4769ff8001c2aa1db6102c45e"
+    },
+    {
+      "repository_path": "io/projectreactor/reactor-core/3.8.0/reactor-core-3.8.0-sources.jar",
+      "source_jar_sha256": "6d32b9e734fe2c416fbd2b0536fb6ac7605ae92b7d7be85d2503ccc0de78ed63",
+      "entry": "reactor/core/scheduler/BoundedElasticScheduler.java",
+      "extracted_path": "reactor-core-3.8.0-sources/reactor/core/scheduler/BoundedElasticScheduler.java",
+      "entry_sha256": "e5b94d05adf12d767753f8a0ce0b95922ae5b7941effa7ba6191d999525ee60f"
+    },
+    {
+      "repository_path": "io/projectreactor/netty/reactor-netty-http/1.3.0/reactor-netty-http-1.3.0-sources.jar",
+      "source_jar_sha256": "e1ba073a1f05530f8a2a7c969a0ce25ea5e2cd96657b02c356a8000eead9666f",
+      "entry": "reactor/netty/http/server/HttpServer.java",
+      "extracted_path": "reactor-netty-http-1.3.0-sources/reactor/netty/http/server/HttpServer.java",
+      "entry_sha256": "aa2aefe6a2aa9a8f51808ad2bed031c895103d59c063fc31fddc7a757120c39e"
+    }
+  ],
+  "library_source_archive_sha256": "75cfe902fed73734217de8161d5f335f5539603ee991adb8ed9d3467bf1a2f70",
+  "packaged_bytecode": {
+    "bootstrap_jar_sha256": "8307e26ac734bddc6cbdd1a87dc1b8b328baea34eff0b14a24c320a9e9650294",
+    "entry": "BOOT-INF/lib/ratis-thirdparty-misc-1.0.11.jar",
+    "library_sha256": "2e305ca2c0b518a54a582adb195bbcf3eb6da0e55f6b8f8ce560670876b5b14f",
+    "class_entry": "org/apache/ratis/thirdparty/io/grpc/netty/ProtocolNegotiators$ServerTlsHandler.class",
+    "class_sha256": "36a0340be51d02d6fa171a1e94dbc3f9fd8b702feb9f41bdaa74ac70984cc527"
+  },
+  "packaged_bytecode_javap_exit": 0,
+  "packaged_bytecode_evidence_sha256": "988803e3c3002dfe167254f7da90646d4f8116112c968a8af398d9f019ac2853",
+  "navigation": {
+    "installed_refactorkit_files_verified": 214,
+    "results": {
+      "AdminServerConfig.definition.log": "05c75ba584e5e5381f710e948ed0b3c65b6cd0ae6367b9aa953c77aad9c19f72",
+      "AdminServerConfig.references.log": "7197dfa4b618c13ea8c411f47001cd80b7ca70d09eae64128b9fc1e0c31510ce",
+      "LocalS3KeyManagementAdminAdapter.definition.log": "1e359c9f3c164b3dff0cd1aa4fea124b52f2a578ca85220a3ae118907b5203cb",
+      "LocalS3KeyManagementAdminAdapter.references.log": "fa9ad4ef433b54594b2828dc1f44026ba8b427f9f7d635f416c8ce468cf67675",
+      "StorageEnginePipelineConfig.definition.log": "1e71b71388ac3c630e4c4841708f3bdd0b1c69342ffb51e64d36bb37f6161571",
+      "StorageEnginePipelineConfig.references.log": "b4347bb5ddcbb4fd7f4b7875e8bb66c8b3f6954b7d42d4da8cc230ab783975d3",
+      "kms-rotate.definition.log": "f2520fa2eb7b805d46f090044ccb61bab98927f794e99a9dac98e5a1a7f611d4",
+      "kms-status.definition.log": "345fdd6d5c698e99a960285e1c3ca107408e289491a9ab95c65a454213468841"
+    },
+    "limitation": "No lexical references for StorageEnginePipelineConfig despite selected runtime bean; not Spring reachability proof."
+  },
+  "local_evidence_directory": "/home/paperboy/workspace/.tmp/objectstorage-rx00-obligations-53ccd84c",
+  "reporting_validation": {
+    "status": "passed",
+    "host": "192.168.5.157",
+    "remote_checkout": "/home/paperboy/workspace/.tmp/rx00-obligations-validation-ki9mRlWO",
+    "input_files": 1801,
+    "input_archive_sha256": "4f0108f92fdc78e833b07f4878879d03804454eb6b42488d03ea0d1c30109b8f",
+    "tested_input_manifest_sha256": "f9fd4e67d03072c58be436f895842d54db4b4a55bd43357a34742cd87d27f739",
+    "docker_generated_input_changes": {
+      "docs/arc42/generated/gherkin-requirements.adoc": {
+        "before": "41758b8437b160176fb9d96322788646cb6f614014ae00f2fa55393366239aa6",
+        "after": "e74a9415a95921f2dd24e90f294d7b56db175bbd7101cd1b872a5362fa3e0b4f"
+      },
+      "docs/roadmaps/reactive-execution-method-inventory.md": {
+        "before": "621cd9b6a494ce73185aba357d3b8a2e9cb273340430838a4a4c441730570c45",
+        "after": "fcf0026b7c076176fe0e45334487696a9d416fc91900cb4852fbe02f2bd43088"
+      }
+    },
+    "gate_exits": {
+      "archive-comparison": 0,
+      "java-version": 0,
+      "maven-version": 0,
+      "python-version": 0,
+      "docker-version": 0,
+      "source-hygiene": 0,
+      "layering": 0,
+      "docs": 0,
+      "inventory-check": 0,
+      "appendix-check": 0,
+      "api-check": 0,
+      "inventory-generation": 0,
+      "inventory-byte-comparison": 0,
+      "actionlint": 0,
+      "reporting-contracts": 0,
+      "post-validation-source-comparison": 0,
+      "validation": 0
+    },
+    "cucumber": {
+      "s3-reactive-api-adapter/target/cucumber-json/s3-api-semantic-coverage-report.json": [
+        {
+          "name": "The generated S3 API matrix classifies all 111 official operations without inventing completion",
+          "steps": {
+            "passed": 6
+          }
+        }
+      ],
+      "s3-reactive-api-adapter/target/cucumber-json/reactive-execution-inventory.json": [
+        {
+          "name": "A source-bound inventory includes the full reactor and every original review candidate",
+          "steps": {
+            "passed": 8
+          }
+        },
+        {
+          "name": "Callback waits and native calls remain attributable without treating string joining as waiting",
+          "steps": {
+            "passed": 8
+          }
+        },
+        {
+          "name": "Finite design envelopes and existing defaults have separate evidence and approval states",
+          "steps": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Repeatable reports detect source drift and reject incomplete budget assignments",
+          "steps": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Manual execution reviews distinguish selected composition from syntax candidates",
+          "steps": {
+            "passed": 8
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Request allowance arithmetic retains its source provenance and missing byte contracts",
+          "steps": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "A checked design approval resolves policy and scope without manufacturing execution evidence",
+          "steps": {
+            "passed": 7
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": {
+            "passed": 4
+          }
+        }
+      ]
+    },
+    "surefire": {
+      "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.cucumber.specs.S3ApiSemanticCoverageReportSpecsCucumberTest.xml": {
+        "tests": 1,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.cucumber.rx.ReactiveExecutionInventoryCucumberTest.xml": {
+        "tests": 29,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      }
+    },
+    "executed_scenarios": 30,
+    "passed_steps": 156,
+    "skipped_steps": 0,
+    "errors": 0,
+    "failures": 0,
+    "evidence_archive_sha256": "d74836a382099a1dab815ed2bae4058648f681fd4a486b862c5fdceb34f82909",
+    "verified_evidence_manifest_entries": 42,
+    "source_test_harness_unchanged": true,
+    "new_runtime_or_ha_acceptance": false,
+    "finalized_after_validation": [
+      "docs/reports/rx00-remaining-obligations.json",
+      "docs/reports/rx00-remaining-obligations.md"
+    ]
+  },
+  "scope_limits": [
+    "Review batch organization is not review closure or a new requirement source.",
+    "No production/library repair, dependency change, full-root verify, new HA/expiry/performance acceptance, deployment or publication."
+  ],
+  "generated_reports": {
+    "docs/roadmaps/reactive-execution-method-inventory.md": "fcf0026b7c076176fe0e45334487696a9d416fc91900cb4852fbe02f2bd43088",
+    "docs/arc42/generated/gherkin-requirements.adoc": "e74a9415a95921f2dd24e90f294d7b56db175bbd7101cd1b872a5362fa3e0b4f",
+    "docs/api-coverage.md": "35f2edebb1a080fb3f1cbdff9cc6f6c3dbe2f76dbdeba56411fc6ff4e720ccfb"
+  },
+  "preservation": {
+    "unchanged_preexisting_files": 1864,
+    "changed_existing_files": [
+      "docs/arc42/generated/gherkin-requirements.adoc",
+      "docs/arc42/src/11_technical_risks.adoc",
+      "docs/roadmaps/reactive-execution-budgets.md",
+      "docs/roadmaps/reactive-execution-contracts.json",
+      "docs/roadmaps/reactive-execution-library-defaults.md",
+      "docs/roadmaps/reactive-execution-method-inventory.md",
+      "docs/roadmaps/reactive-execution-reviewed-boundaries.json",
+      "docs/roadmaps/reactive-execution.md",
+      "s3-reactive-api-adapter/src/test/features/specs/reactive-runtime-resources.feature"
+    ],
+    "new_files": [
+      "docs/reports/rx00-remaining-obligations.json",
+      "docs/reports/rx00-remaining-obligations.md"
+    ],
+    "production_test_harness_unchanged": true,
+    "approvals_adrs_plan_unchanged": true,
+    "post_reporting_validation_changes": [
+      "docs/reports/rx00-remaining-obligations.json",
+      "docs/reports/rx00-remaining-obligations.md"
+    ],
+    "receipt_sha256": "8e2bff5f884284251c9234a44b64967d2a366e2745bef4713d5a5a7dcda67f89"
+  }
+}

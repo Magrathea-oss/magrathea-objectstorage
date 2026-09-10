@@ -204,9 +204,9 @@ check_source_contains \
   bootstrap-application/src/main/resources/application.properties \
   'spring.profiles.default=storage-engine'
 for in_memory_repo in \
-  object-store-reactive-infrastructure/src/main/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveS3ObjectRepository.java \
-  object-store-reactive-infrastructure/src/main/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveBucketRepository.java \
-  object-store-reactive-infrastructure/src/main/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveMultipartUploadRepository.java; do
+  bootstrap-application/src/test/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveS3ObjectRepository.java \
+  bootstrap-application/src/test/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveBucketRepository.java \
+  bootstrap-application/src/test/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveMultipartUploadRepository.java; do
   check_source_contains "$in_memory_repo" '@Profile("legacy-in-memory-test")'
 done
 

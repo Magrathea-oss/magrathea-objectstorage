@@ -75,6 +75,9 @@ jobs:
       - name: Check generated S3 API semantic coverage
         run: python3 scripts/generate-s3-api-coverage.py --check
 
+      - name: Check reactive inventory source identity and contract freshness
+        run: python3 scripts/generate-reactive-method-inventory.py --check
+
       - name: Check source hygiene
         run: bash scripts/check-source-hygiene.sh
 

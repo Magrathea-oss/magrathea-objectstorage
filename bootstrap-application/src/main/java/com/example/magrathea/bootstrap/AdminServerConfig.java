@@ -126,10 +126,15 @@ public class AdminServerConfig {
             if (running) return;
             running = true;
 
-            disposableServer = HttpServer.create()
-                .port(port)
-                .handle(adapter)
-                .bindNow();
+            try {
+                disposableServer = HttpServer.create()
+                    .port(port)
+                    .handle(adapter)
+                    .bindNow();
+            } catch (RuntimeException failure) {
+                running = false;
+                throw failure;
+            }
         }
 
         @Override

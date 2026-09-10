@@ -10,6 +10,12 @@ Business Need: Operate the supported S3 data plane through one highly available 
   channel. WebTestClient and AWS CLI reuse this feature and may differ only in client glue. Internal Ratis, gRPC,
   filesystem, and scheduler inspection is supporting evidence and cannot replace the S3/Admin outcomes.
 
+  Current packaged acceptance remains partial following the duplicate S3MultipartPartStore bootstrap
+  regression. Registering one shared store with an alias repairs startup but does not revalidate these
+  complete HA workflows. Historical receipts remain evidence for their original artifacts.
+  Test-only primary beans, excluded maintenance configuration or altered production JARs cannot satisfy
+  the packaged startup precondition.
+
   The fixed deployment remains A/B/C; these requirements do not claim elastic membership. Node-to-node gRPC is
   internal-only and contains no S3 bucket or object API. A successful write still requires W=2 checksum-valid
   durable replicas plus consensus publication, and the runtime must restore the configured N=3 obligation after
@@ -18,7 +24,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: One load-balanced endpoint preserves a realistic signed core object lifecycle across one node outage
 
-    @REQ-CLUSTER-050 @functional-requirement @non-functional-requirement @availability @durability @integrity @consistency @security @load-balancing @restart-safety @webclient-required @awscli-required @implemented-and-validated
+    @REQ-CLUSTER-050 @functional-requirement @non-functional-requirement @availability @durability @integrity @consistency @security @load-balancing @restart-safety @webclient-required @awscli-required @partial
     Scenario Outline: Signed core object operations continue through one endpoint while a serving node restarts
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-050"
       And packaged fixed cluster nodes A, B, and C run with distinct persistent roots, stable UUIDs, stable bridge addresses, node certificates, and one identical immutable S3 credential and policy configuration
@@ -52,7 +58,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: Multipart state and part bytes remain authoritative when requests cross nodes and one participant stops
 
-    @REQ-CLUSTER-051 @functional-requirement @non-functional-requirement @multipart @availability @durability @integrity @consistency @streaming @restart-safety @webclient-required @awscli-required @implemented-and-validated
+    @REQ-CLUSTER-051 @functional-requirement @non-functional-requirement @multipart @availability @durability @integrity @consistency @streaming @restart-safety @webclient-required @awscli-required @partial
     Scenario Outline: A three-part upload started and continued through different backends completes after one backend stops
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-051"
       And the same packaged fixed cluster and TLS load-balanced endpoint are healthy
@@ -84,7 +90,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: A fixed member can be rebuilt from empty local roots without losing acknowledged S3 data
 
-    @REQ-CLUSTER-052 @functional-requirement @non-functional-requirement @recovery @durability @integrity @availability @consensus @node-identity @anti-entropy @restart-safety @webclient-required @awscli-required @implemented-and-validated
+    @REQ-CLUSTER-052 @functional-requirement @non-functional-requirement @recovery @durability @integrity @availability @consensus @node-identity @anti-entropy @restart-safety @webclient-required @awscli-required @partial
     Scenario Outline: Empty-node rebuild catches up control state and restores every configured replica obligation
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-052"
       And the same packaged fixed cluster and TLS load-balanced endpoint are healthy
@@ -116,7 +122,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: Sustained signed load remains bounded and durable across a participant restart
 
-    @REQ-CLUSTER-055 @functional-requirement @non-functional-requirement @availability @durability @integrity @load @soak @bounded-memory @observability @restart-safety @soak-required @ha-soak @implemented-and-validated
+    @REQ-CLUSTER-055 @functional-requirement @non-functional-requirement @availability @durability @integrity @load @soak @bounded-memory @observability @restart-safety @soak-required @ha-soak @partial
     Scenario: Eight signed workers sustain mixed S3 load for 15 minutes while node B restarts
       Given validation mode "packaged-ha-soak" is selected for requirement "REQ-CLUSTER-055"
       And the production Compose envelope limits each node to 768 MiB memory, 2 CPUs, 512 PIDs, and a 512 MiB JVM heap

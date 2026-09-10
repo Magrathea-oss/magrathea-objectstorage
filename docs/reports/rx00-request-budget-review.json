@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "scope": "RX-00 request/audit/AIO source review and numeric evidence hygiene; no runtime remediation",
+  "status": "partial",
+  "tool_validation": "passed",
+  "ready_for_next_wave": false,
+  "runtime_changes": false,
+  "rx01_started": false,
+  "production_revision": "53ccd84cb4e237ce424d985009323ebff3e7e489",
+  "historical_candidate_revision": "8f10d691f92e3a11afc97a2e4ba5e3ce6a244a4e",
+  "source_identity": {
+    "archive_sha256": "b7b7fd19185e77f553557977029715314324428718f040b03746b7e465308991",
+    "included_files": 1784,
+    "kind": "hash-verified uncommitted overlay, not clean Git commit",
+    "production_manifest_sha256": "43ed12af06b9bc4a838ea691ef105553d408aad723ff3cb4a531f11883f59e08",
+    "remote_archive_comparison_exit": 0,
+    "local_included_file_drift": [],
+    "note": "This receipt and its Markdown companion were written after final validation, are outside the tested archive, and do not relabel earlier archive results."
+  },
+  "environment": {
+    "host": "192.168.5.157",
+    "checkout": "/home/paperboy/workspace/.tmp/rx00-sizing-final-XfDFNTWC",
+    "java": "21.0.11 / Arch Linux",
+    "maven": "3.9.16",
+    "python": "3.14.7",
+    "docker_server": "29.7.2",
+    "performance_host_used": false,
+    "local_backend_test": false
+  },
+  "coverage": {
+    "production_files": 659,
+    "syntax_scopes": 12504,
+    "outbound_events": 34406,
+    "manual_groups": 19,
+    "manual_scopes": 306,
+    "new_groups": 8,
+    "new_scopes": 206,
+    "guarded_java_and_pom_files": 55,
+    "scopes_without_attached_manual_review": 12198,
+    "numeric_observations_bound": 26,
+    "configuration_products": 2,
+    "automatically_runtime_validated_scopes": 0
+  },
+  "gate": {
+    "ready_for_next_wave": false,
+    "reason": "Source attribution and budget review ownership are not approved execution contracts.",
+    "runtime_validated": false,
+    "unresolved_context_scopes": 12504
+  },
+  "blocking_decisions": [
+    "RXD-001",
+    "RXD-002",
+    "RXD-003",
+    "RXD-004",
+    "RXD-005",
+    "RXD-006"
+  ],
+  "architecture_proposals": {
+    "ADR-0105": "proposed, not accepted",
+    "ADR-0106": "proposed, not accepted"
+  },
+  "validation": {
+    "command": "mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am -Dtest=ReactiveExecutionInventoryCucumberTest,S3ApiSemanticCoverageReportSpecsCucumberTest,FileS3SecurityAuditSinkAsyncTest,S3CapacityWebFilterWebTest,S3ConnectionTrackerTest -Dsurefire.failIfNoSpecifiedTests=false test",
+    "maven_exit": 0,
+    "selected_projects_successful": 16,
+    "cucumber_scenarios": 20,
+    "cucumber_passed_steps": 112,
+    "cucumber_failed_steps": 0,
+    "cucumber_skipped_steps": 0,
+    "cucumber_runners": [
+      {
+        "path": "s3-reactive-api-adapter/target/cucumber-json/reactive-execution-inventory.json",
+        "sha256": "ed4e2deb3217c1f586cdb33c0fa8df53eb5282feecfb447cb47f9fee5d8e0c3e",
+        "scenarios": 19,
+        "steps": {
+          "passed": 106
+        }
+      },
+      {
+        "path": "s3-reactive-api-adapter/target/cucumber-json/s3-api-semantic-coverage-report.json",
+        "sha256": "3cc35275b178468695ee1e251a74193bc0fe24fe317d9e9238f1d30e0da07928",
+        "scenarios": 1,
+        "steps": {
+          "passed": 6
+        }
+      }
+    ],
+    "existing_unit_tests": [
+      {
+        "path": "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.security.FileS3SecurityAuditSinkAsyncTest.xml",
+        "sha256": "f7e375ff04b8959b74e00d3bd2726bca831643f2737c1cbb29821d48e757dd8e",
+        "name": "com.example.magrathea.s3api.security.FileS3SecurityAuditSinkAsyncTest",
+        "tests": "5",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "path": "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.capacity.S3ConnectionTrackerTest.xml",
+        "sha256": "616f9b7fd85602468ea61fdb263d7e1557f26116ab53f7a77850d5a9371e3435",
+        "name": "com.example.magrathea.s3api.capacity.S3ConnectionTrackerTest",
+        "tests": "1",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      },
+      {
+        "path": "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.capacity.S3CapacityWebFilterWebTest.xml",
+        "sha256": "3b4584102603dfd181ec5ead8e7e2d2d51862e457f563aba9ef2ac4c0340103a",
+        "name": "com.example.magrathea.s3api.capacity.S3CapacityWebFilterWebTest",
+        "tests": "1",
+        "failures": "0",
+        "errors": "0",
+        "skipped": "0"
+      }
+    ],
+    "existing_unit_test_count": 7,
+    "checks": {
+      "actionlint": 0,
+      "api-freshness": 0,
+      "archive-comparison": 0,
+      "docker-export": 0,
+      "docker-version": 0,
+      "export-comparison": 0,
+      "gherkin-freshness": 0,
+      "host-regeneration": 0,
+      "inventory-byte-comparison": 0,
+      "inventory-freshness": 0,
+      "java-version": 0,
+      "maven-version": 0,
+      "maven": 0,
+      "module-layering": 0,
+      "python-version": 0,
+      "source-hygiene": 0
+    }
+  },
+  "development": {
+    "red": {
+      "scenarios": 8,
+      "passed_steps": 16,
+      "failed_steps": 8,
+      "skipped_steps": 12,
+      "maven_exit": 1,
+      "cucumber_sha256": "a00237f6119aea5baa00c15873eec504c476981aef53cabf0de5699d2ad8599c",
+      "scope": "positive numeric provenance absent; seven malformed sizing catalogs incorrectly accepted before integration. Two additional examples came later. This is uncommitted development evidence, not historical clean-commit acceptance."
+    },
+    "intermediate_green": {
+      "scenarios": 18,
+      "steps": 102,
+      "maven_exit": 0
+    },
+    "docker_duration_regression": {
+      "exit": 1,
+      "diagnostic": "OBS-GRPC-LIMITS.declared_frame_queue: unsupported duration binding",
+      "cause": "overbroad detection treated another constructor argument containing Duration as this scalar binding",
+      "resolution": "match the cited numeric expression inside the Duration call; final host/Docker/tests all pass"
+    }
+  },
+  "artifacts": {
+    "target/rx00-doc-export/execution-inventory.json": "ac44ff27b5559aab35947da1eead02450afc8b461adc5154f320c29d5afe6ed9",
+    "docs/roadmaps/reactive-execution-method-inventory.md": "74e9c47ebef131d9183b162928ba03e2f303de44261adbd9d52eb740d893948e",
+    "docs/arc42/generated/gherkin-requirements.adoc": "23f0efc9380ee22be66ef249fc2b655dbaa4712121151f403554667b7f9bc0e1",
+    "docs/api-coverage.md": "733a774184e783bfea75bbb057dc4f9f5373f0ce73c8decd1bf746619eac8a28",
+    "docs/roadmaps/reactive-execution-reviewed-boundaries.json": "beb9fd6ca688af81bde55d2ed14cb84a65b318517bdc9fd0a216bac6cc2c6e78",
+    "docs/roadmaps/reactive-execution-contracts.json": "bb13d1f95a4d74d551509d03b19ce1c1f7e4acdeb8483a8130aa9c0ac338f5b3"
+  },
+  "generated_requirements": {
+    "feature_files": 40,
+    "source_scenarios": 798,
+    "api_counts_changed": false
+  },
+  "source_review_limits": [
+    "RefactorKit class references succeeded, not type/virtual dispatch or framework thread resolution",
+    "numeric bindings are checked unique source-text literals/units, not Java constant/type resolution or field enforcement",
+    "4-GiB PUT and 1-GiB part values are input allowance arithmetic, not heap bounds or measured simultaneous retention",
+    "admitted audit continuation after cancellation is intentional under ADR 0092",
+    "full KMS lifecycle, library/default override matrix and all remaining scopes still pending"
+  ],
+  "evidence_storage": {
+    "local": "/home/paperboy/workspace/.tmp/objectstorage-rx00-request-review-53ccd84c/final-evidence",
+    "remote": "/home/paperboy/workspace/.tmp/rx00-sizing-final-XfDFNTWC/target/rx00-sizing-evidence",
+    "archives": {
+      "final": "46d03777dcf2c347aa9092cff960dde36a171c2ca67329fec9a4b4382f5cb1f9",
+      "development": "9b98a8d32fee61b2ce6b996d3b2d804b885cc96d34cb0c393de2c9460a457a5f",
+      "regeneration": "d495a8beaa91c1f084dbba0d3e6307e34a92503605feb9070144a66ba9a05cc8"
+    },
+    "large_inventory": "remote target/rx00-doc-export/execution-inventory.json; not committed"
+  },
+  "not_run": [
+    "full root test/verify",
+    "full frontend/runtime image packaging",
+    "hosted CI",
+    "shared live-listener WebTestClient/AWS CLI S3 acceptance",
+    "new request/crypto/audit failure or leak reproduction",
+    "real-process HA3 or physical expiry recovery",
+    "profiling, performance, deployment or publication"
+  ],
+  "preserved": [
+    "production src/main and PLAN.md unchanged",
+    "native residuals and proposed ADRs not approved",
+    "PARANOID, schema-4/inverse-history, DEDUP and transform-performance holds",
+    "unrelated untracked work; no commit"
+  ]
+}

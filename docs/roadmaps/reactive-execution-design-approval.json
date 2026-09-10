@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "RXA-001",
+  "authority": "Explicit user confirmation in the RX-00 task conversation",
+  "request_context": "Asked to approve ADR 0106's individually evidenced Linux/JDK residual policy and ADR 0105 with PROP-EXPIRY as design contracts, while retaining caller/profile/terminal and budget reviews and not starting RX-01.",
+  "user_response": "ok",
+  "scope": "design-only",
+  "reviewed_production_revision": "53ccd84cb4e237ce424d985009323ebff3e7e489",
+  "runtime_validated": false,
+  "native_residuals_approved": [],
+  "rx01_authorized": false,
+  "adr_sha256": {
+    "docs/adr/0105-bounded-cluster-multipart-expiry-and-physical-convergence.md": "187766d2b12918fed1c45e66d7ff4ca7a28a69324c9d96ab051537e33fab0a96",
+    "docs/adr/0106-explicit-linux-jdk-native-execution-residuals.md": "3cf9b412e6c330b12ecdd3bc58c24e1494193d2a19c2743206969818675c51b3"
+  },
+  "decision_sha256": {
+    "RXD-001": "1141348d8235fb7d017f64608517331603e1b9f95e8626cc0e9280cb29b6412a",
+    "RXD-003": "50208115c9219761b919f976031f33062c6f6d734a0a35b42d04f687a53657d0",
+    "RXD-004": "e13b1f78176484a24b7044690539f1ce04a91a604af8b91e03f21764deccbca5"
+  },
+  "envelope_sha256": {
+    "PROP-EXPIRY": "06b0d336b2dce770b7fcd85137809e6a38b3016279b977900f34852a5f067461"
+  },
+  "limitations": [
+    "This record documents the approval; it does not cryptographically authenticate a conversation or protect against someone editing the record itself.",
+    "Content hashes detect stale reuse of the accepted ADRs, decision resolutions and numerical envelope; changing the record still requires human review.",
+    "RXD-002, RXD-005 and RXD-006 remain independent technical review obligations. No scope, implicit library resource or profile is waived.",
+    "No individual native call site, runtime behavior, termination guarantee or S3/cluster capability is validated by this approval.",
+    "No RX-01 implementation, new executor, deployment, publication, destructive maintenance or held track is authorized."
+  ]
+}

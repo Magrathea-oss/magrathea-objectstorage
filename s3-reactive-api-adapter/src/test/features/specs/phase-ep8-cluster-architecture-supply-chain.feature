@@ -280,3 +280,14 @@ Ability: Gate cluster evolution with an authoritative architecture and reproduci
       And no EP-8 result claims that an image or application was published merely because development evidence passed
       And no EP-8 result claims implemented membership, consensus correctness, multi-node persistence, quorum transfer, healing, rebalance, partition safety, or distributed production readiness
       And architecture-contract scenarios are reported separately from runtime and artifact evidence
+
+  Rule: Admin server lifecycle reports truthful running state
+    A failed listener bind must not leave the Admin server falsely reporting that it is running,
+    because that would make isRunning() lie and a later start() attempt a silent no-op.
+
+    @REQ-HA-009 @functional-requirement @admin-api @lifecycle @admin-server-contract-required @implemented-and-validated
+    Scenario: A failed Admin bind does not leave the Admin server falsely running
+      Given the Admin Control Plane is enabled on a reserved port
+      When the Admin server start() attempts to bind on a port already in use
+      Then the Admin server does not report running
+      And a subsequent start() attempt can retry the bind

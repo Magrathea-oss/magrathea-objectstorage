@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "scope": "RX-00 source-bound manual review, contract validation and narrow unchanged expiry regressions",
+  "status": "partial",
+  "tool_validation": "passed",
+  "ready_for_next_wave": false,
+  "runtime_changes": false,
+  "rx01_started": false,
+  "production_revision": "53ccd84cb4e237ce424d985009323ebff3e7e489",
+  "historical_candidate_revision": "8f10d691f92e3a11afc97a2e4ba5e3ce6a244a4e",
+  "source_identity": {
+    "kind": "1781-file hash-verified uncommitted overlay, not a clean Git commit",
+    "archive_sha256": "ec966e97cf10cd2bc30b49f13503681287bae857ee17ae2f2978b44fa18636b6",
+    "production_manifest_sha256": "43ed12af06b9bc4a838ea691ef105553d408aad723ff3cb4a531f11883f59e08",
+    "remote_archive_comparison_exit": 0,
+    "local_included_file_drift": [],
+    "note": "This receipt and its companion Markdown were written after validation and are not included in the tested archive. Earlier receipts describe their own retained archive, not these new inputs."
+  },
+  "environment": {
+    "host": "192.168.5.157",
+    "remote_checkout": "/home/paperboy/workspace/.tmp/rx00-review-final-1m418V98",
+    "java": "21.0.11 / Arch Linux",
+    "maven": "3.9.16",
+    "python": "3.14.7",
+    "docker_server": "29.7.2",
+    "performance_host_used": false,
+    "local_backend_test": false
+  },
+  "coverage": {
+    "production_files": 659,
+    "ast_scopes": 12504,
+    "outbound_syntax_events": 34406,
+    "review_groups": 11,
+    "exact_reviewed_scopes": 100,
+    "guarded_java_and_pom_files": 35,
+    "scopes_without_attached_manual_review": 12404,
+    "automatically_runtime_validated_scopes": 0,
+    "library_source_entries": 12,
+    "resolved_dependency_family_rows_including_test_scope": 57
+  },
+  "gate": {
+    "ready_for_next_wave": false,
+    "reason": "Source attribution and budget review ownership are not approved execution contracts.",
+    "runtime_validated": false,
+    "unresolved_context_scopes": 12504
+  },
+  "blocking_decisions": [
+    "RXD-001",
+    "RXD-002",
+    "RXD-003",
+    "RXD-004",
+    "RXD-005",
+    "RXD-006"
+  ],
+  "architecture_proposals": {
+    "ADR-0105": "proposed, not accepted",
+    "ADR-0106": "proposed, not accepted"
+  },
+  "validation": {
+    "maven_command": "mvn -B --no-transfer-progress -Pep10-cluster-tests -pl bootstrap-application -am -Dtest=ReactiveExecutionInventoryCucumberTest,S3ApiSemanticCoverageReportSpecsCucumberTest,MultipartExpiryCucumberTest,ClusterMultipartExpiryPageCucumberTest -Dsurefire.failIfNoSpecifiedTests=false -Dexec.skip=true -Dmaven.antrun.skip=true test",
+    "maven_exit": 0,
+    "selected_projects_successful": 18,
+    "scenarios": 12,
+    "passed_steps": 101,
+    "failed_steps": 0,
+    "skipped_steps": 0,
+    "runners": [
+      {
+        "path": "bootstrap-application/target/cucumber-json/cluster-multipart-expiry-page.json",
+        "sha256": "8794414f8ba54abf8cebc2df11c9482c02dbc65660ce6ee7292d4ffc0c3f9a01",
+        "scenarios": 1,
+        "steps": {
+          "passed": 22
+        }
+      },
+      {
+        "path": "cluster-control-ratis-infrastructure/target/cucumber-json/multipart-expiry.json",
+        "sha256": "a3abb787408f75237a78ad0deadb2a75ef3d24aed3ce741006f5e74dd03376af",
+        "scenarios": 1,
+        "steps": {
+          "passed": 11
+        }
+      },
+      {
+        "path": "s3-reactive-api-adapter/target/cucumber-json/reactive-execution-inventory.json",
+        "sha256": "6b5d8813e2b406fc4c76427a0574d7a3f971b6b625c7f73a76214111362ced08",
+        "scenarios": 9,
+        "steps": {
+          "passed": 62
+        }
+      },
+      {
+        "path": "s3-reactive-api-adapter/target/cucumber-json/s3-api-semantic-coverage-report.json",
+        "sha256": "76dccc3bbd9128aacd8cdbf4b518dcbc42d215a36d82972cb192c95ae12f1d88",
+        "scenarios": 1,
+        "steps": {
+          "passed": 6
+        }
+      }
+    ],
+    "checks": {
+      "actionlint": 0,
+      "api-freshness": 0,
+      "archive-comparison": 0,
+      "docker-export": 0,
+      "docker-version": 0,
+      "export-comparison": 0,
+      "gherkin-freshness": 0,
+      "host-regeneration": 0,
+      "inventory-byte-comparison": 0,
+      "inventory-freshness": 0,
+      "java-version": 0,
+      "maven-version": 0,
+      "maven": 0,
+      "module-layering": 0,
+      "python-version": 0,
+      "source-hygiene": 0
+    },
+    "packaging_note": "Maven exec and Ant frontend/documentation hooks intentionally skipped. Docker source-document export and byte comparison ran separately; no complete frontend/backend image packaging or hosted CI is claimed."
+  },
+  "development_evidence": {
+    "red_before_review_integration": {
+      "exit": 1,
+      "selected_scenarios": 5,
+      "passed_steps": 10,
+      "failed_steps": 5,
+      "skipped_steps": 13,
+      "cucumber_sha256": "f541b1954fdc7151634a4b85048c7c5fca06f5e4320a8f0e6f82704becd17e4f",
+      "scope": "new source-bound registry missing and --reviews option absent; tests fail at contract actions/assertions, not suite loading; not an untouched historical-commit acceptance run"
+    },
+    "intermediate_green": {
+      "scenarios": 9,
+      "passed_steps": 62,
+      "exit": 0
+    },
+    "dependency_only_goals": {
+      "tree_exit": 0,
+      "sources_exit": 0
+    },
+    "initial_compilation_attempts": "npm unavailable, then exec-skipped frontend distribution missing at Ant copy; not passing build evidence",
+    "supplementary_byte_comparison_first_attempt": {
+      "exit": 2,
+      "reason": "cmp input absent because --check does not emit large inventory JSON",
+      "resolution": "explicit host output generation then full Docker/host byte comparison both exit 0"
+    }
+  },
+  "artifacts": {
+    "target/rx00-doc-export/execution-inventory.json": "08af53f13510746cc92dbe4803cbfaeac61e501f599ad012cf2378a421be91a6",
+    "docs/roadmaps/reactive-execution-method-inventory.md": "33a9a810ae0efd15bdf2e6d252d9af54bf2b894d07e300f995bb6e494d0c4d9d",
+    "docs/arc42/generated/gherkin-requirements.adoc": "07890bbe7b2b745a7f075a95a7bf928cc2e2f3da8db9b45328485f37b953ed4b",
+    "docs/api-coverage.md": "733a774184e783bfea75bbb057dc4f9f5373f0ce73c8decd1bf746619eac8a28",
+    "docs/roadmaps/reactive-execution-reviewed-boundaries.json": "a6e4653ef638bb72c9afa030ad1de85ed8d7b3aa537bb890479e29bce6e2af6f",
+    "docs/reports/rx00-library-source-evidence.json": "1a92d8973b1fdca062685a45e7e8e8ea609ef0b715b59cc60b400c851cb1c35b"
+  },
+  "generated_requirements": {
+    "feature_files": 40,
+    "source_scenarios": 796,
+    "s3_supported_operation_counts_changed": false
+  },
+  "evidence_storage": {
+    "local": "/home/paperboy/workspace/.tmp/objectstorage-rx00-review-53ccd84c/final-evidence",
+    "remote": "/home/paperboy/workspace/.tmp/rx00-review-final-1m418V98/target/rx00-review-evidence",
+    "final_evidence_archive_sha256": "8b2ebdfe40d99639ffff136a1c4185fa7e5c0ad3b86f6f83894c32923031203f",
+    "development_evidence_archive_sha256": "679c39d48f333b5823fa51c5a2ad289fe64267e43eedffd64528dec2cb23ec19",
+    "large_inventory": "remote target/rx00-doc-export/execution-inventory.json; not committed"
+  },
+  "not_validated": [
+    "refreshed REQ-CLUSTER-057 real isolated-process S3/Admin/physical-expiry workflow",
+    "WebTestClient and AWS CLI parity for that workflow",
+    "production idle-age/activity/completed-state enforcement",
+    "whole-object physical retirement or bounded authoritative pagination",
+    "actual cancellation/native effect completion and full provider drain",
+    "shaded transport/DNS/logging/optional exporter resource closure",
+    "full root test/verify, full frontend/runtime packaging, hosted CI, performance, deployment, publication"
+  ],
+  "preserved": [
+    "no production src/main changes",
+    "no PLAN.md update",
+    "PARANOID, schema-4/inverse-history, DEDUP and transform-performance holds",
+    "unrelated untracked work",
+    "existing narrow authority/durability/force and request-isolation contracts"
+  ]
+}

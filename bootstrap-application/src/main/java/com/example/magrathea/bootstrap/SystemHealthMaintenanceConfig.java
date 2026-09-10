@@ -434,19 +434,12 @@ public class SystemHealthMaintenanceConfig {
         };
     }
 
-    @Bean
+    @Bean(name = {"clusterMultipartPartReclaimStore", "clusterS3MultipartPartStore"})
     @Profile("cluster")
     ClusterMultipartPartReclaimStore clusterMultipartPartReclaimStore(
             ReactiveObjectService objectService,
             com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort controlPlane) {
         return new ClusterMultipartPartReclaimStore(objectService, controlPlane);
-    }
-
-    @Bean
-    @Profile("cluster")
-    com.example.magrathea.s3api.adapter.web.S3MultipartPartStore clusterS3MultipartPartStore(
-            ClusterMultipartPartReclaimStore partStore) {
-        return partStore;
     }
 
     @Bean

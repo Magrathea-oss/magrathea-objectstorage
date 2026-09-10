@@ -1,0 +1,588 @@
+{
+  "schema_version": 1,
+  "status": "partial",
+  "runtime_validated": false,
+  "native_residuals_approved": false,
+  "rx01_authorized": false,
+  "source_revision": "53ccd84cb4e237ce424d985009323ebff3e7e489",
+  "validation_host": "192.168.5.157",
+  "input": {
+    "files": 1796,
+    "sha256": "8b952b0b701da6cebd4917a01270dbefd119547df1e90e8347a56d557d8c91f2",
+    "manifest_sha256": "bd301644c11beb233308b8209217daef635521b1ca60cf46e2caca7ff650c001",
+    "production_java_files": 659,
+    "production_matches_development_and_local": true,
+    "post_validation_changes": [
+      "docs/reports/rx00-runtime-resource-baseline.md"
+    ],
+    "new_receipt_outside_archive": "docs/reports/rx00-runtime-resource-baseline.json"
+  },
+  "packaging": {
+    "source_archive_sha256": "8b952b0b701da6cebd4917a01270dbefd119547df1e90e8347a56d557d8c91f2",
+    "builder_image_id": "sha256:201cf43516668a7eb44210bf21c2d43a72c7d55393a0f71476d6c78cbf21b15d",
+    "jar_sha256": "2cab006517aea5e0b13372292c0cccf5402f1f6787b8f6b5411a6b4fbbb28679",
+    "docker_target": "builder",
+    "source_date_epoch": 1788791105,
+    "documentation_regenerated_in_docker": true
+  },
+  "gate_exits": {
+    "actionlint": 0,
+    "api-check": 0,
+    "api-comparison": 0,
+    "appendix-check": 0,
+    "appendix-comparison": 0,
+    "archive-comparison": 0,
+    "builder": 0,
+    "compact-comparison": 0,
+    "docker-version": 0,
+    "docs": 0,
+    "inventory-byte-comparison": 0,
+    "inventory-check": 0,
+    "inventory-generation": 0,
+    "java-version": 0,
+    "maven-version": 0,
+    "module-layering": 0,
+    "plain-control": 0,
+    "post-validation-source-comparison": 0,
+    "python-version": 0,
+    "regressions": 0,
+    "runtime": 1,
+    "source-hygiene": 0,
+    "syntax": 0,
+    "validation": 1
+  },
+  "regression_results": {
+    "selected_cucumber_scenarios_passed": 34,
+    "selected_steps_passed": 219,
+    "junit_tests_passed": 7,
+    "reactor_projects": 18
+  },
+  "runtime_results": {
+    "scenarios_passed": 2,
+    "scenarios_failed": 1,
+    "steps_passed": 17,
+    "steps_failed": 1,
+    "steps_skipped_after_failure": 6,
+    "reactor_projects": 16
+  },
+  "surefire_totals": {
+    "tests": 528,
+    "failures": 1,
+    "errors": 0,
+    "skipped": 484
+  },
+  "cucumber": {
+    "bootstrap-application/target/cucumber-json/cluster-multipart-expiry-page.json": {
+      "sha256": "6f54c29983dd999fc170297ffdc38999d38e2d2f143c1b6c121c9b7925e6f57b",
+      "scenarios": [
+        {
+          "name": "A consensus-aborted expired multipart upload reclaims one bounded page of charged part deletions and continues in later cycles",
+          "steps": 22,
+          "statuses": {
+            "passed": 22
+          }
+        }
+      ]
+    },
+    "bootstrap-application/target/cucumber-json/system-health-lifecycle-ownership.json": {
+      "sha256": "019c63dbe8624d763057962e8ae13349ac3b47bbcbd70c896181579e6e71ef11",
+      "scenarios": [
+        {
+          "name": "One coordinator skips overlap and terminates active work without a catch-up cycle",
+          "steps": 17,
+          "statuses": {
+            "passed": 17
+          }
+        }
+      ]
+    },
+    "bootstrap-application/target/cucumber-json/system-health-cycle-budget.json": {
+      "sha256": "dc804ab282ec2c8fef2e2055738e4335e7cbbf207ca65dff8f5865961285ba94",
+      "scenarios": [
+        {
+          "name": "Two ordered providers exhaust one shared cycle budget before a third provider can run",
+          "steps": 13,
+          "statuses": {
+            "passed": 13
+          }
+        }
+      ]
+    },
+    "cluster-control-ratis-infrastructure/target/cucumber-json/multipart-expiry.json": {
+      "sha256": "dc0a61fdf188710087039458274be0c48439a233b2260d3da0585b985a31245c",
+      "scenarios": [
+        {
+          "name": "A later due expiry claim fails closed on a fenced upload and stale or invalid signed proof",
+          "steps": 11,
+          "statuses": {
+            "passed": 11
+          }
+        }
+      ]
+    },
+    "s3-reactive-api-adapter/target/cucumber-json/s3-api-semantic-coverage-report.json": {
+      "sha256": "f22a53ab7d0b2cf1348f091ed5d4e46f6b6276bf6195e54688294cd9e059cd5d",
+      "scenarios": [
+        {
+          "name": "The generated S3 API matrix classifies all 111 official operations without inventing completion",
+          "steps": 6,
+          "statuses": {
+            "passed": 6
+          }
+        }
+      ]
+    },
+    "s3-reactive-api-adapter/target/cucumber-json/reactive-execution-inventory.json": {
+      "sha256": "9ec0cb1155f66b089b415d5e830a44f9236138f38ca4d54f616a9d0d260bf2a5",
+      "scenarios": [
+        {
+          "name": "A source-bound inventory includes the full reactor and every original review candidate",
+          "steps": 8,
+          "statuses": {
+            "passed": 8
+          }
+        },
+        {
+          "name": "Callback waits and native calls remain attributable without treating string joining as waiting",
+          "steps": 8,
+          "statuses": {
+            "passed": 8
+          }
+        },
+        {
+          "name": "Finite design envelopes and existing defaults have separate evidence and approval states",
+          "steps": 9,
+          "statuses": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Repeatable reports detect source drift and reject incomplete budget assignments",
+          "steps": 9,
+          "statuses": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Manual execution reviews distinguish selected composition from syntax candidates",
+          "steps": 8,
+          "statuses": {
+            "passed": 8
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": 5,
+          "statuses": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": 5,
+          "statuses": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": 5,
+          "statuses": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": 5,
+          "statuses": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Request allowance arithmetic retains its source provenance and missing byte contracts",
+          "steps": 9,
+          "statuses": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "A checked design approval resolves policy and scope without manufacturing execution evidence",
+          "steps": 7,
+          "statuses": {
+            "passed": 7
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        }
+      ]
+    },
+    "s3-reactive-api-adapter/target/cucumber-json/reactive-runtime-resources.json": {
+      "sha256": "79efaf59d50205de74b87565964e08124b06e14fa451b932632be854aa0b39b8",
+      "scenarios": [
+        {
+          "name": "Real profile resources are sampled before and after an S3 workload and context shutdown",
+          "steps": 9,
+          "statuses": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Real profile resources are sampled before and after an S3 workload and context shutdown",
+          "steps": 9,
+          "statuses": {
+            "failed": 1,
+            "passed": 2,
+            "skipped": 6
+          }
+        },
+        {
+          "name": "Admin bind failure retains evidence of the resources created before startup failed",
+          "steps": 6,
+          "statuses": {
+            "passed": 6
+          }
+        }
+      ]
+    }
+  },
+  "runtime_observations": [
+    {
+      "profile": "storage-engine",
+      "mode": "normal",
+      "raw_receipt": "target/rx00-runtime-11938552513292664607.json",
+      "sha256": "e85ebcb0d9aa77bbc98c05158d3da85d7106557840bd8173b3cd4c920ec6fc37",
+      "harness_failure": null,
+      "nodes": [
+        {
+          "name": "A",
+          "startup_succeeded": true,
+          "startup_failure_classes": [],
+          "context_close_entered": true,
+          "context_close_returned": true,
+          "captured_handles_after_delay": 9,
+          "handles_reported_terminated": 9,
+          "global_scheduler_threads_after_sample": [
+            "boundedElastic-evictor-1",
+            "boundedElastic-1",
+            "boundedElastic-2",
+            "parallel-1",
+            "parallel-2"
+          ],
+          "process_exit": 0,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        }
+      ]
+    },
+    {
+      "profile": "storage-engine,cluster",
+      "mode": "normal",
+      "raw_receipt": "target/rx00-runtime-14721633045258680327.json",
+      "sha256": "8dfe1257059b8eda6fc0eeda7ac5b65c8848f7b02e58806e739e2b5ca4338e95",
+      "harness_failure": {
+        "class": "RuntimeError",
+        "detail": "unexpected application startup failure; inspect failed.json"
+      },
+      "nodes": [
+        {
+          "name": "A",
+          "startup_succeeded": false,
+          "startup_failure_classes": [
+            "org.springframework.beans.factory.BeanCreationException",
+            "org.springframework.beans.factory.BeanCreationException",
+            "org.springframework.beans.factory.UnsatisfiedDependencyException",
+            "org.springframework.beans.factory.UnsatisfiedDependencyException",
+            "org.springframework.beans.factory.UnsatisfiedDependencyException",
+            "org.springframework.beans.factory.NoUniqueBeanDefinitionException"
+          ],
+          "context_close_entered": null,
+          "context_close_returned": null,
+          "captured_handles_after_delay": 12,
+          "handles_reported_terminated": 12,
+          "global_scheduler_threads_after_sample": [
+            "boundedElastic-evictor-1"
+          ],
+          "process_exit": 0,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        },
+        {
+          "name": "B",
+          "startup_succeeded": false,
+          "startup_failure_classes": [
+            "org.springframework.beans.factory.BeanCreationException",
+            "org.springframework.beans.factory.BeanCreationException",
+            "org.springframework.beans.factory.UnsatisfiedDependencyException",
+            "org.springframework.beans.factory.UnsatisfiedDependencyException",
+            "org.springframework.beans.factory.UnsatisfiedDependencyException",
+            "org.springframework.beans.factory.NoUniqueBeanDefinitionException"
+          ],
+          "context_close_entered": null,
+          "context_close_returned": null,
+          "captured_handles_after_delay": 12,
+          "handles_reported_terminated": 12,
+          "global_scheduler_threads_after_sample": [
+            "boundedElastic-evictor-1"
+          ],
+          "process_exit": 0,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        },
+        {
+          "name": "C",
+          "startup_succeeded": false,
+          "startup_failure_classes": [
+            "org.springframework.beans.factory.BeanCreationException",
+            "org.springframework.beans.factory.BeanCreationException",
+            "org.springframework.beans.factory.UnsatisfiedDependencyException",
+            "org.springframework.beans.factory.UnsatisfiedDependencyException",
+            "org.springframework.beans.factory.UnsatisfiedDependencyException",
+            "org.springframework.beans.factory.NoUniqueBeanDefinitionException"
+          ],
+          "context_close_entered": null,
+          "context_close_returned": null,
+          "captured_handles_after_delay": 12,
+          "handles_reported_terminated": 12,
+          "global_scheduler_threads_after_sample": [
+            "boundedElastic-evictor-1"
+          ],
+          "process_exit": 0,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        }
+      ]
+    },
+    {
+      "profile": "storage-engine",
+      "mode": "bind-failure",
+      "raw_receipt": "target/rx00-runtime-15954700434740727176.json",
+      "sha256": "fae04dce19ab2aaff8c1292cf21048d27a57d5770f471fad6e50f5d795127035",
+      "harness_failure": null,
+      "nodes": [
+        {
+          "name": "A",
+          "startup_succeeded": false,
+          "startup_failure_classes": [
+            "org.springframework.context.ApplicationContextException",
+            "reactor.netty.ChannelBindException",
+            "io.netty.channel.unix.Errors$NativeIoException"
+          ],
+          "context_close_entered": null,
+          "context_close_returned": null,
+          "captured_handles_after_delay": 9,
+          "handles_reported_terminated": 9,
+          "global_scheduler_threads_after_sample": [
+            "boundedElastic-evictor-1",
+            "parallel-1"
+          ],
+          "process_exit": 0,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        }
+      ]
+    }
+  ],
+  "plain_control": {
+    "raw_receipt": "target/rx00-runtime-evidence/plain-cluster-start-wvlz8cjc/receipt.json",
+    "sha256": "053523d1991d54550430e422014f26a248c838358e1709e33177f956b054f99c",
+    "classpath_mode": "ordinary java -jar; no observer or test classes",
+    "jar_sha256": "2cab006517aea5e0b13372292c0cccf5402f1f6787b8f6b5411a6b4fbbb28679",
+    "exit_code": 1,
+    "forced_cleanup": false,
+    "matching_candidates": [
+      "clusterMultipartPartReclaimStore",
+      "clusterS3MultipartPartStore"
+    ],
+    "startup_failed": true
+  },
+  "embedded_netty": {
+    "grpc-netty-shaded-1.82.2.jar": {
+      "entry": "META-INF/io.grpc.netty.shaded.io.netty.versions.properties",
+      "entry_sha256": "baf25b2f4b3ec5a9cc3679e6795b22102697d841a0c7c758ca464a40f150c926",
+      "versions": [
+        "4.1.133.Final"
+      ]
+    },
+    "ratis-thirdparty-misc-1.0.11.jar": {
+      "entry": "META-INF/io.netty.versions.properties",
+      "entry_sha256": "ddf59ece923e62fe883dafc5670fe61e8e54ab7b88873a1124a11180b2768bc5",
+      "versions": [
+        "4.1.130.Final"
+      ]
+    },
+    "netty-common-4.2.7.Final.jar": {
+      "entry": "META-INF/io.netty.versions.properties",
+      "entry_sha256": "6f79f2fddaa0adfa34a504b8bb8e1a77c054127e25cf38ea4581a027a25b7906",
+      "versions": [
+        "4.2.7.Final"
+      ]
+    }
+  },
+  "generated_reports": {
+    "docs/roadmaps/reactive-execution-method-inventory.md": "3869642b7a6998c5fff99cc90c1a0db495b3946103d047df8ad192d4f829372a",
+    "docs/arc42/generated/gherkin-requirements.adoc": "b46ef6089078032b4ba17cc11b21e6af893f6477702377340e2f8a0941de5267",
+    "docs/api-coverage.md": "35f2edebb1a080fb3f1cbdff9cc6f6c3dbe2f76dbdeba56411fc6ff4e720ccfb"
+  },
+  "source_scenarios": 802,
+  "source_features": 41,
+  "api_report": {
+    "operations": 111,
+    "mapped": 108,
+    "implemented_and_validated": 21,
+    "partial": 3,
+    "not_implemented": 4,
+    "pending_evidence": 83
+  },
+  "evidence_archives": {
+    "rx00-runtime-final-evidence.tar.gz": "18a3ab08e9f980131e0cef6f3b4a7c5b9505be4820a8db8293ce17d73e319a91",
+    "rx00-runtime-development-evidence.tar.gz": "7c553aa8d11cd994affc2342dbdb17043ef1bfdd694a769f39de92fd744dbd4a",
+    "rx00-runtime-incomplete-driver-evidence.tar.gz": "eefa595318bb38832af26e899651c5e9707480cf34c479a3c023b0640e53ebaa",
+    "rx00-runtime-regeneration-evidence.tar.gz": "f714aeadb4dcbeb6c513209bef13e33ad3df99d8acc7da303dfea9b64dcb09a5"
+  },
+  "evidence_directory": "/home/paperboy/workspace/.tmp/objectstorage-rx00-runtime-resources-53ccd84c",
+  "remote_checkout": "/home/paperboy/workspace/.tmp/rx00-runtime-final-vfp4CzNf",
+  "validation_scripts": {
+    "validate-final.sh": "dc5e5d94bb79f4da307f03a47bed8d481503682097d8181a8d615b764c4b3b80",
+    "validate-first-final-driver.sh": "3f9929e9c4a5bf287b6cb8ba9d18c3a02235ed0b7ce34a9e200ae72a33f5895d",
+    "plain-control.py": "7c9d9d78a64920b38f283e87dd1b115071dd6f40aa3cfb9952329302d58bffea",
+    "collect-evidence.py": "6548d04117e240878cc01b286b961b9b112759edb48214133cc28cc7ffafcdaf"
+  },
+  "remaining_decisions": [
+    "RXD-002",
+    "RXD-005",
+    "RXD-006"
+  ],
+  "limitations": [
+    "Cluster startup remains failed; no running data-server/Ratis or TLS-provider acceptance.",
+    "Observed handles include wrappers/groups, not independent task-admission pools.",
+    "Daemon global schedulers and untraversed resources are outside captured executor termination.",
+    "Small foreground object and annual diagnostic calendar do not establish maintenance, capacity or native drain.",
+    "Observer catches startup failure; its zero exit is not the production launcher failure contract.",
+    "Host-JDK/extracted-classpath observations do not qualify the final runtime container or nested-JAR classloader.",
+    "Final report is written after validation; no production patch, full root verify, HA recovery/soak, performance, deployment or publication."
+  ]
+}

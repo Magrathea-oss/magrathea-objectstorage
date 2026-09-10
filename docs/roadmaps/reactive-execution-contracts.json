@@ -1,0 +1,698 @@
+{
+  "schema_version": 1,
+  "baseline_revision": "8f10d691f92e3a11afc97a2e4ba5e3ce6a244a4e",
+  "reviewed_production_revision": "53ccd84cb4e237ce424d985009323ebff3e7e489",
+  "authority": "REQ-RX-001..010; source-text provenance is not Java resolution or enforcement; RXA-001 approves design only",
+  "design_approval": "docs/roadmaps/reactive-execution-design-approval.json",
+  "review_registry": "docs/roadmaps/reactive-execution-reviewed-boundaries.json",
+  "library_review": "docs/roadmaps/reactive-execution-library-defaults.md",
+  "design_adrs": [
+    "docs/adr/0105-bounded-cluster-multipart-expiry-and-physical-convergence.md",
+    "docs/adr/0106-explicit-linux-jdk-native-execution-residuals.md"
+  ],
+  "observed": {
+    "OBS-AIO": {
+      "source": "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/config/StorageEngineFilesystemConfig.java",
+      "evidence_literals": [
+        "storage.engine.filesystem.async-io-threads:16",
+        "storage.engine.filesystem.async-io-queue-capacity:256"
+      ],
+      "active": 16,
+      "pending": 256,
+      "status": "source-default-only; ADR 0094 validates a narrower signed PLAIN composition",
+      "numeric_bindings": {
+        "active": {
+          "expression": "16",
+          "literal": "storage.engine.filesystem.async-io-threads:16",
+          "conversion": "identity",
+          "unit": "workers"
+        },
+        "pending": {
+          "expression": "256",
+          "literal": "storage.engine.filesystem.async-io-queue-capacity:256",
+          "conversion": "identity",
+          "unit": "tasks"
+        }
+      }
+    },
+    "OBS-READ": {
+      "source": "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/config/StorageEngineFilesystemConfig.java",
+      "evidence_literals": [
+        "storage.engine.filesystem.read-threads:4",
+        "storage.engine.filesystem.read-queue-capacity:128"
+      ],
+      "active": 4,
+      "pending": 128,
+      "status": "source-default-only; not a byte, fairness or terminal-cleanup proof",
+      "numeric_bindings": {
+        "active": {
+          "expression": "4",
+          "literal": "storage.engine.filesystem.read-threads:4",
+          "conversion": "identity",
+          "unit": "workers"
+        },
+        "pending": {
+          "expression": "128",
+          "literal": "storage.engine.filesystem.read-queue-capacity:128",
+          "conversion": "identity",
+          "unit": "tasks"
+        }
+      }
+    },
+    "OBS-HEALTH": {
+      "source": "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthProperties.java",
+      "evidence_literals": [
+        "maximumCycleDuration = Duration.ofSeconds(30)",
+        "maximumRecords = 64",
+        "maximumRepairs = 16",
+        "maximumDeletions = 64",
+        "maximumInspectedBytes = 268_435_456L"
+      ],
+      "deadline_ms": 30000,
+      "page_records": 64,
+      "repairs": 16,
+      "deletions": 64,
+      "input_bytes": 268435456,
+      "status": "offered cycle budget; cluster expiry does not yet consume the full vector",
+      "numeric_bindings": {
+        "deadline_ms": {
+          "expression": "30",
+          "literal": "maximumCycleDuration = Duration.ofSeconds(30)",
+          "conversion": "seconds-to-ms",
+          "unit": "milliseconds"
+        },
+        "page_records": {
+          "expression": "64",
+          "literal": "maximumRecords = 64",
+          "conversion": "identity",
+          "unit": "records"
+        },
+        "repairs": {
+          "expression": "16",
+          "literal": "maximumRepairs = 16",
+          "conversion": "identity",
+          "unit": "repairs"
+        },
+        "deletions": {
+          "expression": "64",
+          "literal": "maximumDeletions = 64",
+          "conversion": "identity",
+          "unit": "files"
+        },
+        "input_bytes": {
+          "expression": "268_435_456L",
+          "literal": "maximumInspectedBytes = 268_435_456L",
+          "conversion": "identity",
+          "unit": "bytes"
+        }
+      }
+    },
+    "OBS-CLUSTER-DEADLINES": {
+      "source": "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterProfileProperties.java",
+      "evidence_literals": [
+        "transfer = Duration.ofSeconds(5)",
+        "read = Duration.ofSeconds(5)",
+        "timeAttestation = Duration.ofSeconds(1)",
+        "slowReplicaAcceptance = Duration.ZERO"
+      ],
+      "transfer_deadline_ms": 5000,
+      "read_deadline_ms": 5000,
+      "attestation_deadline_ms": 1000,
+      "status": "selected composition defaults, not the transport maximum and not total drain proof",
+      "numeric_bindings": {
+        "transfer_deadline_ms": {
+          "expression": "5",
+          "literal": "transfer = Duration.ofSeconds(5)",
+          "conversion": "seconds-to-ms",
+          "unit": "milliseconds"
+        },
+        "read_deadline_ms": {
+          "expression": "5",
+          "literal": "read = Duration.ofSeconds(5)",
+          "conversion": "seconds-to-ms",
+          "unit": "milliseconds"
+        },
+        "attestation_deadline_ms": {
+          "expression": "1",
+          "literal": "timeAttestation = Duration.ofSeconds(1)",
+          "conversion": "seconds-to-ms",
+          "unit": "milliseconds"
+        }
+      }
+    },
+    "OBS-GRPC-LIMITS": {
+      "source": "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/ReplicaTransferLimits.java",
+      "evidence_literals": [
+        "MAX_FRAME_BYTES = 65_536",
+        "new ReplicaTransferLimits(1,1,MAX_FRAME_BYTES,1_048_576,1,Duration.ofMinutes(5),Duration.ofSeconds(30))"
+      ],
+      "declared_frame_queue": 1,
+      "declared_in_flight_frames": 1,
+      "frame_bytes": 65536,
+      "inbound_message_bytes": 1048576,
+      "declared_max_retries": 1,
+      "maximum_rpc_deadline_ms": 300000,
+      "idle_timeout_ms": 30000,
+      "status": "declarations only: producer/callback queues are not capacity 1; maxRetryCount is not read by the client",
+      "numeric_bindings": {
+        "declared_frame_queue": {
+          "expression": "1",
+          "literal": "new ReplicaTransferLimits(1,1,MAX_FRAME_BYTES,1_048_576,1,Duration.ofMinutes(5),Duration.ofSeconds(30))",
+          "conversion": "identity",
+          "unit": "frames"
+        },
+        "declared_in_flight_frames": {
+          "expression": "1",
+          "literal": "new ReplicaTransferLimits(1,1,MAX_FRAME_BYTES,1_048_576,1,Duration.ofMinutes(5),Duration.ofSeconds(30))",
+          "conversion": "identity",
+          "unit": "frames"
+        },
+        "inbound_message_bytes": {
+          "expression": "1_048_576",
+          "literal": "new ReplicaTransferLimits(1,1,MAX_FRAME_BYTES,1_048_576,1,Duration.ofMinutes(5),Duration.ofSeconds(30))",
+          "conversion": "identity",
+          "unit": "bytes"
+        },
+        "declared_max_retries": {
+          "expression": "1",
+          "literal": "new ReplicaTransferLimits(1,1,MAX_FRAME_BYTES,1_048_576,1,Duration.ofMinutes(5),Duration.ofSeconds(30))",
+          "conversion": "identity",
+          "unit": "retries"
+        },
+        "maximum_rpc_deadline_ms": {
+          "expression": "5",
+          "literal": "new ReplicaTransferLimits(1,1,MAX_FRAME_BYTES,1_048_576,1,Duration.ofMinutes(5),Duration.ofSeconds(30))",
+          "conversion": "minutes-to-ms",
+          "unit": "milliseconds"
+        },
+        "idle_timeout_ms": {
+          "expression": "30",
+          "literal": "new ReplicaTransferLimits(1,1,MAX_FRAME_BYTES,1_048_576,1,Duration.ofMinutes(5),Duration.ofSeconds(30))",
+          "conversion": "seconds-to-ms",
+          "unit": "milliseconds"
+        },
+        "frame_bytes": {
+          "expression": "65_536",
+          "literal": "MAX_FRAME_BYTES = 65_536",
+          "conversion": "identity",
+          "unit": "bytes"
+        }
+      }
+    },
+    "OBS-S3": {
+      "source": "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/capacity/S3CapacityProperties.java",
+      "evidence_literals": [
+        "maxConcurrentRequests = 16",
+        "requestTimeout = Duration.ofSeconds(300)"
+      ],
+      "active": 16,
+      "deadline_ms": 300000,
+      "status": "enabled preview admission defaults; not SSE retained-memory proof",
+      "numeric_bindings": {
+        "active": {
+          "expression": "16",
+          "literal": "maxConcurrentRequests = 16",
+          "conversion": "identity",
+          "unit": "requests"
+        },
+        "deadline_ms": {
+          "expression": "300",
+          "literal": "requestTimeout = Duration.ofSeconds(300)",
+          "conversion": "seconds-to-ms",
+          "unit": "milliseconds"
+        },
+        "single_put_bytes": {
+          "expression": "256L * 1024 * 1024",
+          "literal": "maxSinglePutBytes = 256L * 1024 * 1024",
+          "conversion": "identity",
+          "unit": "bytes"
+        },
+        "part_bytes": {
+          "expression": "64L * 1024 * 1024",
+          "literal": "maxMultipartPartBytes = 64L * 1024 * 1024",
+          "conversion": "identity",
+          "unit": "bytes"
+        },
+        "assembled_bytes": {
+          "expression": "256L * 1024 * 1024",
+          "literal": "maxAssembledMultipartBytes = 256L * 1024 * 1024",
+          "conversion": "identity",
+          "unit": "bytes"
+        },
+        "connections": {
+          "expression": "64",
+          "literal": "maxTcpConnections = 64",
+          "conversion": "identity",
+          "unit": "connections"
+        }
+      },
+      "single_put_bytes": 268435456,
+      "part_bytes": 67108864,
+      "assembled_bytes": 268435456,
+      "connections": 64
+    },
+    "OBS-AUDIT": {
+      "source": "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/FileS3SecurityAuditSink.java",
+      "evidence_literals": [
+        "WRITER_QUEUE_CAPACITY = 1024"
+      ],
+      "pending": 1024,
+      "status": "one active plus this many queued audit events; no append byte ceiling, and subscriber cancellation intentionally retains admitted work",
+      "numeric_bindings": {
+        "pending": {
+          "expression": "1024",
+          "literal": "WRITER_QUEUE_CAPACITY = 1024",
+          "conversion": "identity",
+          "unit": "audit-events"
+        }
+      }
+    },
+    "OBS-TIME-ATTESTATION": {
+      "source": "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/MaintenanceTimeAttestation.java",
+      "evidence_literals": [
+        "MAX_CERTIFICATE_BYTES = 8_192",
+        "MAX_SIGNATURE_BYTES = 1_024"
+      ],
+      "status": "Decoded length checked only after Base64 allocation; not a preallocation or ingress-memory ceiling",
+      "numeric_bindings": {
+        "certificate_bytes": {
+          "expression": "8_192",
+          "literal": "MAX_CERTIFICATE_BYTES = 8_192",
+          "conversion": "identity",
+          "unit": "bytes"
+        },
+        "signature_bytes": {
+          "expression": "1_024",
+          "literal": "MAX_SIGNATURE_BYTES = 1_024",
+          "conversion": "identity",
+          "unit": "bytes"
+        }
+      },
+      "certificate_bytes": 8192,
+      "signature_bytes": 1024
+    },
+    "OBS-TIME-PROOF": {
+      "source": "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/MaintenanceTimeProof.java",
+      "evidence_literals": [
+        "MAXIMUM_ATTESTATIONS = 3"
+      ],
+      "status": "List is copied before cardinality check; valid record cardinality is not malformed-input allocation safety",
+      "numeric_bindings": {
+        "attestations": {
+          "expression": "3",
+          "literal": "MAXIMUM_ATTESTATIONS = 3",
+          "conversion": "identity",
+          "unit": "records"
+        }
+      },
+      "attestations": 3
+    },
+    "OBS-TIME-SIGNER": {
+      "source": "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/X509MaintenanceTimeAttestationSigner.java",
+      "evidence_literals": [
+        "MAXIMUM_PEM_BYTES = 65_536"
+      ],
+      "status": "Filesystem size probe before a separate open/read; not race-safe capped input or total retained crypto state",
+      "numeric_bindings": {
+        "pem_bytes": {
+          "expression": "65_536",
+          "literal": "MAXIMUM_PEM_BYTES = 65_536",
+          "conversion": "identity",
+          "unit": "bytes"
+        }
+      },
+      "pem_bytes": 65536
+    },
+    "OBS-TIME-VERIFIER": {
+      "source": "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/X509MaintenanceTimeProofVerifier.java",
+      "evidence_literals": [
+        "MAXIMUM_TRUST_CERTIFICATE_BYTES = 65_536"
+      ],
+      "status": "Trust file size check precedes certificate parser stream; not physical/native termination or parser memory proof",
+      "numeric_bindings": {
+        "trust_certificate_bytes": {
+          "expression": "65_536",
+          "literal": "MAXIMUM_TRUST_CERTIFICATE_BYTES = 65_536",
+          "conversion": "identity",
+          "unit": "bytes"
+        }
+      },
+      "trust_certificate_bytes": 65536
+    },
+    "OBS-TIME-CHALLENGE": {
+      "source": "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/MaintenanceTimeChallenge.java",
+      "evidence_literals": [
+        "MAX_TEXT_LENGTH = 256",
+        "MAXIMUM_SELECTED_SKEW = Duration.ofSeconds(1)"
+      ],
+      "status": "Three text fields are length-checked UTF-16 code units, not bytes; signed challenge bounds do not cover upstream protobuf or other command data",
+      "numeric_bindings": {
+        "text_length": {
+          "expression": "256",
+          "literal": "MAX_TEXT_LENGTH = 256",
+          "conversion": "identity",
+          "unit": "utf16-code-units"
+        },
+        "selected_skew_ms": {
+          "expression": "1",
+          "literal": "MAXIMUM_SELECTED_SKEW = Duration.ofSeconds(1)",
+          "conversion": "seconds-to-ms",
+          "unit": "milliseconds"
+        }
+      },
+      "text_length": 256,
+      "selected_skew_ms": 1000
+    },
+    "OBS-HEALTH-EXECUTION": {
+      "source": "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthMaintenanceCoordinator.java",
+      "evidence_literals": [
+        "1, 1, 0, TimeUnit.MILLISECONDS,",
+        "new ArrayBlockingQueue<>(1)",
+        "1, namedDaemonThreads(\"system-health-calendar-\")",
+        "worker.awaitTermination(5, TimeUnit.SECONDS)"
+      ],
+      "status": "Worker count/queue and timer core count; five-second worker await ignores return value. Not byte admission, reserved terminal capacity or actual drain evidence.",
+      "numeric_bindings": {
+        "worker_active": {
+          "expression": "1",
+          "literal": "1, 1, 0, TimeUnit.MILLISECONDS,",
+          "conversion": "identity",
+          "unit": "workers"
+        },
+        "worker_pending": {
+          "expression": "1",
+          "literal": "new ArrayBlockingQueue<>(1)",
+          "conversion": "identity",
+          "unit": "tasks"
+        },
+        "timer_cores": {
+          "expression": "1",
+          "literal": "1, namedDaemonThreads(\"system-health-calendar-\")",
+          "conversion": "identity",
+          "unit": "workers"
+        },
+        "worker_await_seconds": {
+          "expression": "5",
+          "literal": "worker.awaitTermination(5, TimeUnit.SECONDS)",
+          "conversion": "identity",
+          "unit": "seconds"
+        }
+      },
+      "worker_active": 1,
+      "worker_pending": 1,
+      "timer_cores": 1,
+      "worker_await_seconds": 5
+    },
+    "OBS-RATIS-CALL": {
+      "source": "cluster-control-ratis-infrastructure/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/RatisControlPlaneAdapter.java",
+      "evidence_literals": [
+        "retryUpToMaximumCountWithFixedSleep(30, TimeDuration.valueOf(100, TimeUnit.MILLISECONDS))"
+      ],
+      "status": "Retry policy constructor arguments, not measured total attempts, elapsed deadline, process admission or safe reply-loss bounds",
+      "numeric_bindings": {
+        "retry_policy_count": {
+          "expression": "30",
+          "literal": "retryUpToMaximumCountWithFixedSleep(30, TimeDuration.valueOf(100, TimeUnit.MILLISECONDS))",
+          "conversion": "identity",
+          "unit": "retries"
+        },
+        "retry_policy_sleep_ms": {
+          "expression": "100",
+          "literal": "retryUpToMaximumCountWithFixedSleep(30, TimeDuration.valueOf(100, TimeUnit.MILLISECONDS))",
+          "conversion": "identity",
+          "unit": "milliseconds"
+        }
+      },
+      "retry_policy_count": 30,
+      "retry_policy_sleep_ms": 100
+    }
+  },
+  "proposals": {
+    "PROP-EXPIRY": {
+      "status": "accepted-design-not-runtime-validated",
+      "approval_ref": "RXA-001",
+      "owner": "cluster authority and system-health maintainers",
+      "active": 1,
+      "pending": 0,
+      "retained_bytes": 4194304,
+      "input_bytes": 268435456,
+      "frame_bytes": 65536,
+      "page_records": 64,
+      "deadline_ms": 30000,
+      "retry_attempts": 1,
+      "retry_age_ms": 0,
+      "shutdown_drain_ms": 30000,
+      "cleanup_active": 1,
+      "cleanup_pending": 1,
+      "cleanup_retained_bytes": 65536,
+      "admission": "one calendar cycle, non-waiting per-upload fence; reserve terminal ownership before effects",
+      "rejection": "typed overlap/foreground-pressure/budget-exhausted outcome; never CallerRunsPolicy",
+      "cancellation": "stop new effects; retain fence until actual terminal completion; uncertain effects require reconciliation",
+      "terminal_cleanup": "one reserved completion lane and one pending terminal record, no detached subscription; not a new pool approval",
+      "rationale": "reuse 30s/64-record/256MiB offered health limits; frame_bytes is the design-approved encoded query-response ceiling (64KiB), with at most 64 examined records and a 4MiB total retained page including decoded objects and queued copies. Logical retirement consumes finite record/admission work, not fictional physical-deletion units. Each node charges its remaining shared deletion allowance (default 64) only for actual local artifact-file removal; no distributed 64-delete pool. Total application attempt count 1 does not certify the underlying Ratis retry budget, still RXD-005. Current aggregate queries, expiry authority and missing whole-object physical reclaim cannot meet the proposal.",
+      "blocking_decisions": [
+        "RXD-001",
+        "RXD-003",
+        "RXD-004"
+      ]
+    }
+  },
+  "decisions": {
+    "RXD-001": {
+      "proposal": "ADR-0106",
+      "status": "accepted-design",
+      "approval_ref": "RXA-001",
+      "resolution": "Explicitly isolated Linux/JDK native residual policy accepted; no individual call site is approved and no zero-synchronous-native guarantee is claimed.",
+      "owner": "architecture owner",
+      "waves": [
+        "RX-01",
+        "RX-02",
+        "RX-03",
+        "RX-10",
+        "RX-11"
+      ],
+      "question": "Accept exact Linux/JDK worker-backed native open/probe/move/force/close residuals with provider and terminal evidence, or require a native asynchronous-backend feasibility gate? No blanket boundedElastic acceptance."
+    },
+    "RXD-002": {
+      "progress": "26 source-bound groups cover 796 exact scopes across 47 target files. REQ-RX-011..013 now organize the remaining exact caller/profile/terminal review into C1..C4 without excluding non-ledger or opt-in sources. Part-store selection is runtime-observed; bounded listener, local-only KMS and unconditional EC scheduler factory reads identify further obligations without increasing the checked scope count. See docs/reports/rx00-remaining-obligations.md; full dispatch/profile review stays open.",
+      "status": "review-required",
+      "owner": "module maintainers",
+      "waves": [
+        "RX-00",
+        "RX-12"
+      ],
+      "question": "Resolve method callers, Spring/profile wiring, inherited/generated methods and each success/empty/error/cancel/retry/start/stop context. Name/arity candidates are not dispatch proof."
+    },
+    "RXD-003": {
+      "proposal": "ADR-0105",
+      "progress": "logical-versus-physical accounting and committed-activity/idle-age/completed-state gaps traced; complete Business Need refreshed without promotion",
+      "status": "accepted-design",
+      "approval_ref": "RXA-001",
+      "resolution": "ADR 0105 and the exact PROP-EXPIRY numerical envelope accepted as design: committed eligibility and idle-age agreement, separate target-local physical accounting, durable continuation and truthful terminal ownership; runtime remains unimplemented for this scope.",
+      "owner": "cluster authority and system-health maintainers",
+      "waves": [
+        "RX-01",
+        "RX-09"
+      ],
+      "question": "Approve expiry page byte/record envelope, restart cursor, single shared deletion accounting, terminal reservation and actual-cancellation ownership. Clarify logical part-object deletion versus physical replica retirement and idle TTL versus calendar cutoff without weakening ADR 0104."
+    },
+    "RXD-004": {
+      "proposal": "ADR-0105",
+      "progress": "authoritative upload/part pages and whole-object physical retirement belong in the same useful expiry workflow",
+      "status": "accepted-design",
+      "approval_ref": "RXA-001",
+      "resolution": "Include authoritative upload/part paging and exact whole-object physical retirement in future RX-01; unrelated history compaction stays later. This scope decision does not authorize starting RX-01.",
+      "owner": "cluster control-plane maintainers",
+      "waves": [
+        "RX-01",
+        "RX-05",
+        "RX-07",
+        "RX-09",
+        "RX-10"
+      ],
+      "question": "Move bounded authoritative multipart enumeration/codec pages into the next vertical slice or explicitly keep RX-01 partial until RX-07/RX-09? A downstream take/limit cannot bound an already aggregated Ratis reply or state.parts list."
+    },
+    "RXD-005": {
+      "progress": "L1..L4 separate selected topology, DNS/TLS, audit/logging/exporters and real terminal ownership. Reused post-fix evidence identifies running shaded/relocated loops, queues and OpenSSL contexts. All A/B/C delayed close samples show 32/33 executor handles terminated; the Ratis callback/TLS pool remains live. Versioned source and exact packaged bytecode show a separate ServerTlsHandler pool borrow without a class-local return. REQ-RX-014 now confirms one additional retained holder reference for each of four real authenticated control TLS sessions after its transport closes; positive counts persist at context-close return and 2s/10s with terminated listeners and no destruction task. This resolves the controlled-session attribution, not all outstanding references or corrective acceptance. The EC scheduler bean, transient clients, overrides, DNS/native and loaded/partial-start cases remain open; no library patch is authorized.",
+      "status": "review-required",
+      "owner": "infrastructure and runtime maintainers",
+      "waves": [
+        "RX-06",
+        "RX-07",
+        "RX-10",
+        "RX-11"
+      ],
+      "question": "Audit exact Ratis, Netty, gRPC, DNS/TLS, logging, tracing and exporter versions/default workers/queues/timers and partial-start drain in packaged profiles; define byte-aware admission and cleanup reservations."
+    },
+    "RXD-006": {
+      "status": "review-required",
+      "owner": "wave and capacity maintainers",
+      "waves": [
+        "RX-02",
+        "RX-03",
+        "RX-04",
+        "RX-05",
+        "RX-06",
+        "RX-07",
+        "RX-08",
+        "RX-09",
+        "RX-10",
+        "RX-11"
+      ],
+      "question": "Supply per-boundary missing byte/time/retry/shutdown vectors and justified sizing before implementation. Existing count-only pools, object ceilings and narrow EP-6 evidence cannot be generalized to every method or profile.",
+      "progress": "39 checked numeric observations and two input-allowance products remain unchanged. B1..B4 require request, shared local/native, cluster and startup/CPU/observability vectors with aggregation units, pre-effect admission, terminal ownership and memory-envelope justification. Actual unbounded queues and an uncaptured source-declared EC scheduler cannot become approved budgets by observation. PROP-EXPIRY remains exact accepted design only; no new numerical envelope is approved."
+    }
+  },
+  "wave_reviews": {
+    "RX-00": {
+      "budget_refs": [],
+      "decision_refs": [
+        "RXD-002",
+        "RXD-006"
+      ]
+    },
+    "RX-01": {
+      "budget_refs": [
+        "OBS-HEALTH",
+        "PROP-EXPIRY"
+      ],
+      "decision_refs": [
+        "RXD-001",
+        "RXD-003",
+        "RXD-004"
+      ]
+    },
+    "RX-02": {
+      "budget_refs": [
+        "OBS-AIO",
+        "OBS-S3"
+      ],
+      "decision_refs": [
+        "RXD-001",
+        "RXD-006"
+      ]
+    },
+    "RX-03": {
+      "budget_refs": [
+        "OBS-AIO",
+        "OBS-READ"
+      ],
+      "decision_refs": [
+        "RXD-001",
+        "RXD-006"
+      ]
+    },
+    "RX-04": {
+      "budget_refs": [
+        "OBS-S3"
+      ],
+      "decision_refs": [
+        "RXD-006"
+      ]
+    },
+    "RX-05": {
+      "budget_refs": [],
+      "decision_refs": [
+        "RXD-004",
+        "RXD-006"
+      ]
+    },
+    "RX-06": {
+      "budget_refs": [],
+      "decision_refs": [
+        "RXD-005",
+        "RXD-006"
+      ]
+    },
+    "RX-07": {
+      "budget_refs": [],
+      "decision_refs": [
+        "RXD-004",
+        "RXD-005",
+        "RXD-006"
+      ]
+    },
+    "RX-08": {
+      "budget_refs": [],
+      "decision_refs": [
+        "RXD-006"
+      ]
+    },
+    "RX-09": {
+      "budget_refs": [
+        "OBS-HEALTH"
+      ],
+      "decision_refs": [
+        "RXD-003",
+        "RXD-004",
+        "RXD-006"
+      ]
+    },
+    "RX-10": {
+      "budget_refs": [],
+      "decision_refs": [
+        "RXD-001",
+        "RXD-004",
+        "RXD-005",
+        "RXD-006"
+      ]
+    },
+    "RX-11": {
+      "budget_refs": [],
+      "decision_refs": [
+        "RXD-001",
+        "RXD-005",
+        "RXD-006"
+      ]
+    },
+    "RX-12": {
+      "budget_refs": [],
+      "decision_refs": [
+        "RXD-002",
+        "RXD-005",
+        "RXD-006"
+      ]
+    }
+  },
+  "calculations": {
+    "CALC-S3-PUT": {
+      "kind": "configured-input-allowance",
+      "factors": [
+        "OBS-S3.active",
+        "OBS-S3.single_put_bytes"
+      ],
+      "value": 4294967296,
+      "unit": "bytes",
+      "runtime_bound": false,
+      "context": "s3.capacity.enabled=true, one S3 listener/JVM, default admission count and selected input ceiling; not all routes and not a heap measurement",
+      "exclusions": [
+        "simultaneous retained bytes are not established",
+        "crypto/replay/transient copies, direct buffers and other providers are not included",
+        "request cancellation does not prove provider-effect termination"
+      ],
+      "blocking_decisions": [
+        "RXD-006"
+      ]
+    },
+    "CALC-S3-PART": {
+      "kind": "configured-input-allowance",
+      "factors": [
+        "OBS-S3.active",
+        "OBS-S3.part_bytes"
+      ],
+      "value": 1073741824,
+      "unit": "bytes",
+      "runtime_bound": false,
+      "context": "s3.capacity.enabled=true, one S3 listener/JVM, default admission count and selected input ceiling; not all routes and not a heap measurement",
+      "exclusions": [
+        "simultaneous retained bytes are not established",
+        "crypto/replay/transient copies, direct buffers and other providers are not included",
+        "request cancellation does not prove provider-effect termination"
+      ],
+      "blocking_decisions": [
+        "RXD-006"
+      ]
+    }
+  },
+  "request_budget_review": "docs/roadmaps/reactive-execution-request-budgets.md"
+}

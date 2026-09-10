@@ -263,11 +263,11 @@ public final class ClusterMultipartExpiryPageSteps {
         }
     }
 
-    @Then("the physical-deletion budget charges exactly the deleted part objects and nothing else")
+    @Then("the component accounts for exactly the removed logical part objects without claiming physical replica deletion")
     public void budgetChargesExactly() {
         chargedTotal = afterStatus == null ? 0 : afterStatus.reclaimed();
         require(chargedTotal == 3,
-                "physical-deletion budget must charge exactly the three deleted part objects");
+                "logical accounting must count exactly the three removed in-memory part objects");
     }
 
     @When("a separate expired upload {string} with {int} internal part objects is durably aborted by consensus outside the task cycles")

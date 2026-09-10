@@ -1,3 +1,21 @@
+# Source-report regeneration without packaging or starting the backend.
+# Export only derivative documents; requirements/contracts remain the inputs.
+FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-21 AS documentation-source-generation
+RUN apt-get update && apt-get install -y --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /source
+COPY . .
+RUN python3 scripts/generate-reactive-method-inventory.py --output-dir /generated && \
+    python3 scripts/generate-gherkin-requirements-appendix.py && \
+    python3 scripts/generate-s3-api-coverage.py && \
+    mkdir -p /generated/docs/roadmaps /generated/docs/arc42/generated && \
+    mv /generated/reactive-execution-method-inventory.md /generated/docs/roadmaps/ && \
+    cp docs/arc42/generated/gherkin-requirements.adoc /generated/docs/arc42/generated/ && \
+    cp docs/api-coverage.md /generated/docs/
+
+FROM scratch AS documentation-source-export
+COPY --from=documentation-source-generation /generated/ /
+
 # Stage 1: Build with Maven + Node.js
 FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-21 AS build-base
 

@@ -6,9 +6,10 @@ The requested scope is **every remaining execution boundary**, including low-fre
 startup, shutdown, maintenance, compatibility, and opt-in fault paths. Priority changes delivery
 order, not inclusion. A blocking operation already placed on `boundedElastic` is still in scope.
 
-This is a **proposed delivery sequence**, not an accepted architecture change, executable
-requirement, implementation authorization, or completion report. No new behavior was implemented
-or tested while preparing it. Before implementing each wave, refresh the shared Gherkin first and
+This is a **proposed delivery sequence**, not an executable requirement, implementation authorization
+or completion report. The later RXA-001 user approval accepts only ADRs 0105/0106 and PROP-EXPIRY as
+design contracts; it does not approve the whole sequence, an individual native site or an RX-01 start.
+No new runtime behavior was implemented or tested while preparing the sequence. Before implementing each wave, refresh the shared Gherkin first and
 record architectural changes in focused ADRs. Existing statuses remain limited to their declared
 scope; `PLAN.md` is not used or modified.
 
@@ -50,10 +51,10 @@ entry must end with one of these explicitly evidenced dispositions:
 
 On the current Linux/JDK stack, `AsynchronousFileChannel` is worker-backed; filesystem open, rename,
 metadata probes, directory traversal, and force have synchronous APIs. This roadmap cannot honestly
-promise a thread-free filesystem. RX-00 must decide whether these narrow residuals are acceptable.
-If the required target is literally zero synchronous native calls, a separate native filesystem
-backend feasibility/ADR gate is necessary; that gate remains open rather than silently accepting
-an offload. No residual is accepted merely because it seems inexpensive.
+promise a thread-free filesystem. RXA-001 accepts ADR 0106's explicit-residual policy direction,
+not an individual call site. A future requirement for literally zero synchronous native calls needs a
+separate native-filesystem feasibility/ADR decision rather than being inferred from this acceptance.
+No residual is accepted merely because it seems inexpensive.
 
 Preserve ADRs [0091](../adr/0091-remove-successful-putobject-scheduler-boundaries.md),
 [0092](../adr/0092-provider-owned-asynchronous-security-audit.md),
@@ -101,6 +102,43 @@ wave or promote EP-10.
 
 ### RX-00 — Freeze the complete inventory and execution budget
 
+**Progress — partial, not closed:** the source-bound [AST method/callback inventory](reactive-execution-method-inventory.md)
+and [reviewed next-wave caller/budget catalog](reactive-execution-budgets.md) now implement the inventory
+contract in shared `specs/reactive-execution-inventory.feature` (REQ-RX-001..010). All original candidate
+paths are frozen and checked against the ledger; all other production files have explicit review ownership.
+Syntactic callers, source defaults and design-approved targets remain distinct from runtime reachability,
+enforcement and individual native acceptance. Reviews bind **796 scopes in 26 groups** to source/POM
+hashes; targeted scopes span **47 Java files**, while supporting guards cover **72 Java/POM files**.
+**111 ledger files lack a targeted review**; assigning an owner is not reviewing its methods.
+
+The [historical resource baseline](../reports/rx00-runtime-resource-baseline.md) reproduced duplicate
+multipart-store injection with both the observer and plain `java -jar`. The separately authorized
+[wiring correction](../reports/cluster-multipart-bean-wiring-fix.md) replaces that duplicate factory
+with an alias on the same concrete store. Shared REQ-RX-011..013 now check unique type selection,
+identical S3/expiry ownership, three real cluster JVMs, S3 bytes and Admin liveness, including an
+ordinary packaged launcher without an observer. Current packaged HA requirements 050/051/052/055
+remain `@partial`: this startup correction does not validate their complete recovery/load workflows.
+It introduces no scheduler, expiry behavior, numerical contract or RX-01 implementation.
+
+Explicit [RXA-001](reactive-execution-design-approval.json) accepts ADRs 0105/0106 and exact PROP-EXPIRY as
+design, settling RXD-001/003/004. The [lifecycle continuation](reactive-execution-lifecycle-review.md) adds
+Ratis/voter/TLS/signed-time and full calendar-composition source reviews. **39 numeric observations** and
+two input-allowance products are checked, not measured heap. RXD-002/005/006 remain open: complete relevant
+caller/profile/terminal review, concrete library/runtime lifecycle and justified per-boundary budgets.
+Downstream limits still cannot bound an already aggregated Ratis reply. RX-01 is not authorized or started;
+no new pool, individual native residual, runtime change or EP-10 promotion follows from design acceptance.
+See [initial evidence](../reports/rx00-inventory-baseline.md), [cluster evidence](../reports/rx00-boundary-review.md),
+[request evidence](../reports/rx00-request-budget-review.md) and [approval/lifecycle evidence](../reports/rx00-design-approval-review.md).
+The [finite remaining-obligations review](../reports/rx00-remaining-obligations.md) follows the shared
+REQ-RX-011..013 Rule's twelve batches. It reuses the passing cluster artifact rather than repeating
+initial inventory: actual topology is identified, while a non-terminated Ratis callback/TLS pool and
+an uncaptured EC scheduler bean make the remaining lifetime/coverage questions concrete. No batch or
+technical gate is closed merely by organizing that work; RX-00 still does not implement remediation.
+[REQ-RX-014](../reports/rx00-ratis-executor-ownership.md) subsequently supplies controlled runtime
+attribution: four real closed control TLS sessions retain four additional references to the actual
+shared Ratis executor. Positive counts outlive listener termination through the 10s observation;
+this confirms the scoped release defect without repairing it or closing the wider lifecycle gate.
+
 1. Expand the ledger to `module / class / method / caller / profile / trigger / terminal path`.
    Check request, subscription, `onNext`, success, empty completion, error, cancellation, retry,
    constructor/start failure, and stop/close separately. Trace library calls, not only keywords.
@@ -132,25 +170,36 @@ The wrapper timing change compiled but was not semantically exercised by this pr
 Typed outcomes, common deletion accounting, failure/absence distinction and continuation remain open.
 Truthful examined-record accounting also requires the offered record cap and a resumable sweep;
 a cap without cursor progress must not strand later uploads. Paged/durable enumeration remains an
-RX-09 concern. The actions below describe the full gate, not completed work.
+RX-09 concern in the original plan, but source review proves authoritative upload/part pages are a
+prerequisite of bounded expiry. Accepted ADR 0105 includes those pages and whole-object physical
+retirement in future RX-01; unrelated history compaction stays later. RXA-001 settles that scope decision,
+not implementation authorization or runtime acceptance.
+The component's three removals are logical in-memory part removals, not physical replica convergence.
+Committed-activity recomputation, consensus-bound idle age and completed-state rejection are missing
+from the current expiry apply branch. The actions below describe future work, not completion.
 
-- Replace the result-losing `.then().map(...)` in `ClusterMultipartPartReclaimStore` with a lazily
-  emitted result after side effects complete.
+- Preserve the corrected lazy page-result emission in `ClusterMultipartPartReclaimStore`; replace the
+  remaining task-level result loss and Boolean inference with truthful typed physical/logical outcomes.
 - Replace eager `thenReturn(provider.status())` and before/after counter inference with a typed
   per-cycle outcome; publish telemetry from that same outcome. Keep active execution distinct
   from incomplete work. Do not derive continuation from `scanActive`.
 - Release the scan guard deterministically before success/error notification, preserving overlap
   suppression and cancellation ownership. A delayed filesystem cancellation must not release a
   fence while the protected operation can still mutate data.
-- Consume one remaining deletion budget across uploads, propagate page stop reasons, stop traversal
-  when a page/cycle is exhausted, and distinguish absent parts from failed lookup/deletion.
-- Preserve abort-before-delete consensus authority, signed fixed-voter time, follower behavior,
-  non-waiting foreground fences and restart continuation. Remove the temporary debug logging only
-  after its replacement evidence exists.
+- Charge actual local replica-file removals against each node's remaining shared deletion budget across
+  uploads and other providers. Keep logical retirement units separate, propagate page stop reasons,
+  stop traversal on exhaustion, and distinguish absence, failure and uncertain termination.
+- Establish authoritative bounded upload/part query pages before encoding/decoding; bind signed expiry
+  to committed activity and agreed idle age, reject completed state, and retain exact physical retirement
+  authority/continuation through leader loss and target restart as proposed in ADR 0105.
+- Preserve abort-before-delete consensus authority, signed fixed-voter time, follower behavior and
+  non-waiting foreground fences; establish durable cluster continuation rather than claiming it from
+  current scan order. Keep the already removed temporary debug logging out of production.
 
-**Gate:** the complete `REQ-CLUSTER-057` component scenario is GREEN, with wrapper, failure and
-multi-upload budget coverage. Its Business Need remains partial until real isolated A/B/C processes,
-distinct roots, mTLS and shared WebTestClient/AWS CLI failure/recovery workflows pass. Historical
+**Proposed gate:** the complete `REQ-CLUSTER-057` Business Need is GREEN through real isolated A/B/C
+processes, distinct roots, mTLS and shared WebTestClient/AWS CLI failure/recovery validation, including
+committed eligibility, bounded queries, fifteen exact retired replica files, young/completed-data safety
+and per-node physical accounting. Component, wrapper and codec checks are supplementary. Historical
 `09a65927` passes are not proof of this gate. The new 22-step GREEN resolves the existing component
 failure only; it does not supply the still-missing wrapper, failure and shared-budget coverage.
 
@@ -384,7 +433,7 @@ Create a better-matched feature section if an existing one cannot accurately exp
 
 | Waves | Existing feature anchors |
 |---|---|
-| RX-00 / RX-12 | `specs/phase-3-reactive-pipeline.feature`, `specs/phase-ep6-resource-bounds.feature`, `specs/quality-security-evidence.feature` |
+| RX-00 / RX-12 | `specs/reactive-execution-inventory.feature` (REQ-RX-001..010 inventory-tool contract), `specs/phase-3-reactive-pipeline.feature`, `specs/phase-ep6-resource-bounds.feature`, `specs/quality-security-evidence.feature` |
 | RX-01 | `requirements/phase-ep10-three-node-s3-cluster.feature` and `specs/phase-ep10-three-node-cluster-mechanisms.feature` (`REQ-CLUSTER-057`); `specs/system-health-maintenance-calendar.feature` |
 | RX-02 / RX-03 | `requirements/phase-ep2-metadata-durability.feature`, `requirements/single-node-backend-object-metadata-tagging.feature`, `requirements/phase-ep4-capacity-protection.feature`, `specs/phase-2-filesystem-reliability.feature`, `specs/fs-concurrency.feature` |
 | RX-04 | `requirements/phase-ep1-security-identity.feature`, `requirements/single-node-backend-multipart-upload.feature`, `requirements/storage-policy-transform-round-trip.feature`, `specs/ep1-security-services.feature` |

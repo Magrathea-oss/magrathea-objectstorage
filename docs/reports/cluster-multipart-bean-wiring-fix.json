@@ -1,0 +1,797 @@
+{
+  "schema_version": 1,
+  "status": "bootstrap-ambiguity-fixed-and-focused-validation-passed",
+  "rx00_status": "partial",
+  "rx01_authorized": false,
+  "native_residuals_approved": false,
+  "ha_status_promoted": false,
+  "base_revision": "53ccd84cb4e237ce424d985009323ebff3e7e489",
+  "validation_host": "192.168.5.157",
+  "input": {
+    "files": 1798,
+    "archive_sha256": "faeaae7023978642703ee0a6f2e14bdb7895dcf4397361244cdbb46d436ae7ec",
+    "manifest_sha256": "29eec00f59e971f73ea924c38271583c259b964c0b44bf8b03b04c3b1a384f03",
+    "post_validation_changes": [
+      "docs/reports/cluster-multipart-bean-wiring-fix.md",
+      "docs/roadmaps/reactive-execution-budgets.md",
+      "docs/roadmaps/reactive-execution-inventory.md",
+      "docs/roadmaps/reactive-execution-method-inventory.md",
+      "docs/roadmaps/reactive-execution-request-budgets.md"
+    ],
+    "new_receipt_outside_archive": "docs/reports/cluster-multipart-bean-wiring-fix.json"
+  },
+  "production_delta": {
+    "path": "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthMaintenanceConfig.java",
+    "before_sha256": "f089c1dfbc13f262c38d860c44dd670253ce74dd6196838f2ce6952a81c30f2f",
+    "after_sha256": "1fe28b712fae1e43d6d7231b5063d0bd29979541001c80973ecf29f5cbba3eca",
+    "unchanged_production_java_files": 658,
+    "remap_receipt_sha256": "cf81bac382e497ee46bfa4368cff5edc6b9175b590e1f7642dd865a6e6d9aa40"
+  },
+  "packaging": {
+    "source_archive_sha256": "faeaae7023978642703ee0a6f2e14bdb7895dcf4397361244cdbb46d436ae7ec",
+    "builder_image_id": "sha256:36d6dbc63bd6e7723137d670c92fa66641f090a6f8f256c7825b2fb162a6db7f",
+    "jar_sha256": "8307e26ac734bddc6cbdd1a87dc1b8b328baea34eff0b14a24c320a9e9650294",
+    "docker_target": "builder",
+    "source_date_epoch": 1788791105,
+    "documentation_regenerated_in_docker": true
+  },
+  "gate_exits": {
+    "actionlint": 0,
+    "api-check": 0,
+    "api-comparison": 0,
+    "appendix-check": 0,
+    "appendix-comparison": 0,
+    "archive-comparison": 0,
+    "builder": 0,
+    "compact-comparison": 0,
+    "docker-version": 0,
+    "docs": 0,
+    "inventory-byte-comparison": 0,
+    "inventory-check": 0,
+    "inventory-generation": 0,
+    "java-version": 0,
+    "maven-version": 0,
+    "module-layering": 0,
+    "post-validation-source-comparison": 0,
+    "python-version": 0,
+    "regressions": 0,
+    "runtime": 0,
+    "source-hygiene": 0,
+    "syntax": 0,
+    "validation": 0
+  },
+  "results": {
+    "selected_cucumber_scenarios": 38,
+    "passed_steps": 252,
+    "junit_tests_passed": 7,
+    "runtime_scenarios": 4,
+    "runtime_steps": 33,
+    "regression_scenarios": 34,
+    "regression_steps": 219,
+    "surefire_discovered": 529,
+    "surefire_unselected_skipped": 484,
+    "executed_tests": 45,
+    "failures": 0,
+    "errors": 0
+  },
+  "cucumber": {
+    "bootstrap-application/target/cucumber-json/cluster-multipart-expiry-page.json": {
+      "sha256": "fcffd52a103d4299119c03ee794276b9b45466a0ede4f26b71a6a0202ee6617e",
+      "scenarios": [
+        {
+          "name": "A consensus-aborted expired multipart upload reclaims one bounded page of charged part deletions and continues in later cycles",
+          "steps": 22,
+          "statuses": {
+            "passed": 22
+          }
+        }
+      ]
+    },
+    "bootstrap-application/target/cucumber-json/system-health-lifecycle-ownership.json": {
+      "sha256": "b8753ffa0b739841ea9b742b33cf716d66ae9180c8143e6397b4fbf9a4826444",
+      "scenarios": [
+        {
+          "name": "One coordinator skips overlap and terminates active work without a catch-up cycle",
+          "steps": 17,
+          "statuses": {
+            "passed": 17
+          }
+        }
+      ]
+    },
+    "bootstrap-application/target/cucumber-json/system-health-cycle-budget.json": {
+      "sha256": "1c56df29c75b94188fdf11dc6a19fea515366feac798cc1149a78b301f041cf1",
+      "scenarios": [
+        {
+          "name": "Two ordered providers exhaust one shared cycle budget before a third provider can run",
+          "steps": 13,
+          "statuses": {
+            "passed": 13
+          }
+        }
+      ]
+    },
+    "cluster-control-ratis-infrastructure/target/cucumber-json/multipart-expiry.json": {
+      "sha256": "aa029c9b43fe77cad79ad3abe60ca2cd42291d8b6aaccfe86999952a402eb777",
+      "scenarios": [
+        {
+          "name": "A later due expiry claim fails closed on a fenced upload and stale or invalid signed proof",
+          "steps": 11,
+          "statuses": {
+            "passed": 11
+          }
+        }
+      ]
+    },
+    "s3-reactive-api-adapter/target/cucumber-json/s3-api-semantic-coverage-report.json": {
+      "sha256": "f7f0d8d91f22885a355952ed4b20ea6a8867ef05d03b05aef7220466747c6b3d",
+      "scenarios": [
+        {
+          "name": "The generated S3 API matrix classifies all 111 official operations without inventing completion",
+          "steps": 6,
+          "statuses": {
+            "passed": 6
+          }
+        }
+      ]
+    },
+    "s3-reactive-api-adapter/target/cucumber-json/reactive-execution-inventory.json": {
+      "sha256": "4f41f63e7806cb3376cef6e79987b3106e9e57d438e96e1a5908a464c364213b",
+      "scenarios": [
+        {
+          "name": "A source-bound inventory includes the full reactor and every original review candidate",
+          "steps": 8,
+          "statuses": {
+            "passed": 8
+          }
+        },
+        {
+          "name": "Callback waits and native calls remain attributable without treating string joining as waiting",
+          "steps": 8,
+          "statuses": {
+            "passed": 8
+          }
+        },
+        {
+          "name": "Finite design envelopes and existing defaults have separate evidence and approval states",
+          "steps": 9,
+          "statuses": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Repeatable reports detect source drift and reject incomplete budget assignments",
+          "steps": 9,
+          "statuses": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Manual execution reviews distinguish selected composition from syntax candidates",
+          "steps": 8,
+          "statuses": {
+            "passed": 8
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": 5,
+          "statuses": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": 5,
+          "statuses": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": 5,
+          "statuses": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Stale or incomplete manual review evidence fails closed",
+          "steps": 5,
+          "statuses": {
+            "passed": 5
+          }
+        },
+        {
+          "name": "Request allowance arithmetic retains its source provenance and missing byte contracts",
+          "steps": 9,
+          "statuses": {
+            "passed": 9
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "A checked design approval resolves policy and scope without manufacturing execution evidence",
+          "steps": 7,
+          "statuses": {
+            "passed": 7
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        },
+        {
+          "name": "An approval cannot be silently widened or reused after its design inputs change",
+          "steps": 4,
+          "statuses": {
+            "passed": 4
+          }
+        }
+      ]
+    },
+    "s3-reactive-api-adapter/target/cucumber-json/reactive-runtime-resources.json": {
+      "sha256": "a81d0a14d0faeb8c95162785de3659311ec51ca800f4c1ef4ed7b2f8f224cbf6",
+      "scenarios": [
+        {
+          "name": "Real profile resources are sampled before and after an S3 workload and context shutdown",
+          "steps": 10,
+          "statuses": {
+            "passed": 10
+          }
+        },
+        {
+          "name": "Real profile resources are sampled before and after an S3 workload and context shutdown",
+          "steps": 10,
+          "statuses": {
+            "passed": 10
+          }
+        },
+        {
+          "name": "The ordinary packaged cluster launcher serves the same foreground workflow without an observer",
+          "steps": 7,
+          "statuses": {
+            "passed": 7
+          }
+        },
+        {
+          "name": "Admin bind failure retains evidence of the resources created before startup failed",
+          "steps": 6,
+          "statuses": {
+            "passed": 6
+          }
+        }
+      ]
+    }
+  },
+  "process_observations": [
+    {
+      "profile": "storage-engine,cluster",
+      "mode": "normal",
+      "raw_receipt": "target/rx00-runtime-11968466643039527047.json",
+      "sha256": "fc8db86a49946a26e840816b674cdf288749564095c18eced482db20fd781bc2",
+      "nodes": [
+        {
+          "name": "A",
+          "multipart_store": {
+            "aliases": [
+              "clusterS3MultipartPartStore"
+            ],
+            "candidate_names": [
+              "clusterMultipartPartReclaimStore"
+            ],
+            "class": "com.example.magrathea.bootstrap.ClusterMultipartPartReclaimStore",
+            "expiry_shares_instance": true,
+            "handler_shares_instance": true,
+            "primary": false,
+            "second_cluster_definition": false
+          },
+          "exit_code": 0,
+          "requested_shutdown_signal": null,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        },
+        {
+          "name": "B",
+          "multipart_store": {
+            "aliases": [
+              "clusterS3MultipartPartStore"
+            ],
+            "candidate_names": [
+              "clusterMultipartPartReclaimStore"
+            ],
+            "class": "com.example.magrathea.bootstrap.ClusterMultipartPartReclaimStore",
+            "expiry_shares_instance": true,
+            "handler_shares_instance": true,
+            "primary": false,
+            "second_cluster_definition": false
+          },
+          "exit_code": 0,
+          "requested_shutdown_signal": null,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        },
+        {
+          "name": "C",
+          "multipart_store": {
+            "aliases": [
+              "clusterS3MultipartPartStore"
+            ],
+            "candidate_names": [
+              "clusterMultipartPartReclaimStore"
+            ],
+            "class": "com.example.magrathea.bootstrap.ClusterMultipartPartReclaimStore",
+            "expiry_shares_instance": true,
+            "handler_shares_instance": true,
+            "primary": false,
+            "second_cluster_definition": false
+          },
+          "exit_code": 0,
+          "requested_shutdown_signal": null,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        }
+      ]
+    },
+    {
+      "profile": "storage-engine",
+      "mode": "bind-failure",
+      "raw_receipt": "target/rx00-runtime-12223713719560969295.json",
+      "sha256": "c6ce06e4b28193ea85492a0d5d4c4537e8043665a445942255d47665ba006503",
+      "nodes": [
+        {
+          "name": "A",
+          "multipart_store": null,
+          "exit_code": 0,
+          "requested_shutdown_signal": null,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        }
+      ]
+    },
+    {
+      "profile": "storage-engine,cluster",
+      "mode": "plain",
+      "raw_receipt": "target/rx00-runtime-14910118967051428261.json",
+      "sha256": "8c4c2c79716caf209ae3096e1e3eab00624fcf482e48de380492281794980d0b",
+      "nodes": [
+        {
+          "name": "A",
+          "multipart_store": null,
+          "exit_code": 143,
+          "requested_shutdown_signal": "SIGTERM",
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        },
+        {
+          "name": "B",
+          "multipart_store": null,
+          "exit_code": 143,
+          "requested_shutdown_signal": "SIGTERM",
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        },
+        {
+          "name": "C",
+          "multipart_store": null,
+          "exit_code": 143,
+          "requested_shutdown_signal": "SIGTERM",
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        }
+      ]
+    },
+    {
+      "profile": "storage-engine",
+      "mode": "normal",
+      "raw_receipt": "target/rx00-runtime-8993366488198056676.json",
+      "sha256": "34da96ac3a1651b66b51be828f0c251f8c51651ccc888240c67fdfd5008cb6b6",
+      "nodes": [
+        {
+          "name": "A",
+          "multipart_store": {
+            "aliases": [],
+            "candidate_names": [
+              "s3MultipartPartStore"
+            ],
+            "class": "com.example.magrathea.s3api.adapter.web.S3MultipartPartStore",
+            "handler_shares_instance": true,
+            "primary": false,
+            "second_cluster_definition": false
+          },
+          "exit_code": 0,
+          "requested_shutdown_signal": null,
+          "forced_cleanup": false,
+          "process_alive_after_cleanup": false
+        }
+      ]
+    }
+  ],
+  "generated_reports": {
+    "docs/roadmaps/reactive-execution-method-inventory.md": "621cd9b6a494ce73185aba357d3b8a2e9cb273340430838a4a4c441730570c45",
+    "docs/arc42/generated/gherkin-requirements.adoc": "41758b8437b160176fb9d96322788646cb6f614014ae00f2fa55393366239aa6",
+    "docs/api-coverage.md": "35f2edebb1a080fb3f1cbdff9cc6f6c3dbe2f76dbdeba56411fc6ff4e720ccfb"
+  },
+  "inventory": {
+    "production_files": 659,
+    "scopes": 12503,
+    "reviewed_scopes": 796,
+    "review_groups": 26,
+    "targeted_files": 47,
+    "source_scenarios": 803,
+    "source_features": 41
+  },
+  "approval_record_sha256": "2097d3973e9b17775aa29f8e7f4e4698aa0fefb06a00b57143e9e55f90722696",
+  "evidence_directory": "/home/paperboy/workspace/.tmp/objectstorage-multipart-bean-fix-53ccd84c",
+  "remote_checkout": "/home/paperboy/workspace/.tmp/multipart-bean-final-4KjAnSGl",
+  "evidence_archives": {
+    "multipart-bean-red-evidence.tar.gz": "d22e1e527604ed3bfdc06b07c61459cab893b91b00fa327c4b9c803f2bb3ea04",
+    "multipart-bean-green-evidence.tar.gz": "9cd37358a5d74b007d19723f4cb719d4f4e8e593ef01e2bd2ff8e5ed83d2be95",
+    "multipart-bean-final-evidence.tar.gz": "a0cb6445005cb73dca9d2e7e92feb57642d9abed0baa8c650dff821a05972c6d",
+    "multipart-bean-regeneration-evidence.tar.gz": "17051a29486e3cf9b3d7a3a58727a8fe0c14b46f1ef5bf065a4f38d0d552e2af"
+  },
+  "development_inputs": {
+    "red-input.tar.gz": "15d9b92bba604c96b522a5143505b3100511e9dc3bbe84469efd208f66ffd5b8",
+    "green-input.tar.gz": "232247b7638a3492b1245000143520185ec1a4dc1175a2f2981d83fad74bed73",
+    "observer-correction.tar.gz": "9ea76f5cc90cc402dae4b9c3d9a28a0693a8ba9f5ca091cc3d89479ef82030f0",
+    "observer-correction-2.tar.gz": "b6826c3cc2223320eb034b24acbc104694c5ab2ef001b33d37e68c5852e3a6de",
+    "plain-launcher-check.tar.gz": "de17bacb39ef5285ee18821861ac7671f6f208675b1644f9246c1b4f9e32f851"
+  },
+  "validation_script_sha256": "d3cc618e9e8fa01d35418083ff74ccd12e68d93e4173a2d01def625d08337d5d",
+  "limits": [
+    "Only duplicate Spring registration is corrected; one instance remains shared through an alias.",
+    "No expiry implementation, numerical budget, scheduler, dependency or third-party source modification.",
+    "No full root verify, complete dual-client HA acceptance, HA soak, runtime-container qualification or performance run.",
+    "Native memory, DNS, universal drain and RXD-002/005/006 remain open; no commit/deployment/publication."
+  ],
+  "documentation_followup": {
+    "scope": "prose count reconciliation, ledger-bound regeneration and receipt finalization only",
+    "input_sha256": "60ece442df499008a7a490f641d99af01cd133aa8ae68f49b29e5ba6c5bc71ed",
+    "files": 1799,
+    "evidence_sha256": "b90f832c8940ac02391634f3284201608c02324c4189ce6a4248e88fdd420207",
+    "gate_exits": {
+      "api-check": 0,
+      "appendix-check": 0,
+      "docs": 0,
+      "inventory-check": 0,
+      "report-contracts": 0
+    },
+    "cucumber": {
+      "s3-reactive-api-adapter/target/cucumber-json/s3-api-semantic-coverage-report.json": {
+        "sha256": "44f8254c5747bbaf773a23c750a792a767bec55cf2d1dce29024eed41c549a01",
+        "scenarios": [
+          {
+            "name": "The generated S3 API matrix classifies all 111 official operations without inventing completion",
+            "steps": 6,
+            "statuses": {
+              "passed": 6
+            }
+          }
+        ]
+      },
+      "s3-reactive-api-adapter/target/cucumber-json/reactive-execution-inventory.json": {
+        "sha256": "997bc60fc2f4255703ce74998936623c7000d2dca224f4397222c99241de2478",
+        "scenarios": [
+          {
+            "name": "A source-bound inventory includes the full reactor and every original review candidate",
+            "steps": 8,
+            "statuses": {
+              "passed": 8
+            }
+          },
+          {
+            "name": "Callback waits and native calls remain attributable without treating string joining as waiting",
+            "steps": 8,
+            "statuses": {
+              "passed": 8
+            }
+          },
+          {
+            "name": "Finite design envelopes and existing defaults have separate evidence and approval states",
+            "steps": 9,
+            "statuses": {
+              "passed": 9
+            }
+          },
+          {
+            "name": "Repeatable reports detect source drift and reject incomplete budget assignments",
+            "steps": 9,
+            "statuses": {
+              "passed": 9
+            }
+          },
+          {
+            "name": "Manual execution reviews distinguish selected composition from syntax candidates",
+            "steps": 8,
+            "statuses": {
+              "passed": 8
+            }
+          },
+          {
+            "name": "Stale or incomplete manual review evidence fails closed",
+            "steps": 5,
+            "statuses": {
+              "passed": 5
+            }
+          },
+          {
+            "name": "Stale or incomplete manual review evidence fails closed",
+            "steps": 5,
+            "statuses": {
+              "passed": 5
+            }
+          },
+          {
+            "name": "Stale or incomplete manual review evidence fails closed",
+            "steps": 5,
+            "statuses": {
+              "passed": 5
+            }
+          },
+          {
+            "name": "Stale or incomplete manual review evidence fails closed",
+            "steps": 5,
+            "statuses": {
+              "passed": 5
+            }
+          },
+          {
+            "name": "Request allowance arithmetic retains its source provenance and missing byte contracts",
+            "steps": 9,
+            "statuses": {
+              "passed": 9
+            }
+          },
+          {
+            "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "Unsupported numeric provenance and misleading sizing claims fail closed",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "A checked design approval resolves policy and scope without manufacturing execution evidence",
+            "steps": 7,
+            "statuses": {
+              "passed": 7
+            }
+          },
+          {
+            "name": "An approval cannot be silently widened or reused after its design inputs change",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "An approval cannot be silently widened or reused after its design inputs change",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "An approval cannot be silently widened or reused after its design inputs change",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "An approval cannot be silently widened or reused after its design inputs change",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "An approval cannot be silently widened or reused after its design inputs change",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "An approval cannot be silently widened or reused after its design inputs change",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "An approval cannot be silently widened or reused after its design inputs change",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "An approval cannot be silently widened or reused after its design inputs change",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          },
+          {
+            "name": "An approval cannot be silently widened or reused after its design inputs change",
+            "steps": 4,
+            "statuses": {
+              "passed": 4
+            }
+          }
+        ]
+      }
+    },
+    "remote_checkout": "/home/paperboy/workspace/.tmp/multipart-bean-doc-final-uDg6nURM",
+    "production_test_harness_requirements_unchanged_since_final_runtime": true
+  }
+}

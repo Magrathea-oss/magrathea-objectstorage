@@ -115,6 +115,9 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       And no multipart payload bytes occur in the Ratis command, log, or snapshot
 
   Rule: Consensus multipart expiry fences, verifies signed time, and durably aborts before reclaim authority
+    This historical mechanism validates the supplied activity and signed-time admission exercised below.
+    It does not validate the complete Business Need's configured idle age, recomputation of committed
+    activity, completed-upload protection, physical replica deletion or bounded namespace enumeration.
 
     @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @multipart @expiry @consensus @fencing @deadline @security @mtls @restart-safety @component-spec-required @implemented-and-validated
     Scenario: A later due expiry claim fails closed on a fenced upload and stale or invalid signed proof
@@ -132,7 +135,10 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
 
   Rule: Cluster multipart expiry reclaims one finite page of internal multipart part objects for consensus-aborted uploads
 
-    Each reclaim page emits its final counters only after its deletions finish.
+    This component uses in-memory object repositories. Its charged units are logical part-object
+    removals, not physical replica files. The complete Business Need separately requires filesystem
+    convergence and per-node physical-deletion accounting through real processes and listeners.
+    Each reclaim page emits its final counters only after its logical removals finish.
     The expiry dispatcher releases its active-scan guard before delivering completion or failure.
     The system-health wrapper reads the provider's final status after the subscribed cycle completes,
     rather than capturing that status while assembling the reactive pipeline.
@@ -155,7 +161,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then the next page for "uploadexpiry057pagea" reclaims its remaining part with one charged deletion and completes
       And the next cycle durably aborts "uploadexpiry057pageb" at revision 3 and reclaims its part object with one charged deletion
       And "uploadexpiry057pagea" and "uploadexpiry057pageb" report only the terminal aborted state with no readable part payloads
-      And the physical-deletion budget charges exactly the deleted part objects and nothing else
+      And the component accounts for exactly the removed logical part objects without claiming physical replica deletion
       When a separate expired upload "uploadexpiry057paged" with 2 internal part objects is durably aborted by consensus outside the task cycles
       And its first reclaim page is attempted with per-cycle deletion limit one
       Then the page deletes one charged part object and stops with stop reason "DELETION_LIMIT"

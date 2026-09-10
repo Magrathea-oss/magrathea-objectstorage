@@ -1,0 +1,470 @@
+{
+  "schema_version": 1,
+  "scope": "RX-00 explicit design approval, source-bound lifecycle/authority review and evidence controls; not runtime remediation",
+  "status": "partial",
+  "tool_validation": "passed",
+  "ready_for_next_wave": false,
+  "runtime_validated": false,
+  "runtime_changes": false,
+  "rx01_started": false,
+  "rx01_authorized": false,
+  "production_revision": "53ccd84cb4e237ce424d985009323ebff3e7e489",
+  "historical_candidate_revision": "8f10d691f92e3a11afc97a2e4ba5e3ce6a244a4e",
+  "design_approval": {
+    "record": "docs/roadmaps/reactive-execution-design-approval.json",
+    "record_sha256": "2097d3973e9b17775aa29f8e7f4e4698aa0fefb06a00b57143e9e55f90722696",
+    "id": "RXA-001",
+    "source": "explicit user response ok to the preceding scoped decision request",
+    "accepted_decisions": [
+      "RXD-001",
+      "RXD-003",
+      "RXD-004"
+    ],
+    "accepted_adrs": [
+      "ADR-0105",
+      "ADR-0106"
+    ],
+    "accepted_envelope": "PROP-EXPIRY",
+    "interpretation": "design only, not cryptographic authentication, runtime verification or per-call-site acceptance",
+    "individual_native_residuals_approved": 0
+  },
+  "source_identity": {
+    "kind": "hash-verified uncommitted overlay, not a clean Git commit",
+    "included_files": 1788,
+    "input_archive_sha256": "5aa1701b5125b109342957e6063d5a9e7999d4916527f173afb43483f3ca0fc1",
+    "production_manifest_sha256": "43ed12af06b9bc4a838ea691ef105553d408aad723ff3cb4a531f11883f59e08",
+    "archive_comparison_exit": 0,
+    "included_file_drift": [],
+    "receipt_scope": "This JSON and its Markdown companion were written after validation and are outside the tested archive; all included inputs still match."
+  },
+  "coverage": {
+    "summary": {
+      "additional_files_owned_by_rx00_rx12": 514,
+      "ancillary_sha256": "f3f1927889d81ef128b7a5bcbf63096b8f99e187c001b48c61ccf4d0c30e218e",
+      "approval_sha256": "fcd1a03873bbce717cd4d3ffc49935d76a9e9fb15f3b39ff4fbc0a42350a18ce",
+      "candidate_categories": {
+        "allocation": 101,
+        "computation-candidate": 285,
+        "implicit-close": 106,
+        "io-candidate": 577,
+        "iteration": 357,
+        "join-review": 2,
+        "monitor": 120,
+        "retention-candidate": 185,
+        "scheduling-candidate": 266,
+        "terminal-eager-review": 245,
+        "time-retry-candidate": 205,
+        "wait-candidate": 41
+      },
+      "capacity_calculations": 2,
+      "contract_sha256": "40643d63287bb234444faa8eb8d19a8c5d4f693ba231265df76f5c5208735243",
+      "extractor_sha256": "508afa43ab967409083db56ffab25a074fd23ccb5b7a31cb9fec1ab08ebb2dab",
+      "files_with_targeted_reviews": 47,
+      "generator_sha256": "cc169c4d1d651e4186f48ed93441d23639e85c1e55887b6417f36b918ffa0a0c",
+      "initial_candidates": 125,
+      "initial_manifest_sha256": "9497e803da5628465b876cc106d6b8a622cba8001b3571d67208a098d2cee947",
+      "ledger_anchors": 145,
+      "ledger_files_without_targeted_review": 111,
+      "ledger_sha256": "5f51211ad94d00964a0d627e4b3745f1eca33402dad08a48515562eeff10e659",
+      "manual_review_groups": 26,
+      "manually_reviewed_scopes": 797,
+      "numeric_bindings": 39,
+      "outbound_events": 34406,
+      "production_files": 659,
+      "production_modules": 16,
+      "reviews_sha256": "5a75a93e147956e8242790139bf38bc64881baece975a991eea470e53d52233d",
+      "scope_kinds": {
+        "constructor": 736,
+        "field": 4719,
+        "lambda": 1699,
+        "method": 4099,
+        "type": 1251
+      },
+      "scopes": 12504,
+      "source_sha256": "43ed12af06b9bc4a838ea691ef105553d408aad723ff3cb4a531f11883f59e08",
+      "unassigned_initial_candidates": 0
+    },
+    "new_groups": 7,
+    "new_unique_scopes": 491,
+    "total_guarded_java_and_pom_files": 72,
+    "target_java_files": 47,
+    "ledger_files_without_targeted_review": 111,
+    "scopes_without_attached_manual_review": 11707,
+    "automatically_runtime_validated_scopes": 0,
+    "interpretation": "Target reviews, supporting guards, file ownership and runtime validation are separate facts. Scope counts include fields/types, not just execution boundaries or defects."
+  },
+  "gate": {
+    "accepted_design_decisions": [
+      "RXD-001",
+      "RXD-003",
+      "RXD-004"
+    ],
+    "accepted_design_envelopes": [
+      "PROP-EXPIRY"
+    ],
+    "ledger_files_without_targeted_review": [
+      "admin-api-adapter/src/main/java/com/example/magrathea/admin/infrastructure/ConfiguredAdminBackendStatusProvider.java",
+      "admin-api-adapter/src/main/java/com/example/magrathea/admin/web/AdminRouter.java",
+      "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/AdminServerConfig.java",
+      "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/LocalS3KeyManagementAdminAdapter.java",
+      "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/BoundedReplicaFaultEvidenceWriter.java",
+      "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/CommittedEcShardFaultAdapter.java",
+      "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/FileLocalArtifactStore.java",
+      "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/ReplicaTlsConfig.java",
+      "cluster-data-grpc-infrastructure/src/main/java/com/example/magrathea/cluster/data/grpc/ReplicaTransferLimits.java",
+      "object-store-reactive-application/src/main/java/com/example/magrathea/reactive/application/service/ReactiveMultipartUploadService.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BoundedReactiveStripedLease.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/BucketStore.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DirectoryForceBatcher.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DurableFileCommit.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/DurableJson.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/FileSystemArtifactGarbageCollector.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/LocalBucketCapacityAuditTask.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/LocalConfiguredEmptyBucketCapacityAuditTask.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/MultipartUploadStateStore.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/ObjectConfigMetadataStore.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/S3ObjectManifestReferenceStore.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveBucketRepository.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveMultipartUploadRepository.java",
+      "object-store-reactive-repository-storage-engine-infrastructure/src/main/java/com/example/magrathea/objectstorage/repository/storageengine/adapter/StorageEngineReactiveS3ObjectRepository.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/MultipartUploadAccessFence.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3BucketOperationsHandler.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3MultipartPartStore.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3ObjectAclStore.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/adapter/web/S3ObjectMetadataHandler.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/capacity/S3TokenBucket.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/dto/query/DeleteResultQuery.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/dto/query/ListAllMyBucketsResultQuery.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/dto/query/ListMultipartUploadsQuery.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/dto/query/ListObjectsQuery.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/dto/query/ListObjectsV2Query.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/dto/query/ListPartsQuery.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/dto/query/ListVersionsQuery.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/maintenance/LocalMultipartOrphanCleanupTask.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/maintenance/LocalMultipartUploadCleanupTask.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/DurableS3SecurityPolicyStore.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/FileS3SecurityAuditIntegrityTask.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/S3AwsChunkedBodyDecoder.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/S3CredentialStore.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/S3ExactPayloadVerifier.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/S3SecurityAuthorizer.java",
+      "s3-reactive-api-adapter/src/main/java/com/example/magrathea/s3api/security/S3SigV4Verifier.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterAntiEntropyTask.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterEcCleanupTask.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterEcCleanupWorker.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterEcObjectReader.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterEcRebalanceCoordinator.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterEcShardHealingTask.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterEcShardMonitor.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterEcShardRepairWorker.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterEcWriteCoordinator.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterRepairDispatchTask.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterRepairWorker.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/ClusterWriteCoordinator.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/EcArtifactRetirementId.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/LocalArtifactPort.java",
+      "storage-engine-cluster-application/src/main/java/com/example/magrathea/storageengine/cluster/application/RepairJobId.java",
+      "storage-engine-fault-injection-application/src/main/java/com/example/magrathea/storageengine/fault/application/CommittedEcShardTarget.java",
+      "storage-engine-fault-injection-application/src/main/java/com/example/magrathea/storageengine/fault/application/DeterministicLocalFaultInjectionPortV1.java",
+      "storage-engine-fault-injection-application/src/main/java/com/example/magrathea/storageengine/fault/application/DeterministicStorageFaultInjectionPort.java",
+      "storage-engine-fault-injection-application/src/main/java/com/example/magrathea/storageengine/fault/application/FaultEvent.java",
+      "storage-engine-fault-injection-application/src/main/java/com/example/magrathea/storageengine/fault/application/FaultRule.java",
+      "storage-engine-fault-injection-application/src/main/java/com/example/magrathea/storageengine/fault/application/LocalFaultEventV1.java",
+      "storage-engine-fault-injection-application/src/main/java/com/example/magrathea/storageengine/fault/application/LocalFaultEvidenceV1.java",
+      "storage-engine-fault-injection-application/src/main/java/com/example/magrathea/storageengine/fault/application/LocalFaultRuleV1.java",
+      "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/pipeline/CompositeStorageEventPublisher.java",
+      "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/pipeline/DataProcessingPipeline.java",
+      "storage-engine-reactive-application/src/main/java/com/example/magrathea/storageengine/application/service/ReactiveStorageOrchestrator.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/chaos/FaultInjectingStorageCluster.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/AesGcmEncryptionAdapter.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/AesGcmKeyProvider.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/AtomicChunkWriteProtocol.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/BlockingFileSystemOperation.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/DirectoryForceBatcher.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemBucketCapacityStore.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemCapacityErrors.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemCertificateHealthTask.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemChunkStorePort.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemContentAddressIndex.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemDataTransformPort.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemDurability.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemIntegrityScrubTask.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemIntegrityScrubber.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemManifestRepository.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemRecoveryScanner.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStorageDeviceHealthTask.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStorageNode.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemStoredObjectRepository.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/FileSystemVirtualDeviceMapper.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/PropertyControlledFileSystemWriteFaultInjector.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/ZstdCompressionAdapter.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/filesystem/config/StorageEnginePipelineConfig.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/observability/InMemoryStorageSpanRecorder.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/observability/MicrometerStorageEventListener.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/observability/OpenTelemetryStorageEventListener.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/AesGcmEncryptionDecoder.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/AesGcmEncryptionStep.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/BoundedLocalFaultExecutor.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/FileSystemStorePort.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/FixedWindowDedupStep.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/GzipCompressionDecoder.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/GzipCompressionStep.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/pipeline/LocalPipelineFaultAdapter.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/yaml/YamlDiskSetCatalog.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/yaml/YamlStorageDeviceCatalog.java",
+      "storage-engine-reactive-infrastructure/src/main/java/com/example/magrathea/storageengine/infrastructure/yaml/YamlStoragePolicyCatalog.java",
+      "storage-engine-reactive-repository-application/src/main/java/com/example/magrathea/storageengine/application/port/DataTransformPort.java"
+    ],
+    "open_decisions": [
+      "RXD-002",
+      "RXD-005",
+      "RXD-006"
+    ],
+    "ready_for_next_wave": false,
+    "reason": "Design approval resolves only its exact policy, scope and envelope; technical review and runtime evidence remain required.",
+    "runtime_validated": false,
+    "scopes_without_manual_review": 11707,
+    "unassigned_initial_candidates": 0,
+    "unresolved_context_scopes": 12504
+  },
+  "remaining_decisions": [
+    "RXD-002",
+    "RXD-005",
+    "RXD-006"
+  ],
+  "environment": {
+    "validation_host": "192.168.5.157",
+    "checkout": "/home/paperboy/workspace/.tmp/rx00-approval-final-fS3E58Gw",
+    "java": "21.0.11 / Arch Linux",
+    "maven": "3.9.16",
+    "python": "3.14.7",
+    "docker_server": "29.7.2",
+    "local_backend_test": false,
+    "performance_host_used": false
+  },
+  "validation": {
+    "command": "mvn -B --no-transfer-progress -Pep10-cluster-tests -pl bootstrap-application -am -Dtest=ReactiveExecutionInventoryCucumberTest,S3ApiSemanticCoverageReportSpecsCucumberTest,MultipartExpiryCucumberTest,ClusterMultipartExpiryPageCucumberTest,SystemHealthCycleBudgetCucumberTest,SystemHealthLifecycleOwnershipCucumberTest,FileS3SecurityAuditSinkAsyncTest,S3CapacityWebFilterWebTest,S3ConnectionTrackerTest -Dsurefire.failIfNoSpecifiedTests=false -Dexec.skip=true -Dmaven.antrun.skip=true test",
+    "maven_exit": 0,
+    "selected_projects_successful": 18,
+    "cucumber_scenarios": 34,
+    "cucumber_steps": {
+      "passed": 219
+    },
+    "cucumber_runners": [
+      {
+        "artifact": "bootstrap-application/target/cucumber-json/cluster-multipart-expiry-page.json",
+        "scenarios": 1,
+        "steps": {
+          "passed": 22
+        },
+        "sha256": "a62f51d7fda40e441926dd9ad02e8cb72d56881ea7ea4a3b023a89b329f6be6a"
+      },
+      {
+        "artifact": "bootstrap-application/target/cucumber-json/system-health-cycle-budget.json",
+        "scenarios": 1,
+        "steps": {
+          "passed": 13
+        },
+        "sha256": "7bab70897153a806b635a93b75347442c76a09035c99ce288b12de20ee952404"
+      },
+      {
+        "artifact": "bootstrap-application/target/cucumber-json/system-health-lifecycle-ownership.json",
+        "scenarios": 1,
+        "steps": {
+          "passed": 17
+        },
+        "sha256": "6a5f71d2fa336274a38b8c97e2c714f85af7e8119bc43fbdcc1166730b716d8d"
+      },
+      {
+        "artifact": "cluster-control-ratis-infrastructure/target/cucumber-json/multipart-expiry.json",
+        "scenarios": 1,
+        "steps": {
+          "passed": 11
+        },
+        "sha256": "b2d2e1cee0c0be98c7936a21f526483aac6e1f863867a608132954516816fd1a"
+      },
+      {
+        "artifact": "s3-reactive-api-adapter/target/cucumber-json/reactive-execution-inventory.json",
+        "scenarios": 29,
+        "steps": {
+          "passed": 150
+        },
+        "sha256": "808d1b6cd63f4a4ea717e1058dff8bc8a3083be49ceffad7ce9d9fa5d8d80d36"
+      },
+      {
+        "artifact": "s3-reactive-api-adapter/target/cucumber-json/s3-api-semantic-coverage-report.json",
+        "scenarios": 1,
+        "steps": {
+          "passed": 6
+        },
+        "sha256": "f0319b58b13dc0322f36cc07d0b6a3d96d3311c3d0455db6fdc712ffa3d33ecf"
+      }
+    ],
+    "existing_unit_tests": [
+      {
+        "class": "com.example.magrathea.s3api.security.FileS3SecurityAuditSinkAsyncTest",
+        "tests": 5,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "artifact": "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.security.FileS3SecurityAuditSinkAsyncTest.xml",
+        "sha256": "8ad4b686c7693a511c576571ad137910ad1111298954126717e47380e39513e3"
+      },
+      {
+        "class": "com.example.magrathea.s3api.capacity.S3CapacityWebFilterWebTest",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "artifact": "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.capacity.S3CapacityWebFilterWebTest.xml",
+        "sha256": "2064afac9d5c4d623852a8939ab88b18544e44b36918115da475c527b2fb309d"
+      },
+      {
+        "class": "com.example.magrathea.s3api.capacity.S3ConnectionTrackerTest",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "artifact": "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.capacity.S3ConnectionTrackerTest.xml",
+        "sha256": "b0463d673917f98436b40e7bc6b99e4f6a23f372be1160d0bd3312eaea3c9aa5"
+      }
+    ],
+    "existing_unit_test_count": 7,
+    "checks": {
+      "actionlint": 0,
+      "api-freshness": 0,
+      "archive-comparison": 0,
+      "docker-export": 0,
+      "docker-version": 0,
+      "export-comparison": 0,
+      "gherkin-freshness": 0,
+      "host-regeneration": 0,
+      "inventory-byte-comparison": 0,
+      "inventory-freshness": 0,
+      "java-version": 0,
+      "maven-version": 0,
+      "maven": 0,
+      "module-layering": 0,
+      "python-version": 0,
+      "source-hygiene": 0
+    },
+    "full_packaging": false
+  },
+  "development": {
+    "red": {
+      "scenarios": 10,
+      "steps": {
+        "passed": 19,
+        "failed": 10,
+        "skipped": 14
+      },
+      "sha256": "f5556a66b6c46c59111431b697b89b2d201a68870ec813582376165096834f9b",
+      "maven_exit": 1,
+      "input_archive_sha256": "fc1878d54f6f86d2adafba2b1ca76dfaf10488210f6f7659fae54744a0b26650",
+      "checkout": "/home/paperboy/workspace/.tmp/rx00-approval-red-yfh4anjs",
+      "meaning": "Old tool cannot represent valid design approval and has no --approvals option. Nine negative cases fail at unsupported option exit 2, not successful mutation diagnostics. This is an uncommitted development control, not historical clean-commit acceptance."
+    },
+    "intermediate_green": {
+      "scenarios": 29,
+      "steps": {
+        "passed": 149
+      },
+      "sha256": "e5483c7b06abc6603f36b857c1ecb14d4c81f8238078e0550f92e5c5079a5812",
+      "maven_exit": 0,
+      "scope": "Approval integration before added signed-time numeric assertion."
+    },
+    "failed_prefinal": {
+      "input_archive_sha256": "467d8ee7b4d4cdc5be309f4e2a7f0ea0b909c24e2178e1f414beeb646d6b6264",
+      "checkout": "/home/paperboy/workspace/.tmp/rx00-approval-final-iflTMHMl",
+      "maven_exit": 1,
+      "cucumber_runners": [
+        {
+          "artifact": "cluster-control-ratis-infrastructure/target/cucumber-json/multipart-expiry.json",
+          "scenarios": 1,
+          "steps": {
+            "passed": 11
+          },
+          "sha256": "0152053252b09af905d3d2ff419649acf12e925264896d350c9d1a28eb91224e"
+        },
+        {
+          "artifact": "s3-reactive-api-adapter/target/cucumber-json/reactive-execution-inventory.json",
+          "scenarios": 29,
+          "steps": {
+            "passed": 149,
+            "failed": 1
+          },
+          "sha256": "39bc34ce6d8e55ec5ce4cbf98ab017da4ad93503b6b0c2b590b0fa4122d73b6b"
+        },
+        {
+          "artifact": "s3-reactive-api-adapter/target/cucumber-json/s3-api-semantic-coverage-report.json",
+          "scenarios": 1,
+          "steps": {
+            "passed": 6
+          },
+          "sha256": "2ca30c21179ed6063598f143b553b24337a20de4bd50de1daa2feaedcebbbaf0"
+        }
+      ],
+      "diagnostic": "JsonNodeException: MissingNode.asInt in signedTimeBounds",
+      "cause": "New glue used nested JSON pointers for flat numeric_provenance keys. Corrected to OBS-TIME-CHALLENGE.text_length and corresponding attestation/proof keys; no production or numerical contract change. Bootstrap was not reached in this failed reactor.",
+      "only_changed_input_for_final": "s3-reactive-api-adapter/src/test/java/com/example/magrathea/s3api/cucumber/rx/ReactiveExecutionInventorySteps.java"
+    },
+    "supplementary_copy_failure": "First RED evidence copy used the wrong target/cucumber-rx00-inventory.json path and failed before starting GREEN. Corrected to target/cucumber-json/reactive-execution-inventory.json; original RED output retained."
+  },
+  "artifacts": {
+    "docs/roadmaps/reactive-execution-method-inventory.md": "8a3784abf7943b4943bbfc3981081eedc47a62f1bdfb2bb372894f3926d077da",
+    "docs/arc42/generated/gherkin-requirements.adoc": "fbc82d4ee7e985f1d5498ec320a6af8cf85a705c01f7592d35cb1fc6027b29d9",
+    "docs/api-coverage.md": "733a774184e783bfea75bbb057dc4f9f5373f0ce73c8decd1bf746619eac8a28",
+    "docs/roadmaps/reactive-execution-reviewed-boundaries.json": "6f3f483fa55038c2f7868fa8149c932a90a4554d553143ddacc8ce842557bb07",
+    "docs/roadmaps/reactive-execution-contracts.json": "3389174a0b5992938c56fb067d74db9bb9a93a7c1adfa2fd50e828de3159c5e7",
+    "docs/roadmaps/reactive-execution-design-approval.json": "2097d3973e9b17775aa29f8e7f4e4698aa0fefb06a00b57143e9e55f90722696",
+    "target/rx00-doc-export/execution-inventory.json": "7beca427c2c9baa5baa5d5f4c269c636c305b0234b567a18e456d9decf49b522"
+  },
+  "generated_reports": {
+    "source_scenarios": 800,
+    "shared_features": 40,
+    "api_counts_changed": false,
+    "s3_operations": 111,
+    "mapped_routes": 108,
+    "explicitly_validated_operations": 24,
+    "operations_ineligible_for_completion": 87,
+    "host_and_docker_inventory_byte_identical": true
+  },
+  "evidence_limits": [
+    "Java-21 AST remains parse-only; successful RefactorKit class references are not runtime or virtual dispatch resolution",
+    "Numeric observations are source-text provenance, not general Java evaluation or enforcement; task slots, bytes and UTF-16 code units are distinct",
+    "Signed-time Base64/list/file limits do not establish preallocation safety or native/JCA memory/latency bounds",
+    "Health lifecycle regression uses controlled timer-free providers, not arbitrary Ratis/native effects; one/five-second fixture observations are not universal drain guarantees",
+    "Expiry regressions use real Ratis voters inside one JVM per suite; bootstrap removes logical in-memory parts, not physical replicas through separately isolated S3/Admin application processes"
+  ],
+  "not_run": [
+    "full root test/verify",
+    "full frontend/runtime image packaging",
+    "hosted CI",
+    "shared live-listener WebTestClient/AWS CLI maximum-envelope or physical-expiry recovery acceptance",
+    "newly documented native/crypto/monitor/eager-wrapper failure reproduction",
+    "complete remaining caller/profile/library/drain review",
+    "profiling, performance, deployment or publication"
+  ],
+  "evidence_storage": {
+    "local": "/home/paperboy/workspace/.tmp/objectstorage-rx00-approval-review-53ccd84c/final-evidence",
+    "remote": "/home/paperboy/workspace/.tmp/rx00-approval-final-fS3E58Gw/target/rx00-approval-evidence",
+    "archives": {
+      "final": "c02756eec4b4e4ab5a970e460effb62b6260b4083bd57e8da410eec9508d89ac",
+      "failed": "3ed46d764b0ec7cbfecddd1e09295102ae2e51dd50458294c2daa9d030769619",
+      "development": "8d2788550a2a113b077aa3b3031c40e00aec0ac319a0349ef2db3b4bee894924",
+      "regeneration": "eb2162083d9290d43f8bfec405d6e70a7ddef1cb798d7c6bf1e916204a8acde5"
+    },
+    "large_inventory": "remote target/rx00-doc-export/execution-inventory.json, not Git/static assets",
+    "durability": "Run-local workspace artifacts, not a published durable service."
+  },
+  "preserved": [
+    "production src/main unchanged",
+    "PLAN.md unchanged",
+    "PARANOID, schema-4/inverse-history, DEDUP and transform-performance holds",
+    "unrelated untracked work; no commit"
+  ],
+  "refactorkit": {
+    "class_references_exit": 0,
+    "class_references_sha256": "f8a970a5d10406ac36e486db305db9e4d73ccd688bccefcd6bced3b78c406132"
+  }
+}

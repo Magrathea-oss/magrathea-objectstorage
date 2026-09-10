@@ -57,10 +57,7 @@ public class Ka5DistributionPackagingSteps {
     public void bootstrapBackendSelectionSourcesDefineDefault() {
         for (String relativePath : new String[] {
             "bootstrap-application/src/main/resources/application.properties",
-            "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ObjectStoreBackendStatus.java",
-            "object-store-reactive-infrastructure/src/main/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveBucketRepository.java",
-            "object-store-reactive-infrastructure/src/main/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveS3ObjectRepository.java",
-            "object-store-reactive-infrastructure/src/main/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/InMemoryReactiveMultipartUploadRepository.java"
+            "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ObjectStoreBackendStatus.java"
         }) {
             assertTrue(Files.isRegularFile(root.resolve(relativePath)), "Missing backend selection source " + relativePath);
         }
@@ -144,7 +141,7 @@ public class Ka5DistributionPackagingSteps {
             "InMemoryReactiveMultipartUploadRepository.java"
         }) {
             var source = readRelative(
-                "object-store-reactive-infrastructure/src/main/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/"
+                "bootstrap-application/src/test/java/com/example/magrathea/reactive/infrastructure/adapter/persistence/"
                     + repository);
             assertFalse(source.contains("@Profile(\"" + first + "\")")
                     || source.contains("@Profile({\"" + first)

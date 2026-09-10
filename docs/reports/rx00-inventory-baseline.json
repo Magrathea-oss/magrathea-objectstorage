@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "scope": "RX-00 inventory tooling and source-report validation only",
+  "historical_receipt": true,
+  "follow_up": "docs/reports/rx00-boundary-review.json",
+  "status": "partial",
+  "ready_for_next_wave": false,
+  "runtime_changes": false,
+  "production_revision": "53ccd84cb4e237ce424d985009323ebff3e7e489",
+  "historical_candidate_revision": "8f10d691f92e3a11afc97a2e4ba5e3ce6a244a4e",
+  "source_identity": {
+    "kind": "uncommitted RX-00 overlay on production revision; hash-verified archive, not a clean Git commit",
+    "archive_sha256": "233cc06f31edac2a3495f36f940886c198a5769ba2d992a5aa325076a751764f",
+    "production_manifest_sha256": "43ed12af06b9bc4a838ea691ef105553d408aad723ff3cb4a531f11883f59e08",
+    "post_validation_archive_comparison_exit": 0,
+    "note": "This evidence receipt and its Markdown report were written after the validation archive. At initial receipt creation no tool, requirement, runtime, CI or Docker input had changed; later review/tooling changes are covered by the separate follow-up receipt."
+  },
+  "environment": {
+    "host": "192.168.5.157",
+    "java": "OpenJDK 21.0.11, Arch Linux",
+    "maven": "3.9.16",
+    "python": "3.14.7",
+    "docker_server": "29.7.2",
+    "validation_mode": "Java 21 AST and inventory contract validation",
+    "performance_run": false
+  },
+  "coverage": {
+    "production_java_files": 659,
+    "production_modules": 16,
+    "original_candidates": 125,
+    "ledger_anchors": 145,
+    "ast_scopes": 12504,
+    "outbound_syntax_events": 34406,
+    "unassigned_original_candidates": 0,
+    "automatically_runtime_validated_scopes": 0,
+    "blocking_decision_families": 6
+  },
+  "validation": {
+    "maven_exit": 0,
+    "reactive_execution_inventory": {"scenarios": 4, "passed_steps": 34, "failed_steps": 0, "skipped_steps": 0, "sha256": "11da10895c02e4f5393eb55b324745c41e1caac6037731f528102fdd0723a157"},
+    "s3_api_report_regression": {"scenarios": 1, "passed_steps": 6, "failed_steps": 0, "skipped_steps": 0, "sha256": "c933b5e1bb19e0933238f84b7ac49e149c336daa278f50a85e9727e314381a73"},
+    "docker_documentation_source_export_exit": 0,
+    "docker_export_matches_tracked_reports_exit": 0,
+    "reactive_inventory_freshness_exit": 0,
+    "gherkin_appendix_freshness_exit": 0,
+    "s3_api_report_freshness_exit": 0,
+    "source_hygiene_exit": 0,
+    "module_layering_exit": 0,
+    "actionlint_explicit_files_as_archive_owner_exit": 0,
+    "local_git_diff_check_exit": 0,
+    "not_run": ["full root Maven test/verify", "full frontend/backend image packaging", "S3 WebTestClient/AWS CLI runtime acceptance", "separate-process HA3", "performance", "publication"]
+  },
+  "artifacts": {
+    "execution-inventory.json": "b2b31764bd0d6c0c5a409894f2c9da8369019a9271e2fa4c11e20be1e1176b27",
+    "docs/roadmaps/reactive-execution-method-inventory.md": "3805526e50a7ceb46712e7ec8aedebde67790353dd571c452df869be342c746f",
+    "docs/arc42/generated/gherkin-requirements.adoc": "aafc061adade0f3286c7c7f02b9924bdc9f0db994b2d661d914f3daee46708f6",
+    "docs/api-coverage.md": "733a774184e783bfea75bbb057dc4f9f5373f0ce73c8decd1bf746619eac8a28"
+  },
+  "non_acceptance": [
+    "Name candidates and AST scopes are not a resolved runtime call graph.",
+    "Source defaults and proposed envelopes are not enforced or universally measured bounds.",
+    "RXD-001..006 remain open; no platform residual is approved.",
+    "REQ-CLUSTER-057 and other S3/cluster support statuses are unchanged.",
+    "Generated report freshness is not new S3 semantic compatibility evidence."
+  ]
+}

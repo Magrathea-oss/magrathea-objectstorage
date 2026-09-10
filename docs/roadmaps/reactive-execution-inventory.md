@@ -10,8 +10,21 @@ anchors are included because keyword inventories miss them. A row means **review
 required**; it does not mean every method in that file is defective or that its bound is validated.
 No row is closed by this document. Low-use, legacy, startup and opt-in code is not excluded.
 
-RX-00 expands each row to exact methods, callers, profiles, triggers and terminal paths, preserving
-source line/hash evidence. RX-12 rechecks the complete production tree, not just these files.
+RX-00 now provides a [deterministic AST inventory](reactive-execution-method-inventory.md) of the
+complete production tree and a [reviewed caller/budget catalog](reactive-execution-budgets.md).
+Exact syntax scopes and source hashes are available, but syntactic inbound names are not resolved
+runtime callers. The [manual registry](reactive-execution-reviewed-boundaries.json) now source-binds
+796 exact scopes in 26 caller/profile/terminal groups, including inherited/default composition,
+after the duplicate multipart-store factory was removed in favor of a Spring alias.
+The [request/audit budget review](reactive-execution-request-budgets.md) separates source-checked numeric
+provenance and configured input allowance from actual retained bytes and provider termination.
+The [library audit](reactive-execution-library-defaults.md) traces concrete factories and Maven scopes.
+The [lifecycle continuation](reactive-execution-lifecycle-review.md) distinguishes 47 targeted Java files
+from 72 source/POM guards; 111 ledger files still have no targeted scope review. Explicit RXA-001 accepts
+ADRs 0105/0106 and PROP-EXPIRY as design, not any native call site or runtime. Technical reviews remain
+partial; no row is closed automatically.
+The [125 original paths](reactive-execution-initial-candidates.txt) are preserved separately so
+regeneration cannot silently drop an initial candidate. RX-12 rechecks the entire production tree.
 Libraries, inherited methods and files without a keyword hit remain in the reachability review.
 
 The paths in each table are relative to the stated module/base. The final column describes the
@@ -89,7 +102,7 @@ Base: `src/main/java/com/example/magrathea/reactive/infrastructure/adapter/persi
 
 | Source | Waves | Disposition to establish |
 |---|---|---|
-| `FileSystemReactiveMultipartUploadRepository.java` | RX-03, RX-10 | Migrate legacy filesystem operations/global scheduler defaults or remove/move after profile/caller review; include reload/reset. |
+| `FileSystemReactiveMultipartUploadRepository.java` | RX-03, RX-10 | Migrate legacy filesystem operations/global scheduler defaults or remove/move after profile/caller review; constructor/reset remain, with no reload method in the reviewed revision. |
 
 ## object-store-reactive-repository-storage-engine-infrastructure
 

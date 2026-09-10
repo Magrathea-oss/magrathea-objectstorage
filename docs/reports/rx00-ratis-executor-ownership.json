@@ -1,0 +1,1820 @@
+{
+  "schema_version": 1,
+  "requirement": "REQ-RX-014",
+  "status": "diagnostic-characterization-passed; observed release defect not remediated",
+  "requirement_status": "@partial",
+  "review_question": "Four controlled closed control TLS sessions each retain one additional reference to the actual shared Ratis executor",
+  "scope": {
+    "batch": "RXD-005/L4",
+    "batch_closed": false,
+    "rx00_complete": false,
+    "open_decisions": [
+      "RXD-002",
+      "RXD-005",
+      "RXD-006"
+    ],
+    "rx01_authorized": false,
+    "runtime_validated": false,
+    "native_residuals_approved": false,
+    "new_budget_approved": false,
+    "production_or_library_modified_in_this_increment": false,
+    "HA_recertified": false
+  },
+  "source": {
+    "HEAD": "53ccd84cb4e237ce424d985009323ebff3e7e489",
+    "final_input_files": 1803,
+    "final_input_archive_sha256": "0aa54bc926667adddfd9cab6411ba1f24e44431154299e69b124aee7f231aeed",
+    "tested_manifest_sha256": "70445b798e8c79d929e5ae4528521bb2a19ad76d39f87066b37a3863be76bafa",
+    "production_files_hash_matched_to_artifact": 659,
+    "artifact_provenance_sha256": "87f2648da3138c02465a92b903524df0beae503d11f0b9d731f5ee2aaf93d5f0",
+    "artifact": {
+      "source_archive_sha256": "faeaae7023978642703ee0a6f2e14bdb7895dcf4397361244cdbb46d436ae7ec",
+      "builder_image_id": "sha256:36d6dbc63bd6e7723137d670c92fa66641f090a6f8f256c7825b2fb162a6db7f",
+      "jar_sha256": "8307e26ac734bddc6cbdd1a87dc1b8b328baea34eff0b14a24c320a9e9650294",
+      "docker_target": "builder",
+      "source_date_epoch": 1788791105,
+      "documentation_regenerated_in_docker": true
+    },
+    "post_run_report_finalization": {
+      "docs/reports/rx00-ratis-executor-ownership.md": {
+        "tested": "35487af39e208b7f7e6a64b20f4f733fe3da3221f9d019d35b808379c63f8af3",
+        "current": "1fef4e131cf628e2b3bb28a741d8756aa4855cc00bb46938ee8392bb60ee7ec3"
+      }
+    },
+    "new_receipt_finalized_after_validation": true
+  },
+  "static_evidence": {
+    "earlier_receipt": "docs/reports/rx00-remaining-obligations.json",
+    "earlier_receipt_sha256": "0bff38326aabc3084a9f33814fa2c2e6d0f64ee9aaaaf50d728fadeaad665a06",
+    "packaged_bytecode": {
+      "bootstrap_jar_sha256": "8307e26ac734bddc6cbdd1a87dc1b8b328baea34eff0b14a24c320a9e9650294",
+      "entry": "BOOT-INF/lib/ratis-thirdparty-misc-1.0.11.jar",
+      "library_sha256": "2e305ca2c0b518a54a582adb195bbcf3eb6da0e55f6b8f8ce560670876b5b14f",
+      "class_entry": "org/apache/ratis/thirdparty/io/grpc/netty/ProtocolNegotiators$ServerTlsHandler.class",
+      "class_sha256": "36a0340be51d02d6fa171a1e94dbc3f9fd8b702feb9f41bdaa74ac70984cc527"
+    },
+    "library_identity_matches_current_observation": true
+  },
+  "observer_sources": {
+    "scripts/reactive-inventory/RatisExecutorOwnership.java": "113fc0e81d956ea7a35eac9782a93a69e8138e0b6f8551a78d3bc4b2e7054db9",
+    "scripts/reactive-inventory/RuntimeResources.java": "5566bdf8d0130c15fcb97f1c9c3737aaffcb379f7164cd246e588f18ed3d2eb6"
+  },
+  "requirement_and_glue": {
+    "s3-reactive-api-adapter/src/test/features/specs/reactive-runtime-resources.feature": "9d1aac9f8d38b61fdbbaf6dfaffc17ff55683fa219640083994aaf169bec92e5",
+    "s3-reactive-api-adapter/src/test/java/com/example/magrathea/s3api/cucumber/rxruntime/ReactiveRuntimeResourcesSteps.java": "a3554e67bebf7b41cde754924b495d4bd10d46cc136d79acede5d0296cd5840d",
+    "scripts/reactive-inventory/runtime-resources.py": "dd5009ea23e56bd13ffdc1ee5344a0f1370016435237100d5fb5d1e973f21202"
+  },
+  "final_observation": {
+    "receipt": "target/rx00-runtime-4382493541480389349.json",
+    "receipt_sha256": "349330c3f3a1b1eb8f069ee7d1ad160d4901b020f0a4a6aaf9e6836a606f4283",
+    "client_verification": {
+      "check_hostname": true,
+      "mode": "CERT_REQUIRED",
+      "strict_x509": true
+    },
+    "sessions": [
+      {
+        "number": 1,
+        "alpn": "h2",
+        "tls_version": "TLSv1.3",
+        "handshake_completed": true,
+        "client_socket_closed": true,
+        "ratis_commands_sent": 0,
+        "phases": {
+          "before": {
+            "executor_identity": "resource-182",
+            "reference_count": 11,
+            "transport_count": 2,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 2
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 11,
+                "sequence": 1,
+                "transports": 2
+              },
+              {
+                "references": 11,
+                "sequence": 2,
+                "transports": 2
+              }
+            ]
+          },
+          "connected": {
+            "executor_identity": "resource-182",
+            "reference_count": 12,
+            "transport_count": 3,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 3
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 12,
+                "sequence": 3,
+                "transports": 3
+              },
+              {
+                "references": 12,
+                "sequence": 4,
+                "transports": 3
+              }
+            ]
+          },
+          "disconnected": {
+            "executor_identity": "resource-182",
+            "reference_count": 12,
+            "transport_count": 2,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 2
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 12,
+                "sequence": 5,
+                "transports": 2
+              },
+              {
+                "references": 12,
+                "sequence": 6,
+                "transports": 2
+              }
+            ]
+          }
+        }
+      },
+      {
+        "number": 2,
+        "alpn": "h2",
+        "tls_version": "TLSv1.3",
+        "handshake_completed": true,
+        "client_socket_closed": true,
+        "ratis_commands_sent": 0,
+        "phases": {
+          "before": {
+            "executor_identity": "resource-182",
+            "reference_count": 12,
+            "transport_count": 2,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 2
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 12,
+                "sequence": 7,
+                "transports": 2
+              },
+              {
+                "references": 12,
+                "sequence": 8,
+                "transports": 2
+              }
+            ]
+          },
+          "connected": {
+            "executor_identity": "resource-182",
+            "reference_count": 13,
+            "transport_count": 3,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 3
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 13,
+                "sequence": 9,
+                "transports": 3
+              },
+              {
+                "references": 13,
+                "sequence": 10,
+                "transports": 3
+              }
+            ]
+          },
+          "disconnected": {
+            "executor_identity": "resource-182",
+            "reference_count": 13,
+            "transport_count": 2,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 2
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 13,
+                "sequence": 11,
+                "transports": 2
+              },
+              {
+                "references": 13,
+                "sequence": 12,
+                "transports": 2
+              }
+            ]
+          }
+        }
+      },
+      {
+        "number": 3,
+        "alpn": "h2",
+        "tls_version": "TLSv1.3",
+        "handshake_completed": true,
+        "client_socket_closed": true,
+        "ratis_commands_sent": 0,
+        "phases": {
+          "before": {
+            "executor_identity": "resource-182",
+            "reference_count": 13,
+            "transport_count": 2,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 2
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 13,
+                "sequence": 13,
+                "transports": 2
+              },
+              {
+                "references": 13,
+                "sequence": 14,
+                "transports": 2
+              }
+            ]
+          },
+          "connected": {
+            "executor_identity": "resource-182",
+            "reference_count": 14,
+            "transport_count": 3,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 3
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 14,
+                "sequence": 15,
+                "transports": 3
+              },
+              {
+                "references": 14,
+                "sequence": 16,
+                "transports": 3
+              }
+            ]
+          },
+          "disconnected": {
+            "executor_identity": "resource-182",
+            "reference_count": 14,
+            "transport_count": 2,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 2
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 14,
+                "sequence": 17,
+                "transports": 2
+              },
+              {
+                "references": 14,
+                "sequence": 18,
+                "transports": 2
+              }
+            ]
+          }
+        }
+      },
+      {
+        "number": 4,
+        "alpn": "h2",
+        "tls_version": "TLSv1.3",
+        "handshake_completed": true,
+        "client_socket_closed": true,
+        "ratis_commands_sent": 0,
+        "phases": {
+          "before": {
+            "executor_identity": "resource-182",
+            "reference_count": 14,
+            "transport_count": 2,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 2
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 14,
+                "sequence": 19,
+                "transports": 2
+              },
+              {
+                "references": 14,
+                "sequence": 20,
+                "transports": 2
+              }
+            ]
+          },
+          "connected": {
+            "executor_identity": "resource-182",
+            "reference_count": 15,
+            "transport_count": 3,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 3
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 15,
+                "sequence": 21,
+                "transports": 3
+              },
+              {
+                "references": 15,
+                "sequence": 22,
+                "transports": 3
+              }
+            ]
+          },
+          "disconnected": {
+            "executor_identity": "resource-182",
+            "reference_count": 15,
+            "transport_count": 2,
+            "servers": [
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-193",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50955,
+                "role": "GrpcServerProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 2
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-197",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50755,
+                "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              },
+              {
+                "callback_matches_executor": true,
+                "callback_pool_matches_resource": true,
+                "callback_present": true,
+                "identity": "resource-177",
+                "negotiator_matches_executor": true,
+                "netty_terminated": false,
+                "port": 50855,
+                "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+                "shutdown": false,
+                "terminated": false,
+                "tls_pool_matches_resource": true,
+                "transport_count": 0
+              }
+            ],
+            "stability_samples": [
+              {
+                "references": 15,
+                "sequence": 23,
+                "transports": 2
+              },
+              {
+                "references": 15,
+                "sequence": 24,
+                "transports": 2
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "close_samples": {
+      "A": {
+        "at_context_close": {
+          "available": true,
+          "consistency": "individual server locks then holder lock, never nested; not an atomic global snapshot",
+          "destroy_task_scheduled": false,
+          "elapsed_after_context_close_ms": 0,
+          "executor": {
+            "active": 0,
+            "class": "java.util.concurrent.ThreadPoolExecutor",
+            "core_workers": 0,
+            "maximum_workers": 2147483647,
+            "queue_class": "java.util.concurrent.SynchronousQueue",
+            "queued": 0,
+            "shutdown": false,
+            "terminated": false
+          },
+          "executor_identity": "resource-182",
+          "holder_entry_present": true,
+          "observer_actions": "read-only; no pool get/return, shutdown or GC",
+          "reference_count": 9,
+          "resource_class": "org.apache.ratis.thirdparty.io.grpc.internal.GrpcUtil$3",
+          "servers": [
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-193",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 50955,
+              "role": "GrpcServerProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-197",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 50755,
+              "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-177",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 50855,
+              "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            }
+          ],
+          "transport_count": 0
+        },
+        "after_2s": {
+          "available": true,
+          "consistency": "individual server locks then holder lock, never nested; not an atomic global snapshot",
+          "destroy_task_scheduled": false,
+          "elapsed_after_context_close_ms": 2001,
+          "executor": {
+            "active": 0,
+            "class": "java.util.concurrent.ThreadPoolExecutor",
+            "core_workers": 0,
+            "maximum_workers": 2147483647,
+            "queue_class": "java.util.concurrent.SynchronousQueue",
+            "queued": 0,
+            "shutdown": false,
+            "terminated": false
+          },
+          "executor_identity": "resource-182",
+          "holder_entry_present": true,
+          "observer_actions": "read-only; no pool get/return, shutdown or GC",
+          "reference_count": 9,
+          "resource_class": "org.apache.ratis.thirdparty.io.grpc.internal.GrpcUtil$3",
+          "servers": [
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-193",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 50955,
+              "role": "GrpcServerProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-197",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 50755,
+              "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-177",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 50855,
+              "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            }
+          ],
+          "transport_count": 0
+        },
+        "after_10s": {
+          "available": true,
+          "consistency": "individual server locks then holder lock, never nested; not an atomic global snapshot",
+          "destroy_task_scheduled": false,
+          "elapsed_after_context_close_ms": 10002,
+          "executor": {
+            "active": 0,
+            "class": "java.util.concurrent.ThreadPoolExecutor",
+            "core_workers": 0,
+            "maximum_workers": 2147483647,
+            "queue_class": "java.util.concurrent.SynchronousQueue",
+            "queued": 0,
+            "shutdown": false,
+            "terminated": false
+          },
+          "executor_identity": "resource-182",
+          "holder_entry_present": true,
+          "observer_actions": "read-only; no pool get/return, shutdown or GC",
+          "reference_count": 9,
+          "resource_class": "org.apache.ratis.thirdparty.io.grpc.internal.GrpcUtil$3",
+          "servers": [
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-193",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 50955,
+              "role": "GrpcServerProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-197",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 50755,
+              "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-177",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 50855,
+              "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            }
+          ],
+          "transport_count": 0
+        }
+      },
+      "B": {
+        "at_context_close": {
+          "available": true,
+          "consistency": "individual server locks then holder lock, never nested; not an atomic global snapshot",
+          "destroy_task_scheduled": false,
+          "elapsed_after_context_close_ms": 0,
+          "executor": {
+            "active": 0,
+            "class": "java.util.concurrent.ThreadPoolExecutor",
+            "core_workers": 0,
+            "maximum_workers": 2147483647,
+            "queue_class": "java.util.concurrent.SynchronousQueue",
+            "queued": 0,
+            "shutdown": false,
+            "terminated": false
+          },
+          "executor_identity": "resource-182",
+          "holder_entry_present": true,
+          "observer_actions": "read-only; no pool get/return, shutdown or GC",
+          "reference_count": 28,
+          "resource_class": "org.apache.ratis.thirdparty.io.grpc.internal.GrpcUtil$3",
+          "servers": [
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-193",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 35225,
+              "role": "GrpcServerProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-197",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 35025,
+              "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-177",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 35125,
+              "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            }
+          ],
+          "transport_count": 0
+        },
+        "after_2s": {
+          "available": true,
+          "consistency": "individual server locks then holder lock, never nested; not an atomic global snapshot",
+          "destroy_task_scheduled": false,
+          "elapsed_after_context_close_ms": 2001,
+          "executor": {
+            "active": 0,
+            "class": "java.util.concurrent.ThreadPoolExecutor",
+            "core_workers": 0,
+            "maximum_workers": 2147483647,
+            "queue_class": "java.util.concurrent.SynchronousQueue",
+            "queued": 0,
+            "shutdown": false,
+            "terminated": false
+          },
+          "executor_identity": "resource-182",
+          "holder_entry_present": true,
+          "observer_actions": "read-only; no pool get/return, shutdown or GC",
+          "reference_count": 28,
+          "resource_class": "org.apache.ratis.thirdparty.io.grpc.internal.GrpcUtil$3",
+          "servers": [
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-193",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 35225,
+              "role": "GrpcServerProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-197",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 35025,
+              "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-177",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 35125,
+              "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            }
+          ],
+          "transport_count": 0
+        },
+        "after_10s": {
+          "available": true,
+          "consistency": "individual server locks then holder lock, never nested; not an atomic global snapshot",
+          "destroy_task_scheduled": false,
+          "elapsed_after_context_close_ms": 10001,
+          "executor": {
+            "active": 0,
+            "class": "java.util.concurrent.ThreadPoolExecutor",
+            "core_workers": 0,
+            "maximum_workers": 2147483647,
+            "queue_class": "java.util.concurrent.SynchronousQueue",
+            "queued": 0,
+            "shutdown": false,
+            "terminated": false
+          },
+          "executor_identity": "resource-182",
+          "holder_entry_present": true,
+          "observer_actions": "read-only; no pool get/return, shutdown or GC",
+          "reference_count": 28,
+          "resource_class": "org.apache.ratis.thirdparty.io.grpc.internal.GrpcUtil$3",
+          "servers": [
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-193",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 35225,
+              "role": "GrpcServerProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-197",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 35025,
+              "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-177",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 35125,
+              "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            }
+          ],
+          "transport_count": 0
+        }
+      },
+      "C": {
+        "at_context_close": {
+          "available": true,
+          "consistency": "individual server locks then holder lock, never nested; not an atomic global snapshot",
+          "destroy_task_scheduled": false,
+          "elapsed_after_context_close_ms": 0,
+          "executor": {
+            "active": 0,
+            "class": "java.util.concurrent.ThreadPoolExecutor",
+            "core_workers": 0,
+            "maximum_workers": 2147483647,
+            "queue_class": "java.util.concurrent.SynchronousQueue",
+            "queued": 0,
+            "shutdown": false,
+            "terminated": false
+          },
+          "executor_identity": "resource-182",
+          "holder_entry_present": true,
+          "observer_actions": "read-only; no pool get/return, shutdown or GC",
+          "reference_count": 2,
+          "resource_class": "org.apache.ratis.thirdparty.io.grpc.internal.GrpcUtil$3",
+          "servers": [
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-193",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 56297,
+              "role": "GrpcServerProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-197",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 56097,
+              "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-177",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 56197,
+              "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            }
+          ],
+          "transport_count": 0
+        },
+        "after_2s": {
+          "available": true,
+          "consistency": "individual server locks then holder lock, never nested; not an atomic global snapshot",
+          "destroy_task_scheduled": false,
+          "elapsed_after_context_close_ms": 2001,
+          "executor": {
+            "active": 0,
+            "class": "java.util.concurrent.ThreadPoolExecutor",
+            "core_workers": 0,
+            "maximum_workers": 2147483647,
+            "queue_class": "java.util.concurrent.SynchronousQueue",
+            "queued": 0,
+            "shutdown": false,
+            "terminated": false
+          },
+          "executor_identity": "resource-182",
+          "holder_entry_present": true,
+          "observer_actions": "read-only; no pool get/return, shutdown or GC",
+          "reference_count": 2,
+          "resource_class": "org.apache.ratis.thirdparty.io.grpc.internal.GrpcUtil$3",
+          "servers": [
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-193",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 56297,
+              "role": "GrpcServerProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-197",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 56097,
+              "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-177",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 56197,
+              "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            }
+          ],
+          "transport_count": 0
+        },
+        "after_10s": {
+          "available": true,
+          "consistency": "individual server locks then holder lock, never nested; not an atomic global snapshot",
+          "destroy_task_scheduled": false,
+          "elapsed_after_context_close_ms": 10002,
+          "executor": {
+            "active": 0,
+            "class": "java.util.concurrent.ThreadPoolExecutor",
+            "core_workers": 0,
+            "maximum_workers": 2147483647,
+            "queue_class": "java.util.concurrent.SynchronousQueue",
+            "queued": 0,
+            "shutdown": false,
+            "terminated": false
+          },
+          "executor_identity": "resource-182",
+          "holder_entry_present": true,
+          "observer_actions": "read-only; no pool get/return, shutdown or GC",
+          "reference_count": 2,
+          "resource_class": "org.apache.ratis.thirdparty.io.grpc.internal.GrpcUtil$3",
+          "servers": [
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-193",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 56297,
+              "role": "GrpcServerProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-197",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 56097,
+              "role": "org.apache.ratis.grpc.server.GrpcAdminProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            },
+            {
+              "callback_matches_executor": false,
+              "callback_pool_matches_resource": true,
+              "callback_present": false,
+              "identity": "resource-177",
+              "negotiator_matches_executor": true,
+              "netty_terminated": true,
+              "port": 56197,
+              "role": "org.apache.ratis.grpc.server.GrpcClientProtocolService",
+              "shutdown": true,
+              "terminated": true,
+              "tls_pool_matches_resource": true,
+              "transport_count": 0
+            }
+          ],
+          "transport_count": 0
+        }
+      }
+    },
+    "reads_after_sessions": [
+      {
+        "bytes": 8192,
+        "metadata": {
+          "CacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+          "ChecksumSHA256": "260GLrD9Rs51eRnbT6IVrpYhD7HdpEMWmiBJRuOFEo0=",
+          "ContentLength": 8192,
+          "ContentType": "application/octet-stream",
+          "ETag": "\"d47b34faafd1ec4ee75d4077fcfc1499\"",
+          "Expires": "1970-01-01T01:00:00+01:00",
+          "ExpiresString": "0",
+          "Metadata": {}
+        },
+        "node": "A",
+        "sha256": "dbad062eb0fd46ce757919db4fa215ae96210fb1dda443169a204946e385128d"
+      },
+      {
+        "bytes": 8192,
+        "metadata": {
+          "CacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+          "ChecksumSHA256": "260GLrD9Rs51eRnbT6IVrpYhD7HdpEMWmiBJRuOFEo0=",
+          "ContentLength": 8192,
+          "ContentType": "application/octet-stream",
+          "ETag": "\"d47b34faafd1ec4ee75d4077fcfc1499\"",
+          "Expires": "1970-01-01T01:00:00+01:00",
+          "ExpiresString": "0",
+          "Metadata": {}
+        },
+        "node": "B",
+        "sha256": "dbad062eb0fd46ce757919db4fa215ae96210fb1dda443169a204946e385128d"
+      },
+      {
+        "bytes": 8192,
+        "metadata": {
+          "CacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+          "ChecksumSHA256": "260GLrD9Rs51eRnbT6IVrpYhD7HdpEMWmiBJRuOFEo0=",
+          "ContentLength": 8192,
+          "ContentType": "application/octet-stream",
+          "ETag": "\"d47b34faafd1ec4ee75d4077fcfc1499\"",
+          "Expires": "1970-01-01T01:00:00+01:00",
+          "ExpiresString": "0",
+          "Metadata": {}
+        },
+        "node": "C",
+        "sha256": "dbad062eb0fd46ce757919db4fa215ae96210fb1dda443169a204946e385128d"
+      }
+    ]
+  },
+  "validation": {
+    "host": "192.168.5.157",
+    "remote_checkout": "/home/paperboy/workspace/.tmp/rx00-ratis-ownership-final-q2NV1e2X",
+    "gate_exits": {
+      "actionlint": 0,
+      "api-check": 0,
+      "appendix-check": 0,
+      "archive-comparison": 0,
+      "docker-version": 0,
+      "docs": 0,
+      "inventory-byte-comparison": 0,
+      "inventory-check": 0,
+      "inventory-generation": 0,
+      "java-version": 0,
+      "layering": 0,
+      "maven-version": 0,
+      "post-validation-source-comparison": 0,
+      "python-version": 0,
+      "reporting-contracts": 0,
+      "runtime": 0,
+      "source-hygiene": 0,
+      "validation": 0
+    },
+    "runtime_scenarios": 5,
+    "runtime_passed_steps": 44,
+    "reporting_scenarios": 30,
+    "reporting_passed_steps": 156,
+    "total_scenarios": 35,
+    "total_passed_steps": 200,
+    "surefire": {
+      "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.cucumber.specs.S3ApiSemanticCoverageReportSpecsCucumberTest.xml": {
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.cucumber.rx.ReactiveExecutionInventoryCucumberTest.xml": {
+        "tests": 29,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "s3-reactive-api-adapter/target/surefire-reports/TEST-com.example.magrathea.s3api.cucumber.rxruntime.ReactiveRuntimeResourcesCucumberIT.xml": {
+        "tests": 5,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "application_processes": [
+      {
+        "receipt": "target/rx00-runtime-10335000020274223662.json",
+        "receipt_sha256": "299607c5908259ce11c27580944227acdb8f77a99919783be2541583035cc2d9",
+        "mode": "plain",
+        "profile": "storage-engine,cluster",
+        "node": "A",
+        "exit_code": 143,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-10335000020274223662.json",
+        "receipt_sha256": "299607c5908259ce11c27580944227acdb8f77a99919783be2541583035cc2d9",
+        "mode": "plain",
+        "profile": "storage-engine,cluster",
+        "node": "B",
+        "exit_code": 143,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-10335000020274223662.json",
+        "receipt_sha256": "299607c5908259ce11c27580944227acdb8f77a99919783be2541583035cc2d9",
+        "mode": "plain",
+        "profile": "storage-engine,cluster",
+        "node": "C",
+        "exit_code": 143,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-3341703481875803521.json",
+        "receipt_sha256": "0f674a646c86d153a25a65702b2e426749e00df0cd97f9077d762a3e1f33d178",
+        "mode": "bind-failure",
+        "profile": "storage-engine",
+        "node": "A",
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-4382493541480389349.json",
+        "receipt_sha256": "349330c3f3a1b1eb8f069ee7d1ad160d4901b020f0a4a6aaf9e6836a606f4283",
+        "mode": "ratis-ownership",
+        "profile": "storage-engine,cluster",
+        "node": "A",
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-4382493541480389349.json",
+        "receipt_sha256": "349330c3f3a1b1eb8f069ee7d1ad160d4901b020f0a4a6aaf9e6836a606f4283",
+        "mode": "ratis-ownership",
+        "profile": "storage-engine,cluster",
+        "node": "B",
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-4382493541480389349.json",
+        "receipt_sha256": "349330c3f3a1b1eb8f069ee7d1ad160d4901b020f0a4a6aaf9e6836a606f4283",
+        "mode": "ratis-ownership",
+        "profile": "storage-engine,cluster",
+        "node": "C",
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-5446400659248634228.json",
+        "receipt_sha256": "c22203d097b966e19ce31c087f03123955095c763a15e5b5f5474386a3a3c5a6",
+        "mode": "normal",
+        "profile": "storage-engine,cluster",
+        "node": "A",
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-5446400659248634228.json",
+        "receipt_sha256": "c22203d097b966e19ce31c087f03123955095c763a15e5b5f5474386a3a3c5a6",
+        "mode": "normal",
+        "profile": "storage-engine,cluster",
+        "node": "B",
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-5446400659248634228.json",
+        "receipt_sha256": "c22203d097b966e19ce31c087f03123955095c763a15e5b5f5474386a3a3c5a6",
+        "mode": "normal",
+        "profile": "storage-engine,cluster",
+        "node": "C",
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      },
+      {
+        "receipt": "target/rx00-runtime-9512504047141381935.json",
+        "receipt_sha256": "e8347edfbd6161bc1f8e948f86971746d4195e430550b8ae6de170e912ab2b60",
+        "mode": "normal",
+        "profile": "storage-engine",
+        "node": "A",
+        "exit_code": 0,
+        "forced_cleanup": false,
+        "process_alive_after_cleanup": false
+      }
+    ],
+    "validation_driver_sha256": "7d86cbc86ea6eec636b01a5ab89135d37b1a7e24d6a2c259504a523171dd4ded",
+    "reporting_command": "mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am -Dtest=ReactiveExecutionInventoryCucumberTest,S3ApiSemanticCoverageReportSpecsCucumberTest -Dsurefire.failIfNoSpecifiedTests=false test",
+    "runtime_command": "mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am -Dtest=ReactiveRuntimeResourcesCucumberIT -Dsurefire.failIfNoSpecifiedTests=false -Drx00.runtime.jar=/home/paperboy/workspace/.tmp/multipart-bean-final-4KjAnSGl/target/bean-artifact/bootstrap.jar -Drx00.runtime.provenance=/home/paperboy/workspace/.tmp/multipart-bean-final-4KjAnSGl/target/bean-artifact/provenance.json test"
+  },
+  "failures_preserved": [
+    {
+      "phase": "requirements-first RED",
+      "input_sha256": "d6f5e6b2d7a44c8561781efc6390033b937d5ecd4f1b637e79a0ef060d29e5e1",
+      "maven_exit": 1,
+      "passed_steps": 2,
+      "failed_steps": 1,
+      "skipped_steps": 8,
+      "cause": "old harness rejects ownership mode"
+    },
+    {
+      "phase": "initial implementation",
+      "input_sha256": "9ddca1e4a84540243cce1eb60643314422c8c6e55b2859d3677b09ad41f82ac9",
+      "maven_exit": 1,
+      "passed_steps": 2,
+      "failed_steps": 1,
+      "skipped_steps": 8,
+      "forced_application_cleanups": 3,
+      "cause": "Python strict verifier rejects temporary CA missing signing key usage"
+    },
+    {
+      "phase": "strict temporary CA correction",
+      "correction_sha256": "1c52c0f0bc4afda205d794e1f351c8a94f3e287861c4026cc3cc4295b2c73489",
+      "maven_exit": 0,
+      "scenarios": 1,
+      "passed_steps": 11,
+      "forced_application_cleanups": 0,
+      "development_disconnected_counter_values": [
+        39,
+        40,
+        41,
+        42,
+        43
+      ],
+      "development_final_counts": {
+        "A": 34,
+        "B": 3,
+        "C": 3
+      },
+      "verification_weakened": false,
+      "deployment_generator_changed": false
+    }
+  ],
+  "evidence_archives": {
+    "red": {
+      "file": "rx00-ratis-ownership-red-evidence.tar.gz",
+      "sha256": "ea7cfba16e8e0a5a374f112db8fe488b610a4af9d44f2933792dece3f87d779c",
+      "manifest_entries_verified": 13,
+      "archive_files": 14
+    },
+    "green": {
+      "file": "rx00-ratis-ownership-green-evidence.tar.gz",
+      "sha256": "d8a0dd365b3685345f776483cc6d7c09c501975f9083f3dd05d2d6725a3b16f8",
+      "manifest_entries_verified": 44,
+      "archive_files": 45
+    },
+    "final": {
+      "file": "rx00-ratis-ownership-final-evidence.tar.gz",
+      "sha256": "ebb51ba02a68ecb07cdb597783840ad48eb26dc81a278eda90914aeea5b98b94",
+      "manifest_entries_verified": 99,
+      "archive_files": 100
+    }
+  },
+  "external_evidence_root": "/home/paperboy/workspace/.tmp/objectstorage-rx00-ratis-ownership-53ccd84c",
+  "generated_reports": {
+    "docs/roadmaps/reactive-execution-method-inventory.md": "85b157e015cf9aa4b83b26ba7361add1d093be5a0cc10b209d60d088b48761dd",
+    "docs/arc42/generated/gherkin-requirements.adoc": "322d66d4121e08281f7910085922948df89e0b2c846ef55b0a769290db909e6d",
+    "docs/api-coverage.md": "35f2edebb1a080fb3f1cbdff9cc6f6c3dbe2f76dbdeba56411fc6ff4e720ccfb"
+  },
+  "unchanged_checked_scope": {
+    "production_files": 659,
+    "syntax_scopes": 12503,
+    "reviewed_scopes": 796,
+    "review_groups": 26,
+    "guarded_sources": 72,
+    "numerical_bindings": 39
+  },
+  "preservation": {
+    "before_files": 1875,
+    "unchanged_preexisting_files": 1863,
+    "changed_preexisting_files": {
+      "docs/arc42/generated/gherkin-requirements.adoc": {
+        "before": "e74a9415a95921f2dd24e90f294d7b56db175bbd7101cd1b872a5362fa3e0b4f",
+        "after": "322d66d4121e08281f7910085922948df89e0b2c846ef55b0a769290db909e6d"
+      },
+      "docs/arc42/src/11_technical_risks.adoc": {
+        "before": "e97fb2c35e3a363905ec3d2e4283b871649f815174a5a39c78b8c87098903556",
+        "after": "bf49f85d2c833fd29f5b355c59919d82f4134264a645836c368eee67f165e741"
+      },
+      "docs/reports/rx00-remaining-obligations.md": {
+        "before": "d8da2a2e8cad6a839031141a755c2f2128ceec1758f1763175173dbbc8be4e8e",
+        "after": "f6110a454010c5b03fe5dba78290597c4b2e6e7cff00740b14874f76f6baebbc"
+      },
+      "docs/roadmaps/reactive-execution-contracts.json": {
+        "before": "a5dd812ce356d4be7cd268a55ebaa37cbefa5b29e5c984ab03a50fe06225c827",
+        "after": "98d6ed52e8571c2da42008f518df6f5242fc9b9d63ea7594ca9746bf38f1ceb1"
+      },
+      "docs/roadmaps/reactive-execution-library-defaults.md": {
+        "before": "a5e83bc06ea8748bf7bd50c2e043abef1e60be3955abad87cd47d5ec20e8c683",
+        "after": "616bde9f4e8f4f6f843b93a55dc9cc5adadcd3d2510b4a70861b5cef6564522b"
+      },
+      "docs/roadmaps/reactive-execution-method-inventory.md": {
+        "before": "fcf0026b7c076176fe0e45334487696a9d416fc91900cb4852fbe02f2bd43088",
+        "after": "85b157e015cf9aa4b83b26ba7361add1d093be5a0cc10b209d60d088b48761dd"
+      },
+      "docs/roadmaps/reactive-execution-reviewed-boundaries.json": {
+        "before": "49b9ac8aad19ee1d6a57995e7d9d8318f342e3dde9142f87b4a5c26c5253cf7f",
+        "after": "e9ed731e02c965cc1b6b824de8b93e62c9c26f351dfdf90a0c5d5c2aa523deff"
+      },
+      "docs/roadmaps/reactive-execution.md": {
+        "before": "9c4e2fbb15b657f6dae4e9a4b915e34e52d13fcdace7a68f19316da16c4f3e8c",
+        "after": "a4a4c2316df84725b459c0b05e1b33dffe74abb6e80df30221afb57137f2c131"
+      },
+      "s3-reactive-api-adapter/src/test/features/specs/reactive-runtime-resources.feature": {
+        "before": "b5d7675cf42607fb200a0e496f3ebe73b95b390c8604fa5458b6ff9e61688c8f",
+        "after": "9d1aac9f8d38b61fdbbaf6dfaffc17ff55683fa219640083994aaf169bec92e5"
+      },
+      "s3-reactive-api-adapter/src/test/java/com/example/magrathea/s3api/cucumber/rxruntime/ReactiveRuntimeResourcesSteps.java": {
+        "before": "84d8e56d728f687269e9651a5682a92a38d875ea65aa10777b5bb0419a53e1f4",
+        "after": "a3554e67bebf7b41cde754924b495d4bd10d46cc136d79acede5d0296cd5840d"
+      },
+      "scripts/reactive-inventory/RuntimeResources.java": {
+        "before": "2b87dbc9800ae9ce8758030028212c0295cf21f177dec8b3b3bbf795e82957e2",
+        "after": "5566bdf8d0130c15fcb97f1c9c3737aaffcb379f7164cd246e588f18ed3d2eb6"
+      },
+      "scripts/reactive-inventory/runtime-resources.py": {
+        "before": "b20ffdcd859e275d4c5e8274061ba239b96e0002ddbc86a1e7adbf25f4c52629",
+        "after": "dd5009ea23e56bd13ffdc1ee5344a0f1370016435237100d5fb5d1e973f21202"
+      }
+    },
+    "new_files": [
+      "scripts/reactive-inventory/RatisExecutorOwnership.java",
+      "docs/reports/rx00-ratis-executor-ownership.md",
+      "docs/reports/rx00-ratis-executor-ownership.json"
+    ],
+    "no_additional_production_changes": true,
+    "existing_production_difference_from_HEAD": "SystemHealthMaintenanceConfig.java: preexisting single bean/alias correction",
+    "accepted_ADRs_approval_and_PLAN_unchanged": true
+  },
+  "refactorkit": {
+    "installation_receipt": "/home/paperboy/.local/share/refactorkit-navigation-backup-i803c6r3/installation-receipt.json",
+    "receipt_sha256": "b8663038ed172f6155af43bb6822fb1e2a3a8b09a182294a72a8653ef7f34a81",
+    "verified_files": 214,
+    "tool_modified": false
+  },
+  "limits": [
+    "Exact four-session attribution, not identification of every absolute retained reference",
+    "Separate server/holder locks, repeated stable samples; no globally atomic observation",
+    "Observer retains Java identities and can perturb lifetime or timing, without taking counted borrows",
+    "2s/10s are observation delays, not production drain deadlines",
+    "No measured per-connection heap/native/descriptor growth or unlimited-duration proof",
+    "No loaded failure, full partial-start, EC scheduler, transient-client, DNS or native TLS release closure",
+    "No requestor-UUID RPC authorization probe; the diagnostic sends no RPC",
+    "GREEN characterizes the defect; future repair must replace the expected-retention oracle",
+    "No full-root verify, new production build, final runtime-container qualification, HA recovery/soak, expiry or performance acceptance"
+  ]
+}
