@@ -41,7 +41,7 @@ public class HostUnrestrictedPutAbbaSteps {
                 assertEquals(0L, product.resources().pidsLimit());
             }
             String packet = Files.readString(pair.resultDirectory().resolve("result.json"));
-            assertTrue(packet.contains("\"llamaServerObservedSamples\" : 0"));
+            assertTrue(packet.contains("\"foreignCpuActiveSamples\" : 0"));
             assertTrue(Files.isRegularFile(pair.resultDirectory()
                 .resolve("host-interference.tsv")));
         }
@@ -164,5 +164,158 @@ public class HostUnrestrictedPutAbbaSteps {
         assertEquals(HostUnrestrictedPutAbbaValidation.DISCLAIMER, result().disclaimer());
         assertTrue(Files.readString(result().resultDirectory().resolve("summary.md"))
             .contains(result().disclaimer()));
+    }
+
+    @Given("the host-unrestricted signed PUT comparison runs both products with no imposed CPU, memory, swap, PID, heap, collector, or active-processor limit")
+    public void unrestrictedComparisonEnvelope() throws Exception {
+        assertTrue(result().limitsAbsent(), "a ceiling was imposed");
+        assertEquals("host-unrestricted comparison of record",
+            result().runtimePolicy().get("declaredAs"));
+        assertEquals(Boolean.TRUE, result().runtimePolicy().get("crossProductRatioPublishable"));
+        for (String product : List.of("magrathea", "minio")) {
+            java.util.Map<String, Object> policy = policy(product);
+            assertEquals(List.of(), policy.get("cgroupLimits"),
+                product + " carries cgroup limits");
+            assertEquals(List.of(), policy.get("requestedOptions"),
+                product + " carries JVM ceiling options");
+        }
+    }
+
+    @When("the comparison records its environment identity")
+    public void environmentIdentity() throws Exception {
+        String evidence = Files.readString(result().resultDirectory().resolve("result.json"));
+        assertTrue(result().sourceRevision().matches("[0-9a-f]{40}"));
+        assertEquals(List.of("MAGRATHEA", "MINIO", "MINIO", "MAGRATHEA"),
+            result().productOrder());
+        for (String field : List.of("\"sourceRevision\"", "\"minioDigest\"",
+            "\"productOrder\"", "\"dockerVersion\"", "\"hostMemory\"",
+            "\"MemTotal\"", "\"MemAvailable\"")) {
+            assertTrue(evidence.contains(field), field);
+        }
+    }
+
+    @Then("the evidence records the JVM's effective maximum heap, the collector actually selected, and the container-derived default heap for the host memory, resolved from the running process rather than assumed")
+    public void jvmRuntimePolicyResolved() throws Exception {
+        String evidence = Files.readString(result().resultDirectory().resolve("result.json"));
+        assertFalse(evidence.contains("\"probeFailed\""), "a JVM policy probe failed");
+        assertFalse(evidence.contains("\"unresolved\""), "a JVM policy value was unresolved");
+        assertFalse(evidence.contains("\"maxHeapBytes\" : null"), "maximum heap unresolved");
+        assertTrue(evidence.contains("\"heapResolvedFromRunningProcess\" : true"),
+            "the JVM policy was not read from a running process");
+        java.util.Map<String, Object> policy = policy("magrathea");
+        assertEquals(Boolean.TRUE, policy.get("heapResolvedFromRunningProcess"));
+        assertTrue(policy.get("maxHeapBytes") instanceof Number, "effective maximum heap");
+        assertTrue(((Number) policy.get("maxHeapBytes")).longValue() > 0,
+            "effective maximum heap is not positive");
+        assertTrue(String.valueOf(policy.get("collector")).startsWith("Use"),
+            "collector actually selected");
+        assertTrue(policy.get("defaultHeapOnThisHost") instanceof Number,
+            "host-derived default heap unresolved");
+        assertTrue(policy.get("defaultHeapUnderDeclaredCeiling") instanceof Number,
+            "ceiling-derived default heap unresolved");
+    }
+
+    @And("the evidence records the Go runtime's effective memory-target and garbage-collection percentage settings, including defaults, as the counterpart of a heap ceiling")
+    public void goRuntimePolicyResolved() throws Exception {
+        String evidence = Files.readString(result().resultDirectory().resolve("result.json"));
+        assertTrue(evidence.contains("\"goRuntimeVariables\""), "no Go runtime policy section");
+        assertFalse(evidence.contains("\"goRuntimeVariables\" : null"), "Go policy unresolved");
+        assertTrue(evidence.contains("\"credentialVariablesExcluded\" : true"),
+            "credential variables must be excluded from the recorded environment");
+        java.util.Map<String, Object> variables =
+            (java.util.Map<String, Object>) policy("minio").get("goRuntimeVariables");
+        assertTrue(variables != null, "Go runtime variables missing");
+        for (String name : List.of("GOMEMLIMIT", "GOGC", "GOMAXPROCS")) {
+            assertTrue(variables.containsKey(name), name);
+            String recorded = String.valueOf(variables.get(name));
+            assertTrue(recorded.startsWith("unset -> ") || recorded.matches("[-\\doff]+"),
+                name + " recorded without a value or its default: " + recorded);
+        }
+    }
+
+    @And("the absence of an imposed ceiling is recorded together with the runtime values it produced, so neither an implicit multi-gibibyte heap nor an implicit low heap remains unexplained")
+    public void absentCeilingRecordedWithItsValues() throws Exception {
+        String evidence = Files.readString(result().resultDirectory().resolve("result.json"));
+        assertTrue(evidence.contains("\"recordedWithRuntimeValuesProduced\" : true"),
+            "the absent ceiling is not tied to the values it produced");
+        assertTrue(evidence.contains("\"heapLimit\" : 0"), "the absent ceiling is not recorded");
+        java.util.Map<String, Object> policy = policy("magrathea");
+        Object effective = policy.get("maxHeapBytes");
+        Object hostDerived = policy.get("defaultHeapOnThisHost");
+        assertTrue(effective instanceof Number, "effective maximum heap unresolved");
+        assertTrue(java.util.Objects.equals(effective, hostDerived),
+            () -> "without an explicit -Xmx the effective heap must equal the host-derived "
+                + "default, effective=" + effective + " default=" + hostDerived);
+        java.util.Map<?, ?> hostMemory = (java.util.Map<?, ?>)
+            result().runtimePolicy().get("hostMemory");
+        assertTrue(hostMemory != null && hostMemory.get("MemTotal") instanceof Number,
+            "host memory total unresolved");
+        long memTotal = ((Number) hostMemory.get("MemTotal")).longValue();
+        assertTrue(memTotal > 0, "host memory total is not positive");
+        assertTrue(((Number) effective).longValue() <= memTotal,
+            "an effective heap larger than host memory is not explained");
+    }
+
+    private java.util.Map<String, Object> policy(String product) throws Exception {
+        return (java.util.Map<String, Object>) result().runtimePolicy().get(product);
+    }
+    @And("every interference sample taken during timing names each CPU-active process that is not "
+        + "the product under test, its client, or the harness")
+    public void interferenceSamplesNameForeignProcesses() throws Exception {
+        for (var packet : List.of(result().magratheaFirstPacket(), result().minioFirstPacket())) {
+            String text = Files.readString(packet.resolve("result.json"));
+            int samples = count(text, "\"epochMillis\" :");
+            assertTrue(samples > 0, "no interference sample was recorded during timing");
+            assertEquals(samples, count(text, "\"foreignProcesses\" :"));
+            int namedNonEmpty = count(text, "\"foreignProcesses\" : [")
+                - count(text, "\"foreignProcesses\" : []");
+            java.util.regex.Matcher declared = java.util.regex.Pattern
+                .compile("\"foreignCpuActiveSamples\" : (\\d+)").matcher(text);
+            assertTrue(declared.find(), "the packet does not declare CPU-active foreign samples");
+            assertEquals(namedNonEmpty, Integer.parseInt(declared.group(1)));
+            String tsv = Files.readString(packet.resolve("host-interference.tsv"));
+            assertTrue(tsv.contains("foreignProcesses"),
+                "the retained sampler file must declare the process-naming column");
+        }
+    }
+
+    @And("any foreign CPU-active process observed during a measured phase invalidates that phase's "
+        + "quantitative ratio without permitting a threshold change after the observation")
+    public void contaminationInvalidatesTheAffectedPhaseRatio() throws Exception {
+        String evidence = Files.readString(
+            result().resultDirectory().resolve("result.json"));
+        assertTrue(evidence.contains("\"thresholdFixedBeforeObservation\" : true"));
+        assertTrue(evidence.contains(
+            "\"cpuActiveDefinition\" : \"a named foreign process with a CPU percentage greater "
+                + "than zero\""));
+        assertTrue(evidence.contains("\"vetoedPhaseIds\""));
+        for (var verdict : result().verdicts()) {
+            if (verdict.vetoedObservations() > 0) {
+                assertFalse(verdict.passesPredeclaredCriterion(),
+                    "a vetoed observation cannot satisfy the predeclared criterion");
+                assertFalse(result().throughputSuperiority(),
+                    "an invalidated observation cannot support throughput superiority");
+            }
+        }
+    }
+
+    @And("the verdict remains valid only for a run whose interference vetoes and runtime policy "
+        + "records are complete")
+    public void verdictRequiresCompleteVetoesAndPolicyRecords() throws Exception {
+        String evidence = Files.readString(
+            result().resultDirectory().resolve("result.json"));
+        assertTrue(evidence.contains("\"allSixObservationsValidPerConcurrency\" : true"));
+        assertTrue(evidence.contains("\"runtimePolicyComplete\" : true"));
+        assertTrue(evidence.contains("\"throughputSuperiorityForDeclaredWorkload\" : "
+            + result().throughputSuperiority()));
+    }
+
+    private static int count(String text, String needle) {
+        int found = 0;
+        for (int cursor = text.indexOf(needle); cursor >= 0;
+                cursor = text.indexOf(needle, cursor + needle.length())) {
+            found++;
+        }
+        return found;
     }
 }

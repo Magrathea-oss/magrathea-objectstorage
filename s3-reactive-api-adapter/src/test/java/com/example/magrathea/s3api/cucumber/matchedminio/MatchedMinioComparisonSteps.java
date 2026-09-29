@@ -29,7 +29,7 @@ public class MatchedMinioComparisonSteps {
         assertTrue(result().sourceRevision().matches("[0-9a-f]{40}"));
     }
 
-    @And("each server runs alone with {int} CPUs, {int} MiB memory, {int} PIDs, one clean root on the same filesystem, and no replication or erasure coding")
+    @And("each server runs alone under one declared constrained profile of {int} CPUs, {int} MiB memory, and {int} PIDs, with one clean root on the same filesystem and no replication or erasure coding")
     public void matchedResources(int cpus, int memoryMiB, int pids) throws Exception {
         assertEquals(MatchedMinioComparisonValidation.CPUS, cpus);
         assertEquals(MatchedMinioComparisonValidation.MEMORY_BYTES,
@@ -43,6 +43,32 @@ public class MatchedMinioComparisonSteps {
             assertFalse(product.resources().oomKilled());
             assertEquals(0, product.resources().restartCount());
         }
+    }
+
+    @And("that constrained profile is recorded as a deliberate budget for bounded behavior, not as a product requirement, and each product's effective runtime policy is captured at startup")
+    public void declaredBudgetAndRuntimePolicy() throws Exception {
+        String evidence = Files.readString(
+            result().resultDirectory().resolve("result.json"));
+        assertTrue(evidence.contains("\"declaredAs\""), "no declared-purpose marker");
+        assertTrue(evidence.contains("bounded-behavior characterization profile"),
+            "the ceiling is not recorded as a deliberate budget");
+        assertTrue(evidence.contains("\"crossProductRatioPublishable\" : false")
+            || evidence.contains("\"crossProductRatioPublishable\":false"),
+            "a constrained run must not be publishable as a comparison");
+        assertTrue(evidence.contains("\"runtimePolicy\""), "no runtime policy section");
+        assertTrue(evidence.contains("\"commandLineFlags\""),
+            "the JVM policy was not resolved from a running process");
+        assertTrue(evidence.contains("\"defaultHeapUnderDeclaredCeiling\""),
+            "the container-derived default heap is missing");
+        assertTrue(evidence.contains("\"defaultHeapOnThisHost\""),
+            "the host-derived default heap is missing");
+        assertTrue(evidence.contains("\"goRuntimeVariables\""),
+            "the Go runtime policy is missing");
+        assertFalse(evidence.contains("\"maxHeapBytes\" : null"),
+            "JVM maximum heap unresolved");
+        assertFalse(evidence.contains("\"collector\" : \"unresolved\""),
+            "JVM collector unresolved");
+        assertFalse(evidence.contains("\"probeFailed\""), "runtime policy probe failed");
     }
 
     @And("one scoped transient SigV4 principal, one compiled HTTP client, deterministic one-MiB payloads, and byte-exact integrity checks are used for both products")
@@ -115,18 +141,31 @@ public class MatchedMinioComparisonSteps {
         assertEquals(0L, representation.get("temporaryFiles"));
     }
 
-    @And("the result reports every PUT and GET ratio by matching operation, repetition, and concurrency rather than using one mixed aggregate ratio")
-    public void phaseRatiosRemainOperationSpecific() throws Exception {
-        assertEquals(16, result().comparisons().size());
-        Set<String> identities = new HashSet<>();
-        for (var comparison : result().comparisons()) {
-            assertTrue(identities.add(comparison.phaseId()));
-            assertTrue(Set.of("PUT", "GET").contains(comparison.operation()));
-            assertTrue(comparison.minioToMagratheaThroughputRatio() > 0);
-        }
-        assertEquals(Set.of("PUT", "GET"), result().comparisons().stream()
-            .map(MatchedMinioComparisonValidation.PhaseComparison::operation)
-            .collect(java.util.stream.Collectors.toSet()));
+    @And("the result reports each product's per-phase observations separately and publishes no cross-product ratio, because an imposed ceiling throttles the JVM's container-derived heap and collector ergonomics without an equal effect on the Go runtime")
+    public void perProductObservationsWithoutCrossProductRatio() throws Exception {
+        assertEquals(16, result().magrathea().curve().phases().size());
+        assertEquals(16, result().minio().curve().phases().size());
+        Set<String> magratheaPhases = new HashSet<>();
+        result().magrathea().curve().phases().forEach(phase -> {
+            assertTrue(magratheaPhases.add(phase.phaseId()), "duplicate Magrathea phase");
+            assertTrue(Set.of("PUT", "GET").contains(phase.operation().name()));
+        });
+        Set<String> minioPhases = new HashSet<>();
+        result().minio().curve().phases().forEach(phase -> {
+            assertTrue(minioPhases.add(phase.phaseId()), "duplicate MinIO phase");
+            assertTrue(Set.of("PUT", "GET").contains(phase.operation().name()));
+        });
+        assertEquals(magratheaPhases, minioPhases);
+        String evidence = Files.readString(result().resultDirectory().resolve("result.json"))
+            + Files.readString(result().resultDirectory().resolve("summary.md"));
+        assertFalse(evidence.contains("\"phaseComparisons\""), "cross-product comparison block");
+        assertFalse(evidence.contains("\"minioToMagratheaThroughputRatio\""),
+            "throughput ratio published");
+        assertFalse(evidence.contains("\"magratheaToMinioP99Ratio\""), "p99 ratio published");
+        assertFalse(evidence.contains("MinIO/Magrathea"), "ratio column in the report");
+        assertTrue(evidence.contains("\"crossProductRatioPublished\" : false")
+            || evidence.contains("\"crossProductRatioPublished\":false"),
+            "the report does not state that no ratio is published");
     }
 
     @And("transient credentials, roots, containers, and raw authorization data are removed before checksummed evidence publication")
@@ -142,7 +181,7 @@ public class MatchedMinioComparisonSteps {
         assertFalse(evidence.contains("secretKey"));
     }
 
-    @And("the report states that one paired cache-hot loopback observation is not statistical parity, saturation, cold-media, production sizing, or a general competitive claim")
+    @And("the report states that this constrained profile is a bounded per-product characterization, is not a comparison, and cannot establish statistical parity, either product's natural footprint, saturation, cold-media behavior, production sizing, or general competitive standing")
     public void disclaimer() throws Exception {
         assertTrue(Files.readString(result().resultDirectory().resolve("result.json"))
             .contains(MatchedMinioComparisonValidation.DISCLAIMER));

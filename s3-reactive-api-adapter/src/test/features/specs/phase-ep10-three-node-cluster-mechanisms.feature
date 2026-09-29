@@ -133,6 +133,61 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
       Then the aborted multipart upload restores with terminal state and sanitized expiry evidence
       And no multipart payload bytes or private key occur in the Ratis command, log, or snapshot
 
+  Rule: Consensus multipart expiry policy governs authoritative idle eligibility and protocol activation
+    ADR 0107 binds the idle-age policy to consensus state and to the exact expiry command and proof.
+    The new expiry command carries no caller-supplied activity: the state machine recomputes the
+    latest committed activity and applies the strict cutoff against signed authoritative time.
+    An absent policy disables the new expiry path with no local fallback. Historical version-1
+    entries replay under frozen version-1 semantics and are never re-evaluated with today's clock
+    or policy; a live version-1 command presented after activation is rejected without mutation.
+
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @multipart @expiry @consensus @policy @replay-safety @young-upload-safety @restart-safety @component-spec-required @not-implemented
+    Scenario: A committed idle-age policy protects young and boundary uploads while stale claims fail closed
+      Given a fixed A/B/C Ratis quorum with no multipart expiry policy committed
+      And an active multipart upload "upload-idle-safety-young" with two committed parts at revision 2 whose latest committed activity is 1 second before the signed-voter observation
+      When a leader-ready expiry claim for "upload-idle-safety-young" carries the intended policy version and digest with a coherent B-and-C signed proof
+      Then the claim is rejected as POLICY_ABSENT without any lifecycle mutation and the upload remains active at revision 2
+      When a historical version-1 expiry entry for "upload-idle-safety-v1" with two committed parts at revision 2 whose latest committed activity is 60 seconds before the signed-voter observation is committed with a coherent B-and-C signed proof
+      And the operator commits idle-age policy version 1 with exactly 10 seconds through the consensus control plane
+      And a leader-ready expiry claim for "upload-idle-safety-young" carries the matching policy version and digest with a coherent B-and-C signed proof
+      Then consensus rejects the claim without any lifecycle mutation because the recomputed committed activity is not strictly older than signed authoritative time minus 10 seconds
+      When a claim for "upload-idle-safety-young" carries a different policy version or digest
+      Then consensus rejects it without any lifecycle mutation and the upload remains active at revision 2
+      When an upload "upload-idle-safety-boundary" whose latest committed activity is exactly 10 seconds before the signed-voter observation is claimed with the committed policy
+      And an upload "upload-idle-safety-old" whose latest committed activity is 11 seconds before the signed-voter observation is claimed with the committed policy
+      And a completed upload "upload-idle-safety-done" whose final object is committed is claimed for expiry
+      Then consensus rejects "upload-idle-safety-boundary" without mutation because the cutoff is strict
+      And consensus durably aborts "upload-idle-safety-old" at revision 3
+      And consensus rejects "upload-idle-safety-done" without mutation
+      When a historical version-1 expiry entry is replayed after the policy exists
+      Then it returns the exact committed version-1 result without re-evaluating activity against the new policy or clock
+      And a live version-1 expiry command for "upload-idle-safety-young" presented after activation is rejected without mutation
+      And every rejection and transition records a sanitized exact result that survives snapshot version 10 restore on all three nodes
+
+  Rule: The leader-side expiry proposer follows the committed idle-age policy before cleanup admission
+
+    The leader-side expiry task reads the consensus-committed idle-age policy at the start of each
+    due cycle. With no committed policy the task performs no expiry proposal of any version and
+    never touches the shared cleanup fence, because version-1 has no idle-age guarantee. With a
+    committed policy the task recomputes the latest committed activity for every candidate, filters
+    out uploads that are not strictly older than the agreed idle age before acquiring the cleanup
+    fence, and proposes only version-2 claims carrying the committed policy version and digest.
+    A young upload filtered out for idle-age is not reported as blocked by the fence even when a
+    foreground lease is held, because the filter runs before the fence.
+
+    @REQ-CLUSTER-057 @spec @functional-requirement @non-functional-requirement @multipart @expiry @policy @young-upload-safety @proposer-safety @implemented-and-validated
+    Scenario: The leader-side expiry task follows the committed idle-age policy before touching the cleanup fence
+      Given validation mode "real three-voter consensus multipart state, real cluster part-store key derivation, real object service over in-memory repositories, real process-local CAS cleanup fence, and leader-side task status inspection" is selected for the proposer policy slice of requirement "REQ-CLUSTER-057"
+      And a fixed A/B/C Ratis quorum with the leader-side expiry task, a young multipart upload "expirypolicyyoung" whose latest committed activity is 1 second before the cycle, and an old multipart upload "expirypolicyold" whose latest committed activity is one hour before the cycle
+      When the first due expiry cycle runs without any committed idle-age policy
+      Then the task proposes no expiry command and both uploads remain active at revision 2 with all part objects intact
+      When the operator commits idle-age policy version 1 with exactly 10 seconds through the consensus control plane
+      And a foreground multipart lease holds the shared cleanup fence for "expirypolicyyoung"
+      And the next due expiry cycle runs
+      Then the task reports no blocked upload and no failure for this cycle because the young upload is filtered as not idle before the cleanup fence
+      And "expirypolicyyoung" remains active at revision 2 with all part objects intact
+      And "expirypolicyold" is durably aborted at revision 3 and its part objects are reclaimed
+
   Rule: Cluster multipart expiry reclaims one finite page of internal multipart part objects for consensus-aborted uploads
 
     This component uses in-memory object repositories. Its charged units are logical part-object
@@ -142,6 +197,8 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
     The expiry dispatcher releases its active-scan guard before delivering completion or failure.
     The system-health wrapper reads the provider's final status after the subscribed cycle completes,
     rather than capturing that status while assembling the reactive pipeline.
+    The dispatcher proposes only version-2 claims carrying the consensus-committed idle-age policy,
+    because version-1 claims have no idle-age guarantee.
 
     @REQ-CLUSTER-057 @spec @phase-ep10 @cluster @multi-node @internal-api @functional-requirement @non-functional-requirement @multipart @expiry @consensus @fencing @deadline @bounded @partial
     Scenario: A consensus-aborted expired multipart upload reclaims one bounded page of charged part deletions and continues in later cycles
@@ -151,6 +208,7 @@ Ability: Execute a bounded and durable fixed three-node control and replica mech
         | uploadexpiry057pagea        | 2                     |
         | uploadexpiry057pageb        | 1                     |
       And the leader-side expiry task enumerates committed multipart state through the control plane and acquires the shared non-waiting cleanup fence before branching to abort or reclaim
+      And the operator commits idle-age policy version 1 with exactly 10 seconds before any due cycle
       When a foreground multipart lease holds the shared cleanup fence for "uploadexpiry057pageb" before the first due instant
       And the first due cycle runs with per-cycle deletion limit one
       Then consensus durably aborts "uploadexpiry057pagea" at revision 3 before any part payload reclaim

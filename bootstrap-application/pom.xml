@@ -79,6 +79,13 @@
             <artifactId>cluster-data-grpc-infrastructure</artifactId>
             <scope>compile</scope>
         </dependency>
+        <!-- ADR 0107 section 7: the admin expiry policy surface computes the canonical
+             policy digest from the shared cluster protocol before proposing the commit. -->
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>cluster-protocol</artifactId>
+            <scope>compile</scope>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webflux</artifactId>
@@ -451,6 +458,35 @@
             </build>
         </profile>
         <profile>
+            <id>ha3-packaged-awscli</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <version>3.5.4</version>
+                        <executions>
+                            <execution>
+                                <id>packaged-ha3-awscli</id>
+                                <goals>
+                                    <goal>integration-test</goal>
+                                    <goal>verify</goal>
+                                </goals>
+                                <configuration>
+                                    <includes>
+                                        <include>**/PhaseEp10ProductionHaAwsCliCucumberIT.java</include>
+                                    </includes>
+                                    <systemPropertyVariables>
+                                        <magrathea.project.root>${maven.multiModuleProjectDirectory}</magrathea.project.root>
+                                    </systemPropertyVariables>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
             <id>ha3-packaged-soak</id>
             <build>
                 <plugins>
@@ -475,6 +511,26 @@
                                 </configuration>
                             </execution>
                         </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>ep10-expiry-isolated-fixtures</id>
+            <properties>
+                <ep10.run.dir>${project.build.directory}/ep10/expiry-baseline-runs/${maven.build.timestamp}</ep10.run.dir>
+                <maven.build.timestamp.format>yyyyMMdd-HHmmss-SSS</maven.build.timestamp.format>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <version>3.5.4</version>
+                        <configuration>
+                            <workingDirectory>${ep10.run.dir}</workingDirectory>
+                            <reportsDirectory>${ep10.run.dir}/reports</reportsDirectory>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>

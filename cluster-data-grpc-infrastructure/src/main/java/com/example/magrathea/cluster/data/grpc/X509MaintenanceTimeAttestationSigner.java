@@ -1,9 +1,13 @@
 package com.example.magrathea.cluster.data.grpc;
 
+import com.example.magrathea.cluster.protocol.v2.MultipartExpiryChallengeV2;
+import com.example.magrathea.cluster.protocol.v2.MultipartExpiryProtocolV2;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeAttestation;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallenge;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallengeV2;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeSource;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
+import com.google.protobuf.ByteString;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -89,6 +93,59 @@ public final class X509MaintenanceTimeAttestationSigner {
             throw new IllegalStateException(
                     "maintenance time attestation signing failed", failure);
         }
+    }
+
+    /**
+     * ADR 0107 version-2 attestation over the deterministic protobuf
+     * serialization of the bound challenge, including the signer identity and
+     * the observation instant.
+     */
+    public MaintenanceTimeAttestation attest(MaintenanceTimeChallengeV2 challenge) {
+        return attest(challenge, timeSource.now());
+    }
+
+    public MaintenanceTimeAttestation attest(
+            MaintenanceTimeChallengeV2 challenge, Instant observedAt) {
+        Objects.requireNonNull(challenge, "challenge");
+        Objects.requireNonNull(observedAt, "observedAt");
+        try {
+            Signature signer = Signature.getInstance(signatureAlgorithm);
+            signer.initSign(privateKey);
+            signer.update(MultipartExpiryProtocolV2.challengePayload(
+                    challengeV2Message(challenge, observedAt)));
+            return new MaintenanceTimeAttestation(
+                    identity,
+                    observedAt,
+                    certificateDerBase64,
+                    Base64.getEncoder().encodeToString(signer.sign()));
+        } catch (Exception failure) {
+            throw new IllegalStateException(
+                    "maintenance time v2 attestation signing failed", failure);
+        }
+    }
+
+    private MultipartExpiryChallengeV2 challengeV2Message(
+            MaintenanceTimeChallengeV2 challenge, Instant observedAt) {
+        return MultipartExpiryChallengeV2.newBuilder()
+                .setVersion(MultipartExpiryProtocolV2.CHALLENGE_VERSION)
+                .setCommandId(challenge.commandId())
+                .setTaskId(challenge.taskId())
+                .setUploadId(challenge.uploadId())
+                .setOwnerNodeId(challenge.owner().toString())
+                .setProcessSession(challenge.processSession())
+                .setLeaderTerm(challenge.leaderTerm())
+                .setFencingToken(challenge.fencingToken())
+                .setCycleDueEpochSecond(challenge.cycleDue().getEpochSecond())
+                .setCycleDueNano(challenge.cycleDue().getNano())
+                .setDeadlineEpochSecond(challenge.deadline().getEpochSecond())
+                .setDeadlineNano(challenge.deadline().getNano())
+                .setExpectedRevision(challenge.expectedRevision())
+                .setPolicyVersion(challenge.policyVersion())
+                .setPolicyDigest(ByteString.copyFrom(challenge.policyDigest()))
+                .setSignerNodeId(identity.toString())
+                .setObservedAtEpochSecond(observedAt.getEpochSecond())
+                .setObservedAtNano(observedAt.getNano())
+                .build();
     }
 
     private void verifyKeyPair() throws Exception {

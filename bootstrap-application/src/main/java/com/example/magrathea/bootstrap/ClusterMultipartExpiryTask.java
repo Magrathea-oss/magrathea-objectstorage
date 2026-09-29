@@ -4,10 +4,11 @@ import com.example.magrathea.objectstore.domain.valueobject.UploadId;
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
 import com.example.magrathea.storageengine.cluster.application.ClusterMultipartUploadState;
-import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallenge;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallengeV2;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProofSource;
 import com.example.magrathea.storageengine.cluster.application.MultipartExpiryCommandResult;
 import com.example.magrathea.storageengine.cluster.application.MultipartExpiryCommands;
+import com.example.magrathea.storageengine.cluster.application.MultipartExpiryPolicy;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 import reactor.core.publisher.Mono;
 
@@ -23,9 +24,15 @@ import java.util.function.BooleanSupplier;
 /**
  * Timer-free leader-side dispatcher for consensus cluster multipart expiry.
  *
- * <p>On each independently scheduled calendar cycle the leader lists every multipart upload, and
- * for each candidate acquires the shared non-waiting cleanup fence, collects a fresh signed
- * fixed-voter {@code EXPIRE} proof, and proposes a deterministic {@code Expire} command that
+ * <p>On each independently scheduled calendar cycle the leader first reads the
+ * consensus-committed idle-age policy. With no committed policy the task performs no expiry
+ * proposal of any version and never touches the shared cleanup fence, because version-1 claims
+ * have no idle-age guarantee (ADR 0107). With a committed policy the task recomputes the latest
+ * committed activity for every candidate and filters out uploads that are not strictly older than
+ * the agreed idle age before acquiring the cleanup fence, so a young upload never acquires
+ * disruptive cleanup admission. For each idle candidate the task acquires the shared non-waiting
+ * cleanup fence, collects a fresh signed fixed-voter version-2 {@code EXPIRE} proof, and proposes
+ * a deterministic {@code ExpireV2} command carrying the committed policy version and digest that
  * durably aborts the upload in consensus. Only an accepted abort is followed by a bounded reclaim
  * page that charges each replica-path part-object deletion against the cycle deletion budget and
  * stops at {@code DELETION_LIMIT}. Already-aborted uploads with remaining parts are revisited in
@@ -96,30 +103,39 @@ public final class ClusterMultipartExpiryTask implements AutoCloseable {
             scans.incrementAndGet();
             return Mono.<Void, Boolean>using(
                     () -> Boolean.TRUE,
-                    ignored -> controlPlane.multipartUploads()
-                    .concatMap(upload -> {
-                        if (upload.completed()) {
-                            skipped.incrementAndGet();
-                            return Mono.empty();
-                        }
-                        return expireIfStale(
-                                upload, leaderTerm, cycleDue, deadline,
-                                maximumDeletions, foregroundPressure);
-                    }, 1)
-                    .then()
+                    ignored -> controlPlane.committedMultipartExpiryPolicy()
+                    .flatMap(policy -> policy
+                            .map(committed -> controlPlane.multipartUploads()
+                                    .concatMap(upload -> processUpload(
+                                            upload, committed, leaderTerm, cycleDue,
+                                            deadline, maximumDeletions,
+                                            foregroundPressure), 1)
+                                    .then())
+                            .orElse(Mono.empty()))
                     .doOnError(failure -> failures.incrementAndGet()),
                     ignored -> scanActive.set(false),
                     true);
         });
     }
 
-    private Mono<Void> expireIfStale(
+    private Mono<Void> processUpload(
             ClusterMultipartUploadState upload,
+            MultipartExpiryPolicy policy,
             long leaderTerm,
             Instant cycleDue,
             Instant deadline,
             int maximumDeletions,
             BooleanSupplier foregroundPressure) {
+        if (upload.completed()) {
+            skipped.incrementAndGet();
+            return Mono.empty();
+        }
+        // ADR 0107: the young-upload idle filter runs before the shared cleanup
+        // fence so a filtered upload is never reported as blocked by the fence.
+        if (!isIdle(upload, policy)) {
+            skipped.incrementAndGet();
+            return Mono.empty();
+        }
         if (foregroundPressure.getAsBoolean()) {
             blocked.incrementAndGet();
             return Mono.empty();
@@ -136,39 +152,37 @@ public final class ClusterMultipartExpiryTask implements AutoCloseable {
         }
         return Mono.using(
                 acquired::orElseThrow,
-                ignored -> {
-                    if (upload.aborted()) {
-                        return reclaim(upload, deadline, maximumDeletions,
-                                foregroundPressure);
-                    }
-                    return proposeExpiry(
-                            upload, leaderTerm, cycleDue, deadline,
-                            maximumDeletions, foregroundPressure);
-                },
+                ignored -> upload.aborted()
+                        ? reclaim(upload, deadline, maximumDeletions,
+                                foregroundPressure)
+                        : proposeExpiryV2(
+                                upload, policy, leaderTerm, cycleDue, deadline,
+                                maximumDeletions, foregroundPressure),
                 MultipartUploadAccessFence.CleanupLease::close);
     }
 
-    private Mono<Void> proposeExpiry(
+    private Mono<Void> proposeExpiryV2(
             ClusterMultipartUploadState upload,
+            MultipartExpiryPolicy policy,
             long leaderTerm,
             Instant cycleDue,
             Instant deadline,
             int maximumDeletions,
             BooleanSupplier foregroundPressure) {
         String commandId = "multipart-expiry-" + UUID.randomUUID();
-        MaintenanceTimeChallenge challenge = new MaintenanceTimeChallenge(
-                MaintenanceTimeChallenge.Action.EXPIRE,
-                commandId, taskId, cycleDue, localNode,
-                processSession, leaderTerm, 0, deadline);
-        return timeProofSource.prove(challenge)
+        MaintenanceTimeChallengeV2 challenge = new MaintenanceTimeChallengeV2(
+                commandId, taskId, upload.uploadId(), localNode,
+                processSession, leaderTerm, 0, cycleDue, deadline,
+                upload.revision(), policy.policyVersion(), policy.digest());
+        return timeProofSource.proveV2(challenge)
                 .flatMap(proof -> {
-                    MultipartExpiryCommands.Expire command =
-                            new MultipartExpiryCommands.Expire(
+                    MultipartExpiryCommands.ExpireV2 command =
+                            new MultipartExpiryCommands.ExpireV2(
                                     commandId, upload.uploadId(), taskId,
                                     localNode, processSession, leaderTerm,
                                     cycleDue, deadline, 0, upload.revision(),
-                                    latestActivity(upload), proof);
-                    return controlPlane.expireMultipart(command);
+                                    policy.policyVersion(), policy.digest(), proof);
+                    return controlPlane.expireMultipartV2(command);
                 })
                 .flatMap(result -> accepted(result)
                         ? reclaim(upload, deadline, maximumDeletions,
@@ -178,6 +192,19 @@ public final class ClusterMultipartExpiryTask implements AutoCloseable {
                     failures.incrementAndGet();
                     return Mono.empty();
                 });
+    }
+
+    /**
+     * Proposer-side pre-filter (ADR 0107): the candidate is idle only when its
+     * latest committed activity is strictly older than the committed idle age.
+     * The consensus apply re-validates idle age against the signed-voter
+     * authoritative time and remains the fail-closed authority.
+     */
+    private boolean isIdle(
+            ClusterMultipartUploadState upload,
+            MultipartExpiryPolicy policy) {
+        return latestActivity(upload)
+                .isBefore(clock.instant().minusSeconds(policy.idleAgeSeconds()));
     }
 
     private Mono<Void> reclaim(

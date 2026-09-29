@@ -4,9 +4,14 @@ Date: 2026-08-09
 
 ## Status
 
-Accepted — implemented and validated for `REQ-CLUSTER-050..055`. The packaged
-AWS CLI and WebTestClient requirements pass on the production Docker bridge as well
-as the local real-TCP host-network fallback.
+Accepted for the fixed-HA3 architecture. The implementation and validation observations below
+belong to their cited revisions, profiles and original requirement scope.
+
+Partially superseded on 2026-09-27 by [ADR 0108 — Separate HA capacity and competitive performance
+profiles](0108-separate-ha-capacity-and-competitive-performance-profiles.md), only for the fixed
+small-resource soak acceptance policy. The revised `REQ-CLUSTER-055` remains `@partial` pending
+concrete profile selection, runner adaptation and complete new acceptance. The topology, S3,
+consensus and recovery decisions are retained; shared Gherkin owns current support status.
 
 ## Context
 
@@ -53,6 +58,11 @@ policy, and S3 encryption master material are coherent across the fixed nodes, w
 node certificates, UUIDs, and roots remain distinct.
 
 ### Bounded runtime envelope and soak mode
+
+> Historical acceptance policy, superseded by ADR 0108. The numbers and receipt below remain
+> evidence for the original constrained profile, not mandatory sizing for the revised HA soak or
+> a substitute for the unrestricted `REQ-PERF-042` comparison. Existing Compose defaults are not
+> changed by that documentation decision.
 
 The standard Compose envelope limits each JVM node to 768 MiB memory, 2 CPUs, 512
 PIDs, and explicit `-Xms128m -Xmx512m -XX:+ExitOnOutOfMemoryError`. NGINX is

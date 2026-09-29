@@ -132,6 +132,31 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
         }
     }
 
+    /** Raw Admin Control Plane response (status + body) for one node. */
+    record AdminResponse(int status, String body) {
+        JsonNode json() throws Exception {
+            return new ObjectMapper().readTree(body == null ? "" : body);
+        }
+    }
+
+    AdminResponse adminRequest(String service, String method, String path, String jsonBody) throws Exception {
+        Integer port = adminPorts.get(service);
+        if (port == null) throw new IllegalArgumentException("unknown service " + service);
+        HttpRequest.Builder builder = HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + port + path))
+                .timeout(Duration.ofSeconds(15));
+        if ("POST".equals(method)) {
+            builder.header("Content-Type", "application/json")
+                   .POST(HttpRequest.BodyPublishers.ofString(
+                           jsonBody == null ? "{}" : jsonBody, StandardCharsets.UTF_8));
+        } else {
+            builder.GET();
+        }
+        HttpResponse<String> response = adminClient.send(builder.build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        return new AdminResponse(response.statusCode(), response.body());
+    }
+
     String serviceForRequest(String marker) throws Exception {
         Thread.sleep(500);
         String logs = runChecked(compose("logs", "--no-color", "--no-log-prefix",

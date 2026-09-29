@@ -30,10 +30,13 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private static final int SNAPSHOT_VERSION_7 = 7;
     private static final int SNAPSHOT_VERSION_8 = 8;
     private static final int SNAPSHOT_VERSION_9 = 9;
+    private static final int SNAPSHOT_VERSION_10 = 10;
     private final MembershipSnapshot membership;
     private final ControlSnapshotCheckpoint snapshotCheckpoint;
     private final Function<MaintenanceTimeProof, MaintenanceTimeEvidence>
             maintenanceTimeVerifier;
+    private final Function<MaintenanceTimeProofV2, MaintenanceTimeEvidence>
+            maintenanceTimeVerifierV2;
     private final SimpleStateMachineStorage storage = new SimpleStateMachineStorage();
     private final NavigableMap<String, BucketNamespace> buckets = new TreeMap<>();
     private final NavigableMap<String, ObjectReferenceGeneration> references = new TreeMap<>();
@@ -54,6 +57,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             maintenanceCycleResults = new TreeMap<>();
     private final NavigableMap<String, MultipartExpiryReplay>
             multipartExpiryResults = new TreeMap<>();
+    private MultipartExpiryPolicy multipartExpiryPolicy;
 
     ClusterControlStateMachine(MembershipSnapshot membership) {
         this(membership, ControlSnapshotCheckpoint.open(), proof -> {
@@ -76,11 +80,26 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             ControlSnapshotCheckpoint snapshotCheckpoint,
             Function<MaintenanceTimeProof, MaintenanceTimeEvidence>
                     maintenanceTimeVerifier) {
+        this(membership, snapshotCheckpoint, maintenanceTimeVerifier, proofV2 -> {
+            throw new IllegalArgumentException(
+                    "signed maintenance v2 time verifier is not configured");
+        });
+    }
+
+    ClusterControlStateMachine(
+            MembershipSnapshot membership,
+            ControlSnapshotCheckpoint snapshotCheckpoint,
+            Function<MaintenanceTimeProof, MaintenanceTimeEvidence>
+                    maintenanceTimeVerifier,
+            Function<MaintenanceTimeProofV2, MaintenanceTimeEvidence>
+                    maintenanceTimeVerifierV2) {
         this.membership = Objects.requireNonNull(membership, "membership");
         this.snapshotCheckpoint = Objects.requireNonNull(
                 snapshotCheckpoint, "snapshotCheckpoint");
         this.maintenanceTimeVerifier = Objects.requireNonNull(
                 maintenanceTimeVerifier, "maintenanceTimeVerifier");
+        this.maintenanceTimeVerifierV2 = Objects.requireNonNull(
+                maintenanceTimeVerifierV2, "maintenanceTimeVerifierV2");
     }
 
     @Override
@@ -409,6 +428,24 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 return error(rejected.code(), rejected.getMessage());
             }
         }
+        if (command instanceof ControlPlaneCodec.MultipartExpiryWriteV2 writeV2) {
+            try {
+                return "OK\tX\t" + ControlPlaneCodec.encode(
+                        applyMultipartExpiryV2(
+                                writeV2.command(), committedTerm));
+            } catch (ControlPlaneException rejected) {
+                return error(rejected.code(), rejected.getMessage());
+            }
+        }
+        if (command instanceof ControlPlaneCodec.CommitMultipartExpiryPolicy commit) {
+            try {
+                return "OK\tX\t" + ControlPlaneCodec.encode(
+                        applyCommitMultipartExpiryPolicy(
+                                commit.command(), committedTerm));
+            } catch (ControlPlaneException rejected) {
+                return error(rejected.code(), rejected.getMessage());
+            }
+        }
         return error(ControlPlaneException.Code.INTERNAL_FAILURE, "query submitted as write");
     }
 
@@ -473,6 +510,13 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     ? error(ControlPlaneException.Code.NOT_FOUND,
                             "multipart expiry claim not found")
                     : "OK\tX\t" + ControlPlaneCodec.encode(value);
+        }
+        if (command instanceof ControlPlaneCodec.QueryMultipartExpiryPolicy) {
+            MultipartExpiryPolicy policy = multipartExpiryPolicy;
+            return policy == null
+                    ? "OK\tQ\t"
+                    : "OK\tQ\t" + ControlPlaneCodec
+                            .encodeMultipartExpiryPolicyQuery(policy);
         }
         if (command instanceof ControlPlaneCodec.QueryRepair query) {
             MutableRepairJob job = repairJobs.get(query.jobId());
@@ -573,6 +617,11 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             }
             return replay.result();
         }
+        if (multipartExpiryPolicy != null) {
+            return multipartExpiryResult(command, false,
+                    MultipartExpiryCommandResult.Code.UNSUPPORTED_VERSION,
+                    "live version-1 multipart expiry command is rejected after committed idle-age policy activation; historical replay remains frozen");
+        }
         if (command.leaderTerm() != committedTerm) {
             return multipartExpiryResult(command, false,
                     MultipartExpiryCommandResult.Code.STALE_TERM,
@@ -646,6 +695,157 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         return result;
     }
 
+    private MultipartExpiryCommandResult applyMultipartExpiryV2(
+            MultipartExpiryCommands.ExpireV2 command, long committedTerm) {
+        MultipartExpiryReplay replay = multipartExpiryResults.get(
+                command.commandId());
+        if (replay != null) {
+            if (!replay.command().equals(command)) {
+                throw new ControlPlaneException(
+                        ControlPlaneException.Code.ARTIFACT_CONFLICT,
+                        "multipart expiry v2 command ID has different immutable facts");
+            }
+            return replay.result();
+        }
+        if (command.leaderTerm() != committedTerm) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.STALE_TERM,
+                    "declared expiry term differs from committed log term");
+        }
+        requireMaintenanceOwner(command.owner());
+        MaintenanceTimeEvidence time = verifyMaintenanceTimeV2(
+                command.timeProof());
+        if (time == null) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.UNTRUSTED_TIME,
+                    "signed fixed-voter multipart expiry v2 proof is invalid");
+        }
+        java.time.Instant authoritativeAt = time.authoritativeAt();
+        if (command.due().isAfter(authoritativeAt)
+                || !command.deadline().isAfter(authoritativeAt)
+                || command.deadline().isAfter(authoritativeAt.plus(
+                        MultipartExpiryCommands.MAXIMUM_EXPIRY_CLAIM_DURATION))) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.INVALID_DEADLINE,
+                    "signed multipart expiry v2 time does not admit due identity and finite deadline");
+        }
+        ClusterMultipartUploadState current = multipartUploads.get(
+                command.uploadId());
+        if (current == null) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.NOT_FOUND,
+                    "multipart upload not found");
+        }
+        MultipartExpiryReplay fenced = multipartExpiryResults.values().stream()
+                .filter(candidate -> candidate.command().uploadId()
+                        .equals(command.uploadId()))
+                .filter(candidate -> candidate.result().accepted()
+                        && candidate.command().leaderTerm() == command.leaderTerm())
+                .findFirst().orElse(null);
+        if (fenced != null
+                && (!fenced.command().owner().equals(command.owner())
+                        || !fenced.command().processSession()
+                                .equals(command.processSession()))) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.FENCED,
+                    "a different owner or session holds the current multipart expiry claim");
+        }
+        if (current.aborted()) {
+            return multipartExpiryV2Result(command, true,
+                    MultipartExpiryCommandResult.Code.NO_CHANGE,
+                    "multipart upload already aborted");
+        }
+        if (command.expectedRevision() != current.revision()) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.STALE_GENERATION,
+                    "multipart expiry v2 expected revision differs from committed revision");
+        }
+        if (current.completed()) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.COMPLETED,
+                    "multipart upload already completed; final object authority is unchanged");
+        }
+        MultipartExpiryPolicy policy = multipartExpiryPolicy;
+        if (policy == null) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.POLICY_ABSENT,
+                    "no consensus-committed multipart idle-age policy; version-2 expiry path is disabled");
+        }
+        if (command.policyVersion() != policy.policyVersion()
+                || !java.util.Arrays.equals(
+                        command.policyDigest(), policy.digest())) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.POLICY_MISMATCH,
+                    "claim policy version or digest differs from the committed policy");
+        }
+        java.time.Instant latestActivity = current.latestCommittedActivity();
+        java.time.Instant cutoff = authoritativeAt.minusSeconds(
+                policy.idleAgeSeconds());
+        if (!latestActivity.isBefore(cutoff)) {
+            return multipartExpiryV2Result(command, false,
+                    MultipartExpiryCommandResult.Code.NOT_IDLE,
+                    "recomputed committed activity is not strictly older than the consensus idle-age cutoff");
+        }
+        ClusterMultipartUploadState aborted = new ClusterMultipartUploadState(
+                current.aggregateId(), current.bucketId(), current.bucket(),
+                current.objectKey(), current.uploadId(), current.initiated(),
+                current.parts(), false, true, current.revision() + 1);
+        multipartUploads.put(aborted.uploadId(), aborted);
+        MultipartExpiryCommandResult result = new MultipartExpiryCommandResult(
+                command.commandId(), command.uploadId(), true,
+                MultipartExpiryCommandResult.Code.APPLIED, aborted.revision(),
+                command.fencingToken(), time, command.due(),
+                "multipart upload expired under committed idle-age policy and durably aborted");
+        multipartExpiryResults.put(command.commandId(),
+                new MultipartExpiryReplay(command, result));
+        return result;
+    }
+
+    private MultipartExpiryPolicyCommitResult applyCommitMultipartExpiryPolicy(
+            MultipartExpiryPolicyCommit commit, long committedTerm) {
+        if (commit.leaderTerm() != committedTerm) {
+            return new MultipartExpiryPolicyCommitResult(
+                    commit.commandId(), false, commit.policy().policyVersion(),
+                    commit.policy().idleAgeSeconds(),
+                    "declared policy commit term differs from committed log term");
+        }
+        requireMaintenanceOwner(commit.owner());
+        MultipartExpiryPolicy policy = commit.policy();
+        MultipartExpiryPolicy current = multipartExpiryPolicy;
+        if (current != null && current.policyVersion() == policy.policyVersion()
+                && !current.equals(policy)) {
+            throw new ControlPlaneException(
+                    ControlPlaneException.Code.ARTIFACT_CONFLICT,
+                    "committed multipart expiry policy version differs from the proposed policy");
+        }
+        multipartExpiryPolicy = policy;
+        return new MultipartExpiryPolicyCommitResult(
+                commit.commandId(), true, policy.policyVersion(),
+                policy.idleAgeSeconds(),
+                current == null
+                        ? "multipart expiry idle-age policy committed and version-2 path activated"
+                        : "multipart expiry idle-age policy re-committed");
+    }
+
+    private MaintenanceTimeEvidence verifyMaintenanceTimeV2(
+            MaintenanceTimeProofV2 proof) {
+        try {
+            return maintenanceTimeVerifierV2.apply(proof);
+        } catch (IllegalArgumentException rejected) {
+            return null;
+        }
+    }
+
+    private static MultipartExpiryCommandResult multipartExpiryV2Result(
+            MultipartExpiryCommands.ExpireV2 command,
+            boolean accepted,
+            MultipartExpiryCommandResult.Code code,
+            String reason) {
+        return new MultipartExpiryCommandResult(
+                command.commandId(), command.uploadId(), accepted, code,
+                0, command.fencingToken(), null, command.occurredAt(), reason);
+    }
+
     private static MultipartExpiryCommandResult multipartExpiryResult(
             MultipartExpiryCommands.Expire command,
             boolean accepted,
@@ -691,9 +891,17 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         boolean parameterizedLifecycle = cleanupJobs.values().stream()
                 .anyMatch(job -> job.retirement.parameterized()
                         && job.state != EcCleanupState.READY);
-        int snapshotVersion = !maintenanceCycleLeases.isEmpty()
+        boolean hasV2ExpiryReplay = multipartExpiryResults.values().stream()
+                .anyMatch(replay -> replay.command()
+                        instanceof MultipartExpiryCommands.ExpireV2);
+        boolean hasV1ExpiryReplay = multipartExpiryResults.values().stream()
+                .anyMatch(replay -> replay.command()
+                        instanceof MultipartExpiryCommands.Expire);
+        int snapshotVersion = multipartExpiryPolicy != null
+                || hasV2ExpiryReplay ? SNAPSHOT_VERSION_10
+                : !maintenanceCycleLeases.isEmpty()
                 || !maintenanceCycleResults.isEmpty()
-                || !multipartExpiryResults.isEmpty() ? SNAPSHOT_VERSION_9
+                || hasV1ExpiryReplay ? SNAPSHOT_VERSION_9
                 : !multipartUploads.isEmpty() ? SNAPSHOT_VERSION_8
                 : !tombstones.isEmpty() ? SNAPSHOT_VERSION_7
                 : parameterizedLifecycle ? SNAPSHOT_VERSION_6
@@ -765,11 +973,35 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     out.write(command);
                     out.writeUTF(ControlPlaneCodec.encode(replay.result()));
                 }
-                out.writeInt(multipartExpiryResults.size());
-                for (MultipartExpiryReplay replay
-                        : multipartExpiryResults.values()) {
+                List<MultipartExpiryReplay> v1ExpiryReplays =
+                        multipartExpiryResults.values().stream()
+                                .filter(replay -> replay.command()
+                                        instanceof MultipartExpiryCommands.Expire)
+                                .toList();
+                out.writeInt(v1ExpiryReplays.size());
+                for (MultipartExpiryReplay replay : v1ExpiryReplays) {
                     byte[] command = ControlPlaneCodec.multipartExpiry(
-                            replay.command());
+                            (MultipartExpiryCommands.Expire) replay.command());
+                    out.writeInt(command.length);
+                    out.write(command);
+                    out.writeUTF(ControlPlaneCodec.encode(replay.result()));
+                }
+            }
+            if (snapshotVersion >= SNAPSHOT_VERSION_10) {
+                out.writeBoolean(multipartExpiryPolicy != null);
+                if (multipartExpiryPolicy != null) {
+                    ControlPlaneCodec.writeMultipartExpiryPolicy(
+                            out, multipartExpiryPolicy);
+                }
+                List<MultipartExpiryReplay> v2ExpiryReplays =
+                        multipartExpiryResults.values().stream()
+                                .filter(replay -> replay.command()
+                                        instanceof MultipartExpiryCommands.ExpireV2)
+                                .toList();
+                out.writeInt(v2ExpiryReplays.size());
+                for (MultipartExpiryReplay replay : v2ExpiryReplays) {
+                    byte[] command = ControlPlaneCodec.multipartExpiryV2(
+                            (MultipartExpiryCommands.ExpireV2) replay.command());
                     out.writeInt(command.length);
                     out.write(command);
                     out.writeUTF(ControlPlaneCodec.encode(replay.result()));
@@ -793,7 +1025,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     && version != SNAPSHOT_VERSION_6
                     && version != SNAPSHOT_VERSION_7
                     && version != SNAPSHOT_VERSION_8
-                    && version != SNAPSHOT_VERSION_9) {
+                    && version != SNAPSHOT_VERSION_9
+                    && version != SNAPSHOT_VERSION_10) {
                 throw new IOException("unsupported control snapshot version " + version);
             }
             if (!membership.topologyEpoch().equals(in.readUTF()) || !membership.policyEpoch().equals(in.readUTF())) throw new IOException("bootstrap epochs cannot rewrite persisted state");
@@ -807,6 +1040,7 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             maintenanceCycleLeases.clear();
             maintenanceCycleResults.clear();
             multipartExpiryResults.clear();
+            multipartExpiryPolicy = null;
             if (version >= SNAPSHOT_VERSION_2) {
                 int repairCount = readCount(in, "repair");
                 for (int i = 0; i < repairCount; i++) {
@@ -992,6 +1226,40 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                                             write.command(), result)) != null) {
                         throw new IOException(
                                 "invalid multipart expiry command result");
+                    }
+                }
+            }
+            if (version >= SNAPSHOT_VERSION_10) {
+                multipartExpiryPolicy = in.readBoolean()
+                        ? ControlPlaneCodec.readMultipartExpiryPolicy(in)
+                        : null;
+                int multipartV2ReplayCount = readCount(in,
+                        "multipart expiry v2 command result");
+                for (int index = 0; index < multipartV2ReplayCount; index++) {
+                    int length = readCount(in,
+                            "multipart expiry v2 command bytes");
+                    byte[] bytes = in.readNBytes(length);
+                    if (bytes.length != length) {
+                        throw new EOFException(
+                                "truncated multipart expiry v2 command");
+                    }
+                    ControlPlaneCodec.Command decoded =
+                            ControlPlaneCodec.readCommand(bytes);
+                    if (!(decoded instanceof
+                            ControlPlaneCodec.MultipartExpiryWriteV2 write)) {
+                        throw new IOException(
+                                "invalid multipart expiry v2 command replay");
+                    }
+                    MultipartExpiryCommandResult result =
+                            ControlPlaneCodec.decodeMultipartExpiryResult(
+                                    in.readUTF());
+                    if (!write.command().commandId().equals(result.commandId())
+                            || !write.command().uploadId().equals(result.uploadId())
+                            || multipartExpiryResults.put(result.commandId(),
+                                    new MultipartExpiryReplay(
+                                            write.command(), result)) != null) {
+                        throw new IOException(
+                                "invalid multipart expiry v2 command result");
                     }
                 }
             }
@@ -2079,8 +2347,12 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             MaintenanceCycleCommandResult result) { }
 
     private record MultipartExpiryReplay(
-            MultipartExpiryCommands.Expire command,
+            MultipartExpiryCommands.Command command,
             MultipartExpiryCommandResult result) { }
+
+    MultipartExpiryPolicy committedMultipartExpiryPolicy() {
+        return multipartExpiryPolicy;
+    }
 
     private record CleanupReplay(
             EcCleanupCommands.Command command, EcCleanupJob result) { }

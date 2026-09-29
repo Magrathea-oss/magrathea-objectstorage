@@ -528,8 +528,63 @@ The current `result.json` SHA-256 is
 `a078da46259f2a71d996e40d234c3d969a1274432aa91331c1e7a6955be97405`;
 `evidence.sha256` is
 `1b86cec583508a16f6914797dbf3ec8ab059ceee1d1991ed4a087ef122330779`.
-No MinIO ratio is published until both products run the same pinned-image, resource, filesystem,
-SigV4, payload, concurrency, warm-up, and phase-order harness.
+No MinIO ratio is published until both products run the same pinned-image, filesystem, SigV4,
+payload, concurrency, warm-up, and phase-order harness under the host-unrestricted condition
+required by ADR 0109: no imposed CPU, memory, swap, PID, heap, collector, or active-processor
+ceiling on either product, each product's effective runtime policy recorded, and no foreign
+CPU-active process during a measured phase. ADR 0074's equal 4-CPU / 768 MiB / 512-PID envelope is
+retained as a bounded-behavior characterization per product; ratios measured under it are labelled
+constrained-envelope observations and are not product efficiency, because a memory ceiling drives
+the JVM's container-derived maximum heap and collector choice without an equal effect on the Go
+runtime.
+
+The interference sampler is part of the harness contract, not an operator note. Its TSV must declare a
+`foreignProcesses` column and, in every sample, name each CPU-active process that is not the product
+under test, its client, or the harness as `name=pid=cpuPercent` entries separated by `;`, with an
+empty cell when nothing foreign is CPU-active. The runner rejects a file without the naming column,
+rejects malformed or non-positive CPU entries, and records every sample with its epoch milliseconds
+beside the phase windows that the cgroup phase observer now records, so a contaminated phase is
+identified from the evidence rather than argued after the fact. Historical packets whose sampler
+recorded only a count stay in the evidence reports and cannot satisfy the current contract.
+
+### Interference sampler and the comparison of record
+
+Start the sampler before the measured run and stop it afterwards. The runner consumes its TSV
+through `-Dmatched.host-interference-file` and rejects the file unless the header declares
+`foreignProcesses`, so the sampler is a harness input, not an operator note:
+
+```bash
+python3 scripts/ka6_host_interference_sampler.py \
+  --output /tmp/ka6-host-interference.tsv --interval 5 --duration 1500 &
+SAMPLER_PID=$!
+mvn -B --no-transfer-progress -Pka6-host-unrestricted-put-abba \
+  -pl s3-reactive-api-adapter -am \
+  -Dtest=HostUnrestrictedPutAbbaCucumberIT \
+  -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dmatched.host-interference-file=/tmp/ka6-host-interference.tsv \
+  -Dmatched.unbounded-resources=true -Dmatched.put-only=true \
+  -Dmatched.unique-put-keys=true test
+kill $SAMPLER_PID
+```
+
+The ABBA profile runs both pairs (`magrathea-first`, then `minio-first`) inside one execution, so a
+single sampler file must span the whole window; that is why each sample carries epoch milliseconds
+and each measured phase records its own start and end window. The sampler measures a utime+stime
+delta over the interval rather than `ps %CPU`, names each CPU-active foreign process as
+`name=pid=cpuPercent`, and excludes only the product containers (`magrathea-matched-performance`,
+`minio-matched-performance`), the container runtime, kernel worker threads, and the sampler's own
+process tree together with the Maven/Surefire client. It does not judge significance; the runner
+vetoes. A duration of 1500 seconds covers the ten-second warm-up plus three twelve-second
+repetitions at four concurrencies for two products in two pairs, with startup, deferred integrity
+reads, and cleanup.
+
+The host gate is `systemctl --user is-active llama-router.service` together with
+`pgrep -c llama-server`, because that unit lives in the user manager: a system-manager query that
+reports `inactive` while two `llama-server` processes exist is not a valid preflight. Long-lived
+third-party containers must also be absent or provably CPU-idle for the whole window — under ADR
+0109 a named CPU-active foreign process inside any product phase window vetoes the paired
+observation, and a vetoed observation makes the predeclared criterion unsatisfiable rather than
+merely weaker.
 
 ### Pinned same-host MinIO comparison (KA-6 opt-in)
 

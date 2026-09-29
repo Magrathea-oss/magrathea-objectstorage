@@ -10,16 +10,15 @@ This is deliberately conservative: `pending-evidence` can mean absent, placehold
 
 - Official operations: **111**
 - Operations with a mapped router handler: **108**
-- Implemented-and-validated with explicit operation-linked evidence: **21**
-- Not yet eligible for a 100% completion claim: **90**
+- Implemented-and-validated with explicit operation-linked evidence: **24**
+- Not yet eligible for a 100% completion claim: **87**
 
 ## Semantic status summary
 
 | Status | Operations |
 |---|---:|
-| `implemented-and-validated` | 21 |
+| `implemented-and-validated` | 24 |
 | `not-implemented` | 4 |
-| `partial` | 3 |
 | `pending-evidence` | 83 |
 
 ## Operation matrix
@@ -88,18 +87,18 @@ This is deliberately conservative: `pending-evidence` can mean absent, placehold
 | `GetObjectTorrent` | Yes | getObjectTorrent | `pending-evidence` | — | — |
 | `GetPublicAccessBlock` | Yes | getPublicAccessBlock | `pending-evidence` | — | — |
 | `HeadBucket` | Yes | headBucket | `implemented-and-validated` | AWS CLI, WebTestClient, full-process restart | s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature: A bucket created through node A is resolved through node B<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep2-metadata-durability.feature: All EP-2 metadata families survive one combined restart<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep2-metadata-durability.feature: Bucket registry survives restart in storage-engine mode |
-| `HeadObject` | Yes | headObject | `implemented-and-validated` | WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: HeadObject for a previously stored object returns the same ETag as the PutObject response<br>s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: HeadObject on the copy destination returns the same ETag as the CopyObject response<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature: Diagnostic HeadObject uses S3 authentication and never an Admin object route |
+| `HeadObject` | Yes | headObject | `implemented-and-validated` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: HeadObject for a previously stored object returns the same ETag as the PutObject response<br>s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: HeadObject on the copy destination returns the same ETag as the CopyObject response<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: Signed core object operations continue through one endpoint while a serving node restarts |
 | `ListBucketAnalyticsConfigurations` | Yes | listBucketAnalyticsConfigurations | `pending-evidence` | — | — |
 | `ListBucketIntelligentTieringConfigurations` | No | — | `pending-evidence` | — | — |
 | `ListBucketInventoryConfigurations` | Yes | listBucketInventoryConfigurations | `pending-evidence` | — | — |
 | `ListBucketMetricsConfigurations` | No | — | `pending-evidence` | — | — |
 | `ListBuckets` | Yes | listBucketsJson, listBucketsXml | `implemented-and-validated` | AWS CLI, full-process restart | s3-reactive-api-adapter/src/test/features/requirements/phase-ep2-metadata-durability.feature: Bucket registry survives restart in storage-engine mode<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep5-operability.feature: Packaged alerting bundle declares SLOs and first-response alerts for single-node operations<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature: Disabling the Admin Control Plane leaves S3 available without an Admin listener |
 | `ListDirectoryBuckets` | Yes | listDirectoryBuckets | `pending-evidence` | — | — |
-| `ListMultipartUploads` | Yes | listMultipartUploads | `partial` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: A three-part upload started and continued through different backends completes after one backend stops |
+| `ListMultipartUploads` | Yes | listMultipartUploads | `implemented-and-validated` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: A three-part upload started and continued through different backends completes after one backend stops |
 | `ListObjectVersions` | Yes | listObjectVersions | `not-implemented` | WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: PutBucketVersioning accepts a versioning configuration and returns 200 without enforcing object versioning |
 | `ListObjects` | Yes | listObjectsXml | `pending-evidence` | — | — |
-| `ListObjectsV2` | Yes | listObjectsV2Xml | `partial` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: A three-part upload started and continued through different backends completes after one backend stops<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: Signed core object operations continue through one endpoint while a serving node restarts |
-| `ListParts` | Yes | listParts | `partial` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature: Uploaded parts remain accessible via ListParts after the application is restarted<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: A three-part upload started and continued through different backends completes after one backend stops<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature: Expired cluster multipart part payloads are reclaimed only after consensus abort and signed-voter time |
+| `ListObjectsV2` | Yes | listObjectsV2Xml | `implemented-and-validated` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: A three-part upload started and continued through different backends completes after one backend stops<br>s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: Signed core object operations continue through one endpoint while a serving node restarts |
+| `ListParts` | Yes | listParts | `implemented-and-validated` | AWS CLI, WebTestClient | s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature: A three-part upload started and continued through different backends completes after one backend stops |
 | `PutBucketAbac` | Yes | putBucketAbac | `pending-evidence` | — | — |
 | `PutBucketAccelerateConfiguration` | Yes | putBucketAccelerate | `pending-evidence` | — | — |
 | `PutBucketAcl` | Yes | putBucketAcl | `pending-evidence` | — | — |

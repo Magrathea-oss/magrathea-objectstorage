@@ -65,6 +65,15 @@ public class PhaseEp7AdminApiSteps {
         profile = value;
     }
 
+    @Given("no cluster control plane is configured")
+    public void noClusterControlPlaneConfigured() {
+        // The non-cluster profile does not register the cluster multipart expiry
+        // policy surface, so the Admin Router must report it as unavailable. The
+        // router is built without the expiry policy provider, mirroring the empty
+        // provider Spring injects when the cluster-profile bean is absent.
+        client = client(null, null, null, null, null, null);
+    }
+
     @Given("property {string} selects backend {string}")
     public void propertySelectsBackend(String property, String backend) {
         assertThat(property).isEqualTo(ConfiguredAdminBackendStatusProvider.BACKEND_PROPERTY);
@@ -246,7 +255,7 @@ public class PhaseEp7AdminApiSteps {
 
     @When("the Admin API contract runner inventories its HTTP methods and path predicates")
     public void inventoryRoutes() {
-        assertThat(AdminRouter.routeInventory()).hasSize(21);
+        assertThat(AdminRouter.routeInventory()).hasSize(23);
     }
 
     @Then("the Admin API response status is {int} with content type {string}")
@@ -258,6 +267,13 @@ public class PhaseEp7AdminApiSteps {
     @Then("the response status is {int} with content type {string}")
     public void responseStatusAndType(int status, String contentType) {
         responseStatusAndContentType(status, contentType);
+    }
+
+    @Then("the Admin API response status is 503 with a report-unavailable body identifying the multipart expiry policy surface as not configured")
+    public void expiryPolicySurfaceNotConfigured() {
+        assertThat(response.getStatus().value()).isEqualTo(503);
+        String body = body();
+        assertThat(body).contains("expiry-policy-surface-not-configured");
     }
 
     @Then("the key status identifies provider {string}, algorithm {string}, a non-secret current key id, rotation generation {long}, and one decrypt-capable key")

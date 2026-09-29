@@ -327,12 +327,49 @@ final class ControlPlaneCodec {
         });
     }
 
+    static byte[] multipartExpiryV2(MultipartExpiryCommands.ExpireV2 command) {
+        return write(out -> {
+            out.writeByte(69);
+            out.writeInt(MAINTENANCE_CYCLE_COMMAND_VERSION);
+            out.writeUTF(command.commandId());
+            out.writeUTF(command.uploadId());
+            out.writeUTF(command.taskId());
+            writeInstant(out, command.occurredAt());
+            out.writeUTF(command.owner().toString());
+            out.writeUTF(command.processSession());
+            out.writeLong(command.leaderTerm());
+            writeInstant(out, command.deadline());
+            out.writeLong(command.fencingToken());
+            out.writeLong(command.expectedRevision());
+            out.writeInt(command.policyVersion());
+            out.writeInt(command.policyDigest().length);
+            out.write(command.policyDigest());
+            writeMaintenanceTimeProofV2(out, command.timeProof());
+        });
+    }
+
+    static byte[] commitMultipartExpiryPolicy(
+            MultipartExpiryPolicyCommit commit) {
+        return write(out -> {
+            out.writeByte(70);
+            out.writeInt(MAINTENANCE_CYCLE_COMMAND_VERSION);
+            out.writeUTF(commit.commandId());
+            out.writeUTF(commit.owner().toString());
+            out.writeUTF(commit.processSession());
+            out.writeLong(commit.leaderTerm());
+            writeMultipartExpiryPolicy(out, commit.policy());
+        });
+    }
+
     static byte[] queryMultipartExpiry(String uploadId) {
         if (uploadId == null || uploadId.isBlank()) {
             throw new IllegalArgumentException("multipart upload ID is required");
         }
         return write(out -> { out.writeByte(67); out.writeUTF(uploadId); });
     }
+
+    static byte[] queryMultipartExpiryPolicy() { return new byte[]{71}; }
+
 
     static byte[] queryMaintenanceCycle(String taskId) {
         if (taskId == null || taskId.isBlank()) {
@@ -623,9 +660,51 @@ final class ControlPlaneCodec {
                                 deadline, fencingToken, expectedRevision,
                                 latestActivity, proof));
             }
+            if (type == 69) {
+                readMaintenanceCycleVersion(in);
+                String commandId = in.readUTF();
+                String uploadId = in.readUTF();
+                String taskId = in.readUTF();
+                Instant occurredAt = readInstant(in);
+                NodeIdentity owner = NodeIdentity.parse(in.readUTF());
+                String processSession = in.readUTF();
+                long leaderTerm = in.readLong();
+                Instant deadline = readInstant(in);
+                long fencingToken = in.readLong();
+                long expectedRevision = in.readLong();
+                int policyVersion = in.readInt();
+                byte[] policyDigest = in.readNBytes(in.readInt());
+                MaintenanceTimeChallengeV2 challenge =
+                        new MaintenanceTimeChallengeV2(
+                                commandId, taskId, uploadId, owner,
+                                processSession, leaderTerm, fencingToken,
+                                occurredAt, deadline, expectedRevision,
+                                policyVersion, policyDigest);
+                MaintenanceTimeProofV2 proof =
+                        readMaintenanceTimeProofV2(in, challenge);
+                return new MultipartExpiryWriteV2(
+                        new MultipartExpiryCommands.ExpireV2(
+                                commandId, uploadId, taskId, owner,
+                                processSession, leaderTerm, occurredAt,
+                                deadline, fencingToken, expectedRevision,
+                                policyVersion, policyDigest, proof));
+            }
+            if (type == 70) {
+                readMaintenanceCycleVersion(in);
+                return new CommitMultipartExpiryPolicy(
+                        new MultipartExpiryPolicyCommit(
+                                in.readUTF(),
+                                NodeIdentity.parse(in.readUTF()),
+                                in.readUTF(),
+                                in.readLong(),
+                                readMultipartExpiryPolicy(in)));
+            }
             if (type == 67) {
                 readMaintenanceCycleVersion(in);
                 return new QueryMultipartExpiry(in.readUTF());
+            }
+            if (type == 71) {
+                return new QueryMultipartExpiryPolicy();
             }
             if (type == 52) {
                 int cleanupVersion = readCleanupQueryVersion(in);
@@ -765,6 +844,23 @@ final class ControlPlaneCodec {
             writeInstant(out, result.occurredAt());
             out.writeUTF(result.reason());
         });
+    }
+
+    static String encode(MultipartExpiryPolicyCommitResult result) {
+        return encodeBinary(out -> {
+            out.writeUTF(result.commandId());
+            out.writeBoolean(result.applied());
+            out.writeInt(result.policyVersion());
+            out.writeLong(result.idleAgeSeconds());
+            out.writeUTF(result.reason());
+        });
+    }
+
+    static MultipartExpiryPolicyCommitResult decodeMultipartExpiryPolicyCommitResult(
+            String encoded) {
+        return decodeBinary(encoded, in -> new MultipartExpiryPolicyCommitResult(
+                in.readUTF(), in.readBoolean(), in.readInt(), in.readLong(),
+                in.readUTF()));
     }
 
     static MultipartExpiryCommandResult decodeMultipartExpiryResult(
@@ -1373,6 +1469,72 @@ final class ControlPlaneCodec {
                 mode, authoritativeAt, signers, in.readInt(), in.readLong());
     }
 
+    static void writeMultipartExpiryPolicy(
+            DataOutputStream out, MultipartExpiryPolicy policy) throws IOException {
+        out.writeInt(policy.policyVersion());
+        out.writeLong(policy.idleAgeSeconds());
+        out.writeInt(policy.digest().length);
+        out.write(policy.digest());
+    }
+
+    static MultipartExpiryPolicy readMultipartExpiryPolicy(
+            DataInputStream in) throws IOException {
+        int version = in.readInt();
+        long idleAgeSeconds = in.readLong();
+        int digestLength = in.readInt();
+        byte[] digest = in.readNBytes(digestLength);
+        return new MultipartExpiryPolicy(version, idleAgeSeconds, digest);
+    }
+
+    static String encodeMultipartExpiryPolicyQuery(MultipartExpiryPolicy policy) {
+        return java.util.Base64.getEncoder()
+                .encodeToString(write(out -> writeMultipartExpiryPolicy(out, policy)));
+    }
+
+    static java.util.Optional<MultipartExpiryPolicy> decodeMultipartExpiryPolicyQuery(
+            String value) {
+        if (value == null || value.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return java.util.Optional.of(readMultipartExpiryPolicy(
+                    new DataInputStream(
+                            new ByteArrayInputStream(
+                                    java.util.Base64.getDecoder().decode(value)))));
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "multipart expiry policy query is corrupted", e);
+        }
+    }
+
+    private static void writeMaintenanceTimeProofV2(
+            DataOutputStream out, MaintenanceTimeProofV2 proof) throws IOException {
+        out.writeInt(proof.attestations().size());
+        for (MaintenanceTimeAttestation attestation : proof.attestations()) {
+            out.writeUTF(attestation.signer().toString());
+            writeInstant(out, attestation.observedAt());
+            out.writeUTF(attestation.certificateDerBase64());
+            out.writeUTF(attestation.signatureBase64());
+        }
+    }
+
+    private static MaintenanceTimeProofV2 readMaintenanceTimeProofV2(
+            DataInputStream in,
+            MaintenanceTimeChallengeV2 challenge) throws IOException {
+        int count = in.readInt();
+        if (count < 1 || count > MaintenanceTimeProofV2.MAXIMUM_ATTESTATIONS) {
+            throw new IOException(
+                    "maintenance v2 time attestation count is outside fixed bounds");
+        }
+        List<MaintenanceTimeAttestation> attestations = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            attestations.add(new MaintenanceTimeAttestation(
+                    NodeIdentity.parse(in.readUTF()),
+                    readInstant(in), in.readUTF(), in.readUTF()));
+        }
+        return new MaintenanceTimeProofV2(challenge, attestations);
+    }
+
     private static void writeMaintenanceTimeProof(
             DataOutputStream out, MaintenanceTimeProof proof) throws IOException {
         out.writeInt(proof.attestations().size());
@@ -1479,7 +1641,8 @@ final class ControlPlaneCodec {
             QueryMultipart, QueryMultiparts, QueryMultipartUploads,
             RepairWrite, QueryRepair, QueryRepairs, CleanupWrite, QueryCleanup,
             QueryCleanups, MaintenanceCycleWrite, QueryMaintenanceCycle,
-            MultipartExpiryWrite, QueryMultipartExpiry {}
+            MultipartExpiryWrite, MultipartExpiryWriteV2, QueryMultipartExpiry,
+            CommitMultipartExpiryPolicy, QueryMultipartExpiryPolicy {}
     record CreateBucket(String bucket) implements Command {}
     record DeleteObject(ObjectDeleteProposal proposal) implements Command {}
     record SaveMultipart(MultipartStateProposal proposal) implements Command {}
@@ -1545,7 +1708,12 @@ final class ControlPlaneCodec {
     record QueryMaintenanceCycle(String taskId) implements Command {}
     record MultipartExpiryWrite(
             MultipartExpiryCommands.Expire command) implements Command {}
+    record MultipartExpiryWriteV2(
+            MultipartExpiryCommands.ExpireV2 command) implements Command {}
+    record CommitMultipartExpiryPolicy(
+            MultipartExpiryPolicyCommit command) implements Command {}
     record QueryMultipartExpiry(String uploadId) implements Command {}
+    record QueryMultipartExpiryPolicy() implements Command {}
     record RepairWrite(RepairCommands.Command command) implements Command {}
     record QueryRepair(RepairJobId jobId) implements Command {}
     record QueryRepairs(RepairJobQuery query) implements Command {}

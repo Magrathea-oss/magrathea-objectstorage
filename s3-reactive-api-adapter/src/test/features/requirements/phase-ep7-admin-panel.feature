@@ -205,6 +205,8 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
         | GET               | /admin/reports/traces                     | trace report or unavailable          |
         | GET               | /admin/security/s3-keys                   | local S3 key status or unavailable   |
         | POST              | /admin/security/s3-keys/rotate            | rotate local S3 key or unavailable   |
+        | GET               | /admin/expiry-policy                      | consensus expiry policy status or unavailable |
+        | POST              | /admin/expiry-policy                      | commit consensus expiry policy or unavailable |
       And no route creates, lists, reads, writes, or deletes buckets or objects
       And no route exposes multipart, metadata, tagging, ACL, versioning, or other S3 object semantics
       And no route exposes a storage-engine object, chunk, manifest, filesystem, or private repository API

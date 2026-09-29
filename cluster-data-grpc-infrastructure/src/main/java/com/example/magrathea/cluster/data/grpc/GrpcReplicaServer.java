@@ -232,6 +232,80 @@ public final class GrpcReplicaServer implements AutoCloseable {
         }
 
         @Override
+        public void attestTimeV2(
+                MaintenanceTimeAttestationV2Request request,
+                StreamObserver<MaintenanceTimeAttestationResponse> response) {
+            if (timeSigner == null) {
+                response.onError(Status.UNIMPLEMENTED
+                        .withDescription(
+                                "maintenance time v2 attestation is not configured")
+                        .asRuntimeException());
+                return;
+            }
+            if (!request.getExpectedNodeId().equals(local.toString())) {
+                response.onError(Status.PERMISSION_DENIED
+                        .withDescription(
+                                "maintenance time v2 attestation target identity mismatch")
+                        .asRuntimeException());
+                return;
+            }
+            try {
+                NodeIdentity requester = PeerIdentityInterceptor.PEER_IDENTITY.get();
+                NodeIdentity owner = NodeIdentity.parse(
+                        request.getOwnerNodeId());
+                if (requester == null || !requester.equals(owner)) {
+                    throw Status.PERMISSION_DENIED
+                            .withDescription(
+                                    "maintenance time v2 challenge owner differs from mTLS peer")
+                            .asRuntimeException();
+                }
+                MaintenanceTimeChallengeV2 challenge =
+                        new MaintenanceTimeChallengeV2(
+                                request.getCommandId(),
+                                request.getTaskId(),
+                                request.getUploadId(),
+                                owner,
+                                request.getProcessSession(),
+                                request.getLeaderTerm(),
+                                request.getFencingToken(),
+                                Instant.ofEpochSecond(
+                                        request.getCycleDueEpochSecond(),
+                                        request.getCycleDueNano()),
+                                Instant.ofEpochSecond(
+                                        request.getDeadlineEpochSecond(),
+                                        request.getDeadlineNano()),
+                                request.getExpectedRevision(),
+                                request.getPolicyVersion(),
+                                request.getPolicyDigest().toByteArray());
+                MaintenanceTimeAttestation attestation =
+                        timeSigner.attest(challenge);
+                response.onNext(MaintenanceTimeAttestationResponse.newBuilder()
+                        .setNodeId(attestation.signer().toString())
+                        .setObservedAtEpochSecond(
+                                attestation.observedAt().getEpochSecond())
+                        .setObservedAtNano(attestation.observedAt().getNano())
+                        .setCertificateDer(ByteString.copyFrom(
+                                attestation.certificateDer()))
+                        .setSignature(ByteString.copyFrom(
+                                attestation.signature()))
+                        .build());
+                response.onCompleted();
+            } catch (StatusRuntimeException rejected) {
+                response.onError(rejected);
+            } catch (IllegalArgumentException rejected) {
+                response.onError(Status.INVALID_ARGUMENT
+                        .withDescription(
+                                "maintenance time v2 challenge is invalid")
+                        .asRuntimeException());
+            } catch (RuntimeException failed) {
+                response.onError(Status.INTERNAL
+                        .withDescription(
+                                "maintenance time v2 attestation failed")
+                        .asRuntimeException());
+            }
+        }
+
+        @Override
         public void probeArtifact(
                 ArtifactProbeRequest request,
                 StreamObserver<ArtifactProbeResponse> response) {

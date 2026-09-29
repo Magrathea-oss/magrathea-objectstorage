@@ -3,6 +3,7 @@ package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.apache.ratis.client.RaftClient;
 import org.apache.ratis.conf.Parameters;
@@ -88,6 +89,24 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
         return write(ControlPlaneCodec.multipartExpiry(command))
                 .map(result -> ControlPlaneCodec.decodeMultipartExpiryResult(
                         success(result, "X")));
+    }
+    @Override public Mono<MultipartExpiryCommandResult> expireMultipartV2(
+            MultipartExpiryCommands.ExpireV2 command) {
+        return write(ControlPlaneCodec.multipartExpiryV2(command))
+                .map(result -> ControlPlaneCodec.decodeMultipartExpiryResult(
+                        success(result, "X")));
+    }
+    @Override public Mono<MultipartExpiryPolicyCommitResult> commitMultipartExpiryPolicy(
+            MultipartExpiryPolicyCommit commit) {
+        return write(ControlPlaneCodec.commitMultipartExpiryPolicy(commit))
+                .map(result -> ControlPlaneCodec
+                        .decodeMultipartExpiryPolicyCommitResult(
+                                success(result, "X")));
+    }
+    @Override public Mono<Optional<MultipartExpiryPolicy>> committedMultipartExpiryPolicy() {
+        return query(ControlPlaneCodec.queryMultipartExpiryPolicy())
+                .map(result -> ControlPlaneCodec
+                        .decodeMultipartExpiryPolicyQuery(success(result, "Q")));
     }
     @Override public Mono<MultipartExpiryCommandResult> multipartExpiry(
             String uploadId) {

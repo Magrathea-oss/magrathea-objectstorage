@@ -10,9 +10,10 @@ Business Need: Operate the supported S3 data plane through one highly available 
   channel. WebTestClient and AWS CLI reuse this feature and may differ only in client glue. Internal Ratis, gRPC,
   filesystem, and scheduler inspection is supporting evidence and cannot replace the S3/Admin outcomes.
 
-  Current packaged acceptance remains partial following the duplicate S3MultipartPartStore bootstrap
-  regression. Registering one shared store with an alias repairs startup but does not revalidate these
-  complete HA workflows. Historical receipts remain evidence for their original artifacts.
+  Core lifecycle continuity, cross-ingress multipart continuity, and fixed-identity reconstruction
+  are validated in both packaged client modes for their declared scope. The sustained-load workflow
+  remains partial pending its revised resource-profile contract and complete acceptance. Historical
+  receipts remain evidence only for their original artifacts and resource profiles.
   Test-only primary beans, excluded maintenance configuration or altered production JARs cannot satisfy
   the packaged startup precondition.
 
@@ -24,7 +25,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: One load-balanced endpoint preserves a realistic signed core object lifecycle across one node outage
 
-    @REQ-CLUSTER-050 @functional-requirement @non-functional-requirement @availability @durability @integrity @consistency @security @load-balancing @restart-safety @webclient-required @awscli-required @partial
+    @REQ-CLUSTER-050 @functional-requirement @non-functional-requirement @availability @durability @integrity @consistency @security @load-balancing @restart-safety @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: Signed core object operations continue through one endpoint while a serving node restarts
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-050"
       And packaged fixed cluster nodes A, B, and C run with distinct persistent roots, stable UUIDs, stable bridge addresses, node certificates, and one identical immutable S3 credential and policy configuration
@@ -57,12 +58,16 @@ Business Need: Operate the supported S3 data plane through one highly available 
         | packaged-ha-aws-cli         |
 
   Rule: Multipart state and part bytes remain authoritative when requests cross nodes and one participant stops
+    Calendar maintenance, including multipart expiry, runs continuously on the cluster while this
+    workflow executes. A still-active upload whose latest committed activity is younger than the
+    consensus-committed idle age must never be selected for expiry or disrupted by cleanup admission.
 
-    @REQ-CLUSTER-051 @functional-requirement @non-functional-requirement @multipart @availability @durability @integrity @consistency @streaming @restart-safety @webclient-required @awscli-required @partial
+    @REQ-CLUSTER-051 @functional-requirement @non-functional-requirement @multipart @availability @durability @integrity @consistency @streaming @restart-safety @young-upload-safety @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: A three-part upload started and continued through different backends completes after one backend stops
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-051"
       And the same packaged fixed cluster and TLS load-balanced endpoint are healthy
       And bucket "prod-ha-multipart-archive" is consensus committed
+      And cluster calendar maintenance is active with a consensus-committed multipart idle-age policy of exactly ten seconds
       And deterministic part fixtures are:
         | part | path                                                        | bytes   |
         | 1    | target/ep10/production-ha/fixtures/multipart-part-1.bin     | 5242897 |
@@ -71,9 +76,11 @@ Business Need: Operate the supported S3 data plane through one highly available 
       When the signed client initiates multipart key "exports/2026/quarterly-ledger.bin" through the load-balanced endpoint
       And it uploads parts 1 and 2 over independently balanced connections
       Then ListParts from another connection reports their exact part numbers, sizes, and ETags from consensus-owned upload state
+      And no maintenance cycle expires or aborts the still-active upload while its latest committed activity is younger than the committed idle age
       When the backend that accepted part 2 is stopped before completion
       And the client uploads part 3 and completes parts 1, 2, and 3 through the unchanged endpoint
       Then completion returns one multipart ETag and GetObject returns the exact ordered concatenation of all three fixtures
+      And the Admin report shows at least one due maintenance cycle ran while the upload was active without expiring it
       And the completed object remains readable with the same bytes and ETag after all three nodes restart
       And ListMultipartUploads no longer reports that upload while a repeated completion cannot create a second object generation
       And no temporary part or internal artifact is exposed by ListObjectsV2 or any public gRPC endpoint
@@ -90,7 +97,7 @@ Business Need: Operate the supported S3 data plane through one highly available 
 
   Rule: A fixed member can be rebuilt from empty local roots without losing acknowledged S3 data
 
-    @REQ-CLUSTER-052 @functional-requirement @non-functional-requirement @recovery @durability @integrity @availability @consensus @node-identity @anti-entropy @restart-safety @webclient-required @awscli-required @partial
+    @REQ-CLUSTER-052 @functional-requirement @non-functional-requirement @recovery @durability @integrity @availability @consensus @node-identity @anti-entropy @restart-safety @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: Empty-node rebuild catches up control state and restores every configured replica obligation
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-052"
       And the same packaged fixed cluster and TLS load-balanced endpoint are healthy
@@ -120,17 +127,33 @@ Business Need: Operate the supported S3 data plane through one highly available 
         | validation_mode             |
         | packaged-ha-aws-cli         |
 
-  Rule: Sustained signed load remains bounded and durable across a participant restart
+  Rule: Sustained signed load remains stable and durable under a predeclared HA capacity profile
+    The operator selects adequate resources for the intended HA workload before startup and measurement.
+    Stability is assessed against recorded numerical acceptance bounds, not a mandatory small-container size.
+    An explicitly unrestricted allocation still requires host headroom and resource-growth evidence.
+    This finite HA workflow is neither a MinIO comparison nor a general production-sizing result.
 
     @REQ-CLUSTER-055 @functional-requirement @non-functional-requirement @availability @durability @integrity @load @soak @bounded-memory @observability @restart-safety @soak-required @ha-soak @partial
     Scenario: Eight signed workers sustain mixed S3 load for 15 minutes while node B restarts
       Given validation mode "packaged-ha-soak" is selected for requirement "REQ-CLUSTER-055"
-      And the production Compose envelope limits each node to 768 MiB memory, 2 CPUs, 512 PIDs, and a 512 MiB JVM heap
+      And a versioned HA capacity profile is fixed before node startup and retained as "target/ep10/production-ha/evidence/ha3-soak/resource-profile.json" with these declarations:
+        | profile fact       | required declaration                                                                                         |
+        | identity           | profile identifier, version, SHA-256 and intended eight-worker mixed S3 workload                               |
+        | host capacity      | effective CPUs, RAM, swap, filesystem and device facts, and minimum free host memory                          |
+        | node allocation    | CPU, memory, swap and PID limits for A, B and C, or the explicit absence of each imposed limit                 |
+        | JVM policy         | configured heap, collector and active-processor options or ergonomic defaults, with startup effective values |
+        | observation policy | sampling cadence and startup, steady-state, restart and post-recovery observation windows                     |
+        | acceptance bounds  | numerical memory-growth, RSS/native-memory headroom, task-retention and convergence-time bounds               |
+      And the packaged A, B and C nodes use that profile with distinct persistent roots and UUID-bound mTLS behind "https://127.0.0.1:19443"
+      And missing profile declarations, unavailable required measurements, or insufficient declared host headroom reject the run before starting the workload
       And load seed "ha3-soak-0.1.x" assigns deterministic PutObject, GetObject, HeadObject, ranged GetObject, multipart completion, and DeleteObject work to eight workers
       When the workers use only the TLS load-balanced endpoint for 900 seconds
       And node B is gracefully stopped and restarted once after 300 seconds without changing its UUID, roots, addresses, or certificates
-      Then every checksummed acknowledged write is byte-for-byte readable through the unchanged endpoint
+      Then every acknowledged PutObject or completed multipart object in bucket "prod-ha-soak" that was not subsequently deleted or overwritten is byte-for-byte readable through the unchanged endpoint
+      And acknowledged object and verified-read counts reconcile without substituting sampled readback for complete retained-write verification
       And every workload failure is classified with zero corruptions, out-of-memory exits, or unexpected container restarts
-      And observed node memory and PID use remain within the declared container limits
-      And Admin status returns to quorum-available, non-degraded, zero-repair-backlog N=3 convergence on A, B, and C
+      And observed CPU, RSS, heap, native memory and PID use are recorded across the declared observation windows
+      And actual node and JVM settings match the declared profile, enforced limits are respected, and resource growth, headroom and task retention satisfy its predeclared numerical bounds
+      And Admin status returns to quorum-available, non-degraded, zero-repair-backlog N=3 convergence on A, B, and C within the predeclared recovery bound
       And a machine-readable manifest records source revision, image identity, seed, duration, operation and retry counts, latency summary, restart timing, resource peaks, artifact checksums, and the non-benchmark disclaimer
+      And the manifest binds the profile hash, effective resource settings, acknowledged-write verification coverage, required measurements and every acceptance-bound verdict without secrets or post-run threshold changes

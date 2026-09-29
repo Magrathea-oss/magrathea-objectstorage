@@ -46,6 +46,22 @@ public record ClusterMultipartUploadState(
         return !completed && !aborted;
     }
 
+    /**
+     * Authoritative latest committed activity (ADR 0107): the newest part
+     * update, or the initiation timestamp when no parts are committed. Expiry
+     * eligibility is always recomputed from this committed state at apply
+     * time; no caller-supplied activity is trusted.
+     */
+    public Instant latestCommittedActivity() {
+        Instant latest = initiated;
+        for (ClusterMultipartPart part : parts) {
+            if (part.lastModified().isAfter(latest)) {
+                latest = part.lastModified();
+            }
+        }
+        return latest;
+    }
+
     private static void requireText(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " is required");

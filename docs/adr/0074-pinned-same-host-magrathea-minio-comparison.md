@@ -1,8 +1,11 @@
 # ADR 0074: Pinned same-host Magrathea/MinIO comparison
 
-- Status: Accepted
+- Status: Accepted; clauses 2 and 3 partially superseded on 2026-09-27 by ADR 0109 for
+  cross-product ratio publication only. The equal-ceiling envelope is not a neutral comparison
+  condition, because a memory ceiling drives JVM heap and collector ergonomics without an equal
+  effect on the Go runtime. The protocol mechanics in the remaining clauses stay in force.
 - Date: 2026-08-09
-- Requirement: `REQ-PERF-022`
+- Requirement: `REQ-PERF-022` (rescoped non-comparative by ADR 0109), `REQ-PERF-042`
 
 ## Context
 
@@ -25,6 +28,10 @@ competitive, saturation, cold-media, or production-sizing claim.
    swap ceiling, and 512 PIDs. Magrathea additionally uses `-Xmx512m` and
    `-XX:ActiveProcessorCount=4`. Docker inspect verifies the configured limits; periodic Docker
    stats record observed CPU, memory, and PID maxima, OOM state, and restart count.
+   *(Partially superseded by ADR 0109: this ceiling is a bounded-behavior characterization
+   envelope, not a condition under which a cross-product ratio may be published. "Magrathea
+   additionally uses" is the asymmetry that makes the ceiling non-neutral. Ratios belong to the
+   host-unrestricted gate, `REQ-PERF-042`.)*
 4. MinIO is pinned to
    `quay.io/minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e`
    (`RELEASE.2025-04-22T22-12-26Z`). Magrathea runs the exact current Maven test classpath inside

@@ -18,12 +18,18 @@ import com.example.magrathea.storageengine.cluster.application.ClusterMember;
 import com.example.magrathea.storageengine.cluster.application.ClusterMultipartPart;
 import com.example.magrathea.storageengine.cluster.application.ClusterMultipartUploadState;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeAttestation;
+import com.example.magrathea.cluster.protocol.v2.MultipartExpiryProtocolV2;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallenge;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallengeV2;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProof;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProofSource;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProofV2;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
 import com.example.magrathea.storageengine.cluster.application.MultipartExpiryCommandResult;
 import com.example.magrathea.storageengine.cluster.application.MultipartExpiryCommands;
+import com.example.magrathea.storageengine.cluster.application.MultipartExpiryPolicy;
+import com.example.magrathea.storageengine.cluster.application.MultipartExpiryPolicyCommit;
+import com.example.magrathea.storageengine.cluster.application.MultipartExpiryPolicyCommitResult;
 import com.example.magrathea.storageengine.cluster.application.MultipartStateProposal;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.FixedThreeNodeRatisCluster;
@@ -45,6 +51,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,6 +103,7 @@ public final class ClusterMultipartExpiryPageSteps {
         chargedTotal = 0;
         cluster = null;
         task = null;
+        deleteRoot();
     }
 
     @After
@@ -181,6 +189,24 @@ public final class ClusterMultipartExpiryPageSteps {
         require(heldForeground.isPresent(), "foreground lease was not acquired");
         require(fence.tryAcquireCleanup(UploadId.of(uploadId)).isEmpty(),
                 "cleanup must be deferred while the foreground lease is held");
+    }
+
+    @When("the operator commits idle-age policy version {int} with exactly {int} seconds before any due cycle")
+    public void commitIdleAgePolicyBeforeAnyCycle(Integer version, Integer idleAgeSeconds) {
+        require(version != null && version == 1
+                        && idleAgeSeconds != null && idleAgeSeconds == 10,
+                "the page slice is bound to idle-age policy version 1 with exactly 10 seconds");
+        MultipartExpiryPolicy policy = new MultipartExpiryPolicy(
+                1, 10, MultipartExpiryProtocolV2.policyDigest(1, 10));
+        MultipartExpiryPolicyCommit commit = new MultipartExpiryPolicyCommit(
+                "idle-policy-commit-057-page", leader, SESSION, committedTerm, policy);
+        MultipartExpiryPolicyCommitResult result =
+                port.commitMultipartExpiryPolicy(commit).block(WAIT);
+        require(result != null && result.applied()
+                        && result.policyVersion() == 1
+                        && result.idleAgeSeconds() == 10,
+                "consensus control plane must apply idle-age policy version 1 "
+                        + "with exactly 10 seconds");
     }
 
     @When("the first due cycle runs with per-cycle deletion limit one")
@@ -280,14 +306,19 @@ public final class ClusterMultipartExpiryPageSteps {
         String commandId = "multipart-expiry-page-direct-" + uploadId;
         Instant due = Instant.now();
         Instant deadline = due.plusSeconds(30);
-        MaintenanceTimeChallenge challenge = new MaintenanceTimeChallenge(
-                MaintenanceTimeChallenge.Action.EXPIRE, commandId, TASK_ID,
-                due, leader, SESSION, committedTerm, 0, deadline);
-        MaintenanceTimeProof proof = proofSource.prove(challenge).block(WAIT);
-        MultipartExpiryCommands.Expire command = new MultipartExpiryCommands.Expire(
+        MultipartExpiryPolicy policy = new MultipartExpiryPolicy(
+                1, 10, MultipartExpiryProtocolV2.policyDigest(1, 10));
+        MaintenanceTimeChallengeV2 challenge = new MaintenanceTimeChallengeV2(
+                commandId, TASK_ID, uploadId, leader, SESSION, committedTerm,
+                0, due, deadline, state.revision(),
+                policy.policyVersion(), policy.digest());
+        MaintenanceTimeProofV2 proof = proofSource.proveV2(challenge).block(WAIT);
+        MultipartExpiryCommands.ExpireV2 command = new MultipartExpiryCommands.ExpireV2(
                 commandId, uploadId, TASK_ID, leader, SESSION, committedTerm,
-                due, deadline, 0, state.revision(), latestActivity(state), proof);
-        MultipartExpiryCommandResult result = port.expireMultipart(command).block(WAIT);
+                due, deadline, 0, state.revision(),
+                policy.policyVersion(), policy.digest(), proof);
+        MultipartExpiryCommandResult result =
+                port.expireMultipartV2(command).block(WAIT);
         require(result != null && result.accepted()
                         && result.code() == MultipartExpiryCommandResult.Code.APPLIED,
                 "separate upload was not durably aborted by consensus");
@@ -439,28 +470,57 @@ public final class ClusterMultipartExpiryPageSteps {
                 ".magrathea-internal/multipart/" + uploadId + "/part-" + partNumber);
     }
 
-    private static Instant latestActivity(ClusterMultipartUploadState state) {
-        Instant latest = state.initiated();
-        for (var part : state.parts()) {
-            if (part.lastModified().isAfter(latest)) {
-                latest = part.lastModified();
-            }
+    private static void deleteRoot() {
+        if (!java.nio.file.Files.exists(ROOT)) {
+            return;
         }
-        return latest;
+        try (var paths = java.nio.file.Files.walk(ROOT)) {
+            paths.sorted(Comparator.reverseOrder())
+                    .forEach(path -> path.toFile().delete());
+        } catch (java.io.IOException ignored) {
+            // best effort: the fresh PKI and Ratis roots tolerate a stale tree
+        }
     }
 
     private MaintenanceTimeProofSource proofSource(
             Map<NodeIdentity, TestCertificateAuthority.Material> materials) {
-        return challenge -> Flux.merge(
-                        Mono.fromCallable(() -> sign(B, challenge, materials)),
-                        Mono.fromCallable(() -> sign(C, challenge, materials)))
-                .collectList()
-                .flatMap(list -> Mono.just(new MaintenanceTimeProof(challenge, list)));
+        return new MaintenanceTimeProofSource() {
+            @Override
+            public Mono<MaintenanceTimeProof> prove(
+                    MaintenanceTimeChallenge challenge) {
+                return Flux.merge(
+                                Mono.fromCallable(() -> sign(B, challenge, materials)),
+                                Mono.fromCallable(() -> sign(C, challenge, materials)))
+                        .collectList()
+                        .flatMap(list -> Mono.just(new MaintenanceTimeProof(challenge, list)));
+            }
+
+            @Override
+            public Mono<MaintenanceTimeProofV2> proveV2(
+                    MaintenanceTimeChallengeV2 challenge) {
+                return Flux.merge(
+                                Mono.fromCallable(() -> sign(B, challenge, materials)),
+                                Mono.fromCallable(() -> sign(C, challenge, materials)))
+                        .collectList()
+                        .flatMap(list -> Mono.just(new MaintenanceTimeProofV2(challenge, list)));
+            }
+        };
     }
 
     private MaintenanceTimeAttestation sign(
             NodeIdentity identity,
             MaintenanceTimeChallenge challenge,
+            Map<NodeIdentity, TestCertificateAuthority.Material> materials) {
+        TestCertificateAuthority.Material material = materials.get(identity);
+        return new X509MaintenanceTimeAttestationSigner(
+                identity, material.certificate(), material.key(),
+                Clock.fixed(Clock.systemUTC().instant(), ZoneOffset.UTC))
+                .attest(challenge);
+    }
+
+    private MaintenanceTimeAttestation sign(
+            NodeIdentity identity,
+            MaintenanceTimeChallengeV2 challenge,
             Map<NodeIdentity, TestCertificateAuthority.Material> materials) {
         TestCertificateAuthority.Material material = materials.get(identity);
         return new X509MaintenanceTimeAttestationSigner(

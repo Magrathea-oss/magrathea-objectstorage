@@ -40,6 +40,10 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>cluster-protocol</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>cluster-data-grpc-infrastructure</artifactId>
             <scope>test</scope>
         </dependency>

@@ -24,7 +24,17 @@ public record MultipartExpiryCommandResult(
         INVALID_DEADLINE,
         NOT_EXPIRED,
         UNTRUSTED_TIME,
-        NOT_FOUND
+        NOT_FOUND,
+        /** ADR 0107: no consensus-committed idle-age policy, V2 path disabled. */
+        POLICY_ABSENT,
+        /** ADR 0107: committed policy version or digest differs from the claim. */
+        POLICY_MISMATCH,
+        /** ADR 0107: recomputed committed activity is not strictly older than the cutoff. */
+        NOT_IDLE,
+        /** ADR 0107: upload is already completed; final object authority is unchanged. */
+        COMPLETED,
+        /** ADR 0107: live version-1 expiry command presented after activation. */
+        UNSUPPORTED_VERSION
     }
 
     public MultipartExpiryCommandResult {

@@ -1,6 +1,6 @@
 # Fixed A/B/C HA3 S3 operations
 
-Status: validated operator runbook for the fixed-membership production path (`REQ-CLUSTER-050..052`). Packaged AWS CLI and WebTestClient acceptance pass on the production Docker bridge and the real-TCP host-network fallback. This runbook does **not** describe dynamic membership or arbitrary node replacement. A replacement process must retain the declared A, B, or C UUID.
+Status: operator procedures for the fixed-membership path (`REQ-CLUSTER-050..052`), with packaged AWS CLI and WebTestClient evidence scoped to each recorded artifact and topology. The revised `REQ-CLUSTER-055` HA resource-profile contract in [ADR 0108](../adr/0108-separate-ha-capacity-and-competitive-performance-profiles.md) remains `@partial`; runner adaptation and new acceptance are pending. This runbook does **not** describe dynamic membership or arbitrary node replacement. A replacement process must retain the declared A, B, or C UUID.
 
 ## Deployment boundary
 
@@ -101,32 +101,51 @@ sha256sum "$fixture" /tmp/ha3-download.bin
 
 ## Opt-in fixed-HA3 soak validation
 
-The production Compose defaults bound each JVM node to 768 MiB memory, 2 CPUs, 512
-PIDs, and `-Xmx512m`; NGINX is separately bounded to 128 MiB, 1 CPU, and 128 PIDs.
-Overrides exist for capacity investigation, but an accepted `REQ-CLUSTER-055` standard
-run uses the defaults. This destructive validation starts from empty node volumes, runs
-for 900 seconds, and gracefully stops/restarts B after 300 seconds while eight workers
-issue signed mixed operations only through the TLS endpoint.
+**Current gate: documentation contract revised; runner adaptation and a complete passing run
+are pending.** The existing `ha3-packaged-soak` Maven profile still selects a validator with the
+historical hard-coded resource assertions and sampled write retention. It is not an implementation
+of the revised Gherkin steps. Do not present an old command or a completed load window as current
+`REQ-CLUSTER-055` acceptance.
 
-Install the root Node dependencies required by Maven documentation generation, export
-source identity without exposing runtime credentials, and select the opt-in profile:
+[ADR 0108](../adr/0108-separate-ha-capacity-and-competitive-performance-profiles.md) separates
+HA capacity/recovery, the unrestricted MinIO comparison (`REQ-PERF-042`), and any optional
+constrained-capacity regression. Select adequate resources for the intended HA workload; there
+is no mandatory 768-MiB / 2-CPU / 512-PID / 512-MiB-heap target for the revised soak.
 
-```bash
-npm ci
-export MAGRATHEA_SOURCE_REVISION="$(git rev-parse HEAD)"
-export MAGRATHEA_SOURCE_MANIFEST_SHA256="$(git ls-files -z | \
-  sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
-JAVA_HOME=/usr/lib/jvm/java-21-openjdk \
-  mvn -B -Dcucumber.report.skip=true -Pha3-packaged-soak \
-  -pl bootstrap-application -am verify --no-transfer-progress
-```
+The root `docker-compose.yml` still supplies those configurable node defaults and separate NGINX
+limits. The host-network fallback `deploy/ha3/docker-compose.host-validation.yml` does not supply
+those bounds. Neither deployment file has been changed by the documentation realignment. Record
+actual settings; absent limits, unknown values and inspection failures are different states. Do not
+add old limits to the fallback merely to satisfy the old runner, or replace missing observations
+with expected constants.
 
-Require the selected Cucumber scenario to pass, then inspect
-`target/ep10/production-ha/evidence/ha3-soak/result.json` and `summary.md`. Retain the
-manifest, resource samples, Cucumber JSON, Failsafe XML, all three final Admin reports,
-and redacted Compose logs. Never retain the access key, secret key, runtime PKI, raw
-container environment, or object bodies. The manifest disclaimer is mandatory: this is
-a bounded regression/capacity observation, not production sizing or comparative evidence.
+Before a future accepted execution:
+
+1. Complete the runner's shared-requirement adaptation, including profile preflight **before any
+   destructive volume setup**. Use only explicitly authorized disposable roots; this runbook is
+   not authorization to erase an existing cluster.
+2. Freeze the versioned HA profile and retain its sanitized copy at
+   `target/ep10/production-ha/evidence/ha3-soak/resource-profile.json`. Declare actual host capacity,
+   per-node allocations or explicit absence of imposed limits, JVM/GC policy, observation windows,
+   sampling cadence and numerical resource-growth/headroom/task-retention/recovery acceptance bounds.
+   Include capacity for all JVMs, the load balancer and the client. These are required profile facts,
+   not already supported CLI options. Missing facts, unavailable required measurements or insufficient
+   host headroom block the workload; thresholds cannot be selected after seeing a result.
+3. Execute the complete shared workflow: eight deterministic signed workers, 900 seconds through
+   the single TLS endpoint, and graceful B restart after 300 seconds with unchanged UUID/roots/PKI.
+   Reconcile every retained acknowledged PutObject/completed multipart object with exact readback;
+   a sample cannot be labelled exhaustive verification. Require the profile's resource verdicts and
+   final quorum-available, non-degraded, zero-backlog N=3 convergence on every node.
+4. Require the selected Cucumber scenario to pass, then retain `result.json`, `summary.md`, the
+   profile/hash, resource samples, verification counts, Cucumber JSON, Failsafe XML, final Admin
+   reports and redacted Compose logs. Bind the exact image and source manifest, including relevant
+   working-tree changes; a Git revision or tracked-only digest is insufficient when the tested
+   source includes untracked code.
+
+Never retain credentials, private PKI, raw container environments or object bodies. The manifest
+must state that this is finite profile-specific HA capacity/recovery evidence, not universal sizing,
+indefinite leak-freedom, saturation or a competitive benchmark. The separate unrestricted MinIO
+protocol and its accepted workload-specific results remain unchanged.
 
 ## One-node failure and graceful maintenance
 
@@ -201,7 +220,8 @@ For an incident record, preserve:
 
 The accepted bridge evidence was produced on `192.168.5.157` with Docker 29.7.1 and Compose 5.4.0 from clean revision `7f033341ad65b8743be404cf4556f732c499c227` and image `sha256:571bec7825c5ea56756ac7ea7fc9298f8acacfbb1e687cb6162acc12fff69990`. Independent corroboration on `192.168.5.161` with Docker 29.1.3 and Compose 2.40.3 used clean revision `3548ec6ae22c82c30091af941eace8ac40022c9f` and image `sha256:9d7ce7cb057484f19522a3aad626ccd772f2a2b1615b575df352fc9a05f166ec`. Both packaged runners passed complete clean-volume runs on both hosts. The initial WebTestClient bridge attempt is retained as regression evidence: Docker DNS withdrawal caused one NGINX `502` after reconstruction. Stable member addresses and startup-time upstream resolution removed that failure; the accepted reruns contain no unresolved upstream, `no live upstreams`, or HTTP 502 event.
 
-The accepted `REQ-CLUSTER-055` soak ran on `.161` from revision
+Historical constrained-profile evidence for the **original** `REQ-CLUSTER-055` contract (not
+acceptance of the revised ADR 0108 profile): the accepted soak ran on `.161` from revision
 `26a9db35044279d7d8e1f98f3201db43be8edb82`, tracked-source manifest SHA-256
 `10ac12332ad889735e9f774d68ce18677963103a8d977baa6da89b22481a02b6`, and image
 `sha256:4b23073d7e52a57bfb26811e99281fd7feef04dd143b70eeccd7d51c35921738`.

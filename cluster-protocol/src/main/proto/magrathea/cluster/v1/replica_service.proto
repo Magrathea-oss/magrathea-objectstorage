@@ -12,6 +12,7 @@ service ClusterHealthService {
   rpc Check(HealthCheckRequest) returns (HealthCheckResponse);
   rpc ProbeArtifact(ArtifactProbeRequest) returns (ArtifactProbeResponse);
   rpc AttestTime(MaintenanceTimeAttestationRequest) returns (MaintenanceTimeAttestationResponse);
+  rpc AttestTimeV2(MaintenanceTimeAttestationV2Request) returns (MaintenanceTimeAttestationResponse);
 }
 
 service ReplicaTransferService {
@@ -83,6 +84,27 @@ message MaintenanceTimeAttestationResponse {
   int32 observed_at_nano = 3;
   bytes certificate_der = 4;
   bytes signature = 5;
+}
+
+// ADR 0107: policy-bound version-2 challenge. The signed payload is the
+// deterministic protobuf serialization (MultipartExpiryChallengeV2), not this
+// transport envelope.
+message MaintenanceTimeAttestationV2Request {
+  string expected_node_id = 1;
+  string command_id = 2;
+  string task_id = 3;
+  string upload_id = 4;
+  string owner_node_id = 5;
+  string process_session = 6;
+  int64 leader_term = 7;
+  int64 fencing_token = 8;
+  int64 cycle_due_epoch_second = 9;
+  int32 cycle_due_nano = 10;
+  int64 deadline_epoch_second = 11;
+  int32 deadline_nano = 12;
+  int64 expected_revision = 13;
+  int32 policy_version = 14;
+  bytes policy_digest = 15;
 }
 
 message ReplicaStageMetadata {

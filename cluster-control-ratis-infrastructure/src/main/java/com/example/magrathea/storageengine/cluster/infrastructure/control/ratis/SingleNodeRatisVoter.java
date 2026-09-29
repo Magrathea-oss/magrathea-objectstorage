@@ -110,7 +110,8 @@ public final class SingleNodeRatisVoter implements AutoCloseable {
                         tls.trustCertificate(), membership,
                         MaintenanceTimeChallenge.MAXIMUM_SELECTED_SKEW);
         stateMachine = new ClusterControlStateMachine(
-                membership, snapshotCheckpoint, timeVerifier::verify);
+                membership, snapshotCheckpoint,
+                timeVerifier::verify, timeVerifier::verifyV2);
         try {
             server = RaftServer.newBuilder()
                     .setServerId(RaftPeerId.valueOf(localIdentity.toString()))

@@ -52,8 +52,24 @@ final class MatchedMinioComparisonValidation {
     static final long MEMORY_BYTES = 768L * 1024 * 1024;
     static final int CPUS = 4;
     static final int PIDS = 512;
-    static final String DISCLAIMER = "One paired cache-hot loopback observation only; not statistical "
-        + "parity, saturation, cold-media evidence, production sizing, or a general competitive claim";
+    /** Single source of truth so the runtime-policy probe cannot drift from the measured container. */
+    static final List<String> CONSTRAINED_DOCKER_LIMITS = List.of(
+        "--cpus", Integer.toString(CPUS),
+        "--memory", Long.toString(MEMORY_BYTES),
+        "--memory-swap", Long.toString(MEMORY_BYTES),
+        "--pids-limit", Integer.toString(PIDS));
+    static final List<String> CONSTRAINED_JVM_OPTIONS = List.of(
+        "-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4");
+    /** Non-secret MinIO environment; credential variables are never recorded in evidence. */
+    static final List<String> MINIO_ENVIRONMENT = List.of(
+        "MINIO_BROWSER=off",
+        "MINIO_CI_CD=1",
+        "MINIO_STORAGE_CLASS_STANDARD=EC:0",
+        "MINIO_STORAGE_CLASS_RRS=EC:0");
+    static final String DISCLAIMER = "This constrained profile is a bounded per-product "
+        + "characterization; it is not a comparison and cannot establish statistical parity, "
+        + "either product's natural footprint, saturation, cold-media behavior, production sizing, "
+        + "or general competitive standing";
     static final String NO_RETIREMENT_DISCLAIMER = "One bounded create-only observation with unique "
         + "keys and post-phase logical cleanup; not statistical parity, product superiority, S3 "
         + "versioning, Object Lock, production sizing, or a general competitive claim";
@@ -169,10 +185,21 @@ final class MatchedMinioComparisonValidation {
             require(!Files.exists(runtimeRoot),
                 "comparison runtime credentials or roots survived cleanup");
 
-            List<PhaseComparison> comparisons = compare(magrathea.curve(), minio.curve());
+            Map<String, Object> runtimePolicy = new LinkedHashMap<>();
+            runtimePolicy.put("declaredAs", unboundedResources
+                ? "host-unrestricted comparison of record"
+                : "bounded-behavior characterization profile; not a comparison condition");
+            runtimePolicy.put("crossProductRatioPublishable", unboundedResources);
+            runtimePolicy.put("magrathea", RuntimePolicyCapture.jvm(JAVA_IMAGE,
+                unboundedResources ? List.of() : CONSTRAINED_DOCKER_LIMITS,
+                unboundedResources ? List.of() : CONSTRAINED_JVM_OPTIONS));
+            runtimePolicy.put("minio", RuntimePolicyCapture.go(MINIO_IMAGE, MINIO_ENVIRONMENT));
+            runtimePolicy.put("hostMemory", RuntimePolicyCapture.hostMemory());
+            HostInterference interference = captureHostInterference(
+                resultDirectory, unboundedResources);
             Result result = new Result(resultDirectory, revision, mode, retirementEnabled,
                 uniquePutKeys, unboundedResources, putOnly, threadCensus, disclaimer,
-                productOrder, magrathea, minio, comparisons, true);
+                productOrder, magrathea, minio, runtimePolicy, interference, true);
             writeEvidence(result, fileStore, accessKey, secretKey);
             successful = true;
             return result;
@@ -247,8 +274,7 @@ final class MatchedMinioComparisonValidation {
             JAVA_IMAGE,
             "java"));
         if (!unboundedResources) {
-            docker.addAll(List.of(
-                "-Xms128m", "-Xmx512m", "-XX:ActiveProcessorCount=4"));
+            docker.addAll(CONSTRAINED_JVM_OPTIONS);
         }
         if (diagnosticJfr) {
             docker.add("-XX:StartFlightRecording=name=matched-put-profile,settings=profile,"
@@ -411,13 +437,15 @@ final class MatchedMinioComparisonValidation {
         Path log = resultDirectory.resolve("minio.log");
         List<String> docker = containerPrefix(
             name, uid, gid, root, unboundedResources);
+        List<String> credentials = List.of(
+            "MINIO_ROOT_USER=" + rootAccess,
+            "MINIO_ROOT_PASSWORD=" + rootSecret);
+        List<String> declared = new ArrayList<>();
+        for (String entry : concat(credentials, MINIO_ENVIRONMENT)) {
+            declared.addAll(List.of("-e", entry));
+        }
+        docker.addAll(declared);
         docker.addAll(List.of(
-            "-e", "MINIO_ROOT_USER=" + rootAccess,
-            "-e", "MINIO_ROOT_PASSWORD=" + rootSecret,
-            "-e", "MINIO_BROWSER=off",
-            "-e", "MINIO_CI_CD=1",
-            "-e", "MINIO_STORAGE_CLASS_STANDARD=EC:0",
-            "-e", "MINIO_STORAGE_CLASS_RRS=EC:0",
             MINIO_IMAGE,
             "server", "/bench/data", "--address", "127.0.0.1:" + port,
             "--console-address", "127.0.0.1:" + availablePort()));
@@ -486,11 +514,7 @@ final class MatchedMinioComparisonValidation {
             "docker", "run", "-d", "--rm", "--name", name,
             "--network", "host"));
         if (!unboundedResources) {
-            command.addAll(List.of(
-                "--cpus", Integer.toString(CPUS),
-                "--memory", Long.toString(MEMORY_BYTES),
-                "--memory-swap", Long.toString(MEMORY_BYTES),
-                "--pids-limit", Integer.toString(PIDS)));
+            command.addAll(CONSTRAINED_DOCKER_LIMITS);
         }
         command.addAll(List.of(
             "--user", uid + ":" + gid,
@@ -692,21 +716,10 @@ final class MatchedMinioComparisonValidation {
         }
     }
 
-    private static List<PhaseComparison> compare(
-            MatchedS3Curve.CurveResult magrathea,
-            MatchedS3Curve.CurveResult minio) {
-        Map<String, MatchedS3Curve.PhaseResult> mag = magrathea.byPhaseId();
-        Map<String, MatchedS3Curve.PhaseResult> min = minio.byPhaseId();
-        require(mag.keySet().equals(min.keySet()), "product phase identities differ");
-        return mag.keySet().stream().sorted().map(id -> {
-            var left = mag.get(id);
-            var right = min.get(id);
-            return new PhaseComparison(id, left.operation().name(), left.repetition(),
-                left.concurrency(), left.mibPerSecond(), right.mibPerSecond(),
-                right.mibPerSecond() / left.mibPerSecond(), left.p99Millis(),
-                right.p99Millis(), right.p99Millis() == 0 ? 0
-                    : (double) left.p99Millis() / right.p99Millis());
-        }).toList();
+    private static List<MatchedS3Curve.PhaseResult> sortedPhases(
+            MatchedS3Curve.CurveResult curve) {
+        return curve.phases().stream()
+            .sorted(Comparator.comparing(MatchedS3Curve.PhaseResult::phaseId)).toList();
     }
 
     private static HostInterference captureHostInterference(
@@ -722,18 +735,62 @@ final class MatchedMinioComparisonValidation {
         List<String> lines = Files.readAllLines(source, StandardCharsets.UTF_8);
         require(lines.size() > 1 && lines.getFirst().startsWith("timestamp\t"),
             "host-interference evidence has no samples");
-        int observed = 0;
-        for (String line : lines.subList(1, lines.size())) {
-            String[] fields = line.split("\t", -1);
-            require(fields.length >= 3, "malformed host-interference sample");
-            if (!fields[2].isBlank()) {
-                observed++;
+        String[] header = lines.getFirst().split("\t", -1);
+        int namingColumn = -1;
+        for (int column = 0; column < header.length; column++) {
+            if (header[column].trim().equals("foreignProcesses")) {
+                namingColumn = column;
             }
         }
+        require(namingColumn > 0,
+            "host-interference sampler must declare a foreignProcesses column naming every "
+                + "CPU-active process that is not the product under test, its client, or the harness");
+        List<InterferenceSample> samples = new ArrayList<>();
+        for (String line : lines.subList(1, lines.size())) {
+            String[] fields = line.split("\t", -1);
+            require(fields.length > namingColumn, "malformed host-interference sample " + line);
+            long epochMillis = epochMillis(fields[0].trim());
+            List<String> processes = new ArrayList<>();
+            String cell = fields[namingColumn].trim();
+            if (!cell.isEmpty()) {
+                for (String entry : cell.split(";")) {
+                    String trimmed = entry.trim();
+                    require(PROCESS_ENTRY.matcher(trimmed).matches(),
+                        "foreign process is not recorded as name=pid=cpuPercent: " + trimmed);
+                    double cpuPercent = Double.parseDouble(trimmed.split("=")[2]);
+                    require(cpuPercent > 0.0,
+                        "only CPU-active foreign processes may be named: " + trimmed);
+                    processes.add(trimmed);
+                }
+            }
+            samples.add(new InterferenceSample(epochMillis, List.copyOf(processes)));
+        }
+        int foreignCpuActiveSamples = (int) samples.stream()
+            .filter(sample -> !sample.processes().isEmpty())
+            .count();
         Path artifact = directory.resolve("host-interference.tsv");
         Files.writeString(artifact, String.join("\n", lines) + "\n",
             StandardCharsets.UTF_8);
-        return new HostInterference(lines.size() - 1, observed, artifact);
+        return new HostInterference(samples.size(), foreignCpuActiveSamples, List.copyOf(samples),
+            artifact);
+    }
+
+    private static final java.util.regex.Pattern PROCESS_ENTRY =
+        java.util.regex.Pattern.compile("[A-Za-z0-9_./+-]+=[0-9]+=[0-9]+(?:\\.[0-9]+)?");
+
+    private static long epochMillis(String value) {
+        try {
+            if (value.matches("[0-9]{13,}")) {
+                return Long.parseLong(value);
+            }
+            double seconds = Double.parseDouble(value.replaceAll(",", "."));
+            long millis = (long) (seconds * 1_000.0);
+            require(millis > 100_000_000_000L,
+                "host-interference timestamp is not an epoch: " + value);
+            return millis;
+        } catch (NumberFormatException invalid) {
+            throw new AssertionError("host-interference timestamp is not numeric: " + value);
+        }
     }
 
     private static void writeEvidence(
@@ -742,10 +799,13 @@ final class MatchedMinioComparisonValidation {
         require(!Boolean.getBoolean("matched.magrathea.jfr"),
             "diagnostic JFR runs are profiling-only and cannot publish comparison evidence");
         Path directory = result.resultDirectory();
-        HostInterference interference = captureHostInterference(
-            directory, result.unboundedResources());
+        HostInterference interference = result.interference();
         Map<String, Object> manifest = new LinkedHashMap<>();
-        manifest.put("schemaVersion", 3);
+        manifest.put("schemaVersion", 4);
+        manifest.put("schemaVersion4Change",
+            "cgroup phase windows recorded as epoch milliseconds, interference samples published "
+                + "individually with a mandatory foreignProcesses naming column, and the observed "
+                + "counter renamed from llamaServerObservedSamples to foreignCpuActiveSamples");
         manifest.put("sourceRevision", result.sourceRevision());
         manifest.put("dirtyTree", false);
         manifest.put("mode", result.mode());
@@ -769,7 +829,12 @@ final class MatchedMinioComparisonValidation {
             ? 0 : MEMORY_BYTES);
         envelope.put("pidsLimit", result.unboundedResources() ? 0 : PIDS);
         envelope.put("jvmActiveProcessorOverride", result.unboundedResources() ? 0 : CPUS);
+        envelope.put("declaredAs", result.unboundedResources()
+            ? "no imposed ceiling; comparison of record"
+            : "deliberate budget for bounded behavior; not a product requirement and not a "
+                + "comparison condition");
         manifest.put("resourceEnvelope", envelope);
+        manifest.put("runtimePolicy", result.runtimePolicy());
         Map<String, Object> workload = new LinkedHashMap<>();
         workload.put("objectBytes", MatchedS3Curve.OBJECT_BYTES);
         workload.put("warmupSeconds", MatchedS3Curve.WARMUP_SECONDS);
@@ -796,14 +861,23 @@ final class MatchedMinioComparisonValidation {
             "{{.Names}}={{.Image}}"), Duration.ofSeconds(20)).lines().sorted().toList());
         if (interference != null) {
             host.put("externalInterferenceSamples", interference.samples());
-            host.put("llamaServerObservedSamples", interference.llamaServerObservedSamples());
+            host.put("foreignCpuActiveSamples", interference.foreignCpuActiveSamples());
+            host.put("hostInterferenceSamples", interference.detailed().stream()
+                .map(sample -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("epochMillis", sample.epochMillis());
+                    row.put("foreignProcesses", sample.processes());
+                    return row;
+                }).toList());
         }
         manifest.put("host", host);
         manifest.put("products", Map.of(
             "magrathea", productMap(result.magrathea()),
             "minio", productMap(result.minio())));
-        manifest.put("phaseComparisons", result.comparisons().stream()
-            .map(MatchedMinioComparisonValidation::comparisonMap).toList());
+        manifest.put("perProductPhaseObservations", Map.of(
+            "magrathea", result.magrathea().curve().phases().size(),
+            "minio", result.minio().curve().phases().size(),
+            "crossProductRatioPublished", false));
         manifest.put("integrity", Map.of(
             "magratheaCheckedGets", result.magrathea().curve().checksummedGets(),
             "minioCheckedGets", result.minio().curve().checksummedGets(),
@@ -917,19 +991,10 @@ final class MatchedMinioComparisonValidation {
         return map;
     }
 
-    private static Map<String, Object> comparisonMap(PhaseComparison comparison) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        map.put("phaseId", comparison.phaseId());
-        map.put("operation", comparison.operation());
-        map.put("repetition", comparison.repetition());
-        map.put("concurrency", comparison.concurrency());
-        map.put("magratheaMibPerSecond", comparison.magratheaMibPerSecond());
-        map.put("minioMibPerSecond", comparison.minioMibPerSecond());
-        map.put("minioToMagratheaThroughputRatio", comparison.minioToMagratheaThroughputRatio());
-        map.put("magratheaP99Millis", comparison.magratheaP99Millis());
-        map.put("minioP99Millis", comparison.minioP99Millis());
-        map.put("magratheaToMinioP99Ratio", comparison.magratheaToMinioP99Ratio());
-        return map;
+    private static List<String> concat(List<String> first, List<String> second) {
+        List<String> merged = new ArrayList<>(first);
+        merged.addAll(second);
+        return merged;
     }
 
     @SuppressWarnings("unchecked")
@@ -944,16 +1009,19 @@ final class MatchedMinioComparisonValidation {
 
     private static String summary(Result result, String resultChecksum) {
         StringBuilder table = new StringBuilder();
-        table.append("| Phase | Magrathea MiB/s | MinIO MiB/s | MinIO/Magrathea | Magrathea p99 | MinIO p99 |\n")
-            .append("|---|---:|---:|---:|---:|---:|\n");
-        result.comparisons().stream()
-            .sorted(Comparator.comparing(PhaseComparison::phaseId))
-            .forEach(row -> table.append("| ").append(row.phaseId()).append(" | ")
-                .append(String.format(Locale.ROOT, "%.2f", row.magratheaMibPerSecond())).append(" | ")
-                .append(String.format(Locale.ROOT, "%.2f", row.minioMibPerSecond())).append(" | ")
-                .append(String.format(Locale.ROOT, "%.3f", row.minioToMagratheaThroughputRatio())).append(" | ")
-                .append(row.magratheaP99Millis()).append(" ms | ")
-                .append(row.minioP99Millis()).append(" ms |\n"));
+        table.append("| Product | Phase | Successful operations | MiB/s | p50 | p95 | p99 | max |\n")
+            .append("|---|---|---:|---:|---:|---:|---:|---:|\n");
+        for (Map.Entry<String, ProductResult> product : List.of(
+                Map.entry("Magrathea", result.magrathea()),
+                Map.entry("MinIO", result.minio()))) {
+            for (MatchedS3Curve.PhaseResult row : sortedPhases(product.getValue().curve())) {
+                table.append("| ").append(product.getKey()).append(" | ").append(row.phaseId())
+                    .append(" | ").append(row.successfulOperations()).append(" | ")
+                    .append(String.format(Locale.ROOT, "%.2f", row.mibPerSecond())).append(" | ")
+                    .append(row.p50Millis()).append(" | ").append(row.p95Millis()).append(" | ")
+                    .append(row.p99Millis()).append(" | ").append(row.maximumMillis()).append(" |\n");
+            }
+        }
         return """
             # Magrathea / MinIO one-MiB observation
 
@@ -1279,11 +1347,12 @@ final class MatchedMinioComparisonValidation {
         List<String> productOrder,
         ProductResult magrathea,
         ProductResult minio,
-        List<PhaseComparison> comparisons,
+        Map<String, Object> runtimePolicy,
+        HostInterference interference,
         boolean cleanupComplete) {
         Result {
             productOrder = List.copyOf(productOrder);
-            comparisons = List.copyOf(comparisons);
+            runtimePolicy = Map.copyOf(runtimePolicy);
         }
     }
 
@@ -1328,18 +1397,6 @@ final class MatchedMinioComparisonValidation {
         }
     }
 
-    record PhaseComparison(
-        String phaseId,
-        String operation,
-        int repetition,
-        int concurrency,
-        double magratheaMibPerSecond,
-        double minioMibPerSecond,
-        double minioToMagratheaThroughputRatio,
-        long magratheaP99Millis,
-        long minioP99Millis,
-        double magratheaToMinioP99Ratio) {
-    }
 
     private record MagratheaRepresentation(
         long references,
@@ -1378,10 +1435,18 @@ final class MatchedMinioComparisonValidation {
         }
     }
 
-    private record HostInterference(
+    record HostInterference(
         int samples,
-        int llamaServerObservedSamples,
+        int foreignCpuActiveSamples,
+        List<InterferenceSample> detailed,
         Path artifact) {
+    }
+
+    /** One sampler observation: when it happened and which foreign processes were CPU-active. */
+    record InterferenceSample(long epochMillis, List<String> processes) {
+        InterferenceSample {
+            processes = List.copyOf(processes);
+        }
     }
 
     private record MinioRepresentation(
@@ -1762,7 +1827,9 @@ final class MatchedMinioComparisonValidation {
         long memoryBytesAfter,
         int pidsBefore,
         int pidsAfter,
-        int pidsMaximum) {
+        int pidsMaximum,
+        long startedAtEpochMillis,
+        long endedAtEpochMillis) {
     }
 
     private static final class CgroupPhaseObserver implements MatchedS3Curve.PhaseObserver {
@@ -1820,7 +1887,8 @@ final class MatchedMinioComparisonValidation {
                 delta(after.blockWriteOperations(), before.blockWriteOperations(),
                     "block write operations"),
                 before.memoryBytes(), after.memoryBytes(), before.pids(), after.pids(),
-                phaseMaximumPids.get()));
+                phaseMaximumPids.get(),
+                before.epochMillis(), after.epochMillis()));
         }
 
         Map<String, PhaseResources> results() {
@@ -1866,6 +1934,7 @@ final class MatchedMinioComparisonValidation {
             Map<String, Long> io = keyValues(Files.readAllLines(cgroup.resolve("io.stat")), 1);
             return new CgroupSnapshot(
                 System.nanoTime(),
+                System.currentTimeMillis(),
                 cpu.getOrDefault("usage_usec", 0L),
                 cpu.getOrDefault("throttled_usec", 0L),
                 cpu.getOrDefault("nr_throttled", 0L),
@@ -1903,6 +1972,7 @@ final class MatchedMinioComparisonValidation {
 
     private record CgroupSnapshot(
         long nanoTime,
+        long epochMillis,
         long cpuUsageMicros,
         long cpuThrottledMicros,
         long throttledPeriods,

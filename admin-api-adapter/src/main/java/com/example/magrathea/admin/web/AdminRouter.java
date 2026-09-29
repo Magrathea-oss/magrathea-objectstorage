@@ -1,6 +1,7 @@
 package com.example.magrathea.admin.web;
 
 import com.example.magrathea.admin.application.port.AdminBackendStatusProvider;
+import com.example.magrathea.admin.application.port.AdminMultipartExpiryPolicyProvider;
 import com.example.magrathea.admin.application.port.AdminOperationalReportProvider;
 import com.example.magrathea.admin.application.port.AdminReadinessContributor;
 import com.example.magrathea.admin.application.port.AdminS3KeyManagementProvider;
@@ -48,6 +49,7 @@ public class AdminRouter {
     private final ObjectProvider<AdminOperationalReportProvider> reportProviders;
     private final ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider;
     private final ObjectProvider<AdminReadinessContributor> readinessContributors;
+    private final ObjectProvider<AdminMultipartExpiryPolicyProvider> expiryPolicyProvider;
 
     public AdminRouter(
             ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
@@ -86,7 +88,21 @@ public class AdminRouter {
             ObjectProvider<AdminOperationalReportProvider> reportProviders,
             ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider) {
         this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity,
-            backendStatusProvider, reportProviders, keyManagementProvider, null);
+            backendStatusProvider, reportProviders, keyManagementProvider, null, null);
+    }
+
+    public AdminRouter(
+            ObjectProvider<StoragePolicyCatalog> storagePolicyCatalog,
+            ObjectProvider<StorageDeviceCatalog> storageDeviceCatalog,
+            ObjectProvider<DiskSetCatalog> diskSetCatalog,
+            ObjectProvider<BucketCapacityPort> bucketCapacity,
+            ObjectProvider<AdminBackendStatusProvider> backendStatusProvider,
+            ObjectProvider<AdminOperationalReportProvider> reportProviders,
+            ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider,
+            ObjectProvider<AdminReadinessContributor> readinessContributors) {
+        this(storagePolicyCatalog, storageDeviceCatalog, diskSetCatalog, bucketCapacity,
+            backendStatusProvider, reportProviders, keyManagementProvider,
+            readinessContributors, null);
     }
 
     @Autowired
@@ -98,7 +114,8 @@ public class AdminRouter {
             ObjectProvider<AdminBackendStatusProvider> backendStatusProvider,
             ObjectProvider<AdminOperationalReportProvider> reportProviders,
             ObjectProvider<AdminS3KeyManagementProvider> keyManagementProvider,
-            ObjectProvider<AdminReadinessContributor> readinessContributors) {
+            ObjectProvider<AdminReadinessContributor> readinessContributors,
+            ObjectProvider<AdminMultipartExpiryPolicyProvider> expiryPolicyProvider) {
         this.storagePolicyCatalog = storagePolicyCatalog;
         this.storageDeviceCatalog = storageDeviceCatalog;
         this.diskSetCatalog = diskSetCatalog;
@@ -107,6 +124,7 @@ public class AdminRouter {
         this.reportProviders = reportProviders;
         this.keyManagementProvider = keyManagementProvider;
         this.readinessContributors = readinessContributors;
+        this.expiryPolicyProvider = expiryPolicyProvider;
     }
 
     public RouterFunction<ServerResponse> adminRoutes() {
@@ -133,7 +151,9 @@ public class AdminRouter {
             .andRoute(GET("/admin/reports/metrics"), request -> operationalReport(request, "metrics"))
             .andRoute(GET("/admin/reports/traces"), request -> operationalReport(request, "traces"))
             .andRoute(GET("/admin/security/s3-keys"), this::s3KeyStatus)
-            .andRoute(POST("/admin/security/s3-keys/rotate"), this::rotateS3Key);
+            .andRoute(POST("/admin/security/s3-keys/rotate"), this::rotateS3Key)
+            .andRoute(GET("/admin/expiry-policy"), this::expiryPolicyStatus)
+            .andRoute(POST("/admin/expiry-policy"), this::commitExpiryPolicy);
     }
 
     /** The production Admin Control Plane route boundary, grouped by path family. */
@@ -159,7 +179,57 @@ public class AdminRouter {
             new AdminRoute("GET", "/admin/reports/metrics", "metrics report or unavailable"),
             new AdminRoute("GET", "/admin/reports/traces", "trace report or unavailable"),
             new AdminRoute("GET", "/admin/security/s3-keys", "local S3 key status or unavailable"),
-            new AdminRoute("POST", "/admin/security/s3-keys/rotate", "rotate local S3 key or unavailable"));
+            new AdminRoute("POST", "/admin/security/s3-keys/rotate", "rotate local S3 key or unavailable"),
+            new AdminRoute("GET", "/admin/expiry-policy", "consensus expiry policy status or unavailable"),
+            new AdminRoute("POST", "/admin/expiry-policy", "commit consensus expiry policy or unavailable"));
+    }
+
+    private AdminMultipartExpiryPolicyProvider expiryPolicyProviderIfConfigured() {
+        return expiryPolicyProvider == null ? null : expiryPolicyProvider.getIfAvailable();
+    }
+
+    private Mono<ServerResponse> expiryPolicyStatus(ServerRequest request) {
+        AdminMultipartExpiryPolicyProvider provider = expiryPolicyProviderIfConfigured();
+        if (provider == null) {
+            return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(errorBody("expiry-policy-surface-not-configured",
+                    "The cluster multipart expiry policy surface is not configured",
+                    request.path(), adminLinks()));
+        }
+        return provider.status().flatMap(this::ok);
+    }
+
+    private Mono<ServerResponse> commitExpiryPolicy(ServerRequest request) {
+        AdminMultipartExpiryPolicyProvider provider = expiryPolicyProviderIfConfigured();
+        if (provider == null) {
+            return ServerResponse.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(errorBody("expiry-policy-surface-not-configured",
+                    "The cluster multipart expiry policy surface is not configured",
+                    request.path(), adminLinks()));
+        }
+        return request.bodyToMono(String.class)
+            .defaultIfEmpty("{}")
+            .flatMap(body -> {
+                int version;
+                long idleAgeSeconds;
+                try {
+                    var node = new tools.jackson.databind.ObjectMapper()
+                        .readTree(body);
+                    version = node.path("policyVersion").asInt(-1);
+                    idleAgeSeconds = node.path("idleAgeSeconds").asLong(-1);
+                } catch (RuntimeException failure) {
+                    version = -1;
+                    idleAgeSeconds = -1;
+                }
+                if (version < 1 || idleAgeSeconds < 1 || idleAgeSeconds > 315_360_000L) {
+                    return badRequest("invalid-expiry-policy-proposal",
+                            "policyVersion must be >= 1 and idleAgeSeconds must be a positive, bounded second count",
+                            request.path());
+                }
+                return provider.commit(version, idleAgeSeconds).flatMap(this::ok);
+            });
     }
 
     private Mono<ServerResponse> backendStatus(ServerRequest request) {

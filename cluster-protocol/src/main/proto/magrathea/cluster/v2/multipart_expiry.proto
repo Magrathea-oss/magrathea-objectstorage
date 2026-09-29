@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package magrathea.cluster.v2;
+
+option java_multiple_files = true;
+option java_outer_classname = "MultipartExpiryProto";
+option java_package = "com.example.magrathea.cluster.protocol.v2";
+
+// Version-2 cluster multipart expiry protocol (ADR 0107).
+//
+// The deterministic serialization of the messages below is the canonical wire
+// and signed format. The frozen version-1 expiry command encoding and
+// version-1 challenge bytes remain defined solely for historical replay and
+// verification.
+
+// Consensus-committed multipart expiry policy. The digest is the SHA-256 over
+// the deterministic serialization of this message with the digest field
+// cleared, so the policy identity is not circular.
+message MultipartExpiryPolicy {
+  int32 policy_version = 1;
+  int64 idle_age_seconds = 2;
+  bytes digest = 3;
+}
+
+// Version-2 signed time challenge for consensus cluster multipart expiry.
+// The deterministic serialization of this message, including the signer and
+// observation fields, is the canonical signed payload for one attestation.
+// The challenge binds the upload identity, the expected revision fence, and
+// the committed policy identity so one signed proof can never be replayed
+// against a different upload or a different idle-age policy.
+message MultipartExpiryChallengeV2 {
+  int32 version = 1;            // always 2
+  string command_id = 2;
+  string task_id = 3;
+  string upload_id = 4;
+  string owner_node_id = 5;
+  string process_session = 6;
+  int64 leader_term = 7;
+  int64 fencing_token = 8;      // always 0 for expiry
+  int64 cycle_due_epoch_second = 9;
+  int32 cycle_due_nano = 10;
+  int64 deadline_epoch_second = 11;
+  int32 deadline_nano = 12;
+  int64 expected_revision = 13;
+  int32 policy_version = 14;
+  bytes policy_digest = 15;
+  string signer_node_id = 16;
+  int64 observed_at_epoch_second = 17;
+  int32 observed_at_nano = 18;
+}

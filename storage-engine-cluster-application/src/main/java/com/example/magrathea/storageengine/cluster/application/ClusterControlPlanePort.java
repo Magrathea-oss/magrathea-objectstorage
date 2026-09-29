@@ -1,5 +1,7 @@
 package com.example.magrathea.storageengine.cluster.application;
 
+import java.util.Optional;
+
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -80,6 +82,29 @@ public interface ClusterControlPlanePort {
             MultipartExpiryCommands.Expire command) {
         return Mono.error(new UnsupportedOperationException(
                 "cluster multipart expiry is not implemented"));
+    }
+
+    /**
+     * ADR 0107 version-2 expiry claim: eligibility is recomputed from committed
+     * state under the committed idle-age policy; no caller activity is trusted.
+     */
+    default Mono<MultipartExpiryCommandResult> expireMultipartV2(
+            MultipartExpiryCommands.ExpireV2 command) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster multipart expiry v2 is not implemented"));
+    }
+
+    /** Commits the consensus multipart expiry policy (admin-only). */
+    default Mono<MultipartExpiryPolicyCommitResult> commitMultipartExpiryPolicy(
+            MultipartExpiryPolicyCommit commit) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster multipart expiry policy commit is not implemented"));
+    }
+
+    /** Reads the consensus-committed multipart expiry policy, if any. */
+    default Mono<Optional<MultipartExpiryPolicy>> committedMultipartExpiryPolicy() {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster multipart expiry policy read is not implemented"));
     }
 
     /** Reads the committed expiry claim/result for one multipart upload. */

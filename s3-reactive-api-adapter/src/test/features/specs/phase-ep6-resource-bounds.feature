@@ -133,26 +133,43 @@ Ability: Reproducible EP-6 resource-bound validation
       And checksummed evidence records the exact revisions, pinned image digest, product order, host-interference samples, all phase observations, the predeclared verdict, and cleanup
       But superiority is limited to this signed one-MiB PUT-only workload and is not a universal product-performance claim
 
-  Rule: Same-host MinIO observations use one matched signed workload
-    A product ratio is publishable only when both servers run sequentially from clean roots on
-    the same host and filesystem with the same cgroup limits, signed payloads, client, phase
-    schedule, integrity checks, and explicit standalone no-replication/no-EC scope.
+    @implemented-not-e2e-validated @REQ-PERF-044 @non-functional-requirement @performance @comparative @minio @same-host @real-process @opt-in @host-unrestricted-put-abba-required @methodology-evidence-required
+    Scenario: The unrestricted comparison records each product's effective runtime policy and vetoes host interference
+      Given the host-unrestricted signed PUT comparison runs both products with no imposed CPU, memory, swap, PID, heap, collector, or active-processor limit
+      When the comparison records its environment identity
+      Then the evidence records the JVM's effective maximum heap, the collector actually selected, and the container-derived default heap for the host memory, resolved from the running process rather than assumed
+      And the evidence records the Go runtime's effective memory-target and garbage-collection percentage settings, including defaults, as the counterpart of a heap ceiling
+      And the absence of an imposed ceiling is recorded together with the runtime values it produced, so neither an implicit multi-gibibyte heap nor an implicit low heap remains unexplained
+      And every interference sample taken during timing names each CPU-active process that is not the product under test, its client, or the harness
+      And any foreign CPU-active process observed during a measured phase invalidates that phase's quantitative ratio without permitting a threshold change after the observation
+      And the verdict remains valid only for a run whose interference vetoes and runtime policy records are complete
 
-    @implemented-and-validated @REQ-PERF-022 @functional-requirement @non-functional-requirement @performance-characterization @comparative @minio @same-host @sigv4 @real-process @opt-in @matched-minio-comparison-required
+  Rule: Same-host product ratios require one unrestricted matched workload
+    A cross-product ratio is publishable only when both servers run sequentially from clean roots
+    on the same host and filesystem with no imposed CPU, memory, swap, PID, heap, collector, or
+    active-processor limit, signed payloads, one client, one phase schedule, integrity checks, and
+    explicit standalone no-replication/no-EC scope. A constrained-cgroup run characterizes each
+    product under that declared budget only. It is not a comparison, because a memory ceiling
+    interacts with the JVM's container-derived heap and collector ergonomics without an equal
+    effect on the Go runtime, so an imposed budget measures throttled behavior rather than either
+    product's natural footprint.
+
+    @implemented-not-e2e-validated @REQ-PERF-022 @functional-requirement @non-functional-requirement @performance-characterization @non-comparative @constrained-profile @minio @same-host @sigv4 @real-process @opt-in @matched-minio-comparison-required
     Scenario: Magrathea and pinned standalone MinIO expose a phase-by-phase matched one-MiB curve
       Given clean Magrathea source and pinned MinIO image digest "sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e"
-      And each server runs alone with 4 CPUs, 768 MiB memory, 512 PIDs, one clean root on the same filesystem, and no replication or erasure coding
+      And each server runs alone under one declared constrained profile of 4 CPUs, 768 MiB memory, and 512 PIDs, with one clean root on the same filesystem and no replication or erasure coding
+      And that constrained profile is recorded as a deliberate budget for bounded behavior, not as a product requirement, and each product's effective runtime policy is captured at startup
       And one scoped transient SigV4 principal, one compiled HTTP client, deterministic one-MiB payloads, and byte-exact integrity checks are used for both products
       When the same client runs a 10 second warm-up and two 12 second closed-loop PUT and cache-hot GET repetitions at concurrency 1, 4, 8, and 16 in the recorded product and phase order
       Then every phase records operations, MiB per second, p50, p95, p99, maximum latency, failures, cgroup CPU and memory observations, and the exact product version or source revision
       And both products complete with zero unexpected response, timeout, admission rejection, or checksum corruption
       And Magrathea runs no maintenance during measured phases and reaches exact latest-reference, manifest, payload, and maintenance-backlog convergence only after explicit admitted bounded maintenance cycles
       And MinIO records standalone single-drive representation without a distributed peer or erasure parity set
-      And the result reports every PUT and GET ratio by matching operation, repetition, and concurrency rather than using one mixed aggregate ratio
+      And the result reports each product's per-phase observations separately and publishes no cross-product ratio, because an imposed ceiling throttles the JVM's container-derived heap and collector ergonomics without an equal effect on the Go runtime
       And transient credentials, roots, containers, and raw authorization data are removed before checksummed evidence publication
-      And the report states that one paired cache-hot loopback observation is not statistical parity, saturation, cold-media, production sizing, or a general competitive claim
+      And the report states that this constrained profile is a bounded per-product characterization, is not a comparison, and cannot establish statistical parity, either product's natural footprint, saturation, cold-media behavior, production sizing, or general competitive standing
 
-    @implemented-and-validated @REQ-PERF-026 @non-functional-requirement @performance-characterization @comparative @resource-telemetry @same-host @real-process @opt-in @matched-minio-comparison-required
+    @implemented-and-validated @REQ-PERF-026 @non-functional-requirement @performance-characterization @constrained-profile @resource-telemetry @same-host @real-process @opt-in @matched-minio-comparison-required
     Scenario: Matched phases expose cgroup work and support reversed product order
       Given the matched runner selects either Magrathea-first or MinIO-first execution before starting a product
       When the exact signed curve executes in the recorded product order

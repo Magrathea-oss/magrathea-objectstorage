@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -52,10 +53,14 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
             "B restarts with its declared stable UUID, original addresses, original certificate identity, and empty recreated roots",
             "node A is stopped after B becomes ready",
             "the workers use only the TLS load-balanced endpoint for 900 seconds",
-            "node B is gracefully stopped and restarted once after 300 seconds without changing its UUID, roots, addresses, or certificates");
+            "node B is gracefully stopped and restarted once after 300 seconds without changing its UUID, roots, addresses, or certificates",
+            "an Admin API client requests GET \"/admin/expiry-policy\" on the node A admin port",
+            "an Admin API client commits multipart expiry policy version 1 with an idle age of exactly ten seconds through the node A admin port",
+            "an Admin API client commits multipart expiry policy version 1 with an idle age of zero seconds through the node A admin port");
 
     private Ha3PackagedEnvironment environment;
     private SignedS3WebTestClient s3;
+    private AwsCliS3Client awsCli;
     private final Map<String, byte[]> fixtures = new LinkedHashMap<>();
     private final Map<String, String> recoveryEtags = new LinkedHashMap<>();
     private String scenarioSlug;
@@ -70,8 +75,11 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
     private String multipartIngress;
     private String multipartEtag;
     private byte[] multipartExpected;
-    private long recoveredBEnsures;
     private Ha3SoakValidation.Result soakResult;
+    private String committedPolicyDigest;
+    private int committedPolicyVersion = -1;
+    private long committedPolicyIdleAge = -1;
+    private Ha3PackagedEnvironment.AdminResponse lastAdminResponse;
 
     @Before("@webclient")
     public void start(io.cucumber.java.Scenario scenario) throws Exception {
@@ -80,6 +88,16 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
         environment = new Ha3PackagedEnvironment();
         environment.startClean();
         s3 = new SignedS3WebTestClient(environment.endpoint(), environment.caCertificate(),
+                environment.accessKey(), environment.secretKey(), "us-east-1");
+    }
+
+    @Before("@awscli")
+    public void startAwsCli(io.cucumber.java.Scenario scenario) throws Exception {
+        scenarioSlug = scenario.getName().toLowerCase().replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("(^-|-$)", "");
+        environment = new Ha3PackagedEnvironment();
+        environment.startClean();
+        awsCli = new AwsCliS3Client(environment.endpoint(), environment.caCertificate(),
                 environment.accessKey(), environment.secretKey(), "us-east-1");
     }
 
@@ -93,7 +111,7 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                 environment.accessKey(), environment.secretKey(), "us-east-1");
     }
 
-    @After("@webclient or @ha-soak")
+    @After("@webclient or @ha-soak or @awscli")
     public void stop() {
         if (environment == null) return;
         environment.captureEvidence(scenarioSlug);
@@ -135,7 +153,9 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
     public void given(String text) throws Exception {
         if (text.startsWith("validation mode ")) {
             String mode = quoted(text, 0);
-            assertTrue(mode.equals("packaged-ha-webtestclient") || mode.equals("packaged-ha-soak"));
+            assertTrue(mode.equals("packaged-ha-webtestclient")
+                    || mode.equals("packaged-ha-soak")
+                    || mode.equals("packaged-ha-aws-cli"));
             return;
         }
         if (text.startsWith("the production Compose envelope limits each node")) {
@@ -168,6 +188,17 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
         if (text.startsWith("packaged fixed cluster nodes A, B, and C run")
                 || text.startsWith("a TLS-terminating load balancer preserves")
                 || text.startsWith("the same packaged fixed cluster")) {
+            return;
+        }
+        if (text.equals("cluster calendar maintenance is active with a consensus-committed multipart idle-age policy of exactly ten seconds")) {
+            commitExpiryPolicyAndWaitConvergence(1, 10);
+            return;
+        }
+        if (text.equals("no multipart expiry policy is committed yet")) {
+            Ha3PackagedEnvironment.AdminResponse response = adminGetExpiryPolicy("magrathea-a");
+            assertEquals(200, response.status());
+            assertFalse(response.json().path("policy").path("present").asBoolean(true),
+                    "no policy may be committed before the administrator commits one");
             return;
         }
         if (WHEN_STEPS.contains(text)) {
@@ -245,10 +276,7 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
             case "B restarts with its declared stable UUID, original addresses, original certificate identity, and empty recreated roots" -> {
                 environment.createEmptyNodeB();
                 environment.waitAllConverged();
-                JsonNode rebuilt = environment.clusterStatus("magrathea-b");
-                assertNotNull(rebuilt);
-                recoveredBEnsures = rebuilt.path("convergence")
-                        .path("repairObligationsEnsured").asLong();
+                assertNotNull(environment.clusterStatus("magrathea-b"));
             }
             case "node A is stopped after B becomes ready" -> {
                 environment.stop("magrathea-a");
@@ -262,6 +290,12 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                 assertTrue(soakResult.restartStartedMillisFromLoadStart() <= 305_000);
                 assertTrue(soakResult.restartDurationMillis() > 0);
             }
+            case "an Admin API client requests GET \"/admin/expiry-policy\" on the node A admin port" ->
+                    lastAdminResponse = adminGetExpiryPolicy("magrathea-a");
+            case "an Admin API client commits multipart expiry policy version 1 with an idle age of exactly ten seconds through the node A admin port" ->
+                    lastAdminResponse = adminCommitExpiryPolicy(1, 10, "magrathea-a");
+            case "an Admin API client commits multipart expiry policy version 1 with an idle age of zero seconds through the node A admin port" ->
+                    lastAdminResponse = adminCommitExpiryPolicy(1, 0, "magrathea-a");
             default -> throw new IllegalArgumentException("unhandled HA When step: " + text);
         }
     }
@@ -324,11 +358,34 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                     environment.assertWrongNodeBIdentityRejected();
             case "bounded anti-entropy restores every B replica obligation with exact length and SHA-256 before Admin reports B cluster-ready" -> {
                 environment.waitAllConverged();
+                // The replica-discovery task is leader-gated and paged (one reference page
+                // per 5s cycle); its ensures accumulate on the LEADER, never on the rebuilt
+                // non-leader B. waitAllConverged returns as soon as B is quorum-ready
+                // (placementScanComplete is trivially true on a non-leader), so poll the
+                // leader's (max across nodes) ensures until B's three obligations are met.
+                long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
+                long ensured;
+                do {
+                    ensured = maxRecoveryEnsureAcrossNodes();
+                    if (ensured < 3) Thread.sleep(1000);
+                } while (ensured < 3 && System.nanoTime() < deadline);
+                assertTrue(ensured >= 3,
+                        "leader anti-entropy must ensure B's three replica obligations (observed max ensures=" + ensured + ")");
+                // Creating a repair job only marks it pending; B's own repair worker
+                // (order 30, not leader-gated: it claims jobs whose target is B) drives the
+                // job to SUCCEEDED, which clears the cluster repair backlog and lets Admin
+                // report B cluster-ready. Poll until B leaves the degraded state.
+                long readyDeadline = System.nanoTime() + Duration.ofSeconds(120).toNanos();
                 JsonNode b = environment.clusterStatus("magrathea-b");
+                while ((b == null || b.path("degraded").asBoolean(true))
+                        && System.nanoTime() < readyDeadline) {
+                    Thread.sleep(1000);
+                    b = environment.clusterStatus("magrathea-b");
+                }
                 assertNotNull(b);
-                assertFalse(b.path("degraded").asBoolean(true));
+                assertFalse(b.path("degraded").asBoolean(true),
+                        "B must report cluster-ready once its replica obligations are restored and the repair backlog clears");
                 assertEquals(0, b.path("repairs").path("backlog").asLong(-1));
-                assertTrue(recoveredBEnsures >= 3);
             }
             case "the client reads all three objects through the unchanged endpoint with their original bytes, ETags, lengths, and SHA-256 values" ->
                     assertRecoveryObjects();
@@ -403,6 +460,57 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                 assertTrue(Files.isRegularFile(soakResult.resultDirectory()
                         .resolve("resource-samples.jsonl")));
             }
+            case "no maintenance cycle expires or aborts the still-active upload while its latest committed activity is younger than the committed idle age" ->
+                    assertUploadStillActiveWhileYoung();
+            case "the Admin report shows at least one due maintenance cycle ran while the upload was active without expiring it" ->
+                    assertMaintenanceCycleRanWithoutExpiry();
+            case "the Admin API response status is 200 with content type \"application/json\"" -> {
+                assertNotNull(lastAdminResponse, "an Admin response must be captured first");
+                assertEquals(200, lastAdminResponse.status());
+                assertTrue(lastAdminResponse.body().contains("\"policy\""),
+                        "the report must expose the committed policy block");
+            }
+            case "the response reports the cluster-multipart-expiry task as calendar-enabled with no committed policy" -> {
+                JsonNode node = lastAdminResponse.json();
+                assertFalse(node.path("policy").path("present").asBoolean(true));
+                assertEquals("cluster-multipart-expiry", node.path("task").path("id").asText());
+                assertTrue(node.path("task").path("calendarEnabled").asBoolean(false),
+                        "calendar maintenance must be enabled on the cluster profile");
+            }
+            case "the commit response is accepted and reports the committed policy version 1, idle age ten seconds, and a stable policy digest" -> {
+                JsonNode node = lastAdminResponse.json();
+                assertTrue(node.path("accepted").asBoolean(false), "the commit must be accepted by consensus");
+                assertEquals(1, node.path("policy").path("policyVersion").asInt());
+                assertEquals(10, node.path("policy").path("idleAgeSeconds").asLong());
+                committedPolicyDigest = node.path("policy").path("digest").asText();
+                committedPolicyVersion = 1;
+                committedPolicyIdleAge = 10;
+                assertEquals(64, committedPolicyDigest.length(),
+                        "the digest must be the canonical 32-byte SHA-256 hex");
+            }
+            case "an Admin API client requesting GET \"/admin/expiry-policy\" on the node B admin port reports the same committed policy version, idle age, and digest" ->
+                    assertNodeReportsCommittedPolicy("magrathea-b");
+            case "an Admin API client requesting GET \"/admin/expiry-policy\" on the node C admin port reports the same committed policy version, idle age, and digest" ->
+                    assertNodeReportsCommittedPolicy("magrathea-c");
+            case "the response reports sanitized expiry counters with no object keys, part payloads, or upload contents" -> {
+                String body = lastAdminResponse.body();
+                assertTrue(body.contains("\"scans\"") && body.contains("\"reclaimed\""),
+                        "the report must expose sanitized expiry counters");
+                assertFalse(body.contains("exports/2026/quarterly-ledger.bin"),
+                        "the report must not expose object keys");
+                assertFalse(body.contains("multipart-part-"),
+                        "the report must not expose part payloads");
+                assertFalse(body.contains("prod-ha-multipart-archive"),
+                        "the report must not expose bucket contents");
+            }
+            case "the Admin API response status is 400 and the previously committed policy is unchanged" -> {
+                assertEquals(400, lastAdminResponse.status(),
+                        "an invalid proposal must be rejected with 400");
+                JsonNode node = adminGetExpiryPolicy("magrathea-a").json();
+                assertEquals(committedPolicyVersion, node.path("policy").path("policyVersion").asInt());
+                assertEquals(committedPolicyIdleAge, node.path("policy").path("idleAgeSeconds").asLong());
+                assertEquals(committedPolicyDigest, node.path("policy").path("digest").asText());
+            }
             default -> throw new IllegalArgumentException("unhandled HA Then step: " + text);
         }
     }
@@ -444,6 +552,113 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                 MediaType.APPLICATION_OCTET_STREAM);
         expectSuccess(response, "upload multipart part " + partNumber);
         partEtags.put(partNumber, requiredHeader(response, "ETag"));
+    }
+
+    private Ha3PackagedEnvironment.AdminResponse adminGetExpiryPolicy(String service) throws Exception {
+        return environment.adminRequest(service, "GET", "/admin/expiry-policy", null);
+    }
+
+    private Ha3PackagedEnvironment.AdminResponse adminCommitExpiryPolicy(int version, long idleAgeSeconds,
+                                                                         String service) throws Exception {
+        String body = "{\"policyVersion\":" + version + ",\"idleAgeSeconds\":" + idleAgeSeconds + "}";
+        return environment.adminRequest(service, "POST", "/admin/expiry-policy", body);
+    }
+
+    private void commitExpiryPolicyAndWaitConvergence(int version, long idleAgeSeconds) throws Exception {
+        Ha3PackagedEnvironment.AdminResponse response = adminCommitExpiryPolicy(
+                version, idleAgeSeconds, "magrathea-a");
+        assertEquals(200, response.status(),
+                "the policy commit must be accepted by the Admin Control Plane");
+        JsonNode node = response.json();
+        assertTrue(node.path("accepted").asBoolean(false),
+                "the policy commit must be accepted by consensus");
+        committedPolicyDigest = node.path("policy").path("digest").asText();
+        committedPolicyVersion = version;
+        committedPolicyIdleAge = idleAgeSeconds;
+        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        boolean converged;
+        do {
+            converged = true;
+            for (String service : List.of("magrathea-a", "magrathea-b", "magrathea-c")) {
+                JsonNode report = adminGetExpiryPolicy(service).json();
+                if (!report.path("policy").path("present").asBoolean(false)
+                        || !committedPolicyDigest.equals(report.path("policy").path("digest").asText())) {
+                    converged = false;
+                    break;
+                }
+            }
+            if (!converged) Thread.sleep(500);
+        } while (!converged && System.nanoTime() < deadline);
+        assertTrue(converged, "the committed policy must converge on every node");
+    }
+
+    private void assertNodeReportsCommittedPolicy(String service) throws Exception {
+        lastAdminResponse = adminGetExpiryPolicy(service);
+        JsonNode node = lastAdminResponse.json();
+        assertTrue(node.path("policy").path("present").asBoolean(false),
+                service + " must report a committed policy");
+        assertEquals(committedPolicyVersion, node.path("policy").path("policyVersion").asInt());
+        assertEquals(committedPolicyIdleAge, node.path("policy").path("idleAgeSeconds").asLong());
+        assertEquals(committedPolicyDigest, node.path("policy").path("digest").asText());
+    }
+
+    private long maxExpiryCounter(String field) throws Exception {
+        long max = -1;
+        for (String service : List.of("magrathea-a", "magrathea-b", "magrathea-c")) {
+            try {
+                JsonNode node = adminGetExpiryPolicy(service).json();
+                max = Math.max(max, node.path("task").path(field).asLong(-1));
+            } catch (Exception unreachable) {
+                // a node may be stopped mid-scenario; skip it
+            }
+        }
+        return max;
+    }
+
+    /**
+     * Max {@code convergence.repairObligationsEnsured} across the fixed cluster. The
+     * leader-gated replica-discovery task accumulates ensures only on the current leader,
+     * so the cluster-wide maximum reflects whether any node's discovery has restored the
+     * rebuilt node's replica obligations. Unreachable nodes (stopped mid-scenario) are skipped.
+     */
+    private long maxRecoveryEnsureAcrossNodes() throws Exception {
+        long max = 0;
+        for (String service : List.of("magrathea-a", "magrathea-b", "magrathea-c")) {
+            try {
+                JsonNode cluster = environment.clusterStatus(service);
+                if (cluster != null) {
+                    max = Math.max(max, cluster.path("convergence")
+                            .path("repairObligationsEnsured").asLong(-1));
+                }
+            } catch (Exception unreachable) {
+                // a node may be stopped mid-scenario; skip it
+            }
+        }
+        return max;
+    }
+
+    private void assertUploadStillActiveWhileYoung() throws Exception {
+        // ListMultipartUploads is a bucket-level subresource (GET /{bucket}?uploads);
+        // passing a key would be interpreted as a GET object and 404 NoSuchKey.
+        SignedS3WebTestClient.Response uploads = request(HttpMethod.GET,
+                "prod-ha-multipart-archive", null,
+                Map.of("uploads", ""), EMPTY, null);
+        expectSuccess(uploads, "list multipart uploads while the upload is young");
+        assertTrue(uploads.bodyText().contains(uploadId),
+                "the still-active young upload must not be expired or aborted by a maintenance cycle");
+    }
+
+    private void assertMaintenanceCycleRanWithoutExpiry() throws Exception {
+        long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        long scans;
+        do {
+            scans = maxExpiryCounter("scans");
+            if (scans < 1) Thread.sleep(500);
+        } while (scans < 1 && System.nanoTime() < deadline);
+        assertTrue(scans >= 1,
+                "the Admin report must show at least one due maintenance cycle ran");
+        assertNotNull(multipartEtag,
+                "the upload must have completed, proving no cycle expired it");
     }
 
     private void assertListParts() {
@@ -512,7 +727,12 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
 
     private SignedS3WebTestClient.Response request(HttpMethod method, String bucket,
             String key, Map<String, String> query, byte[] body, MediaType contentType) {
-        return s3.request(method, bucket, key, query, body, contentType);
+        // Single S3 funnel: the shared HA3 Business Need runs over either signed HTTP
+        // requests (webtestclient/soak) or the real aws CLI binary (awscli) against the
+        // same load-balanced endpoint. Both are agreed validation modes (AGENTS.md B.4).
+        return awsCli != null
+                ? awsCli.request(method, bucket, key, query, body, contentType)
+                : s3.request(method, bucket, key, query, body, contentType);
     }
 
     private byte[] fixture(String name, int size, int seed) throws Exception {

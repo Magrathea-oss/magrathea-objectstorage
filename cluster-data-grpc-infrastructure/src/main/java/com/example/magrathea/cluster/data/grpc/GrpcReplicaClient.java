@@ -182,6 +182,92 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
         return result;
     }
 
+    /** ADR 0107: obtains one policy-bound V2 time attestation from the UUID-bound peer. */
+    public CompletionStage<MaintenanceTimeAttestation> attestTimeV2(
+            MaintenanceTimeChallengeV2 challenge,
+            Duration deadline) {
+        if (challenge == null || !challenge.owner().equals(localIdentity)) {
+            throw new IllegalArgumentException(
+                    "maintenance time v2 challenge owner must be the local mTLS identity");
+        }
+        if (deadline == null || deadline.isZero() || deadline.isNegative()
+                || deadline.compareTo(limits.maximumRpcDeadline()) > 0) {
+            throw new IllegalArgumentException(
+                    "maintenance time v2 attestation deadline must be positive and finite");
+        }
+        MaintenanceTimeAttestationV2Request request =
+                MaintenanceTimeAttestationV2Request.newBuilder()
+                        .setExpectedNodeId(expectedServer.toString())
+                        .setCommandId(challenge.commandId())
+                        .setTaskId(challenge.taskId())
+                        .setUploadId(challenge.uploadId())
+                        .setOwnerNodeId(challenge.owner().toString())
+                        .setProcessSession(challenge.processSession())
+                        .setLeaderTerm(challenge.leaderTerm())
+                        .setFencingToken(challenge.fencingToken())
+                        .setCycleDueEpochSecond(
+                                challenge.cycleDue().getEpochSecond())
+                        .setCycleDueNano(challenge.cycleDue().getNano())
+                        .setDeadlineEpochSecond(
+                                challenge.deadline().getEpochSecond())
+                        .setDeadlineNano(challenge.deadline().getNano())
+                        .setExpectedRevision(challenge.expectedRevision())
+                        .setPolicyVersion(challenge.policyVersion())
+                        .setPolicyDigest(
+                                ByteString.copyFrom(challenge.policyDigest()))
+                        .build();
+        CompletableFuture<MaintenanceTimeAttestation> result =
+                new CompletableFuture<>();
+        ClusterHealthServiceGrpc.newStub(channel)
+                .withDeadlineAfter(deadline.toNanos(), TimeUnit.NANOSECONDS)
+                .attestTimeV2(request, new StreamObserver<>() {
+                    @Override
+                    public void onNext(
+                            MaintenanceTimeAttestationResponse response) {
+                        observeAttestation(result, response);
+                    }
+
+                    @Override public void onError(Throwable failure) {
+                        result.completeExceptionally(failure);
+                    }
+
+                    @Override public void onCompleted() {
+                        if (!result.isDone()) {
+                            result.completeExceptionally(new TransferException(
+                                    TransferError.PROTOCOL_ERROR,
+                                    "maintenance time v2 response is absent"));
+                        }
+                    }
+                });
+        return result;
+    }
+
+    private void observeAttestation(
+            CompletableFuture<MaintenanceTimeAttestation> result,
+            MaintenanceTimeAttestationResponse response) {
+        if (!response.getNodeId().equals(expectedServer.toString())) {
+            result.completeExceptionally(new TransferException(
+                    TransferError.IDENTITY_MISMATCH,
+                    "maintenance time peer identity mismatch"));
+            return;
+        }
+        try {
+            result.complete(new MaintenanceTimeAttestation(
+                    expectedServer,
+                    Instant.ofEpochSecond(
+                            response.getObservedAtEpochSecond(),
+                            response.getObservedAtNano()),
+                    Base64.getEncoder().encodeToString(
+                            response.getCertificateDer().toByteArray()),
+                    Base64.getEncoder().encodeToString(
+                            response.getSignature().toByteArray())));
+        } catch (IllegalArgumentException malformed) {
+            result.completeExceptionally(new TransferException(
+                    TransferError.PROTOCOL_ERROR,
+                    "maintenance time response is malformed"));
+        }
+    }
+
     /** Probes one committed artifact on the UUID-bound peer without transferring payload bytes. */
     public CompletionStage<LocalArtifactPort.ArtifactProbe> probe(
             String artifactId,

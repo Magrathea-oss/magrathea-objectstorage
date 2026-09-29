@@ -60,6 +60,26 @@ final class HostUnrestrictedPutAbbaValidation {
             .toList();
         boolean throughputSuperiority = verdicts.stream()
             .allMatch(ConcurrencyVerdict::passesPredeclaredCriterion);
+        Map<String, Object> firstPolicy = magratheaFirst.runtimePolicy();
+        Map<String, Object> secondPolicy = minioFirst.runtimePolicy();
+        require(withoutHostMemory(firstPolicy).equals(withoutHostMemory(secondPolicy)),
+            "runtime policy differs between the two pairs of the ABBA run");
+        Map<String, Object> runtimePolicy = new LinkedHashMap<>();
+        runtimePolicy.put("declaredAs", "host-unrestricted comparison of record");
+        runtimePolicy.put("crossProductRatioPublishable", true);
+        runtimePolicy.put("magrathea", firstPolicy.get("magrathea"));
+        runtimePolicy.put("minio", firstPolicy.get("minio"));
+        runtimePolicy.put("hostMemory", firstPolicy.get("hostMemory"));
+        runtimePolicy.put("identicalAcrossBothPairs", true);
+        for (String product : List.of("magrathea", "minio")) {
+            Map<String, Object> policy =
+                (Map<String, Object>) runtimePolicy.get(product);
+            require(policy != null, "missing runtime policy for " + product);
+            require(List.of().equals(policy.get("cgroupLimits")),
+                "unrestricted comparison carries cgroup limits for " + product);
+            require(List.of().equals(policy.get("requestedOptions")),
+                "unrestricted comparison carries JVM ceiling options for " + product);
+        }
         Path directory = projectRoot().resolve(
             "s3-reactive-api-adapter/target/ka6/results/host-unrestricted-put-abba");
         recreate(directory);
@@ -81,6 +101,7 @@ final class HostUnrestrictedPutAbbaValidation {
             cleanupComplete(magratheaFirst) && cleanupComplete(minioFirst),
             firstPacket,
             secondPacket,
+            runtimePolicy,
             DISCLAIMER);
         writeEvidence(result);
         return result;
@@ -93,27 +114,37 @@ final class HostUnrestrictedPutAbbaValidation {
         List<PairedObservation> observations = new ArrayList<>();
         addObservations("magrathea-first", concurrency, first, observations);
         addObservations("minio-first", concurrency, second, observations);
-        int wins = (int) observations.stream()
+        List<PairedObservation> valid = observations.stream()
+            .filter(observation -> !observation.vetoedByForeignInterference())
+            .toList();
+        int vetoed = observations.size() - valid.size();
+        int wins = (int) valid.stream()
             .filter(observation -> observation.magratheaToMinioThroughputRatio() > 1.0)
             .count();
-        double logSum = observations.stream()
+        double logSum = valid.stream()
             .mapToDouble(observation -> Math.log(
                 observation.magratheaToMinioThroughputRatio()))
             .sum();
-        double geometricMean = Math.exp(logSum / observations.size());
-        double signProbability = binomialUpperTail(observations.size(), wins);
+        double geometricMean = valid.isEmpty() ? 0.0 : Math.exp(logSum / valid.size());
+        double signProbability = binomialUpperTail(valid.size(), wins);
+        double minimum = valid.stream()
+            .mapToDouble(PairedObservation::magratheaToMinioThroughputRatio)
+            .min().orElse(0.0);
+        double maximum = valid.stream()
+            .mapToDouble(PairedObservation::magratheaToMinioThroughputRatio)
+            .max().orElse(0.0);
         return new ConcurrencyVerdict(
             concurrency,
             List.copyOf(observations),
             wins,
-            observations.size(),
+            valid.size(),
+            vetoed,
             signProbability,
             geometricMean,
-            observations.stream().mapToDouble(
-                PairedObservation::magratheaToMinioThroughputRatio).min().orElseThrow(),
-            observations.stream().mapToDouble(
-                PairedObservation::magratheaToMinioThroughputRatio).max().orElseThrow(),
-            wins == observations.size() && signProbability <= 0.015625);
+            minimum,
+            maximum,
+            vetoed == 0 && valid.size() == 6 && wins == valid.size()
+                && signProbability <= 0.015625);
     }
 
     private static void addObservations(
@@ -132,6 +163,11 @@ final class HostUnrestrictedPutAbbaValidation {
             MatchedS3Curve.PhaseResult minioPhase = minio.get(phaseId);
             require(magPhase != null && minioPhase != null,
                 "missing ABBA phase " + pair + "/" + phaseId);
+            List<MatchedMinioComparisonValidation.InterferenceSample> samples =
+                interferenceSamples(pair, result);
+            boolean vetoed = overlapsWindow(samples,
+                    phaseWindow(pair, result.magrathea(), phaseId))
+                || overlapsWindow(samples, phaseWindow(pair, result.minio(), phaseId));
             observations.add(new PairedObservation(
                 pair,
                 phaseId,
@@ -139,7 +175,8 @@ final class HostUnrestrictedPutAbbaValidation {
                 minioPhase.operationsPerSecond(),
                 magPhase.operationsPerSecond() / minioPhase.operationsPerSecond(),
                 magPhase.p99Millis(),
-                minioPhase.p99Millis()));
+                minioPhase.p99Millis(),
+                vetoed));
         }
     }
 
@@ -164,6 +201,13 @@ final class HostUnrestrictedPutAbbaValidation {
             product.resources().nanoCpus() == 0
                 && product.resources().memoryLimitBytes() == 0
                 && product.resources().pidsLimit() == 0);
+    }
+
+    /** Host memory is sampled per run and legitimately varies between the two pairs. */
+    private static Map<String, Object> withoutHostMemory(Map<String, Object> policy) {
+        Map<String, Object> comparable = new LinkedHashMap<>(policy);
+        comparable.remove("hostMemory");
+        return comparable;
     }
 
     private static boolean cleanupComplete(MatchedMinioComparisonValidation.Result result) {
@@ -212,7 +256,11 @@ final class HostUnrestrictedPutAbbaValidation {
 
     private static void writeEvidence(Result result) throws Exception {
         Map<String, Object> manifest = new LinkedHashMap<>();
-        manifest.put("schemaVersion", 1);
+        manifest.put("schemaVersion", 2);
+        manifest.put("schemaVersion2Change",
+            "ADR 0109 runtime policy per product, host-interference phase-window veto per paired "
+                + "observation, and the verdict validity block that requires complete vetoes and "
+                + "resolved runtime policy records before a verdict is published");
         manifest.put("requirement", "REQ-PERF-042");
         manifest.put("sourceRevision", result.sourceRevision());
         manifest.put("minioDigest", result.minioDigest());
@@ -234,7 +282,22 @@ final class HostUnrestrictedPutAbbaValidation {
             "pidsLimit", 0,
             "heapLimit", 0,
             "garbageCollectorOverride", false,
-            "jvmActiveProcessorOverride", 0));
+            "jvmActiveProcessorOverride", 0,
+            "recordedWithRuntimeValuesProduced", true));
+        manifest.put("runtimePolicy", result.runtimePolicy());
+        manifest.put("interferenceVetoPolicy", Map.of(
+            "cpuActiveDefinition",
+            "a named foreign process with a CPU percentage greater than zero",
+            "namingContract",
+            "name=pid=cpuPercent entries separated by ';' in the foreignProcesses column",
+            "effect",
+            "a CPU-active foreign process overlapping either product's phase window invalidates "
+                + "that paired observation",
+            "thresholdFixedBeforeObservation", true));
+        manifest.put("verdictValidity", Map.of(
+            "allSixObservationsValidPerConcurrency", verdictValidity(result),
+            "runtimePolicyComplete", runtimePolicyComplete(result),
+            "throughputSuperiorityForDeclaredWorkload", result.throughputSuperiority()));
         manifest.put("predeclaredCriterion", Map.of(
             "requiredWinsPerConcurrency", 6,
             "observationsPerConcurrency", 6,
@@ -290,7 +353,12 @@ final class HostUnrestrictedPutAbbaValidation {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("concurrency", verdict.concurrency());
         map.put("wins", verdict.wins());
-        map.put("observations", verdict.observationCount());
+        map.put("validObservations", verdict.observationCount());
+        map.put("vetoedObservations", verdict.vetoedObservations());
+        map.put("vetoedPhaseIds", verdict.observations().stream()
+            .filter(PairedObservation::vetoedByForeignInterference)
+            .map(observation -> observation.pair() + "/" + observation.phaseId())
+            .toList());
         map.put("oneSidedExactSignProbability", verdict.oneSidedExactSignProbability());
         map.put("geometricMeanMagratheaToMinio", verdict.geometricMeanRatio());
         map.put("minimumMagratheaToMinio", verdict.minimumRatio());
@@ -441,6 +509,7 @@ final class HostUnrestrictedPutAbbaValidation {
         boolean cleanupComplete,
         Path magratheaFirstPacket,
         Path minioFirstPacket,
+        Map<String, Object> runtimePolicy,
         String disclaimer) {
     }
 
@@ -449,6 +518,7 @@ final class HostUnrestrictedPutAbbaValidation {
         List<PairedObservation> observations,
         int wins,
         int observationCount,
+        int vetoedObservations,
         double oneSidedExactSignProbability,
         double geometricMeanRatio,
         double minimumRatio,
@@ -463,6 +533,51 @@ final class HostUnrestrictedPutAbbaValidation {
         double minioOperationsPerSecond,
         double magratheaToMinioThroughputRatio,
         long magratheaP99Millis,
-        long minioP99Millis) {
+        long minioP99Millis,
+        boolean vetoedByForeignInterference) {
+    }
+
+    /** Named-process interference samples recorded for one ABBA pair packet. */
+    private static List<MatchedMinioComparisonValidation.InterferenceSample> interferenceSamples(
+            String pair, MatchedMinioComparisonValidation.Result result) {
+        MatchedMinioComparisonValidation.HostInterference interference = result.interference();
+        require(interference != null, "no host interference was recorded for " + pair);
+        require(interference.samples() > 0, "no host interference samples for " + pair);
+        require(interference.detailed().size() == interference.samples(),
+            "host interference samples are incompletely recorded for " + pair);
+        return interference.detailed();
+    }
+
+    private static long[] phaseWindow(
+            String pair,
+            MatchedMinioComparisonValidation.ProductResult product,
+            String phaseId) {
+        MatchedMinioComparisonValidation.PhaseResources resources =
+            product.phaseResources().get(phaseId);
+        require(resources != null, "no cgroup phase window for " + pair + "/" + phaseId);
+        require(resources.startedAtEpochMillis() > 0
+                && resources.endedAtEpochMillis() >= resources.startedAtEpochMillis(),
+            "invalid phase window for " + pair + "/" + phaseId);
+        return new long[] {resources.startedAtEpochMillis(), resources.endedAtEpochMillis()};
+    }
+
+    private static boolean overlapsWindow(
+            List<MatchedMinioComparisonValidation.InterferenceSample> samples, long[] window) {
+        return samples.stream().anyMatch(sample -> !sample.processes().isEmpty()
+            && sample.epochMillis() >= window[0] && sample.epochMillis() <= window[1]);
+    }
+
+    private static boolean verdictValidity(Result result) {
+        return result.verdicts().stream().allMatch(verdict ->
+            verdict.vetoedObservations() == 0 && verdict.observationCount() == 6);
+    }
+
+    private static boolean runtimePolicyComplete(Result result) throws Exception {
+        Map<String, Object> policy = result.runtimePolicy();
+        String serialized = JSON.writeValueAsString(policy);
+        return Boolean.TRUE.equals(policy.get("identicalAcrossBothPairs"))
+            && !serialized.contains("\"probeFailed\"")
+            && !serialized.contains("\"unresolved\"")
+            && !serialized.contains("\"maxHeapBytes\" : null");
     }
 }

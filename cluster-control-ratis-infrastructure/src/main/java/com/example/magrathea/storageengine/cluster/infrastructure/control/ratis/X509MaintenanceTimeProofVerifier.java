@@ -2,10 +2,15 @@ package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis
 
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeAttestation;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallenge;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallengeV2;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeEvidence;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProof;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProofV2;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
+import com.example.magrathea.cluster.protocol.v2.MultipartExpiryChallengeV2;
+import com.example.magrathea.cluster.protocol.v2.MultipartExpiryProtocolV2;
+import com.google.protobuf.ByteString;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -82,12 +87,30 @@ public final class X509MaintenanceTimeProofVerifier {
 
     public MaintenanceTimeEvidence verify(MaintenanceTimeProof proof) {
         Objects.requireNonNull(proof, "proof");
-        if (proof.attestations().size() < quorum) {
+        List<VerifiedAttestation> verified = verifiedAttestations(proof.attestations(),
+                attestation -> challengePayload(proof.challenge(), attestation));
+        return select(verified, proof.attestations().size());
+    }
+
+    /** ADR 0107 version-2 verification over the deterministic protobuf payload. */
+    public MaintenanceTimeEvidence verifyV2(MaintenanceTimeProofV2 proof) {
+        Objects.requireNonNull(proof, "proof");
+        List<VerifiedAttestation> verified = verifiedAttestations(proof.attestations(),
+                attestation -> challengeV2Payload(
+                        proof.challenge(), attestation));
+        return select(verified, proof.attestations().size());
+    }
+
+    private List<VerifiedAttestation> verifiedAttestations(
+            List<MaintenanceTimeAttestation> attestations,
+            java.util.function.Function<MaintenanceTimeAttestation, byte[]> payload)
+            throws IllegalArgumentException {
+        if (attestations.size() < quorum) {
             throw rejected("signed maintenance time quorum is absent");
         }
         Set<NodeIdentity> distinct = new HashSet<>();
         List<VerifiedAttestation> verified = new ArrayList<>();
-        for (MaintenanceTimeAttestation attestation : proof.attestations()) {
+        for (MaintenanceTimeAttestation attestation : attestations) {
             if (!distinct.add(attestation.signer())) {
                 throw rejected(
                         "signed maintenance time requires distinct voter attestations");
@@ -96,13 +119,18 @@ public final class X509MaintenanceTimeProofVerifier {
                 throw rejected("maintenance time signer is not a fixed voter");
             }
             try {
-                verified.add(verifyAttestation(proof.challenge(), attestation));
+                verified.add(verifyAttestation(attestation, payload.apply(attestation)));
             } catch (Exception failure) {
                 throw rejected(
                         "maintenance time certificate, identity, or signature is invalid",
                         failure);
             }
         }
+        return verified;
+    }
+
+    private MaintenanceTimeEvidence select(
+            List<VerifiedAttestation> verified, int totalAttestations) {
         List<Candidate> candidates = new ArrayList<>();
         combinations(verified, quorum, 0, new ArrayList<>(), candidates);
         Candidate selected = candidates.stream()
@@ -118,8 +146,41 @@ public final class X509MaintenanceTimeProofVerifier {
                 selected.authoritativeAt(),
                 selected.attestations().stream()
                         .map(VerifiedAttestation::signer).sorted().toList(),
-                proof.attestations().size(),
+                totalAttestations,
                 selected.spread().toMillis());
+    }
+
+    private static byte[] challengePayload(
+            MaintenanceTimeChallenge challenge,
+            MaintenanceTimeAttestation attestation) {
+        return challenge.canonicalPayload(attestation.signer(), attestation.observedAt());
+    }
+
+    /** ADR 0107: deterministic protobuf serialization of the bound V2 challenge. */
+    private static byte[] challengeV2Payload(
+            MaintenanceTimeChallengeV2 challenge,
+            MaintenanceTimeAttestation attestation) {
+        return MultipartExpiryProtocolV2.challengePayload(
+                MultipartExpiryChallengeV2.newBuilder()
+                        .setVersion(MultipartExpiryProtocolV2.CHALLENGE_VERSION)
+                        .setCommandId(challenge.commandId())
+                        .setTaskId(challenge.taskId())
+                        .setUploadId(challenge.uploadId())
+                        .setOwnerNodeId(challenge.owner().toString())
+                        .setProcessSession(challenge.processSession())
+                        .setLeaderTerm(challenge.leaderTerm())
+                        .setFencingToken(challenge.fencingToken())
+                        .setCycleDueEpochSecond(challenge.cycleDue().getEpochSecond())
+                        .setCycleDueNano(challenge.cycleDue().getNano())
+                        .setDeadlineEpochSecond(challenge.deadline().getEpochSecond())
+                        .setDeadlineNano(challenge.deadline().getNano())
+                        .setExpectedRevision(challenge.expectedRevision())
+                        .setPolicyVersion(challenge.policyVersion())
+                        .setPolicyDigest(ByteString.copyFrom(challenge.policyDigest()))
+                        .setSignerNodeId(attestation.signer().toString())
+                        .setObservedAtEpochSecond(attestation.observedAt().getEpochSecond())
+                        .setObservedAtNano(attestation.observedAt().getNano())
+                        .build());
     }
 
     /** Supplementary test probe; production decisions use {@link #verify(MaintenanceTimeProof)}. */
@@ -127,7 +188,8 @@ public final class X509MaintenanceTimeProofVerifier {
             MaintenanceTimeChallenge challenge,
             MaintenanceTimeAttestation attestation) {
         try {
-            verifyAttestation(challenge, attestation);
+            verifyAttestation(attestation, challenge.canonicalPayload(
+                    attestation.signer(), attestation.observedAt()));
             return voters.contains(attestation.signer());
         } catch (Exception invalid) {
             return false;
@@ -135,8 +197,8 @@ public final class X509MaintenanceTimeProofVerifier {
     }
 
     private VerifiedAttestation verifyAttestation(
-            MaintenanceTimeChallenge challenge,
-            MaintenanceTimeAttestation attestation) throws Exception {
+            MaintenanceTimeAttestation attestation,
+            byte[] canonicalPayload) throws Exception {
         X509Certificate certificate = certificate(attestation.certificateDer());
         Date observedAt = Date.from(attestation.observedAt());
         certificate.checkValidity(observedAt);
@@ -161,8 +223,7 @@ public final class X509MaintenanceTimeProofVerifier {
         Signature verifier = Signature.getInstance(signatureAlgorithm(
                 certificate.getPublicKey().getAlgorithm()));
         verifier.initVerify(certificate.getPublicKey());
-        verifier.update(challenge.canonicalPayload(
-                attestation.signer(), attestation.observedAt()));
+        verifier.update(canonicalPayload);
         if (!verifier.verify(attestation.signature())) {
             throw new IllegalArgumentException(
                     "maintenance time challenge signature differs");

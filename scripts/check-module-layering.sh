@@ -140,7 +140,10 @@ check_present_production_dependency "object-store-reactive-repository-storage-en
 check_present_production_dependency "bootstrap-application" "cluster-control-ratis-infrastructure"
 check_present_production_dependency "bootstrap-application" "cluster-data-grpc-infrastructure"
 
-check_absent_production_dependency "cluster-control-ratis-infrastructure" "cluster-protocol"
+# ADR 0107 section 3: the control codec (ControlPlaneCodec) maps application records to and
+# from the versioned expiry protocol messages, so the control Ratis module may consume the
+# generated protocol. It must not point at the gRPC data-plane infrastructure.
+check_present_production_dependency "cluster-control-ratis-infrastructure" "cluster-protocol"
 check_absent_production_dependency "cluster-control-ratis-infrastructure" "cluster-data-grpc-infrastructure"
 check_absent_production_dependency "cluster-data-grpc-infrastructure" "cluster-control-ratis-infrastructure"
 check_absent_production_dependency "object-store-reactive-repository-storage-engine-infrastructure" "cluster-protocol"

@@ -555,8 +555,18 @@ final class Ha3SoakValidation {
 
     private static CommandResult command(Path root, Duration timeout, String... command)
             throws Exception {
-        Process process = new ProcessBuilder(command).directory(root.toFile())
-                .redirectErrorStream(true).start();
+        ProcessBuilder builder = new ProcessBuilder(command).directory(root.toFile())
+                .redirectErrorStream(true);
+        // `docker compose ps` re-interpolates the Compose file, which requires the S3
+        // credential variables even for read-only container inspection. Inject the same
+        // defaults Ha3PackagedEnvironment uses so the soak is self-sufficient and does not
+        // depend on the caller exporting them in the shell.
+        Map<String, String> procEnv = builder.environment();
+        procEnv.putIfAbsent("MAGRATHEA_S3_ACCESS_KEY",
+                environment("MAGRATHEA_S3_ACCESS_KEY", "ha3-webtest-access"));
+        procEnv.putIfAbsent("MAGRATHEA_S3_SECRET_KEY", environment("MAGRATHEA_S3_SECRET_KEY",
+                "ha3-webtest-secret-value-at-least-32"));
+        Process process = builder.start();
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         Thread reader = Thread.ofVirtual().start(() -> {
             try {
