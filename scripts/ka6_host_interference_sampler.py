@@ -134,7 +134,7 @@ def harness_pids():
             continue
         if "ka6_host_interference_sampler" in cmdline:
             pids |= ancestors(pid)
-        elif re.search(r"surefire|mojoloader|\bmaven\b", cmdline):
+        elif re.search(r"surefire|mojoloader|\bmaven\b|magrathea-ka6-run", cmdline):
             pids |= ancestors(pid)
     return pids
 
@@ -168,7 +168,6 @@ def main():
     directory = os.path.dirname(output)
     if directory:
         os.makedirs(directory, exist_ok=True)
-    excluded = harness_pids()
     previous = snapshot()
     started = time.time()
     deadline = started + arguments.duration if arguments.duration > 0 else None
@@ -184,6 +183,9 @@ def main():
                 return 0
             time.sleep(interval)
             ids = product_container_ids()
+            # The client JVM starts after the sampler, so the harness set must be recomputed each
+            # sample; excluding it once at startup would name the harness as foreign interference.
+            excluded = harness_pids()
             observed = snapshot()
             named = []
             for pid, (ticks, name) in observed.items():
