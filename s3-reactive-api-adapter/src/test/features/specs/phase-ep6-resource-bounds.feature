@@ -140,7 +140,7 @@ Ability: Reproducible EP-6 resource-bound validation
       Then the evidence records the JVM's effective maximum heap, the collector actually selected, and the container-derived default heap for the host memory, resolved from the running process rather than assumed
       And the evidence records the Go runtime's effective memory-target and garbage-collection percentage settings, including defaults, as the counterpart of a heap ceiling
       And the absence of an imposed ceiling is recorded together with the runtime values it produced, so neither an implicit multi-gibibyte heap nor an implicit low heap remains unexplained
-      And every interference sample taken during timing names each CPU-active process that is not the product under test, its client, or the harness
+      And every interference sample taken during timing names each CPU-active userland process that is not the product under test, its client, or the harness
       And any foreign CPU-active process observed during a measured phase invalidates that phase's quantitative ratio without permitting a threshold change after the observation
       And the verdict remains valid only for a run whose interference vetoes and runtime policy records are complete
 

@@ -259,8 +259,8 @@ public class HostUnrestrictedPutAbbaSteps {
     private java.util.Map<String, Object> policy(String product) throws Exception {
         return (java.util.Map<String, Object>) result().runtimePolicy().get(product);
     }
-    @And("every interference sample taken during timing names each CPU-active process that is not "
-        + "the product under test, its client, or the harness")
+    @And("every interference sample taken during timing names each CPU-active userland process that "
+        + "is not the product under test, its client, or the harness")
     public void interferenceSamplesNameForeignProcesses() throws Exception {
         for (var packet : List.of(result().magratheaFirstPacket(), result().minioFirstPacket())) {
             String text = Files.readString(packet.resolve("result.json"));

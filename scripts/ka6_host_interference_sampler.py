@@ -40,8 +40,11 @@ RUNTIME_NAMES = {
     "systemd-logind", "sshd", "rsyslogd", "getty", "cron", "dbus-daemon", "NetworkManager",
     "sudo", "login", "top", "htop", "atop",
 }
-# Kernel worker threads share CPU accounting with the kernel, not with a competing workload.
-KERNEL_NAME_PREFIXES = ("kworker", "ksoftirqd", "migration", "rcu_", "irq/", "swapper")
+# Kernel worker threads share CPU accounting with the kernel, not with a competing workload. The
+# principled test is parentage: every kernel worker thread is a direct descendant of kthreadd.
+KTHREADD_PID = 2
+KERNEL_NAME_PREFIXES = ("kworker", "ksoftirqd", "migration", "rcu_", "irq/", "swapper", "napi/",
+                        "kcompactd", "ksmd", "jmt", "jbd2", "kswapd", "mm_reclaim")
 
 
 def pid_list():
@@ -77,6 +80,22 @@ def stat_ticks(pid):
 
 def comm(pid):
     return read(f"/proc/{pid}/comm") or f"pid{pid}"
+
+
+def ppid(pid):
+    """Parent pid from /proc/<pid>/stat, indexing past the parenthesised process name."""
+    fields = read(f"/proc/{pid}/stat").split(") ", 1)
+    if len(fields) != 2:
+        raise OSError(f"unparsable stat for pid {pid}")
+    return int(fields[1].split()[1])
+
+
+def is_kernel_thread(pid):
+    """A direct child of kthreadd is kernel worker CPU, never a competing userland workload."""
+    try:
+        return ppid(pid) == KTHREADD_PID
+    except (OSError, IndexError, ValueError):
+        return False
 
 
 def snapshot():
@@ -123,7 +142,7 @@ def harness_pids():
 def is_foreign(pid, name, container_ids, excluded):
     if pid in excluded or name in RUNTIME_NAMES:
         return False
-    if name.startswith(KERNEL_NAME_PREFIXES):
+    if name.startswith(KERNEL_NAME_PREFIXES) or is_kernel_thread(pid):
         return False
     try:
         cgroup = read(f"/proc/{pid}/cgroup")

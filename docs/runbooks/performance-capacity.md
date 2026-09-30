@@ -578,6 +578,24 @@ vetoes. A duration of 1500 seconds covers the ten-second warm-up plus three twel
 repetitions at four concurrencies for two products in two pairs, with startup, deferred integrity
 reads, and cleanup.
 
+The naming scope is userland. A kernel worker thread — a direct descendant of `kthreadd`, which is how
+the sampler classifies one — is machine-level CPU accounting that acts identically on both products, so
+it is not a foreign workload and is not named; `napi/<iface>`, `kcompactd<N>`, `kworker/<cpu>:<id>`,
+`ksmd`, and `jbd2/*` therefore never appear in the naming column. Everything else that consumes CPU is
+named, including operating-system services, desktop services, and tracing agents. A host whose only
+remaining CPU consumers are kernel threads is eligible; a host with any userland consumer is not.
+
+Because that bar is high, the eligibility check is measured before the window is booked rather than
+assumed: run the sampler alone for ninety seconds on the candidate host and require zero named
+processes. The observed `.161` preflight at revision `67a83f89` named `accounts-daemon`,
+`rtkit-daemon`, `xdg-desktop-por…`, `cosmic-settings`, `wpa_supplicant`, `pop-system-upda`,
+`system76-power`, `system76-scheduler` and its child `execsnoop-bpfcc` in thirty of thirty
+three-second samples with the project containers and `llama-router` stopped — `30/30`, not `0/30`.
+`execsnoop-bpfcc` runs as root for weeks under `com.system76.Scheduler.service` and traces every
+`execve`, so it contaminates timing as well as naming itself. On a general-purpose desktop image that
+residue is unavoidable, so the comparison of record needs a host provisioned idle for the window
+rather than a desktop cleared by hand.
+
 The host gate is `systemctl --user is-active llama-router.service` together with
 `pgrep -c llama-server`, because that unit lives in the user manager: a system-manager query that
 reports `inactive` while two `llama-server` processes exist is not a valid preflight. Long-lived
