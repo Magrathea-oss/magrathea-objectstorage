@@ -25,13 +25,25 @@ final class HostUnrestrictedPutAbbaValidation {
         + "Rust-parity, or production-sizing claim";
     private static final ObjectMapper JSON = new ObjectMapper();
     private static volatile Result cached;
+    private static volatile Exception cachedFailure;
 
     private HostUnrestrictedPutAbbaValidation() {
     }
 
     static synchronized Result result() throws Exception {
+        if (cachedFailure != null) {
+            throw cachedFailure;
+        }
         if (cached == null) {
-            cached = run();
+            try {
+                cached = run();
+            } catch (Exception failure) {
+                cachedFailure = failure;
+                throw failure;
+            } catch (AssertionError failure) {
+                cachedFailure = new IllegalStateException(failure.getMessage(), failure);
+                throw cachedFailure;
+            }
         }
         return cached;
     }
@@ -75,11 +87,17 @@ final class HostUnrestrictedPutAbbaValidation {
             Map<String, Object> policy =
                 (Map<String, Object>) runtimePolicy.get(product);
             require(policy != null, "missing runtime policy for " + product);
-            require(List.of().equals(policy.get("cgroupLimits")),
+            // The Go runtime has no heap reservation or active-processor option, so an absent key
+            // is the correct unrestricted answer; only a non-empty ceiling list is a defect.
+            Object limits = policy.getOrDefault("cgroupLimits", List.of());
+            Object options = policy.getOrDefault("requestedOptions", List.of());
+            require(List.of().equals(limits),
                 "unrestricted comparison carries cgroup limits for " + product);
-            require(List.of().equals(policy.get("requestedOptions")),
+            require(List.of().equals(options),
                 "unrestricted comparison carries JVM ceiling options for " + product);
         }
+        require(limitsAbsent(magratheaFirst) && limitsAbsent(minioFirst),
+            "unrestricted comparison carries observed container limits for a measured product");
         Path directory = projectRoot().resolve(
             "s3-reactive-api-adapter/target/ka6/results/host-unrestricted-put-abba");
         recreate(directory);
