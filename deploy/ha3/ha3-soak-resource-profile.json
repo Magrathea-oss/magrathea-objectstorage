@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "profileId": "ha3-soak-host-unrestricted",
+  "profileVersion": "1.0.0",
+  "workload": {
+    "seed": "ha3-soak-0.1.x",
+    "workers": 8,
+    "durationSeconds": 900,
+    "restartAfterSeconds": 300,
+    "payloads": ["1 MiB", "2 MiB", "5 MiB + 1 MiB multipart"]
+  },
+  "hostCapacity": {
+    "comment": "Facts are recorded from the designated host before the run and compared again during it; the run is rejected when the declared headroom cannot be offered.",
+    "minimumFreeHostMemoryBytes": 42949672960,
+    "hostMemoryReservationPercent": 25
+  },
+  "nodeAllocation": {
+    "comment": "An empty string declares the deliberate absence of an imposed limit, which is the host-unrestricted capacity condition; a number declares that limit.",
+    "cpuQuota": {
+      "mode": "host-unrestricted",
+      "timeQuotaMicrosPerPeriod": 0,
+      "periodMicros": 100000
+    },
+    "memoryLimitBytes": 0,
+    "memorySwapLimitBytes": 0,
+    "pidLimit": 0
+  },
+  "jvmPolicy": {
+    "comment": "No heap ceiling and no processor ceiling is imposed, so each node must receive an empty JAVA_TOOL_OPTIONS and derive its own heap and active-processor count from the host.",
+    "heapOption": "host-default",
+    "collectorOption": "default",
+    "activeProcessorCountOption": "unset",
+    "expectedJavaToolOptions": ""
+  },
+  "observationPolicy": {
+    "samplingIntervalSeconds": 5,
+    "windows": [
+      {"windowId": "startup", "startSeconds": 0, "endSeconds": 15},
+      {"windowId": "steady-state-before-restart", "startSeconds": 15, "endSeconds": 300},
+      {"windowId": "node-b-restart", "startSeconds": 300, "endSeconds": 330},
+      {"windowId": "post-recovery", "startSeconds": 330, "endSeconds": 900}
+    ]
+  },
+  "acceptanceBounds": {
+    "comment": "Predeclared before observation. Growth is measured against the post-warm-up baseline inside the same window class, so a wide host-unrestricted envelope is still rejected without a number being invented after the fact.",
+    "maximumWindowMemoryGrowthRatio": 1.50,
+    "minimumHeadroomRatio": 0.25D,
+    "maximumRetainedTaskGrowth": 0,
+    "maximumConvergenceSeconds": 60,
+    "memoryGrowthAppliesTo": "cgroup memory.current and process RSS and native memory",
+    "throughputComparisonPublished": false
+  }
+}

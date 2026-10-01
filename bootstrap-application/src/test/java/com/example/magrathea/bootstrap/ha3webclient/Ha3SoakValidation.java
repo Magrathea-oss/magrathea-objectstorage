@@ -79,6 +79,26 @@ final class Ha3SoakValidation {
         AtomicLong restartStartedMillis = new AtomicLong(-1);
         AtomicLong restartCompletedMillis = new AtomicLong(-1);
 
+        // Requirement gate, applied before any load is issued: a profile that declares no
+        // ceilings is still a declaration, and a run that cannot show what its host offered
+        // proves nothing about either product. Both checks run here rather than after the
+        // workload so that a misdeclared or infeasible profile costs seconds instead of the
+        // twenty minutes that a full soak would otherwise consume.
+        Ha3ResourceProfile profile = Ha3ResourceProfile.load(environment.root());
+        if (!profile.missingDeclarations().isEmpty()) {
+            throw new IllegalStateException("undeclared HA capacity profile: "
+                    + profile.missingDeclarations());
+        }
+        long hostMemoryTotal = hostMemoryKilobytes("MemTotal") * 1024L;
+        long hostMemoryAvailable = hostMemoryKilobytes("MemAvailable") * 1024L;
+        long hostDefaultHeap = hostDefaultHeapBytes(environment.root());
+        java.util.List<String> headroom = profile.insufficientHeadroom(
+                hostMemoryTotal, hostMemoryAvailable, hostDefaultHeap);
+        if (!headroom.isEmpty()) {
+            throw new IllegalStateException("declared host headroom cannot carry the profile: "
+                    + headroom);
+        }
+
         setup(client, stats);
         sampleResources(environment.root(), 0, resourceSamples, resourcePeaks, stats);
 
@@ -181,7 +201,8 @@ final class Ha3SoakValidation {
                 Map.copyOf(containerStates),
                 List.copyOf(stats.failureMessages),
                 resultDirectory);
-        writeEvidence(environment.root(), result, resourceSamples);
+        writeEvidence(environment.root(), result, resourceSamples, profile,
+                hostMemoryTotal, hostMemoryAvailable, hostDefaultHeap);
         return result;
     }
 
@@ -441,7 +462,48 @@ final class Ha3SoakValidation {
         return states;
     }
 
-    private static void writeEvidence(Path root, Result result, List<ResourceSample> samples)
+    /** Host memory facts are read from the host, because a container limit hides the truth. */
+    private static long hostMemoryKilobytes(String key) {
+        try {
+            for (String line : java.nio.file.Files.readString(
+                    java.nio.file.Path.of("/proc/meminfo")).split("\\R")) {
+                if (line.startsWith(key + ":")) {
+                    return Long.parseLong(line.split("\\s+")[1].trim());
+                }
+            }
+        } catch (Exception unavailable) {
+            return -1;
+        }
+        return -1;
+    }
+
+    /**
+     * Resolves the maximum heap a JVM actually selects on this host, from a throwaway container
+     * that carries no resource limits. In the host-unrestricted condition each node reserves this
+     * much heap by default, so the demand has to be measured and compared with the memory the
+     * host can really offer; neither product's own process is observed here, which is why this
+     * probe stays outside the measurement path.
+     */
+    private static long hostDefaultHeapBytes(Path root) {
+        String digest = environment("MAGRATHEA_JVM_IMAGE_DIGEST", "");
+        if (digest.isEmpty()) {
+            return -1;
+        }
+        try {
+            CommandResult probe = command(root, Duration.ofMinutes(2), "docker", "run", "--rm",
+                    "--network", "none", digest, "java", "-XX:+PrintCommandLineFlags", "-version");
+            java.util.regex.Matcher resolved =
+                    java.util.regex.Pattern.compile("-XX:MaxHeapSize=(\\d+)").matcher(probe.output());
+            return probe.exitCode() == 0 && resolved.find() ? Long.parseLong(resolved.group(1)) : -1;
+        } catch (Exception unavailable) {
+            return -1;
+        }
+    }
+
+
+    private static void writeEvidence(Path root, Result result, List<ResourceSample> samples,
+            Ha3ResourceProfile profile, long hostMemoryTotalBytes,
+            long hostMemoryAvailableBytes, long hostDefaultHeapBytes)
             throws Exception {
         Path sampleFile = result.resultDirectory().resolve("resource-samples.jsonl");
         StringBuilder sampleJson = new StringBuilder();
@@ -499,6 +561,15 @@ final class Ha3SoakValidation {
         manifest.put("latencyMillis", Map.of("p50", result.p50Millis(),
                 "p95", result.p95Millis(), "p99", result.p99Millis()));
         manifest.put("resourcePeaks", result.resourcePeaks());
+        manifest.put("resourceProfile", profile.manifestEntry());
+        manifest.put("hostMemory", java.util.Map.of(
+                "hostTotalBytes", hostMemoryTotalBytes,
+                "hostAvailableBytesAtPreflight", hostMemoryAvailableBytes,
+                "hostDefaultHeapBytes", hostDefaultHeapBytes,
+                "hostDefaultHeapSource", "resolved from a throwaway container on this host"));
+        manifest.put("crossProductRatioPublishable", false);
+        manifest.put("comparisonScopeNote", "single-product capacity run; the reference service was "
+                + "not measured in this execution, so no cross-product ratio is publishable");
         manifest.put("containerStates", result.containerStates());
         manifest.put("artifactChecksumsSha256", artifactChecksums);
         manifest.put("telemetryLabelPolicy", Map.of(
