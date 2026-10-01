@@ -56,16 +56,39 @@ def read(path):
         return handle.read().decode("utf-8", "replace").replace("\0", " ").strip()
 
 
+def docker_containers():
+    """Running comparison containers as (id, name) pairs, empty and warned when the query fails.
+
+    A silent empty answer here is what made both observed runs uninterpretable: without the
+    container identity the sampler cannot tell the product under test from a foreign process, and
+    the naming column then describes the measurement itself instead of host interference.
+    """
+    try:
+        out = subprocess.run(["docker", "ps", "--format", "{{.ID}} {{.Names}}"],
+                             capture_output=True, text=True, timeout=10, check=False)
+    except (subprocess.SubprocessError, OSError) as failure:
+        warn_once(f"container lookup impossible: {failure}")
+        return []
+    if out.returncode != 0:
+        warn_once(f"container lookup failed: {out.stderr.strip()[:180]}")
+        return []
+    return [fields for line in out.stdout.splitlines()
+            if (fields := line.split()) and PRODUCT_CONTAINER_PATTERN.search(fields[1])]
+
+
 def product_container_ids():
     """Container ids of the running comparison containers, so their processes are not foreign."""
-    try:
-        out = subprocess.run(["docker", "ps", "--format", "{{.Id}} {{.Names}}"],
-                             capture_output=True, text=True, timeout=10,
-                             check=True).stdout
-    except (subprocess.SubprocessError, OSError):
-        return set()
-    return {fields[0] for line in out.splitlines()
-            if (fields := line.split()) and PRODUCT_CONTAINER_PATTERN.search(fields[1])}
+    return {identifier for identifier, _name in docker_containers()}
+
+
+WARNED = set()
+
+
+def warn_once(message):
+    """Report a sampling blind spot on stderr instead of writing a misleading empty column."""
+    if message not in WARNED:
+        WARNED.add(message)
+        print(f"warning: {message}", file=sys.stderr, flush=True)
 
 
 def stat_ticks(pid):
@@ -96,6 +119,70 @@ def is_kernel_thread(pid):
         return ppid(pid) == KTHREADD_PID
     except (OSError, IndexError, ValueError):
         return False
+
+def container_init_pids():
+    """Host pids of the product processes, resolved from the daemon and from the process tree.
+
+    Knowing the container id is not enough when a container keeps a private cgroup namespace, so
+    the container init pid is resolved as well and every process below it is excluded by
+    parentage. Both lookups are per sample because the containers start and stop between phases.
+    """
+    roots = set()
+    for identifier, _name in docker_containers():
+        try:
+            out = subprocess.run(
+                ["docker", "inspect", "--format", "{{.State.Pid}}", identifier],
+                capture_output=True, text=True, timeout=10, check=False).stdout.strip()
+        except (subprocess.SubprocessError, OSError) as failure:
+            warn_once(f"container process lookup impossible: {failure}")
+            continue
+        if out.isdigit() and int(out) > 0:
+            roots.add(int(out))
+    return roots
+
+
+def container_init_pids():
+    """Host pids of the product processes, read from the daemon rather than from cgroup paths.
+
+    A container created with the default private cgroup namespace reports "0::/" in
+    /proc/<pid>/cgroup, so searching that file for the container id cannot recognise the product
+    under test, and the product would be named as foreign interference in every phase that uses
+    CPU. Its own process must never be named, so the daemon is asked for the container init pid
+    and the whole process subtree below it is excluded by parentage, which works for every cgroup
+    layout and for --network host and --pid host containers.
+    """
+    roots = set()
+    for identifier, _name in docker_containers():
+        try:
+            out = subprocess.run(
+                ["docker", "inspect", "--format", "{{.State.Pid}}", identifier],
+                capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+        except (subprocess.SubprocessError, OSError):
+            continue
+        if out.isdigit() and int(out) > 0:
+            roots.add(int(out))
+    return roots
+
+
+def descendants(roots):
+    """Every pid whose ancestor chain reaches one of the given pids, including the roots."""
+    if not roots:
+        return set()
+    children = {}
+    for pid in pid_list():
+        try:
+            parent = ppid(pid)
+        except (OSError, IndexError, ValueError):
+            continue
+        children.setdefault(parent, []).append(pid)
+    found = set(roots)
+    pending = list(roots)
+    while pending:
+        for child in children.get(pending.pop(), []):
+            if child not in found:
+                found.add(child)
+                pending.append(child)
+    return found
 
 
 def snapshot():
@@ -183,9 +270,9 @@ def main():
                 return 0
             time.sleep(interval)
             ids = product_container_ids()
-            # The client JVM starts after the sampler, so the harness set must be recomputed each
-            # sample; excluding it once at startup would name the harness as foreign interference.
-            excluded = harness_pids()
+            # The client JVM starts after the sampler and the product containers start and stop
+            # between phases, so both exclusion sets are recomputed for every sample.
+            excluded = harness_pids() | descendants(container_init_pids())
             observed = snapshot()
             named = []
             for pid, (ticks, name) in observed.items():
