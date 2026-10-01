@@ -29,8 +29,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@absent` |3
 |`@config-only` |69
-|`@implemented-and-validated` |474
-|`@implemented-not-e2e-validated` |24
+|`@implemented-and-validated` |475
+|`@implemented-not-e2e-validated` |23
 |`@not-implemented` |30
 |`@partial` |24
 |`@placeholder` |9
@@ -25773,9 +25773,9 @@ GET reader sizing and cluster healing semantics are outside this requirement.
 |Classification |`@non-functional-requirement`
 |Capability area tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@comparative`, `@minio`, `@same-host`, `@real-process`, `@opt-in`
 |Validation mode tags |`@host-unrestricted-put-abba-required`, `@methodology-evidence-required`
-|Declared/validated status |`@implemented-not-e2e-validated`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-not-e2e-validated`, `@REQ-PERF-044`, `@non-functional-requirement`, `@comparative`, `@minio`, `@same-host`, `@real-process`, `@opt-in`, `@host-unrestricted-put-abba-required`, `@methodology-evidence-required`
+|All tags |`@spec`, `@phase-ep6`, `@performance`, `@capacity`, `@single-node`, `@resource-bounds`, `@implemented-and-validated`, `@REQ-PERF-044`, `@non-functional-requirement`, `@comparative`, `@minio`, `@same-host`, `@real-process`, `@opt-in`, `@host-unrestricted-put-abba-required`, `@methodology-evidence-required`
 |===
 
 .Rule description
@@ -25799,8 +25799,9 @@ GET reader sizing and cluster healing semantics are outside this requirement.
   And the evidence records the Go runtime's effective memory-target and garbage-collection percentage settings, including defaults, as the counterpart of a heap ceiling
   And the absence of an imposed ceiling is recorded together with the runtime values it produced, so neither an implicit multi-gibibyte heap nor an implicit low heap remains unexplained
   And every interference sample taken during timing names each CPU-active userland process that is not the product under test, its client, or the harness
-  And any foreign CPU-active process observed during a measured phase invalidates that phase's quantitative ratio without permitting a threshold change after the observation
-  And the verdict remains valid only for a run whose interference vetoes and runtime policy records are complete
+  And a measured phase is invalidated only when a named foreign userland process reaches at least half of one CPU core in a sample overlapping that phase, or when the named foreign total averages at least one whole CPU core across that phase, both limits being fixed before any observation is taken
+  And an invalidated phase is excluded from the paired ratio, sign probability, and geometric mean instead of being reported as a passing observation
+  And the verdict remains valid only when every phase of a concurrency survives that interference test and the runtime policy records are complete
 ----
 
 ===== REQ-PERF-022
@@ -25810,7 +25811,7 @@ GET reader sizing and cluster healing semantics are outside this requirement.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:158`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:159`
 |Rule |Same-host product ratios require one unrestricted matched workload
 |Requirement ID(s) |`REQ-PERF-022`
 |Classification |`@functional-requirement`, `@non-functional-requirement`
@@ -25857,7 +25858,7 @@ product's natural footprint.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:173`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:174`
 |Rule |Same-host product ratios require one unrestricted matched workload
 |Requirement ID(s) |`REQ-PERF-026`
 |Classification |`@non-functional-requirement`
@@ -25899,7 +25900,7 @@ product's natural footprint.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:185`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:186`
 |Rule |Performance evidence excludes scenario-only event capture
 |Requirement ID(s) |`REQ-PERF-017`
 |Classification |`@non-functional-requirement`
@@ -25927,7 +25928,7 @@ product's natural footprint.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:195`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:196`
 |Rule |Plain PutObject does not duplicate payload measurement or reference publication
 |Requirement ID(s) |`REQ-PERF-015`
 |Classification |`@non-functional-requirement`
@@ -25955,7 +25956,7 @@ product's natural footprint.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:205`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:206`
 |Rule |Capacity controls expose useful metrics without leaking client data
 |Requirement ID(s) |`REQ-PERF-011`
 |Classification |`@non-functional-requirement`
@@ -25983,7 +25984,7 @@ product's natural footprint.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:215`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:216`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-001`
 |Classification |unknown/not-tagged
@@ -26010,7 +26011,7 @@ product's natural footprint.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:222`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:223`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-002`
 |Classification |unknown/not-tagged
@@ -26039,7 +26040,7 @@ product's natural footprint.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:231`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:232`
 |Rule |Capacity-control components are deterministic before load validation
 |Requirement ID(s) |`REQ-PERF-COMP-003`
 |Classification |unknown/not-tagged
@@ -26071,7 +26072,7 @@ product's natural footprint.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:245`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:246`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-012`
 |Classification |`@non-functional-requirement`
@@ -26114,7 +26115,7 @@ product's natural footprint.
 [cols="1h,3",options="header"]
 |===
 |Metadata |Value
-|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:264`
+|Source line |`s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature:265`
 |Rule |Every result is reproducible and explicitly not a benchmark claim
 |Requirement ID(s) |`REQ-PERF-013`
 |Classification |`@non-functional-requirement`

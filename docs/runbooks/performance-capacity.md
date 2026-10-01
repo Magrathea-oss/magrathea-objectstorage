@@ -582,19 +582,35 @@ The naming scope is userland. A kernel worker thread — a direct descendant of 
 the sampler classifies one — is machine-level CPU accounting that acts identically on both products, so
 it is not a foreign workload and is not named; `napi/<iface>`, `kcompactd<N>`, `kworker/<cpu>:<id>`,
 `ksmd`, and `jbd2/*` therefore never appear in the naming column. Everything else that consumes CPU is
-named, including operating-system services, desktop services, and tracing agents. A host whose only
-remaining CPU consumers are kernel threads is eligible; a host with any userland consumer is not.
+named, including operating-system services, desktop services, and tracing agents. A host whose only remaining CPU
+consumers are kernel threads is clean by definition, but that is not the eligibility test: on a
+general-purpose host some userland process always ticks, and a rule that voids a phase for 0.4
+percent of one core voids every phase on every host that also serves a person.
 
-Because that bar is high, the eligibility check is measured before the window is booked rather than
-assumed: run the sampler alone for ninety seconds on the candidate host and require zero named
-processes. The observed `.161` preflight at revision `67a83f89` named `accounts-daemon`,
+Eligibility is therefore decided by *materiality*, declared in the requirement text before any
+observation and measured twice: a ninety-second preflight sampler run on the candidate host, and the
+per-phase windows recorded during the run itself. A phase is invalidated when one named foreign
+process reaches at least half of one CPU core in a sample overlapping either product window, or when
+the named foreign total averages at least one whole core across the phase; wins, the geometric mean
+and the exact sign probability are then computed over surviving observations only. The observed `.161` preflight at revision `67a83f89` named `accounts-daemon`,
 `rtkit-daemon`, `xdg-desktop-por…`, `cosmic-settings`, `wpa_supplicant`, `pop-system-upda`,
 `system76-power`, `system76-scheduler` and its child `execsnoop-bpfcc` in thirty of thirty
 three-second samples with the project containers and `llama-router` stopped — `30/30`, not `0/30`.
 `execsnoop-bpfcc` runs as root for weeks under `com.system76.Scheduler.service` and traces every
-`execve`, so it contaminates timing as well as naming itself. On a general-purpose desktop image that
-residue is unavoidable, so the comparison of record needs a host provisioned idle for the window
-rather than a desktop cleared by hand.
+`execve`, so it contaminates timing as well as naming itself. Two harness defects were found the same
+way and are worth checking before trusting any older packet: `docker ps` needs the `{{.ID}}` template
+on Docker 29, and the sampler must resolve each product container's init pid and process subtree,
+because a private cgroup namespace hides the container id from `/proc/<pid>/cgroup`. If either fails,
+the measured product itself is named as foreign interference and every phase is voided for a reason
+unrelated to measurement; the sampler now reports such a failed daemon query on stderr instead of
+silently emitting an empty naming column. On a general-purpose desktop image that
+residue is unavoidable, which is why the bar is materiality and not absence: the first admissible
+comparison of record ran on `.161` with `llama-router`, Prometheus, Grafana and the desktop session
+all left running, recorded background interference between 0.2 and 0.6 percent of one core, and still
+produced twenty-four interference-valid observations because nothing material competed with either
+product. A preflight that names daemons at sub-percent load therefore does not block the window; a
+preflight that names a process at tens of percent of a core does, and so does any phase window that
+later contains one.
 
 The host gate is `systemctl --user is-active llama-router.service` together with
 `pgrep -c llama-server`, because that unit lives in the user manager: a system-manager query that

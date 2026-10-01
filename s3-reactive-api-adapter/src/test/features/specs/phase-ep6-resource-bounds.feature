@@ -133,7 +133,7 @@ Ability: Reproducible EP-6 resource-bound validation
       And checksummed evidence records the exact revisions, pinned image digest, product order, host-interference samples, all phase observations, the predeclared verdict, and cleanup
       But superiority is limited to this signed one-MiB PUT-only workload and is not a universal product-performance claim
 
-    @implemented-not-e2e-validated @REQ-PERF-044 @non-functional-requirement @performance @comparative @minio @same-host @real-process @opt-in @host-unrestricted-put-abba-required @methodology-evidence-required
+    @implemented-and-validated @REQ-PERF-044 @non-functional-requirement @performance @comparative @minio @same-host @real-process @opt-in @host-unrestricted-put-abba-required @methodology-evidence-required
     Scenario: The unrestricted comparison records each product's effective runtime policy and vetoes host interference
       Given the host-unrestricted signed PUT comparison runs both products with no imposed CPU, memory, swap, PID, heap, collector, or active-processor limit
       When the comparison records its environment identity

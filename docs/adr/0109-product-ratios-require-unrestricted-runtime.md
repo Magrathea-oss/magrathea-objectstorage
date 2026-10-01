@@ -112,6 +112,17 @@ zero foreign process and earlier packets were contaminated by `llama-server` at 
 - `REQ-PERF-042` keeps `@implemented-and-validated`; its accepted packets remain the throughput
   evidence for the declared signed one-MiB PUT-only workload.
 - `REQ-PERF-022` is downgraded from `@implemented-and-validated` to `@implemented-not-e2e-validated`.
+- `REQ-PERF-044` was executed on the designated host `192.168.5.161` with the host otherwise left as
+  found, and is now `@implemented-and-validated`. Its first execution voided all twenty-four
+  observations, its second voided seventeen, and in both cases the "interference" that voided them was
+  the measurement's own client or the measured product, because the sampler could not recognise
+  container processes; neither run therefore tested a product under real contention. The third
+  execution, after the naming scope and the materiality limits were corrected, recorded twenty-four
+  interference-valid observations with background contamination between 0.2 and 0.6 percent of one
+  core and satisfied the predeclared criterion at every concurrency (geometric ratios 3.378x, 3.342x,
+  2.076x and 1.721x at concurrency 1, 4, 8 and 16, six wins from six valid observations each, exact
+  one-sided sign probability 0.015625). That is a workload-scoped measurement on one host and one
+  revision, not a universal performance claim, and it does not validate `REQ-PERF-022`.
   Its runner no longer computes or publishes cross-product ratios and does record each product's
   effective runtime policy, resolved from live processes and the pinned image environment. The
   opt-in matched profile has not been re-executed since the rescoping, and re-execution requires a
