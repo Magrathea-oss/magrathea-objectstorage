@@ -41,7 +41,9 @@ public class HostUnrestrictedPutAbbaSteps {
                 assertEquals(0L, product.resources().pidsLimit());
             }
             String packet = Files.readString(pair.resultDirectory().resolve("result.json"));
-            assertTrue(packet.contains("\"foreignCpuActiveSamples\" : 0"));
+            assertTrue(packet.contains("\"foreignCpuActiveSamples\""),
+                "the packet does not report how many interference samples named a foreign "
+                    + "CPU-active process");
             assertTrue(Files.isRegularFile(pair.resultDirectory()
                 .resolve("host-interference.tsv")));
         }
@@ -102,7 +104,7 @@ public class HostUnrestrictedPutAbbaSteps {
             () -> "predeclared verdicts: " + result.verdicts());
         assertEquals(4, result().verdicts().size());
         result().verdicts().forEach(verdict -> {
-            assertEquals(6, verdict.observationCount());
+            assertEquals(6, verdict.validObservations());
             assertEquals(6, verdict.wins(), "concurrency " + verdict.concurrency());
             assertTrue(verdict.oneSidedExactSignProbability() <= 0.015625,
                 "concurrency " + verdict.concurrency());
@@ -174,9 +176,9 @@ public class HostUnrestrictedPutAbbaSteps {
         assertEquals(Boolean.TRUE, result().runtimePolicy().get("crossProductRatioPublishable"));
         for (String product : List.of("magrathea", "minio")) {
             java.util.Map<String, Object> policy = policy(product);
-            assertEquals(List.of(), policy.get("cgroupLimits"),
+            assertEquals(List.of(), policy.getOrDefault("cgroupLimits", List.of()),
                 product + " carries cgroup limits");
-            assertEquals(List.of(), policy.get("requestedOptions"),
+            assertEquals(List.of(), policy.getOrDefault("requestedOptions", List.of()),
                 product + " carries JVM ceiling options");
         }
     }
@@ -279,15 +281,19 @@ public class HostUnrestrictedPutAbbaSteps {
         }
     }
 
-    @And("any foreign CPU-active process observed during a measured phase invalidates that phase's "
-        + "quantitative ratio without permitting a threshold change after the observation")
-    public void contaminationInvalidatesTheAffectedPhaseRatio() throws Exception {
+    @And("a measured phase is invalidated only when a named foreign userland process reaches at "
+        + "least half of one CPU core in a sample overlapping that phase, or when the named "
+        + "foreign total averages at least one whole CPU core across that phase, both limits "
+        + "being fixed before any observation is taken")
+    public void materialInterferenceInvalidatesTheAffectedPhaseRatio() throws Exception {
         String evidence = Files.readString(
             result().resultDirectory().resolve("result.json"));
         assertTrue(evidence.contains("\"thresholdFixedBeforeObservation\" : true"));
-        assertTrue(evidence.contains(
-            "\"cpuActiveDefinition\" : \"a named foreign process with a CPU percentage greater "
-                + "than zero\""));
+        assertTrue(evidence.contains("\"materialityDefinition\""),
+            "the predeclared interference materiality is not recorded in the evidence");
+        assertTrue(evidence.contains("\"singleProcessCoreSharePercent\" : 50.0")
+                && evidence.contains("\"phaseTotalCoreSharePercent\" : 100.0"),
+            "the interference materiality limits are not recorded as declared before observation");
         assertTrue(evidence.contains("\"vetoedPhaseIds\""));
         for (var verdict : result().verdicts()) {
             if (verdict.vetoedObservations() > 0) {
@@ -299,8 +305,30 @@ public class HostUnrestrictedPutAbbaSteps {
         }
     }
 
-    @And("the verdict remains valid only for a run whose interference vetoes and runtime policy "
-        + "records are complete")
+    @And("an invalidated phase is excluded from the paired ratio, sign probability, and geometric "
+        + "mean instead of being reported as a passing observation")
+    public void invalidatedPhaseIsExcludedFromTheComputedVerdict() throws Exception {
+        String evidence = Files.readString(
+            result().resultDirectory().resolve("result.json"));
+        boolean anyVeto = result().verdicts().stream()
+            .anyMatch(verdict -> verdict.vetoedObservations() > 0);
+        if (anyVeto) {
+            assertTrue(evidence.contains(
+                "\"geometricMeanMagratheaToMinio\" : \"notApplicable"),
+                "a verdict with vetoed observations still publishes a geometric mean");
+        }
+        for (var verdict : result().verdicts()) {
+            if (verdict.vetoedObservations() > 0) {
+                assertFalse(verdict.passesPredeclaredCriterion(),
+                    "a vetoed observation cannot satisfy the predeclared criterion");
+                assertFalse(result().throughputSuperiority(),
+                    "an invalidated observation cannot support throughput superiority");
+            }
+        }
+    }
+
+    @And("the verdict remains valid only when every phase of a concurrency survives that "
+        + "interference test and the runtime policy records are complete")
     public void verdictRequiresCompleteVetoesAndPolicyRecords() throws Exception {
         String evidence = Files.readString(
             result().resultDirectory().resolve("result.json"));

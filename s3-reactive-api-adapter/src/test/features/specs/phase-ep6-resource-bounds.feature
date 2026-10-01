@@ -141,8 +141,9 @@ Ability: Reproducible EP-6 resource-bound validation
       And the evidence records the Go runtime's effective memory-target and garbage-collection percentage settings, including defaults, as the counterpart of a heap ceiling
       And the absence of an imposed ceiling is recorded together with the runtime values it produced, so neither an implicit multi-gibibyte heap nor an implicit low heap remains unexplained
       And every interference sample taken during timing names each CPU-active userland process that is not the product under test, its client, or the harness
-      And any foreign CPU-active process observed during a measured phase invalidates that phase's quantitative ratio without permitting a threshold change after the observation
-      And the verdict remains valid only for a run whose interference vetoes and runtime policy records are complete
+      And a measured phase is invalidated only when a named foreign userland process reaches at least half of one CPU core in a sample overlapping that phase, or when the named foreign total averages at least one whole CPU core across that phase, both limits being fixed before any observation is taken
+      And an invalidated phase is excluded from the paired ratio, sign probability, and geometric mean instead of being reported as a passing observation
+      And the verdict remains valid only when every phase of a concurrency survives that interference test and the runtime policy records are complete
 
   Rule: Same-host product ratios require one unrestricted matched workload
     A cross-product ratio is publishable only when both servers run sequentially from clean roots

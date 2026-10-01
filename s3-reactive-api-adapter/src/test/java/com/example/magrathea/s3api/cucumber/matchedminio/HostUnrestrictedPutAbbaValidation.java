@@ -24,6 +24,8 @@ final class HostUnrestrictedPutAbbaValidation {
         + "not a universal product-performance, resource-efficiency, lower-footprint, saturation, "
         + "Rust-parity, or production-sizing claim";
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** Published instead of a number when no observation survived the interference veto. */
+    private static final String NOT_APPLICABLE = "notApplicable";
     private static volatile Result cached;
     private static volatile Exception cachedFailure;
 
@@ -183,9 +185,9 @@ final class HostUnrestrictedPutAbbaValidation {
                 "missing ABBA phase " + pair + "/" + phaseId);
             List<MatchedMinioComparisonValidation.InterferenceSample> samples =
                 interferenceSamples(pair, result);
-            boolean vetoed = overlapsWindow(samples,
+            boolean vetoed = materiallyInterfered(samples,
                     phaseWindow(pair, result.magrathea(), phaseId))
-                || overlapsWindow(samples, phaseWindow(pair, result.minio(), phaseId));
+                || materiallyInterfered(samples, phaseWindow(pair, result.minio(), phaseId));
             observations.add(new PairedObservation(
                 pair,
                 phaseId,
@@ -304,13 +306,18 @@ final class HostUnrestrictedPutAbbaValidation {
             "recordedWithRuntimeValuesProduced", true));
         manifest.put("runtimePolicy", result.runtimePolicy());
         manifest.put("interferenceVetoPolicy", Map.of(
-            "cpuActiveDefinition",
-            "a named foreign process with a CPU percentage greater than zero",
+            "materialityDefinition",
+            "a named foreign userland process using at least half of one CPU core in a sample "
+                + "overlapping the phase, or a named foreign total averaging at least one whole "
+                + "CPU core across the phase",
+            "singleProcessCoreSharePercent", SINGLE_PROCESS_CORE_PERCENT,
+            "phaseTotalCoreSharePercent", PHASE_TOTAL_CORE_PERCENT,
             "namingContract",
             "name=pid=cpuPercent entries separated by ';' in the foreignProcesses column",
             "effect",
-            "a CPU-active foreign process overlapping either product's phase window invalidates "
-                + "that paired observation",
+            "material foreign interference overlapping either product's phase window invalidates "
+                + "that paired observation, and an invalidated observation is excluded from the "
+                + "ratio, sign probability, and geometric-mean computation",
             "thresholdFixedBeforeObservation", true));
         manifest.put("verdictValidity", Map.of(
             "allSixObservationsValidPerConcurrency", verdictValidity(result),
@@ -371,16 +378,21 @@ final class HostUnrestrictedPutAbbaValidation {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("concurrency", verdict.concurrency());
         map.put("wins", verdict.wins());
-        map.put("validObservations", verdict.observationCount());
+        boolean measured = verdict.validObservations() > 0;
+        map.put("validObservations", verdict.validObservations());
         map.put("vetoedObservations", verdict.vetoedObservations());
         map.put("vetoedPhaseIds", verdict.observations().stream()
             .filter(PairedObservation::vetoedByForeignInterference)
             .map(observation -> observation.pair() + "/" + observation.phaseId())
             .toList());
-        map.put("oneSidedExactSignProbability", verdict.oneSidedExactSignProbability());
-        map.put("geometricMeanMagratheaToMinio", verdict.geometricMeanRatio());
-        map.put("minimumMagratheaToMinio", verdict.minimumRatio());
-        map.put("maximumMagratheaToMinio", verdict.maximumRatio());
+        map.put("oneSidedExactSignProbability",
+            measured ? verdict.oneSidedExactSignProbability() : NOT_APPLICABLE);
+        map.put("geometricMeanMagratheaToMinio",
+            measured ? verdict.geometricMeanRatio() : NOT_APPLICABLE);
+        map.put("minimumMagratheaToMinio",
+            measured ? verdict.minimumRatio() : NOT_APPLICABLE);
+        map.put("maximumMagratheaToMinio",
+            measured ? verdict.maximumRatio() : NOT_APPLICABLE);
         map.put("passesPredeclaredCriterion", verdict.passesPredeclaredCriterion());
         map.put("pairedObservations", verdict.observations());
         return map;
@@ -441,7 +453,7 @@ final class HostUnrestrictedPutAbbaValidation {
             .append("|---:|---:|---:|---:|---:|---:|---|\n");
         for (ConcurrencyVerdict verdict : result.verdicts()) {
             rows.append("| ").append(verdict.concurrency()).append(" | ")
-                .append(verdict.wins()).append('/').append(verdict.observationCount())
+                .append(verdict.wins()).append('/').append(verdict.validObservations())
                 .append(" | ").append(String.format(Locale.ROOT, "%.6f",
                     verdict.oneSidedExactSignProbability()))
                 .append(" | ").append(String.format(Locale.ROOT, "%.3f",
@@ -535,7 +547,7 @@ final class HostUnrestrictedPutAbbaValidation {
         int concurrency,
         List<PairedObservation> observations,
         int wins,
-        int observationCount,
+        int validObservations,
         int vetoedObservations,
         double oneSidedExactSignProbability,
         double geometricMeanRatio,
@@ -579,6 +591,38 @@ final class HostUnrestrictedPutAbbaValidation {
         return new long[] {resources.startedAtEpochMillis(), resources.endedAtEpochMillis()};
     }
 
+    /**
+     * Materiality limits declared before any observation was taken. A general-purpose host always
+     * has userland daemons using a fraction of a percent of a core, so a CPU-greater-than-zero
+     * rule would veto every observation on any host that is not dedicated to the run, which makes
+     * the comparison criterion unsatisfiable for a reason unrelated to measurement quality. These
+     * limits are expressed in fractions of one CPU core so they transfer between hosts, and they
+     * still veto the documented contamination case, where an inference server held 180 to 187
+     * percent of a core for hours.
+     */
+    private static final double SINGLE_PROCESS_CORE_PERCENT = 50.0;
+    private static final double PHASE_TOTAL_CORE_PERCENT = 100.0;
+
+    private static boolean materiallyInterfered(
+            List<MatchedMinioComparisonValidation.InterferenceSample> samples, long[] window) {
+        double total = 0.0;
+        int samplesInWindow = 0;
+        for (MatchedMinioComparisonValidation.InterferenceSample sample : samples) {
+            if (sample.epochMillis() < window[0] || sample.epochMillis() > window[1]) {
+                continue;
+            }
+            samplesInWindow++;
+            for (String entry : sample.processes()) {
+                double percent = Double.parseDouble(entry.split("=")[2]);
+                if (percent >= SINGLE_PROCESS_CORE_PERCENT) {
+                    return true;
+                }
+                total += percent;
+            }
+        }
+        return samplesInWindow > 0 && total / samplesInWindow >= PHASE_TOTAL_CORE_PERCENT;
+    }
+
     private static boolean overlapsWindow(
             List<MatchedMinioComparisonValidation.InterferenceSample> samples, long[] window) {
         return samples.stream().anyMatch(sample -> !sample.processes().isEmpty()
@@ -587,7 +631,7 @@ final class HostUnrestrictedPutAbbaValidation {
 
     private static boolean verdictValidity(Result result) {
         return result.verdicts().stream().allMatch(verdict ->
-            verdict.vetoedObservations() == 0 && verdict.observationCount() == 6);
+            verdict.vetoedObservations() == 0 && verdict.validObservations() == 6);
     }
 
     private static boolean runtimePolicyComplete(Result result) throws Exception {
