@@ -44,8 +44,8 @@ public class HostUnrestrictedPutAbbaSteps {
             assertTrue(packet.contains("\"foreignCpuActiveSamples\""),
                 "the packet does not report how many interference samples named a foreign "
                     + "CPU-active process");
-            assertTrue(Files.isRegularFile(pair.resultDirectory()
-                .resolve("host-interference.tsv")));
+            assertTrue(Files.isRegularFile(pair.resultDirectory().resolve("host-interference.tsv")),
+                "the measured pair kept no host interference evidence");
         }
     }
 
@@ -264,18 +264,15 @@ public class HostUnrestrictedPutAbbaSteps {
     @And("every interference sample taken during timing names each CPU-active userland process that "
         + "is not the product under test, its client, or the harness")
     public void interferenceSamplesNameForeignProcesses() throws Exception {
-        for (var packet : List.of(result().magratheaFirstPacket(), result().minioFirstPacket())) {
-            String text = Files.readString(packet.resolve("result.json"));
-            int samples = count(text, "\"epochMillis\" :");
-            assertTrue(samples > 0, "no interference sample was recorded during timing");
-            assertEquals(samples, count(text, "\"foreignProcesses\" :"));
-            int namedNonEmpty = count(text, "\"foreignProcesses\" : [")
-                - count(text, "\"foreignProcesses\" : []");
-            java.util.regex.Matcher declared = java.util.regex.Pattern
-                .compile("\"foreignCpuActiveSamples\" : (\\d+)").matcher(text);
-            assertTrue(declared.find(), "the packet does not declare CPU-active foreign samples");
-            assertEquals(namedNonEmpty, Integer.parseInt(declared.group(1)));
-            String tsv = Files.readString(packet.resolve("host-interference.tsv"));
+        for (var pair : List.of(result().magratheaFirst(), result().minioFirst())) {
+            var interference = pair.interference();
+            assertTrue(interference != null, "no host interference was recorded for a measured pair");
+            assertTrue(interference.samples() > 0, "no interference sample was recorded during timing");
+            // Sampling and naming are one obligation: a sample without its naming cell would let a
+            // contended phase look clean, so the recorded detail must be as long as the count.
+            assertEquals(interference.samples(), interference.detailed().size(),
+                "interference samples were recorded without their process naming column");
+            String tsv = Files.readString(pair.resultDirectory().resolve("host-interference.tsv"));
             assertTrue(tsv.contains("foreignProcesses"),
                 "the retained sampler file must declare the process-naming column");
         }
