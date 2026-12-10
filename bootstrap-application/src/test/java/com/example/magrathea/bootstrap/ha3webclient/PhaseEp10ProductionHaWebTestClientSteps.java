@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** WebTestClient glue for the same packaged HA outcomes exercised by AWS CLI. */
@@ -76,6 +77,12 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
     private String multipartEtag;
     private byte[] multipartExpected;
     private Ha3SoakValidation.Result soakResult;
+    private Ha3ResourceProfile soakProfile;
+    private Ha3ResourceProfile.HostFacts soakHostFacts;
+    private Ha3SoakValidation.SourceIdentity soakSourceIdentity;
+    private String soakRunId;
+    private Path soakProfileArtifact;
+    private Map<String, Ha3SoakValidation.ContainerState> soakStartupContainerStates = Map.of();
     private String committedPolicyDigest;
     private int committedPolicyVersion = -1;
     private long committedPolicyIdleAge = -1;
@@ -106,7 +113,24 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
         scenarioSlug = scenario.getName().toLowerCase().replaceAll("[^a-z0-9]+", "-")
                 .replaceAll("(^-|-$)", "");
         environment = new Ha3PackagedEnvironment();
-        environment.startClean();
+        // Bind the exact clean source tree and profile before startClean can create any Compose
+        // resources. Every soak gets a fresh project and volume namespace.
+        soakSourceIdentity = Ha3SoakValidation.captureSourceIdentity(environment.root());
+        soakProfile = Ha3ResourceProfile.load(environment.root());
+        if (!soakProfile.missingDeclarations().isEmpty()) {
+            throw new IllegalStateException("undeclared HA capacity profile: "
+                    + soakProfile.missingDeclarations());
+        }
+        soakHostFacts = Ha3ResourceProfile.captureHostFacts(environment.root());
+        List<String> headroom = soakProfile.insufficientHeadroom(soakHostFacts);
+        if (!headroom.isEmpty()) {
+            throw new IllegalStateException("declared host headroom cannot carry the profile: "
+                    + headroom);
+        }
+        soakRunId = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        soakProfileArtifact = soakProfile.writeRunArtifact(
+                environment.root(), soakHostFacts, soakRunId, soakSourceIdentity);
+        environment.startClean(soakProfile, soakRunId);
         s3 = new SignedS3WebTestClient(environment.endpoint(), environment.caCertificate(),
                 environment.accessKey(), environment.secretKey(), "us-east-1");
     }
@@ -149,7 +173,37 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
         }
     }
 
-    @Given("^(?!(?:deterministic part fixtures are:|signed S3 requests have committed bucket .+ and these realistic objects:)$)(.*)$")
+    @Given("a versioned HA capacity profile is fixed before node startup and retained as {string} with these declarations:")
+    public void soakProfileWasFixedBeforeStartup(String artifactPath, DataTable declarations)
+            throws Exception {
+        assertNotNull(soakProfile, "the soak profile must be loaded in the pre-start hook");
+        assertNotNull(soakHostFacts, "host capacity must be measured in the pre-start hook");
+        assertEquals("target/ep10/production-ha/evidence/ha3-soak/resource-profile.json",
+                artifactPath);
+        assertTrue(soakProfile.missingDeclarations().isEmpty(),
+                () -> "missing profile facts: " + soakProfile.missingDeclarations());
+        Set<String> declared = declarations.asMaps().stream()
+                .map(row -> row.get("profile fact")).collect(java.util.stream.Collectors.toSet());
+        assertEquals(Set.of("identity", "host capacity", "node allocation", "JVM policy",
+                "observation policy", "acceptance bounds"), declared);
+        assertTrue(Files.isRegularFile(soakProfileArtifact));
+        assertEquals(environment.root().resolve(artifactPath).normalize(), soakProfileArtifact);
+        String evidence = Files.readString(soakProfileArtifact);
+        assertTrue(evidence.contains("\"profileSha256\""));
+        assertTrue(evidence.contains(soakProfile.sourceSha256()));
+        assertTrue(evidence.contains("\"hostFactsAtPreflight\""));
+        assertTrue(evidence.contains("\"filesystemType\""));
+        assertTrue(evidence.contains(soakSourceIdentity.revision()));
+        assertTrue(evidence.contains(soakSourceIdentity.manifestSha256()));
+        assertTrue(evidence.contains(soakRunId));
+        byte[] currentProfile = Files.readAllBytes(environment.root()
+                .resolve(Ha3ResourceProfile.SOURCE_RESOURCE));
+        assertEquals(soakProfile.sourceSha256(),
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(currentProfile)),
+                "the retained profile hash must identify the exact preflighted source");
+    }
+
+    @Given("^(?!(?:deterministic part fixtures are:|signed S3 requests have committed bucket .+ and these realistic objects:|a versioned HA capacity profile is fixed before node startup and retained as .+ with these declarations:)$)(.*)$")
     public void given(String text) throws Exception {
         if (text.startsWith("validation mode ")) {
             String mode = quoted(text, 0);
@@ -158,14 +212,37 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                     || mode.equals("packaged-ha-aws-cli"));
             return;
         }
-        if (text.startsWith("the production Compose envelope limits each node")) {
-            assertEquals(768L * 1024 * 1024, Ha3SoakValidation.NODE_MEMORY_LIMIT_BYTES);
-            assertEquals(512L, Ha3SoakValidation.NODE_PID_LIMIT);
-            assertEquals("512m", Ha3SoakValidation.JVM_HEAP);
+        if (text.startsWith("the packaged A, B and C nodes use that profile")) {
+            assertTrue(environment.started(), "the profiled fixed cluster must be running");
+            assertEquals(soakProfile.composeFile(), environment.composeFile());
+            assertEquals("magrathea-ha3-soak-" + soakRunId, environment.composeProjectName());
+            assertEquals(soakProfile.volumeNamePrefix() + "-" + soakRunId,
+                    environment.volumeNamePrefix());
+            soakStartupContainerStates = Ha3SoakValidation.captureContainerStates(
+                    environment, soakProfile);
+            assertEquals(Set.of("A", "B", "C"), soakStartupContainerStates.keySet());
+            soakStartupContainerStates.forEach((node, state) -> {
+                assertEquals(soakSourceIdentity.revision(), state.imageRevision(),
+                        node + " image revision must match the clean tested source");
+                assertTrue(state.cgroupLimitsMatchProfile(), node + " effective cgroup profile mismatch: "
+                        + state);
+                assertTrue(state.jvmPolicyMatchesProfile(), node + " JVM profile mismatch: " + state);
+            });
+            assertTrue(Files.isRegularFile(environment.caCertificate()),
+                    "the fixed cluster's CA certificate must exist before load");
+            return;
+        }
+        if (text.startsWith("missing profile declarations")) {
+            assertNotNull(soakProfile);
+            assertTrue(soakProfile.missingDeclarations().isEmpty());
+            assertTrue(soakProfile.insufficientHeadroom(soakHostFacts).isEmpty());
+            assertNull(soakResult, "preflight precedes the workload");
             return;
         }
         if (text.startsWith("load seed ")) {
-            assertEquals(Ha3SoakValidation.SEED, quoted(text, 0));
+            assertEquals(soakProfile.workloadSeed(), quoted(text, 0));
+            assertEquals(Ha3SoakValidation.WORKERS, soakProfile.workers());
+            assertEquals(Ha3SoakValidation.DURATION_SECONDS, soakProfile.durationSeconds());
             return;
         }
         if (text.startsWith("generated fixture ")) {
@@ -283,7 +360,8 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                 environment.waitSurvivorQuorum("magrathea-a");
             }
             case "the workers use only the TLS load-balanced endpoint for 900 seconds" ->
-                    soakResult = Ha3SoakValidation.run(environment, s3);
+                    soakResult = Ha3SoakValidation.run(environment, s3,
+                            soakProfile, soakHostFacts, soakRunId, soakSourceIdentity);
             case "node B is gracefully stopped and restarted once after 300 seconds without changing its UUID, roots, addresses, or certificates" -> {
                 assertNotNull(soakResult);
                 assertTrue(soakResult.restartStartedMillisFromLoadStart() >= 298_000);
@@ -406,10 +484,22 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                     assertEquals(0, cluster.path("repairs").path("integrityFailures").asLong(-1));
                 }
             }
-            case "every checksummed acknowledged write is byte-for-byte readable through the unchanged endpoint" -> {
+            case "every acknowledged PutObject or completed multipart object in bucket \"prod-ha-soak\" that was not subsequently deleted or overwritten is byte-for-byte readable through the unchanged endpoint" -> {
                 assertNotNull(soakResult);
-                assertTrue(soakResult.checksummedWrites() > 0);
+                Ha3SoakValidation.WriteReconciliation reconciliation = soakResult.writeReconciliation();
+                assertTrue(reconciliation.expectedRetainedObjects() > 0);
+                assertTrue(reconciliation.complete(), reconciliation.toString());
+                assertEquals(reconciliation.expectedRetainedObjects(), soakResult.verifiedRetainedObjects());
                 assertEquals(0, soakResult.corruptions());
+            }
+            case "acknowledged object and verified-read counts reconcile without substituting sampled readback for complete retained-write verification" -> {
+                Ha3SoakValidation.WriteReconciliation ledger = soakResult.writeReconciliation();
+                assertEquals(ledger.acknowledgedObjectWrites(), ledger.expectedRetainedObjects()
+                        + ledger.overwrittenWrites() + ledger.deletedWrites());
+                assertEquals(ledger.expectedRetainedObjects(), ledger.verifiedRetainedObjects());
+                assertEquals(ledger.expectedRetainedObjects(), ledger.listedObjectCount());
+                assertTrue(ledger.listingMatchesLedger());
+                assertTrue(ledger.countsReconcile());
             }
             case "every workload failure is classified with zero corruptions, out-of-memory exits, or unexpected container restarts" -> {
                 assertNotNull(soakResult);
@@ -421,24 +511,50 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                     assertEquals(0, state.restartCount());
                 });
             }
-            case "observed node memory and PID use remain within the declared container limits" -> {
+            case "observed cgroup CPU, cgroup memory and PID use are recorded across the declared observation windows; JVM heap and native-memory observability remains tracked under SB-27" -> {
                 assertNotNull(soakResult);
                 assertEquals(Set.of("A", "B", "C"), soakResult.resourcePeaks().keySet());
-                soakResult.resourcePeaks().values().forEach(peak -> {
-                    assertTrue(peak.samples() > 0);
-                    assertTrue(peak.memoryBytes() <= Ha3SoakValidation.NODE_MEMORY_LIMIT_BYTES);
-                    assertTrue(peak.pids() <= Ha3SoakValidation.NODE_PID_LIMIT);
-                });
-                soakResult.containerStates().values().forEach(state -> {
-                    assertEquals(Ha3SoakValidation.NODE_MEMORY_LIMIT_BYTES, state.memoryLimitBytes());
-                    assertEquals(Ha3SoakValidation.NODE_PID_LIMIT, state.pidLimit());
-                    assertEquals(Ha3SoakValidation.NODE_CPU_LIMIT_NANOS, state.nanoCpus());
-                    assertTrue(state.expectedJavaToolOptions());
-                });
+                for (String window : soakProfile.windows().keySet()) {
+                    for (String node : Set.of("A", "B", "C")) {
+                        Ha3SoakValidation.ResourcePeakView peak = soakResult.windowResourcePeaks()
+                                .get(node + "/" + window);
+                        assertNotNull(peak, "missing " + node + " resource window " + window);
+                        assertTrue(peak.samples() > 0, "no samples for " + node + "/" + window);
+                    }
+                }
+                assertTrue(soakResult.resourceAcceptance().measurements()
+                        .containsKey("minimumObservedHostHeadroomRatio"));
             }
-            case "Admin status returns to quorum-available, non-degraded, zero-repair-backlog N=3 convergence on A, B, and C" ->
+            case "actual node cgroup limits and JVM arguments match the declared profile, enforced limits are respected, and cgroup memory growth, available-host-memory headroom, task retention and convergence satisfy the predeclared numerical bounds" -> {
+                assertNotNull(soakResult);
+                assertEquals(Set.of("A", "B", "C"), soakStartupContainerStates.keySet());
+                for (Ha3SoakValidation.ContainerState state : soakStartupContainerStates.values()) {
+                    assertTrue(state.cgroupLimitsMatchProfile(), state.toString());
+                    assertTrue(state.jvmPolicyMatchesProfile(), state.toString());
+                }
+                for (Ha3SoakValidation.ContainerState state : soakResult.containerStates().values()) {
+                    assertTrue(state.cgroupLimitsMatchProfile(), state.toString());
+                    assertTrue(state.jvmPolicyMatchesProfile(), state.toString());
+                }
+                for (Ha3SoakValidation.ResourcePeakView peak : soakResult.resourcePeaks().values()) {
+                    if (soakProfile.memoryLimitBytes() > 0) {
+                        assertTrue(peak.memoryBytes() <= soakProfile.memoryLimitBytes());
+                    }
+                    if (soakProfile.pidLimit() > 0) assertTrue(peak.pids() <= soakProfile.pidLimit());
+                    if (soakProfile.cpuQuotaMicros() > 0) {
+                        double cpuLimitPercent = 100.0 * soakProfile.cpuQuotaMicros()
+                                / soakProfile.cpuPeriodMicros();
+                        assertTrue(peak.cpuPercent() <= cpuLimitPercent + 1.0);
+                    }
+                }
+                assertTrue(soakResult.resourceAcceptance().passes(),
+                        soakResult.resourceAcceptance().criteria().toString());
+                assertTrue(soakResult.resourceAcceptance().criteria().values().stream()
+                        .allMatch(Boolean::booleanValue));
+            }
+            case "Admin status returns to quorum-available, non-degraded, zero-repair-backlog N=3 convergence on A, B, and C within the predeclared recovery bound" ->
                     environment.waitAllConverged();
-            case "a machine-readable manifest records source revision, image identity, seed, duration, operation and retry counts, latency summary, restart timing, resource peaks, artifact checksums, and the non-benchmark disclaimer" -> {
+            case "a machine-readable manifest records the clean source revision and source-manifest SHA-256, image identity, seed, duration, operation and retry counts, latency summary, restart timing, resource peaks, artifact checksums, and the non-benchmark disclaimer" -> {
                 assertNotNull(soakResult);
                 assertEquals(Ha3SoakValidation.DURATION_SECONDS, soakResult.durationSeconds());
                 assertTrue(soakResult.completedCycles() >= 1_200,
@@ -459,6 +575,45 @@ public final class PhaseEp10ProductionHaWebTestClientSteps {
                 assertTrue(Files.isRegularFile(soakResult.resultDirectory().resolve("summary.md")));
                 assertTrue(Files.isRegularFile(soakResult.resultDirectory()
                         .resolve("resource-samples.jsonl")));
+            }
+            case "the manifest binds the profile hash, effective resource settings, acknowledged-write verification coverage, required measurements and every acceptance-bound verdict without secrets or post-run threshold changes" -> {
+                assertNotNull(soakResult);
+                assertTrue(soakResult.writeReconciliation().complete());
+                assertTrue(soakResult.resourceAcceptance().passes());
+                assertTrue(soakResult.resourceAcceptance().criteria().values().stream()
+                        .allMatch(Boolean::booleanValue));
+                Path manifest = soakResult.resultDirectory().resolve("result.json");
+                JsonNode report = new tools.jackson.databind.ObjectMapper().readTree(Files.readAllBytes(manifest));
+                assertEquals(soakSourceIdentity.revision(), report.path("sourceRevision").asText());
+                assertEquals(soakSourceIdentity.manifestSha256(),
+                        report.path("sourceManifestSha256").asText());
+                assertEquals("SHA-256 of deterministic git archive --format=tar HEAD",
+                        report.path("sourceManifestAlgorithm").asText());
+                assertEquals(soakProfile.sourceSha256(), report.path("profileSha256").asText());
+                assertEquals(soakProfile.sourceSha256(),
+                        report.path("resourceProfile").path("profileSourceSha256").asText());
+                assertTrue(report.path("acceptanceVerdict").path("passes").asBoolean(false));
+                for (Ha3SoakValidation.ContainerState state : soakResult.containerStates().values()) {
+                    assertEquals(soakSourceIdentity.revision(), state.imageRevision());
+                }
+                assertEquals(soakResult.resourceAcceptance().criteria().size(),
+                        report.path("acceptanceVerdict").path("criteria").size());
+                assertTrue(report.path("retainedWriteReconciliation").path("listingMatchesLedger")
+                        .asBoolean(false));
+                assertEquals(soakResult.writeReconciliation().expectedRetainedObjects(),
+                        report.path("retainedWriteReconciliation")
+                                .path("verifiedRetainedObjects").asInt());
+                assertFalse(Files.readString(manifest).contains(environment.secretKey()),
+                        "the evidence must not disclose S3 credentials");
+                JsonNode checksums = report.path("artifactChecksumsSha256");
+                for (String artifact : List.of("resource-samples.jsonl", "classified-failures.txt",
+                        "resource-profile.json")) {
+                    Path path = artifact.equals("resource-profile.json") ? soakProfileArtifact
+                            : soakResult.resultDirectory().resolve(artifact);
+                    String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                            .digest(Files.readAllBytes(path)));
+                    assertEquals(actual, checksums.path(artifact).asText(), "checksum for " + artifact);
+                }
             }
             case "no maintenance cycle expires or aborts the still-active upload while its latest committed activity is younger than the committed idle age" ->
                     assertUploadStillActiveWhileYoung();

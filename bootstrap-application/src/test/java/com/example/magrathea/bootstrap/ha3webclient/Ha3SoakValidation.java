@@ -1,5 +1,6 @@
 package com.example.magrathea.bootstrap.ha3webclient;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -22,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
@@ -46,11 +48,6 @@ final class Ha3SoakValidation {
     static final int WORKERS = 8;
     static final int DURATION_SECONDS = 900;
     static final int RESTART_AFTER_SECONDS = 300;
-    static final long NODE_MEMORY_LIMIT_BYTES = 768L * 1024 * 1024;
-    static final long NODE_CPU_LIMIT_NANOS = 2_000_000_000L;
-    static final long NODE_PID_LIMIT = 512L;
-    static final String JVM_HEAP = "512m";
-
     private static final byte[] EMPTY = new byte[0];
     private static final byte[] ONE_MIB = deterministicBytes(1024 * 1024, 0x31);
     private static final byte[] TWO_MIB = deterministicBytes(2 * 1024 * 1024, 0x52);
@@ -58,6 +55,9 @@ final class Ha3SoakValidation {
     private static final byte[] ONE_MIB_PART = deterministicBytes(1024 * 1024, 0x14);
     private static final byte[] MULTIPART_EXPECTED = concatenate(FIVE_MIB, ONE_MIB_PART);
     private static final Pattern UPLOAD_ID = Pattern.compile("<UploadId>([^<]+)</UploadId>");
+    private static final Pattern LIST_KEY = Pattern.compile("<Key>(.*?)</Key>", Pattern.DOTALL);
+    private static final Pattern NEXT_TOKEN = Pattern.compile(
+            "<NextContinuationToken>([^<]+)</NextContinuationToken>");
     private static final int MAX_REQUEST_ATTEMPTS = 61;
     private static final long NORMAL_PERIOD_NANOS = TimeUnit.SECONDS.toNanos(2);
     private static final long MULTIPART_PERIOD_NANOS = TimeUnit.SECONDS.toNanos(10);
@@ -66,41 +66,30 @@ final class Ha3SoakValidation {
     private Ha3SoakValidation() {
     }
 
-    static Result run(Ha3PackagedEnvironment environment, SignedS3WebTestClient client)
-            throws Exception {
+    static Result run(Ha3PackagedEnvironment environment, SignedS3WebTestClient client,
+            Ha3ResourceProfile profile, Ha3ResourceProfile.HostFacts hostFacts, String runId,
+            SourceIdentity sourceIdentity) throws Exception {
         Path resultDirectory = environment.root().resolve(
                 "target/ep10/production-ha/evidence/ha3-soak");
+        Path preflightArtifact = resultDirectory.resolve("resource-profile.json");
+        if (!Files.isRegularFile(preflightArtifact)) {
+            throw new IOException("the pre-start profile artifact is missing: " + preflightArtifact);
+        }
+        byte[] retainedProfileArtifact = Files.readAllBytes(preflightArtifact);
         recreate(resultDirectory);
+        Files.write(preflightArtifact, retainedProfileArtifact);
         Stats stats = new Stats();
-        Map<String, WriteRecord> sampledWrites = new ConcurrentHashMap<>();
+        Map<String, WriteRecord> retainedWrites = new ConcurrentHashMap<>();
         List<ResourceSample> resourceSamples = java.util.Collections.synchronizedList(new ArrayList<>());
         Map<String, ResourcePeak> resourcePeaks = new ConcurrentHashMap<>();
+        Map<String, ResourcePeak> windowResourcePeaks = new ConcurrentHashMap<>();
         AtomicReference<Throwable> restartFailure = new AtomicReference<>();
         AtomicLong restartStartedMillis = new AtomicLong(-1);
         AtomicLong restartCompletedMillis = new AtomicLong(-1);
 
-        // Requirement gate, applied before any load is issued: a profile that declares no
-        // ceilings is still a declaration, and a run that cannot show what its host offered
-        // proves nothing about either product. Both checks run here rather than after the
-        // workload so that a misdeclared or infeasible profile costs seconds instead of the
-        // twenty minutes that a full soak would otherwise consume.
-        Ha3ResourceProfile profile = Ha3ResourceProfile.load(environment.root());
-        if (!profile.missingDeclarations().isEmpty()) {
-            throw new IllegalStateException("undeclared HA capacity profile: "
-                    + profile.missingDeclarations());
-        }
-        long hostMemoryTotal = hostMemoryKilobytes("MemTotal") * 1024L;
-        long hostMemoryAvailable = hostMemoryKilobytes("MemAvailable") * 1024L;
-        long hostDefaultHeap = hostDefaultHeapBytes(environment.root());
-        java.util.List<String> headroom = profile.insufficientHeadroom(
-                hostMemoryTotal, hostMemoryAvailable, hostDefaultHeap);
-        if (!headroom.isEmpty()) {
-            throw new IllegalStateException("declared host headroom cannot carry the profile: "
-                    + headroom);
-        }
-
-        setup(client, stats);
-        sampleResources(environment.root(), 0, resourceSamples, resourcePeaks, stats);
+        setup(client, stats, retainedWrites);
+        sampleResources(environment, 0, profile, hostFacts, resourceSamples,
+                resourcePeaks, windowResourcePeaks, stats);
 
         long startedEpochMillis = System.currentTimeMillis();
         long startedNanos = System.nanoTime();
@@ -123,7 +112,7 @@ final class Ha3SoakValidation {
         for (int worker = 1; worker <= WORKERS; worker++) {
             int assignedWorker = worker;
             workerTasks.add(workers.submit(() -> workerLoop(assignedWorker, deadlineNanos,
-                    client, stats, sampledWrites)));
+                    client, stats, retainedWrites)));
         }
 
         long nextSample = startedNanos + TimeUnit.SECONDS.toNanos(5);
@@ -135,7 +124,8 @@ final class Ha3SoakValidation {
             }
             if (System.nanoTime() >= nextSample) {
                 long elapsed = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedNanos);
-                sampleResources(environment.root(), elapsed, resourceSamples, resourcePeaks, stats);
+                sampleResources(environment, elapsed, profile, hostFacts, resourceSamples,
+                        resourcePeaks, windowResourcePeaks, stats);
                 nextSample += TimeUnit.SECONDS.toNanos(5);
             }
             Thread.sleep(200);
@@ -166,18 +156,28 @@ final class Ha3SoakValidation {
             stats.terminalFailure("node-b-restart", restartFailure.get());
         }
 
-        int checkedWrites = verifySampledWrites(client, sampledWrites, stats);
         try {
             environment.waitAllConverged();
         } catch (Exception failure) {
             stats.terminalFailure("final-admin-convergence", failure);
         }
-        sampleResources(environment.root(),
-                TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedNanos),
-                resourceSamples, resourcePeaks, stats);
+        sampleResources(environment,
+                Math.min(profile.durationSeconds(),
+                        TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedNanos)),
+                profile, hostFacts, resourceSamples, resourcePeaks, windowResourcePeaks, stats);
 
-        Map<String, ContainerState> containerStates = inspectContainerStates(environment.root(), stats);
+        WriteReconciliation reconciliation = verifyRetainedWrites(
+                client, retainedWrites, stats);
+        Map<String, ContainerState> containerStates =
+                inspectContainerStates(environment, profile, stats);
         long elapsedMillis = System.currentTimeMillis() - startedEpochMillis;
+        long restartDurationMillis = restartCompletedMillis.get() < 0
+                || restartStartedMillis.get() < 0 ? -1
+                : restartCompletedMillis.get() - restartStartedMillis.get();
+        ResourceAcceptance resourceAcceptance = evaluateResourceAcceptance(
+                profile, resourceSamples, restartDurationMillis);
+        resourceAcceptance = resourceAcceptance.withContainerStateVerdicts(containerStates,
+                sourceIdentity.revision()).withWriteReconciliation(reconciliation);
         Result result = new Result(
                 DURATION_SECONDS,
                 elapsedMillis,
@@ -186,52 +186,57 @@ final class Ha3SoakValidation {
                 stats.retries.sum(),
                 stats.classifiedFailures.sum(),
                 stats.corruptions.sum(),
-                checkedWrites,
+                reconciliation.verifiedRetainedObjects(),
                 percentile(stats.latencies, 50),
                 percentile(stats.latencies, 95),
                 percentile(stats.latencies, 99),
                 restartStartedMillis.get() - startedEpochMillis,
-                restartCompletedMillis.get() < 0 || restartStartedMillis.get() < 0
-                        ? -1 : restartCompletedMillis.get() - restartStartedMillis.get(),
+                restartDurationMillis,
                 immutableCounts(stats.operationAttempts),
                 immutableCounts(stats.outcomes),
                 immutableCounts(stats.retryReasons),
                 immutableCounts(stats.failureReasons),
                 immutablePeaks(resourcePeaks),
+                immutablePeaks(windowResourcePeaks),
+                resourceAcceptance,
+                reconciliation,
                 Map.copyOf(containerStates),
                 List.copyOf(stats.failureMessages),
                 resultDirectory);
-        writeEvidence(environment.root(), result, resourceSamples, profile,
-                hostMemoryTotal, hostMemoryAvailable, hostDefaultHeap);
+        writeEvidence(environment.root(), result, resourceSamples, profile, hostFacts, runId,
+                sourceIdentity);
         return result;
     }
 
-    private static void setup(SignedS3WebTestClient client, Stats stats) throws Exception {
+    private static void setup(SignedS3WebTestClient client, Stats stats,
+            Map<String, WriteRecord> retainedWrites) throws Exception {
         expect(client, stats, "CreateBucket", HttpMethod.PUT, "prod-ha-soak", null,
                 Map.of(), EMPTY, null, Map.of(), Set.of(200));
         expect(client, stats, "PutObject", HttpMethod.PUT, "prod-ha-soak",
                 "fixtures/read-2m.bin", Map.of(), TWO_MIB,
                 MediaType.APPLICATION_OCTET_STREAM, Map.of(), Set.of(200));
+        recordAcknowledgedWrite(stats, retainedWrites, "fixtures/read-2m.bin", TWO_MIB);
         expect(client, stats, "PutObject", HttpMethod.PUT, "prod-ha-soak",
                 "fixtures/head-1m.bin", Map.of(), ONE_MIB,
                 MediaType.APPLICATION_OCTET_STREAM, Map.of(), Set.of(200));
+        recordAcknowledgedWrite(stats, retainedWrites, "fixtures/head-1m.bin", ONE_MIB);
         stats.resetMeasuredCounters();
     }
 
     private static void workerLoop(int worker, long deadlineNanos,
-            SignedS3WebTestClient client, Stats stats, Map<String, WriteRecord> sampledWrites) {
+            SignedS3WebTestClient client, Stats stats, Map<String, WriteRecord> retainedWrites) {
         int iteration = 0;
         long period = worker == 7 ? MULTIPART_PERIOD_NANOS : NORMAL_PERIOD_NANOS;
         while (System.nanoTime() < deadlineNanos) {
             long cycleStarted = System.nanoTime();
             try {
                 switch (worker) {
-                    case 1, 2 -> put(worker, iteration, client, stats, sampledWrites);
+                    case 1, 2 -> put(worker, iteration, client, stats, retainedWrites);
                     case 3, 4 -> getFixture(client, stats);
                     case 5 -> headFixture(client, stats);
                     case 6 -> rangedGet(client, stats);
-                    case 7 -> multipart(iteration, client, stats, sampledWrites);
-                    case 8 -> delete(iteration, client, stats);
+                    case 7 -> multipart(iteration, client, stats, retainedWrites);
+                    case 8 -> delete(iteration, client, stats, retainedWrites);
                     default -> throw new IllegalStateException("unknown worker " + worker);
                 }
                 stats.completedCycles.increment();
@@ -252,13 +257,13 @@ final class Ha3SoakValidation {
     }
 
     private static void put(int worker, int iteration, SignedS3WebTestClient client,
-            Stats stats, Map<String, WriteRecord> sampledWrites) throws Exception {
+            Stats stats, Map<String, WriteRecord> retainedWrites) throws Exception {
         byte[] body = ONE_MIB.clone();
         ByteBuffer.wrap(body).putInt(worker).putInt(iteration);
         String key = "workload/put/w" + worker + "/object-" + iteration + ".bin";
         expect(client, stats, "PutObject", HttpMethod.PUT, "prod-ha-soak", key,
                 Map.of(), body, MediaType.APPLICATION_OCTET_STREAM, Map.of(), Set.of(200));
-        if (iteration % 25 == 0) sampledWrites.put(key, new WriteRecord(sha256(body), body.length));
+        recordAcknowledgedWrite(stats, retainedWrites, key, body);
     }
 
     private static void getFixture(SignedS3WebTestClient client, Stats stats) throws Exception {
@@ -292,7 +297,7 @@ final class Ha3SoakValidation {
     }
 
     private static void multipart(int iteration, SignedS3WebTestClient client,
-            Stats stats, Map<String, WriteRecord> sampledWrites) throws Exception {
+            Stats stats, Map<String, WriteRecord> retainedWrites) throws Exception {
         String key = "workload/multipart/object-" + iteration + ".bin";
         SignedS3WebTestClient.Response initiated = expect(client, stats,
                 "CreateMultipartUpload", HttpMethod.POST, "prod-ha-soak", key,
@@ -311,20 +316,19 @@ final class Ha3SoakValidation {
         expect(client, stats, "CompleteMultipartUpload", HttpMethod.POST, "prod-ha-soak",
                 key, Map.of("uploadId", uploadId), completion.getBytes(StandardCharsets.UTF_8),
                 MediaType.APPLICATION_XML, Map.of(), Set.of(200));
-        if (iteration % 10 == 0) {
-            sampledWrites.put(key, new WriteRecord(sha256(MULTIPART_EXPECTED),
-                    MULTIPART_EXPECTED.length));
-        }
+        recordAcknowledgedWrite(stats, retainedWrites, key, MULTIPART_EXPECTED);
     }
 
-    private static void delete(int iteration, SignedS3WebTestClient client, Stats stats)
-            throws Exception {
+    private static void delete(int iteration, SignedS3WebTestClient client, Stats stats,
+            Map<String, WriteRecord> retainedWrites) throws Exception {
         String key = "workload/delete/owned-" + iteration + ".bin";
         byte[] body = ByteBuffer.allocate(Long.BYTES).putLong(iteration).array();
         expect(client, stats, "PutObject", HttpMethod.PUT, "prod-ha-soak", key,
                 Map.of(), body, MediaType.APPLICATION_OCTET_STREAM, Map.of(), Set.of(200));
+        recordAcknowledgedWrite(stats, retainedWrites, key, body);
         expect(client, stats, "DeleteObject", HttpMethod.DELETE, "prod-ha-soak", key,
                 Map.of(), EMPTY, null, Map.of(), Set.of(204));
+        recordAcknowledgedDelete(stats, retainedWrites, key);
         expect(client, stats, "HeadDeletedObject", HttpMethod.HEAD, "prod-ha-soak", key,
                 Map.of(), EMPTY, null, Map.of(), Set.of(404));
     }
@@ -379,10 +383,23 @@ final class Ha3SoakValidation {
                 || status == 502 || status == 503 || status == 504;
     }
 
-    private static int verifySampledWrites(SignedS3WebTestClient client,
-            Map<String, WriteRecord> sampledWrites, Stats stats) {
-        int checked = 0;
-        for (Map.Entry<String, WriteRecord> entry : new TreeMap<>(sampledWrites).entrySet()) {
+    private static void recordAcknowledgedWrite(Stats stats,
+            Map<String, WriteRecord> retainedWrites, String key, byte[] body) {
+        WriteRecord previous = retainedWrites.put(key, new WriteRecord(sha256(body), body.length));
+        stats.acknowledgedObjectWrites.increment();
+        if (previous != null) stats.overwrittenObjectWrites.increment();
+    }
+
+    private static void recordAcknowledgedDelete(Stats stats,
+            Map<String, WriteRecord> retainedWrites, String key) {
+        if (retainedWrites.remove(key) != null) stats.deletedObjectWrites.increment();
+    }
+
+    private static WriteReconciliation verifyRetainedWrites(SignedS3WebTestClient client,
+            Map<String, WriteRecord> retainedWrites, Stats stats) {
+        Map<String, WriteRecord> expectedWrites = new TreeMap<>(retainedWrites);
+        int verified = 0;
+        for (Map.Entry<String, WriteRecord> entry : expectedWrites.entrySet()) {
             try {
                 SignedS3WebTestClient.Response response = expect(client, stats, "VerifyGetObject",
                         HttpMethod.GET, "prod-ha-soak", entry.getKey(), Map.of(), EMPTY,
@@ -391,129 +408,464 @@ final class Ha3SoakValidation {
                 if (response.body().length != expected.length()
                         || !MessageDigest.isEqual(expected.sha256(), sha256(response.body()))) {
                     stats.corruptions.increment();
-                    stats.terminalFailure("sample-checksum",
-                            new IllegalStateException("sample checksum mismatch"));
+                    stats.terminalFailure("retained-write-checksum",
+                            new IllegalStateException("retained object checksum mismatch"));
+                    continue;
                 }
-                checked++;
+                verified++;
             } catch (Exception failure) {
-                stats.terminalFailure("sample-read", failure);
+                stats.terminalFailure("retained-write-read", failure);
             }
         }
-        if (checked == 0) {
-            stats.terminalFailure("sample-read",
-                    new IllegalStateException("no acknowledged writes were sampled"));
+        TreeSet<String> listedKeys = new TreeSet<>();
+        String continuationToken = null;
+        try {
+            do {
+                Map<String, String> query = continuationToken == null
+                        ? Map.of("list-type", "2")
+                        : Map.of("list-type", "2", "continuation-token", continuationToken);
+                SignedS3WebTestClient.Response response = expect(client, stats,
+                        "ReconcileListObjectsV2", HttpMethod.GET, "prod-ha-soak", null,
+                        query, EMPTY, null, Map.of(), Set.of(200));
+                Matcher keys = LIST_KEY.matcher(response.bodyText());
+                while (keys.find()) listedKeys.add(unescapeXml(keys.group(1)));
+                Matcher next = NEXT_TOKEN.matcher(response.bodyText());
+                continuationToken = next.find() ? unescapeXml(next.group(1)) : null;
+                if (response.bodyText().contains("<IsTruncated>true</IsTruncated>")
+                        && continuationToken == null) {
+                    throw new IOException("ListObjectsV2 omitted the continuation token");
+                }
+            } while (continuationToken != null);
+        } catch (Exception failure) {
+            stats.terminalFailure("retained-write-list-reconciliation", failure);
         }
-        return checked;
+        boolean listingMatches = listedKeys.equals(expectedWrites.keySet());
+        if (!listingMatches) {
+            stats.terminalFailure("retained-write-list-reconciliation",
+                    new IllegalStateException("listed object set differs from retained-write ledger"));
+        }
+        long acknowledged = stats.acknowledgedObjectWrites.sum();
+        long overwritten = stats.overwrittenObjectWrites.sum();
+        long deleted = stats.deletedObjectWrites.sum();
+        boolean countsReconcile = acknowledged == expectedWrites.size() + overwritten + deleted;
+        if (!countsReconcile) {
+            stats.terminalFailure("retained-write-count-reconciliation",
+                    new IllegalStateException("acknowledged-write ledger counts do not reconcile"));
+        }
+        if (verified != expectedWrites.size()) {
+            stats.terminalFailure("retained-write-verification-coverage",
+                    new IllegalStateException("not every retained acknowledged write was verified"));
+        }
+        return new WriteReconciliation(acknowledged, expectedWrites.size(), verified,
+                overwritten, deleted, listedKeys.size(), listingMatches, countsReconcile);
     }
 
-    private static void sampleResources(Path root, long elapsedSeconds,
-            List<ResourceSample> samples, Map<String, ResourcePeak> peaks, Stats stats) {
+    private static String unescapeXml(String value) {
+        return value.replace("&amp;", "&").replace("&lt;", "<")
+                .replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'");
+    }
+
+    private static long hostMemoryKilobytes(String key) throws IOException {
+        for (String line : Files.readAllLines(Path.of("/proc/meminfo"))) {
+            int separator = line.indexOf(':');
+            if (separator < 0 || !line.substring(0, separator).trim().equals(key)) continue;
+            String value = line.substring(separator + 1).trim();
+            int unit = value.indexOf(' ');
+            if (unit <= 0 || !value.substring(unit).trim().equals("kB")) {
+                throw new IOException("unexpected /proc/meminfo unit for " + key);
+            }
+            return Long.parseLong(value.substring(0, unit).trim());
+        }
+        throw new IOException("/proc/meminfo lacks " + key);
+    }
+
+    private static void sampleResources(Ha3PackagedEnvironment environment, long elapsedSeconds,
+            Ha3ResourceProfile profile, Ha3ResourceProfile.HostFacts hostFacts,
+            List<ResourceSample> samples, Map<String, ResourcePeak> peaks,
+            Map<String, ResourcePeak> windowPeaks, Stats stats) {
         try {
-            CommandResult output = command(root, Duration.ofSeconds(30), "docker", "stats",
+            CommandResult output = command(environment.root(), Duration.ofSeconds(30), "docker", "stats",
                     "--no-stream", "--format",
                     "{{.Name}}|{{.MemUsage}}|{{.CPUPerc}}|{{.PIDs}}");
             if (output.exitCode() != 0) throw new IOException(output.output());
+            long hostAvailable = hostMemoryKilobytes("MemAvailable") * 1024L;
+            long hostTotal = hostFacts.memoryTotalBytes();
+            if (hostAvailable <= 0 || hostTotal <= 0) {
+                throw new IOException("host memory headroom measurement is unavailable");
+            }
+            String window = profile.windowAt(elapsedSeconds);
+            if ("outside-declared-window".equals(window)) {
+                throw new IOException("resource sample fell outside the declared windows at "
+                        + elapsedSeconds + " seconds");
+            }
+            double headroomRatio = (double) hostAvailable / hostTotal;
+            Set<String> observedNodes = new java.util.HashSet<>();
             for (String line : output.output().split("\\R")) {
                 String[] fields = line.split("\\|", -1);
                 if (fields.length != 4) continue;
-                String node = nodeName(fields[0]);
+                String node = nodeName(fields[0], environment.composeProjectName());
                 if (node == null) continue;
                 String used = fields[1].split(" / ", 2)[0].trim();
                 long memoryBytes = parseBytes(used);
                 double cpuPercent = Double.parseDouble(fields[2].replace("%", "").trim());
                 long pids = Long.parseLong(fields[3].trim());
-                samples.add(new ResourceSample(elapsedSeconds, node, memoryBytes, cpuPercent, pids));
+                ResourceSample sample = new ResourceSample(elapsedSeconds, window, node,
+                        memoryBytes, cpuPercent, pids, hostAvailable, headroomRatio, true);
+                samples.add(sample);
+                observedNodes.add(node);
                 peaks.computeIfAbsent(node, ignored -> new ResourcePeak())
                         .observe(memoryBytes, cpuPercent, pids);
+                windowPeaks.computeIfAbsent(node + "/" + window, ignored -> new ResourcePeak())
+                        .observe(memoryBytes, cpuPercent, pids);
+            }
+            if (!observedNodes.containsAll(Set.of("A", "C"))
+                    || !observedNodes.contains("B") && !"node-b-restart".equals(window)) {
+                throw new IOException("required node resource sample incomplete at " + elapsedSeconds
+                        + " seconds in " + window + ": " + observedNodes);
+            }
+            if (!observedNodes.contains("B")) {
+                ResourceSample stoppedB = new ResourceSample(elapsedSeconds, window, "B",
+                        0, 0, 0, hostAvailable, headroomRatio, false);
+                samples.add(stoppedB);
+                peaks.computeIfAbsent("B", ignored -> new ResourcePeak()).observe(0, 0, 0);
+                windowPeaks.computeIfAbsent("B/" + window, ignored -> new ResourcePeak())
+                        .observe(0, 0, 0);
             }
         } catch (Exception failure) {
-            stats.retryReasons.computeIfAbsent("resource-sample", ignored -> new LongAdder()).increment();
+            stats.terminalFailure("resource-sample", failure);
         }
     }
 
-    private static Map<String, ContainerState> inspectContainerStates(Path root, Stats stats) {
-        Map<String, ContainerState> states = new TreeMap<>();
-        String composeFile = environment("MAGRATHEA_COMPOSE_FILE", "docker-compose.yml");
-        for (String service : List.of("magrathea-a", "magrathea-b", "magrathea-c")) {
-            try {
-                CommandResult idResult = command(root, Duration.ofSeconds(30), "docker", "compose",
-                        "-f", composeFile, "ps", "-q", service);
-                if (idResult.exitCode() != 0 || idResult.output().isBlank()) {
-                    throw new IOException("missing container for " + service + ": " + idResult.output());
+    private static ResourceAcceptance evaluateResourceAcceptance(Ha3ResourceProfile profile,
+            List<ResourceSample> samples, long restartDurationMillis) {
+        Map<String, Boolean> criteria = new LinkedHashMap<>();
+        Map<String, Object> measurements = new LinkedHashMap<>();
+        List<String> windows = profile.windows().entrySet().stream()
+                .sorted(java.util.Comparator.comparingLong(entry -> entry.getValue()[0]))
+                .map(Map.Entry::getKey).toList();
+        boolean coverageComplete = true;
+        boolean memoryGrowthWithinBound = true;
+        boolean resourceEnvelopeWithinBounds = true;
+        boolean allWindowBoundsPass = true;
+        Map<String, Long> startupBaselineMemory = new LinkedHashMap<>();
+        Map<String, Long> steadyBaselineMemory = new LinkedHashMap<>();
+        Map<String, Long> steadyBaselinePids = new LinkedHashMap<>();
+        Map<String, Long> finalPids = new LinkedHashMap<>();
+        for (String node : List.of("A", "B", "C")) {
+            samples.stream().filter(sample -> sample.node().equals(node)
+                            && "startup".equals(sample.windowId()))
+                    .min(java.util.Comparator.comparingLong(ResourceSample::elapsedSeconds))
+                    .ifPresent(sample -> startupBaselineMemory.put(node, sample.memoryBytes()));
+            samples.stream().filter(sample -> sample.node().equals(node)
+                            && "steady-state-before-restart".equals(sample.windowId()))
+                    .min(java.util.Comparator.comparingLong(ResourceSample::elapsedSeconds))
+                    .ifPresent(sample -> {
+                        steadyBaselineMemory.put(node, sample.memoryBytes());
+                        steadyBaselinePids.put(node, sample.pids());
+                    });
+            samples.stream().filter(sample -> sample.node().equals(node)
+                            && "post-recovery".equals(sample.windowId()))
+                    .max(java.util.Comparator.comparingLong(ResourceSample::elapsedSeconds))
+                    .ifPresent(sample -> finalPids.put(node, sample.pids()));
+        }
+        Map<String, Object> byWindow = new LinkedHashMap<>();
+        for (String window : windows) {
+            Map<String, Object> byNode = new LinkedHashMap<>();
+            boolean windowMemoryGrowthPasses = true;
+            boolean windowCgroupLimitsPass = true;
+            for (String node : List.of("A", "B", "C")) {
+                List<ResourceSample> nodeSamples = samples.stream()
+                        .filter(sample -> sample.node().equals(node)
+                                && sample.windowId().equals(window)).toList();
+                if (nodeSamples.isEmpty()) {
+                    coverageComplete = false;
+                    memoryGrowthWithinBound = false;
+                    windowMemoryGrowthPasses = false;
+                    windowCgroupLimitsPass = false;
+                    byNode.put(node, Map.of("samples", 0, "verdict", "missing"));
+                    continue;
                 }
-                String id = idResult.output().trim();
-                CommandResult inspected = command(root, Duration.ofSeconds(30), "docker", "inspect",
-                        "--format", "{{.Image}}|{{.RestartCount}}|{{.State.OOMKilled}}|"
-                                + "{{.HostConfig.Memory}}|{{.HostConfig.PidsLimit}}|"
-                                + "{{.HostConfig.NanoCpus}}|{{range .Config.Env}}{{println .}}{{end}}",
-                        id);
-                if (inspected.exitCode() != 0) throw new IOException(inspected.output());
-                String[] fields = inspected.output().split("\\|", 7);
-                if (fields.length != 7) throw new IOException("unexpected inspect output");
-                states.put(nodeName(service), new ContainerState(fields[0].trim(),
-                        Long.parseLong(fields[1].trim()), Boolean.parseBoolean(fields[2].trim()),
-                        Long.parseLong(fields[3].trim()), Long.parseLong(fields[4].trim()),
-                        Long.parseLong(fields[5].trim()),
-                        fields[6].contains("JAVA_TOOL_OPTIONS=-Xms128m -Xmx512m -XX:+ExitOnOutOfMemoryError")));
-            } catch (Exception failure) {
-                stats.terminalFailure("container-inspection", failure);
+                long maximumMemory = nodeSamples.stream()
+                        .mapToLong(ResourceSample::memoryBytes).max().orElse(0);
+                double maximumCpu = nodeSamples.stream()
+                        .mapToDouble(ResourceSample::cpuPercent).max().orElse(0);
+                long maximumPids = nodeSamples.stream()
+                        .mapToLong(ResourceSample::pids).max().orElse(0);
+                long baseline = "startup".equals(window)
+                        ? startupBaselineMemory.getOrDefault(node, 0L)
+                        : steadyBaselineMemory.getOrDefault(node, 0L);
+                double growthRatio = baseline <= 0 ? Double.NaN : (double) maximumMemory / baseline;
+                boolean growthPasses = Double.isFinite(growthRatio)
+                        && growthRatio <= profile.maximumWindowMemoryGrowthRatio();
+                boolean memoryLimitPasses = profile.memoryLimitBytes() == 0
+                        || maximumMemory <= profile.memoryLimitBytes();
+                boolean pidLimitPasses = profile.pidLimit() == 0 || maximumPids <= profile.pidLimit();
+                boolean cpuLimitPasses = profile.cpuQuotaMicros() == 0
+                        || maximumCpu <= 100.0 * profile.cpuQuotaMicros()
+                                / profile.cpuPeriodMicros() + 1.0;
+                memoryGrowthWithinBound &= growthPasses;
+                windowMemoryGrowthPasses &= growthPasses;
+                windowCgroupLimitsPass &= memoryLimitPasses && pidLimitPasses && cpuLimitPasses;
+                resourceEnvelopeWithinBounds &= memoryLimitPasses && pidLimitPasses && cpuLimitPasses;
+                byNode.put(node, Map.<String, Object>ofEntries(
+                        Map.entry("sampleCount", nodeSamples.size()),
+                        Map.entry("maximumCgroupMemoryBytes", maximumMemory),
+                        Map.entry("maximumCpuPercent", maximumCpu),
+                        Map.entry("maximumPids", maximumPids),
+                        Map.entry("baselineCgroupMemoryBytes", baseline),
+                        Map.entry("memoryGrowthRatio", Double.isFinite(growthRatio)
+                                ? growthRatio : "notApplicable"),
+                        Map.entry("memoryGrowthPasses", growthPasses),
+                        Map.entry("memoryLimitDeclared", profile.memoryLimitBytes() > 0),
+                        Map.entry("memoryLimitRespected", memoryLimitPasses),
+                        Map.entry("cpuQuotaDeclared", profile.cpuQuotaMicros() > 0),
+                        Map.entry("cpuQuotaRespected", cpuLimitPasses),
+                        Map.entry("pidLimitDeclared", profile.pidLimit() > 0),
+                        Map.entry("pidLimitRespected", pidLimitPasses)));
+            }
+            List<ResourceSample> windowSamples = samples.stream()
+                    .filter(sample -> sample.windowId().equals(window)).toList();
+            double windowMinimumHeadroom = windowSamples.stream()
+                    .mapToDouble(ResourceSample::hostHeadroomRatio).min().orElse(0);
+            long windowMinimumAvailable = windowSamples.stream()
+                    .mapToLong(ResourceSample::hostAvailableBytes).min().orElse(0);
+            boolean windowHeadroomPasses = !windowSamples.isEmpty()
+                    && windowMinimumHeadroom >= profile.minimumHeadroomRatio();
+            boolean windowFreeMemoryPasses = windowMinimumAvailable
+                    >= profile.minimumFreeHostMemoryBytes();
+            boolean windowPasses = windowHeadroomPasses && windowFreeMemoryPasses
+                    && windowMemoryGrowthPasses && windowCgroupLimitsPass;
+            allWindowBoundsPass &= windowPasses;
+            byWindow.put(window, Map.of(
+                    "nodes", byNode,
+                    "minimumObservedHostHeadroomRatio", windowMinimumHeadroom,
+                    "minimumObservedHostAvailableBytes", windowMinimumAvailable,
+                    "hostHeadroomPasses", windowHeadroomPasses,
+                    "minimumFreeHostMemoryPasses", windowFreeMemoryPasses,
+                    "cgroupMemoryGrowthPasses", windowMemoryGrowthPasses,
+                    "allNodeCgroupResourceLimitsRespected", windowCgroupLimitsPass,
+                    "windowAcceptancePasses", windowPasses));
+        }
+        boolean headroomPasses = !samples.isEmpty() && samples.stream()
+                .allMatch(sample -> sample.hostHeadroomRatio() >= profile.minimumHeadroomRatio());
+        long minimumAvailableBytes = samples.stream().mapToLong(ResourceSample::hostAvailableBytes)
+                .min().orElse(0);
+        boolean freeMemoryPasses = minimumAvailableBytes >= profile.minimumFreeHostMemoryBytes();
+        boolean taskRetentionPasses = !steadyBaselinePids.isEmpty() && !finalPids.isEmpty()
+                && List.of("A", "B", "C").stream().allMatch(node ->
+                        steadyBaselinePids.containsKey(node) && finalPids.containsKey(node)
+                            && finalPids.get(node) - steadyBaselinePids.get(node)
+                                <= profile.maximumRetainedTaskGrowth());
+        Map<String, Long> taskGrowth = new LinkedHashMap<>();
+        for (String node : List.of("A", "B", "C")) {
+            if (steadyBaselinePids.containsKey(node) && finalPids.containsKey(node)) {
+                taskGrowth.put(node, finalPids.get(node) - steadyBaselinePids.get(node));
             }
         }
-        return states;
+        double minimumHeadroom = samples.stream().mapToDouble(ResourceSample::hostHeadroomRatio)
+                .min().orElse(0);
+        double convergenceSeconds = restartDurationMillis > 0
+                ? restartDurationMillis / 1000.0 : Double.POSITIVE_INFINITY;
+        boolean convergencePasses = Double.isFinite(convergenceSeconds)
+                && convergenceSeconds <= profile.maximumConvergenceSeconds();
+        criteria.put("allNodesSampledInEveryWindow", coverageComplete);
+        criteria.put("cgroupMemoryGrowthWithinBound", memoryGrowthWithinBound);
+        criteria.put("allDeclaredCgroupResourceLimitsRespected", resourceEnvelopeWithinBounds);
+        criteria.put("everyWindowAcceptanceBoundsPass", allWindowBoundsPass);
+        criteria.put("minimumHostHeadroomMaintained", headroomPasses);
+        criteria.put("minimumHostAvailableMemoryMaintained", freeMemoryPasses);
+        criteria.put("retainedTaskGrowthWithinBound", taskRetentionPasses);
+        criteria.put("nodeBConvergenceWithinBound", convergencePasses);
+        measurements.put("samplingSource", "Docker cgroup v2 statistics; JVM heap/native metrics are tracked under SB-27");
+        measurements.put("samplingIntervalSeconds", profile.samplingIntervalSeconds());
+        measurements.put("minimumObservedHostHeadroomRatio", minimumHeadroom);
+        measurements.put("minimumObservedHostAvailableBytes", minimumAvailableBytes);
+        measurements.put("minimumFreeHostMemoryBytes", profile.minimumFreeHostMemoryBytes());
+        measurements.put("maximumWindowMemoryGrowthRatio", profile.maximumWindowMemoryGrowthRatio());
+        measurements.put("observedWindowMetrics", byWindow);
+        measurements.put("maximumRetainedTaskGrowth", profile.maximumRetainedTaskGrowth());
+        measurements.put("observedRetainedTaskGrowthByNode", taskGrowth);
+        measurements.put("nodeBConvergenceSeconds", Double.isFinite(convergenceSeconds)
+                ? convergenceSeconds : "notApplicable");
+        measurements.put("maximumConvergenceSeconds", profile.maximumConvergenceSeconds());
+        return new ResourceAcceptance(criteria.values().stream().allMatch(Boolean::booleanValue),
+                Map.copyOf(criteria), Map.copyOf(measurements));
+    }
+
+    static Map<String, ContainerState> captureContainerStates(
+            Ha3PackagedEnvironment environment, Ha3ResourceProfile profile) throws Exception {
+        Map<String, ContainerState> states = new TreeMap<>();
+        Path root = environment.root();
+        for (String service : List.of("magrathea-a", "magrathea-b", "magrathea-c")) {
+            CommandResult idResult = command(root, Duration.ofSeconds(30),
+                    Map.of("MAGRATHEA_HA3_VOLUME_PREFIX", environment.volumeNamePrefix()),
+                    "docker", "compose", "-p", environment.composeProjectName(), "-f",
+                    environment.composeFile(), "ps", "-q", service);
+            if (idResult.exitCode() != 0 || idResult.output().isBlank()) {
+                throw new IOException("missing container for " + service + ": " + idResult.output());
+            }
+            String id = idResult.output().trim();
+            CommandResult inspected = command(root, Duration.ofSeconds(30), "docker", "inspect", id);
+            if (inspected.exitCode() != 0) throw new IOException(inspected.output());
+            JsonNode containers = JSON.readTree(inspected.output());
+            if (!containers.isArray() || containers.size() != 1) {
+                throw new IOException("docker inspect returned no unique container for " + service);
+            }
+            JsonNode container = containers.get(0);
+            JsonNode host = container.path("HostConfig");
+            JsonNode config = container.path("Config");
+            Map<String, String> environmentValues = new LinkedHashMap<>();
+            for (JsonNode item : config.path("Env").valueStream().toList()) {
+                String value = item.asText();
+                int separator = value.indexOf('=');
+                if (separator >= 0) environmentValues.put(value.substring(0, separator),
+                        value.substring(separator + 1));
+            }
+            String javaToolOptions = environmentValues.getOrDefault("JAVA_TOOL_OPTIONS", "");
+            String commandLine = container.path("Path").asText("") + " "
+                    + container.path("Args").valueStream().map(JsonNode::asText)
+                            .collect(java.util.stream.Collectors.joining(" "));
+            long memory = host.path("Memory").asLong(-1);
+            long memorySwap = host.path("MemorySwap").asLong(-1);
+            long pids = host.path("PidsLimit").asLong(-1);
+            long nanoCpus = host.path("NanoCpus").asLong(-1);
+            long cpuQuota = host.path("CpuQuota").asLong(-1);
+            long cpuPeriod = host.path("CpuPeriod").asLong(-1);
+            String cpuSet = host.path("CpusetCpus").asText("");
+            CgroupObservation effective = inspectCgroupLimits(root, id);
+            long expectedSwapLimit = profile.memorySwapLimitBytes() == 0
+                    ? -1 : profile.memorySwapLimitBytes();
+            boolean cgroupLimitsMatch = memory == profile.memoryLimitBytes()
+                    && memorySwap == profile.memorySwapLimitBytes()
+                    && normalizeUnlimited(pids) == profile.pidLimit()
+                    && nanoCpus == 0 && cpuQuota == profile.cpuQuotaMicros()
+                    && (profile.cpuQuotaMicros() == 0 || cpuPeriod == profile.cpuPeriodMicros())
+                    && cpuSet.equals(profile.cpuSet())
+                    && effective.memoryLimitBytes() == profile.memoryLimitBytes()
+                    && effective.memorySwapLimitBytes() == expectedSwapLimit
+                    && effective.pidLimit() == profile.pidLimit()
+                    && effective.cpuQuotaMicros() == profile.cpuQuotaMicros()
+                    && (profile.cpuQuotaMicros() == 0
+                            || effective.cpuPeriodMicros() == profile.cpuPeriodMicros())
+                    && effective.configuredCpuSet().equals(profile.cpuSet());
+            JvmObservation jvm = inspectJvmArguments(profile, javaToolOptions, commandLine);
+            states.put(nodeName(service), new ContainerState(container.path("Image").asText(""),
+                    config.path("Labels").path("org.opencontainers.image.revision")
+                            .asText("unknown"),
+                    container.path("RestartCount").asLong(-1),
+                    container.path("State").path("OOMKilled").asBoolean(true),
+                    memory, memorySwap, pids, nanoCpus, cpuQuota, cpuPeriod, cpuSet,
+                    effective.memoryLimitBytes(), effective.memorySwapLimitBytes(),
+                    effective.pidLimit(), effective.cpuQuotaMicros(), effective.cpuPeriodMicros(),
+                    effective.configuredCpuSet(), effective.effectiveCpuSet(),
+                    jvm.toolOptionsSha256(), jvm.processArgumentsSha256(),
+                    jvm.toolOptionsMatch(), jvm.heapOptionMatch(), jvm.collectorOptionMatch(),
+                    jvm.activeProcessorCountMatch(), cgroupLimitsMatch, jvm.policyMatches()));
+        }
+        return Map.copyOf(states);
+    }
+
+    private static Map<String, ContainerState> inspectContainerStates(
+            Ha3PackagedEnvironment environment, Ha3ResourceProfile profile, Stats stats) {
+        try {
+            return captureContainerStates(environment, profile);
+        } catch (Exception failure) {
+            stats.terminalFailure("container-inspection", failure);
+            return Map.of();
+        }
+    }
+
+    private static long normalizeUnlimited(long value) {
+        return value <= 0 ? 0 : value;
+    }
+
+    private static CgroupObservation inspectCgroupLimits(Path root, String containerId)
+            throws Exception {
+        String script = "for name in memory.max memory.swap.max pids.max cpu.max cpuset.cpus cpuset.cpus.effective; do "
+                + "printf '%s=' \"$name\"; cat \"/sys/fs/cgroup/$name\"; printf '\\n'; done";
+        CommandResult result = command(root, Duration.ofSeconds(30), "docker", "exec",
+                containerId, "sh", "-ec", script);
+        if (result.exitCode() != 0) {
+            throw new IOException("cannot observe the node's effective cgroup v2 limits: "
+                    + result.output());
+        }
+        Map<String, String> values = new LinkedHashMap<>();
+        for (String line : result.output().split("\\R")) {
+            int separator = line.indexOf('=');
+            if (separator > 0) values.put(line.substring(0, separator),
+                    line.substring(separator + 1).trim());
+        }
+        for (String required : List.of("memory.max", "memory.swap.max", "pids.max",
+                "cpu.max", "cpuset.cpus", "cpuset.cpus.effective")) {
+            if (!values.containsKey(required)) {
+                throw new IOException("effective cgroup observation omitted " + required);
+            }
+        }
+        String[] cpu = values.get("cpu.max").split("\\s+");
+        if (cpu.length != 2) throw new IOException("invalid effective cgroup cpu.max: " + cpu.length);
+        return new CgroupObservation(parseCgroupLimit(values.get("memory.max"), 0),
+                parseCgroupLimit(values.get("memory.swap.max"), -1),
+                parseCgroupLimit(values.get("pids.max"), 0), parseCgroupLimit(cpu[0], 0),
+                Long.parseLong(cpu[1]), values.get("cpuset.cpus"),
+                values.get("cpuset.cpus.effective"));
+    }
+
+    private static long parseCgroupLimit(String value, long unlimitedValue) throws IOException {
+        if ("max".equals(value)) return unlimitedValue;
+        try {
+            long parsed = Long.parseLong(value);
+            if (parsed < 0) throw new NumberFormatException("negative cgroup limit");
+            return parsed;
+        } catch (NumberFormatException invalid) {
+            throw new IOException("invalid cgroup limit: " + value, invalid);
+        }
+    }
+
+    private static JvmObservation inspectJvmArguments(Ha3ResourceProfile profile,
+            String toolOptions, String commandLine) {
+        String all = toolOptions + " " + commandLine;
+        String[] arguments = all.trim().split("\\s+");
+        boolean heapMatches = "host-default".equals(profile.heapOption())
+                ? java.util.Arrays.stream(arguments).noneMatch(argument ->
+                        argument.startsWith("-Xmx") || argument.startsWith("-Xms"))
+                : java.util.Arrays.asList(arguments).contains(profile.heapOption());
+        boolean collectorMatches = "default".equals(profile.collectorOption())
+                ? java.util.Arrays.stream(arguments).noneMatch(argument ->
+                        argument.matches("-XX:[+-]Use[A-Za-z]+GC"))
+                : java.util.Arrays.asList(arguments).contains(profile.collectorOption());
+        boolean processorsMatch = "unset".equals(profile.activeProcessorCountOption())
+                ? java.util.Arrays.stream(arguments).noneMatch(argument ->
+                        argument.startsWith("-XX:ActiveProcessorCount="))
+                : java.util.Arrays.asList(arguments).contains("-XX:ActiveProcessorCount="
+                        + profile.activeProcessorCountOption());
+        boolean toolOptionsMatch = toolOptions.equals(profile.expectedJavaToolOptions());
+        return new JvmObservation(sha256Hex(toolOptions.getBytes(StandardCharsets.UTF_8)),
+                sha256Hex(commandLine.getBytes(StandardCharsets.UTF_8)), toolOptionsMatch,
+                heapMatches, collectorMatches, processorsMatch,
+                toolOptionsMatch && heapMatches && collectorMatches && processorsMatch);
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        return HexFormat.of().formatHex(sha256(bytes));
     }
 
     /** Host memory facts are read from the host, because a container limit hides the truth. */
-    private static long hostMemoryKilobytes(String key) {
-        try {
-            for (String line : java.nio.file.Files.readString(
-                    java.nio.file.Path.of("/proc/meminfo")).split("\\R")) {
-                if (line.startsWith(key + ":")) {
-                    return Long.parseLong(line.split("\\s+")[1].trim());
-                }
-            }
-        } catch (Exception unavailable) {
-            return -1;
-        }
-        return -1;
-    }
-
-    /**
-     * Resolves the maximum heap a JVM actually selects on this host, from a throwaway container
-     * that carries no resource limits. In the host-unrestricted condition each node reserves this
-     * much heap by default, so the demand has to be measured and compared with the memory the
-     * host can really offer; neither product's own process is observed here, which is why this
-     * probe stays outside the measurement path.
-     */
-    private static long hostDefaultHeapBytes(Path root) {
-        String digest = environment("MAGRATHEA_JVM_IMAGE_DIGEST", "");
-        if (digest.isEmpty()) {
-            return -1;
-        }
-        try {
-            CommandResult probe = command(root, Duration.ofMinutes(2), "docker", "run", "--rm",
-                    "--network", "none", digest, "java", "-XX:+PrintCommandLineFlags", "-version");
-            java.util.regex.Matcher resolved =
-                    java.util.regex.Pattern.compile("-XX:MaxHeapSize=(\\d+)").matcher(probe.output());
-            return probe.exitCode() == 0 && resolved.find() ? Long.parseLong(resolved.group(1)) : -1;
-        } catch (Exception unavailable) {
-            return -1;
-        }
-    }
-
-
     private static void writeEvidence(Path root, Result result, List<ResourceSample> samples,
-            Ha3ResourceProfile profile, long hostMemoryTotalBytes,
-            long hostMemoryAvailableBytes, long hostDefaultHeapBytes)
-            throws Exception {
+            Ha3ResourceProfile profile, Ha3ResourceProfile.HostFacts hostFacts, String runId,
+            SourceIdentity sourceIdentity) throws Exception {
         Path sampleFile = result.resultDirectory().resolve("resource-samples.jsonl");
         StringBuilder sampleJson = new StringBuilder();
         for (ResourceSample sample : samples) {
             sampleJson.append(JSON.writeValueAsString(Map.of(
                     "elapsedSeconds", sample.elapsedSeconds(),
+                    "windowId", sample.windowId(),
                     "node", sample.node(),
-                    "memoryBytes", sample.memoryBytes(),
+                    "containerRunning", sample.containerRunning(),
+                    "cgroupMemoryBytes", sample.memoryBytes(),
                     "cpuPercent", sample.cpuPercent(),
-                    "pids", sample.pids()))).append('\n');
+                    "pids", sample.pids(),
+                    "hostAvailableBytes", sample.hostAvailableBytes(),
+                    "hostHeadroomRatio", sample.hostHeadroomRatio()))).append('\n');
         }
         Files.writeString(sampleFile, sampleJson, StandardCharsets.UTF_8);
         Path failuresFile = result.resultDirectory().resolve("classified-failures.txt");
@@ -523,11 +875,17 @@ final class Ha3SoakValidation {
         Map<String, String> artifactChecksums = new TreeMap<>();
         artifactChecksums.put(sampleFile.getFileName().toString(), sha256Hex(sampleFile));
         artifactChecksums.put(failuresFile.getFileName().toString(), sha256Hex(failuresFile));
+        Path profileArtifact = root.resolve("target/ep10/production-ha/evidence/ha3-soak/resource-profile.json");
+        if (!Files.isRegularFile(profileArtifact)) {
+            throw new IOException("preflight resource profile artifact was not retained");
+        }
+        artifactChecksums.put(profileArtifact.getFileName().toString(), sha256Hex(profileArtifact));
 
         Map<String, Object> manifest = new LinkedHashMap<>();
         manifest.put("schemaVersion", 1);
-        manifest.put("sourceRevision", sourceRevision(root));
-        manifest.put("sourceManifestSha256", environment("MAGRATHEA_SOURCE_MANIFEST_SHA256", "not-provided"));
+        manifest.put("sourceRevision", sourceIdentity.revision());
+        manifest.put("sourceManifestSha256", sourceIdentity.manifestSha256());
+        manifest.put("sourceManifestAlgorithm", "SHA-256 of deterministic git archive --format=tar HEAD");
         manifest.put("imageIdentity", result.containerStates().values().stream()
                 .map(ContainerState::imageId).findFirst().orElse("unknown"));
         manifest.put("releaseLine", "0.1.x");
@@ -543,17 +901,20 @@ final class Ha3SoakValidation {
         manifest.put("configuration", Map.of(
                 "topology", "fixed-A-B-C",
                 "replicaPolicy", "N=3/W=2",
-                "nodeMemoryLimitBytes", NODE_MEMORY_LIMIT_BYTES,
-                "nodeCpuLimit", 2,
-                "nodePidLimit", NODE_PID_LIMIT,
-                "jvmMaximumHeap", JVM_HEAP));
+                "nodeAllocationMode", profile.allocationMode(),
+                "nodeMemoryLimitBytes", profile.memoryLimitBytes(),
+                "nodeMemorySwapLimitBytes", profile.memorySwapLimitBytes(),
+                "nodePidLimit", profile.pidLimit(),
+                "nodeCpuQuotaMicrosPerPeriod", profile.cpuQuotaMicros(),
+                "crossProductRatioPublishable", profile.crossProductRatioPublishable()));
         manifest.put("counts", Map.of(
                 "completedCycles", result.completedCycles(),
                 "requestAttempts", result.requestAttempts(),
                 "retries", result.retries(),
                 "classifiedTerminalFailures", result.classifiedFailures(),
                 "corruptions", result.corruptions(),
-                "checksummedAcknowledgedWrites", result.checksummedWrites()));
+                "verifiedRetainedObjects", result.verifiedRetainedObjects()));
+        manifest.put("retainedWriteReconciliation", result.writeReconciliation());
         manifest.put("operationAttempts", result.operationAttempts());
         manifest.put("outcomes", result.outcomes());
         manifest.put("retryReasons", result.retryReasons());
@@ -561,12 +922,20 @@ final class Ha3SoakValidation {
         manifest.put("latencyMillis", Map.of("p50", result.p50Millis(),
                 "p95", result.p95Millis(), "p99", result.p99Millis()));
         manifest.put("resourcePeaks", result.resourcePeaks());
+        manifest.put("resourcePeaksByWindow", result.windowResourcePeaks());
+        manifest.put("acceptanceVerdict", Map.of(
+                "passes", result.resourceAcceptance().passes(),
+                "criteria", result.resourceAcceptance().criteria(),
+                "measurements", result.resourceAcceptance().measurements()));
         manifest.put("resourceProfile", profile.manifestEntry());
-        manifest.put("hostMemory", java.util.Map.of(
-                "hostTotalBytes", hostMemoryTotalBytes,
-                "hostAvailableBytesAtPreflight", hostMemoryAvailableBytes,
-                "hostDefaultHeapBytes", hostDefaultHeapBytes,
-                "hostDefaultHeapSource", "resolved from a throwaway container on this host"));
+        manifest.put("profileSha256", profile.sourceSha256());
+        manifest.put("resourceProfileArtifact", "target/ep10/production-ha/evidence/ha3-soak/resource-profile.json");
+        manifest.put("hostCapacityAtPreflight", hostFacts.manifestEntry());
+        manifest.put("isolatedDeployment", Map.of(
+                "composeFile", profile.composeFile(),
+                "composeProjectName", "magrathea-ha3-soak-" + runId,
+                "volumeNamePrefix", profile.volumeNamePrefix() + "-" + runId,
+                "runId", runId));
         manifest.put("crossProductRatioPublishable", false);
         manifest.put("comparisonScopeNote", "single-product capacity run; the reference service was "
                 + "not measured in this execution, so no cross-product ratio is publishable");
@@ -590,42 +959,90 @@ final class Ha3SoakValidation {
                 - Source revision: `%s`
                 - Image: `%s`
                 - Workload: %,d completed cycles / %,d signed request attempts / %,d retries
-                - Integrity: %,d sampled acknowledged writes / %,d corruptions / %,d terminal failures
+                - Integrity: %,d retained objects verified / %,d corruptions / %,d terminal failures
                 - Latency: p50 %,d ms / p95 %,d ms / p99 %,d ms
                 - Restart: node B at %,d ms from load start; convergence completed in %,d ms
-                - Limits: each node 768 MiB memory, 2 CPUs, 512 PIDs, `-Xmx512m`
+                - Resource acceptance: %s
+                - Declared profile: SHA-256 `%s`
+                - Resource settings are from the declared cgroup profile; JVM heap/native measurements remain tracked under SB-27.
 
                 %s.
 
                 This result is not production sizing guidance and is not a comparison with another object store.
-                """.formatted(manifestChecksum, sourceRevision(root),
+                """.formatted(manifestChecksum, sourceIdentity.revision(),
                 result.containerStates().values().stream().map(ContainerState::imageId)
                         .findFirst().orElse("unknown"),
                 result.completedCycles(), result.requestAttempts(), result.retries(),
-                result.checksummedWrites(), result.corruptions(), result.classifiedFailures(),
+                result.verifiedRetainedObjects(), result.corruptions(), result.classifiedFailures(),
                 result.p50Millis(), result.p95Millis(), result.p99Millis(),
-                result.restartStartedMillisFromLoadStart(), result.restartDurationMillis(), DISCLAIMER);
+                result.restartStartedMillisFromLoadStart(), result.restartDurationMillis(),
+                result.resourceAcceptance().passes() ? "PASS" : "FAIL", profile.sourceSha256(), DISCLAIMER);
         Files.writeString(result.resultDirectory().resolve("summary.md"), summary,
                 StandardCharsets.UTF_8);
     }
 
-    private static String sourceRevision(Path root) {
-        String configured = System.getenv("MAGRATHEA_SOURCE_REVISION");
-        if (configured != null && configured.matches("[0-9a-f]{40}")) return configured;
-        try {
-            CommandResult revision = command(root, Duration.ofSeconds(10),
-                    "git", "rev-parse", "HEAD");
-            if (revision.exitCode() == 0 && revision.output().trim().matches("[0-9a-f]{40}")) {
-                return revision.output().trim();
-            }
-        } catch (Exception ignored) {
-            // Explicit remote source identity is preferred where .git is intentionally absent.
+    static SourceIdentity captureSourceIdentity(Path root) throws Exception {
+        CommandResult status = command(root, Duration.ofSeconds(30), "git", "status",
+                "--porcelain", "--untracked-files=all");
+        if (status.exitCode() != 0 || !status.output().isBlank()) {
+            throw new IllegalStateException("the packaged soak requires a clean source tree before "
+                    + "profile preflight; status=" + bounded(status.output()));
         }
-        return "unknown";
+        CommandResult revisionResult = command(root, Duration.ofSeconds(10),
+                "git", "rev-parse", "HEAD");
+        String revision = revisionResult.output().trim();
+        if (revisionResult.exitCode() != 0 || !revision.matches("[0-9a-f]{40}")) {
+            throw new IOException("cannot capture an exact source revision");
+        }
+        String manifestSha256 = archiveSha256(root);
+        String configuredRevision = System.getenv("MAGRATHEA_SOURCE_REVISION");
+        if (configuredRevision != null && !configuredRevision.isBlank()
+                && !configuredRevision.equals(revision)) {
+            throw new IllegalStateException("configured source revision does not match the clean checkout");
+        }
+        String configuredManifest = System.getenv("MAGRATHEA_SOURCE_MANIFEST_SHA256");
+        if (configuredManifest != null && !configuredManifest.isBlank()
+                && !configuredManifest.equals(manifestSha256)) {
+            throw new IllegalStateException("configured source manifest does not match git archive HEAD");
+        }
+        return new SourceIdentity(revision, manifestSha256);
+    }
+
+    private static String archiveSha256(Path root) throws Exception {
+        Process process = new ProcessBuilder("git", "archive", "--format=tar", "HEAD")
+                .directory(root.toFile()).start();
+        ByteArrayOutputStream errors = new ByteArrayOutputStream();
+        Thread errorReader = Thread.ofVirtual().start(() -> {
+            try {
+                process.getErrorStream().transferTo(errors);
+            } catch (IOException failure) {
+                throw new IllegalStateException(failure);
+            }
+        });
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (var archive = process.getInputStream()) {
+            byte[] buffer = new byte[32 * 1024];
+            int read;
+            while ((read = archive.read(buffer)) >= 0) digest.update(buffer, 0, read);
+        }
+        if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IOException("git archive timed out while binding the tested source");
+        }
+        errorReader.join();
+        if (process.exitValue() != 0) {
+            throw new IOException("git archive failed: " + errors.toString(StandardCharsets.UTF_8));
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     private static CommandResult command(Path root, Duration timeout, String... command)
             throws Exception {
+        return command(root, timeout, Map.of(), command);
+    }
+
+    private static CommandResult command(Path root, Duration timeout,
+            Map<String, String> overrides, String... command) throws Exception {
         ProcessBuilder builder = new ProcessBuilder(command).directory(root.toFile())
                 .redirectErrorStream(true);
         // `docker compose ps` re-interpolates the Compose file, which requires the S3
@@ -637,6 +1054,7 @@ final class Ha3SoakValidation {
                 environment("MAGRATHEA_S3_ACCESS_KEY", "ha3-webtest-access"));
         procEnv.putIfAbsent("MAGRATHEA_S3_SECRET_KEY", environment("MAGRATHEA_S3_SECRET_KEY",
                 "ha3-webtest-secret-value-at-least-32"));
+        procEnv.putAll(overrides);
         Process process = builder.start();
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         Thread reader = Thread.ofVirtual().start(() -> {
@@ -682,10 +1100,18 @@ final class Ha3SoakValidation {
     }
 
     private static String nodeName(String value) {
-        if (value == null) return null;
-        if (value.equals("magrathea-a") || value.contains("-magrathea-a-")) return "A";
-        if (value.equals("magrathea-b") || value.contains("-magrathea-b-")) return "B";
-        if (value.equals("magrathea-c") || value.contains("-magrathea-c-")) return "C";
+        if ("magrathea-a".equals(value)) return "A";
+        if ("magrathea-b".equals(value)) return "B";
+        if ("magrathea-c".equals(value)) return "C";
+        return null;
+    }
+
+    private static String nodeName(String containerName, String projectName) {
+        if (containerName == null) return null;
+        String prefix = projectName + "-magrathea-";
+        if (containerName.startsWith(prefix + "a-")) return "A";
+        if (containerName.startsWith(prefix + "b-")) return "B";
+        if (containerName.startsWith(prefix + "c-")) return "C";
         return null;
     }
 
@@ -769,13 +1195,27 @@ final class Ha3SoakValidation {
         return value == null || value.isBlank() ? fallback : value;
     }
 
+    record SourceIdentity(String revision, String manifestSha256) {
+        SourceIdentity {
+            if (revision == null || !revision.matches("[0-9a-f]{40}")) {
+                throw new IllegalArgumentException("source revision must be a full Git object id");
+            }
+            if (manifestSha256 == null || !manifestSha256.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("source manifest must be a SHA-256 digest");
+            }
+        }
+    }
+
     record Result(int durationSeconds, long elapsedMillis, long completedCycles,
             long requestAttempts, long retries, long classifiedFailures, long corruptions,
-            int checksummedWrites, long p50Millis, long p95Millis, long p99Millis,
+            int verifiedRetainedObjects, long p50Millis, long p95Millis, long p99Millis,
             long restartStartedMillisFromLoadStart, long restartDurationMillis,
             Map<String, Long> operationAttempts, Map<String, Long> outcomes,
             Map<String, Long> retryReasons, Map<String, Long> failureReasons,
             Map<String, ResourcePeakView> resourcePeaks,
+            Map<String, ResourcePeakView> windowResourcePeaks,
+            ResourceAcceptance resourceAcceptance,
+            WriteReconciliation writeReconciliation,
             Map<String, ContainerState> containerStates, List<String> failureMessages,
             Path resultDirectory) {
         Result {
@@ -784,20 +1224,84 @@ final class Ha3SoakValidation {
             retryReasons = Map.copyOf(retryReasons);
             failureReasons = Map.copyOf(failureReasons);
             resourcePeaks = Map.copyOf(resourcePeaks);
+            windowResourcePeaks = Map.copyOf(windowResourcePeaks);
             containerStates = Map.copyOf(containerStates);
             failureMessages = List.copyOf(failureMessages);
+        }
+    }
+
+    record WriteReconciliation(long acknowledgedObjectWrites, int expectedRetainedObjects,
+            int verifiedRetainedObjects, long overwrittenWrites, long deletedWrites,
+            int listedObjectCount, boolean listingMatchesLedger, boolean countsReconcile) {
+        boolean complete() {
+            return acknowledgedObjectWrites == expectedRetainedObjects + overwrittenWrites + deletedWrites
+                    && verifiedRetainedObjects == expectedRetainedObjects
+                    && listedObjectCount == expectedRetainedObjects
+                    && listingMatchesLedger && countsReconcile;
+        }
+    }
+
+    record ResourceAcceptance(boolean passes, Map<String, Boolean> criteria,
+            Map<String, Object> measurements) {
+        ResourceAcceptance {
+            criteria = Map.copyOf(criteria);
+            measurements = Map.copyOf(measurements);
+        }
+
+        ResourceAcceptance withContainerStateVerdicts(Map<String, ContainerState> states,
+                String expectedImageRevision) {
+            Map<String, Boolean> verdicts = new LinkedHashMap<>(criteria);
+            boolean complete = states.keySet().equals(Set.of("A", "B", "C"));
+            verdicts.put("allNodeCgroupSettingsMatchProfile", complete && states.values().stream()
+                    .allMatch(ContainerState::cgroupLimitsMatchProfile));
+            verdicts.put("allNodeJvmArgumentsMatchProfile", complete && states.values().stream()
+                    .allMatch(ContainerState::jvmPolicyMatchesProfile));
+            verdicts.put("allImageRevisionsMatchSource", complete && states.values().stream()
+                    .allMatch(state -> expectedImageRevision.equals(state.imageRevision())));
+            Map<String, Object> values = new LinkedHashMap<>(measurements);
+            values.put("containerStates", states);
+            return new ResourceAcceptance(verdicts.values().stream().allMatch(Boolean::booleanValue),
+                    verdicts, values);
+        }
+
+        ResourceAcceptance withWriteReconciliation(WriteReconciliation reconciliation) {
+            Map<String, Boolean> verdicts = new LinkedHashMap<>(criteria);
+            verdicts.put("allAcknowledgedWritesReconciledAndVerified", reconciliation.complete());
+            Map<String, Object> values = new LinkedHashMap<>(measurements);
+            values.put("retainedWriteReconciliation", reconciliation);
+            return new ResourceAcceptance(verdicts.values().stream().allMatch(Boolean::booleanValue),
+                    verdicts, values);
         }
     }
 
     record ResourcePeakView(long memoryBytes, double cpuPercent, long pids, long samples) {
     }
 
-    record ContainerState(String imageId, long restartCount, boolean oomKilled,
-            long memoryLimitBytes, long pidLimit, long nanoCpus, boolean expectedJavaToolOptions) {
+    private record CgroupObservation(long memoryLimitBytes, long memorySwapLimitBytes,
+            long pidLimit, long cpuQuotaMicros, long cpuPeriodMicros, String configuredCpuSet,
+            String effectiveCpuSet) {
     }
 
-    private record ResourceSample(long elapsedSeconds, String node, long memoryBytes,
-            double cpuPercent, long pids) {
+    record ContainerState(String imageId, String imageRevision, long restartCount, boolean oomKilled,
+            long memoryLimitBytes, long memorySwapLimitBytes, long pidLimit, long nanoCpus,
+            long cpuQuotaMicros, long cpuPeriodMicros, String cpuSet,
+            long effectiveMemoryLimitBytes, long effectiveMemorySwapLimitBytes,
+            long effectivePidLimit, long effectiveCpuQuotaMicros, long effectiveCpuPeriodMicros,
+            String effectiveConfiguredCpuSet, String effectiveCpuSet,
+            String javaToolOptionsSha256, String processArgumentsSha256,
+            boolean javaToolOptionsMatchProfile, boolean heapOptionMatchesProfile,
+            boolean collectorOptionMatchesProfile, boolean activeProcessorCountMatchesProfile,
+            boolean cgroupLimitsMatchProfile, boolean jvmPolicyMatchesProfile) {
+    }
+
+    private record JvmObservation(String toolOptionsSha256, String processArgumentsSha256,
+            boolean toolOptionsMatch, boolean heapOptionMatch, boolean collectorOptionMatch,
+            boolean activeProcessorCountMatch, boolean policyMatches) {
+    }
+
+    private record ResourceSample(long elapsedSeconds, String windowId, String node,
+            long memoryBytes, double cpuPercent, long pids, long hostAvailableBytes,
+            double hostHeadroomRatio, boolean containerRunning) {
     }
 
     private record WriteRecord(byte[] sha256, int length) {
@@ -837,6 +1341,9 @@ final class Ha3SoakValidation {
 
     private static final class Stats {
         private final LongAdder completedCycles = new LongAdder();
+        private final LongAdder acknowledgedObjectWrites = new LongAdder();
+        private final LongAdder overwrittenObjectWrites = new LongAdder();
+        private final LongAdder deletedObjectWrites = new LongAdder();
         private final LongAdder requestAttempts = new LongAdder();
         private final LongAdder retries = new LongAdder();
         private final LongAdder classifiedFailures = new LongAdder();

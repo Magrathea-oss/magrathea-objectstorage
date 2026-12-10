@@ -1723,13 +1723,28 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertFalse(method.contains("orchestrator::read"));
     }
 
+    @Then("the identity-aware read overload retains bucket and key in the shared staged read context")
+    public void identityAwareReadRetainsRequestIdentity() {
+        String identityAwareRead = methodBody(orchestratorSource,
+            "public Mono<Flux<DataBuffer>> prepareReadBuffers(\n"
+                + "            ManifestId manifestId,\n"
+                + "            String bucketName,");
+        String sharedRead = methodBody(orchestratorSource,
+            "private Mono<Flux<DataBuffer>> prepareReadBuffers(");
+        assertTrue(identityAwareRead.contains(
+            "StorageContext.read(manifestId, bucketName, objectKey)"));
+        assertTrue(identityAwareRead.contains("return prepareReadBuffers("));
+        assertTrue(sharedRead.contains(
+            "pipelineExecutor.execute(readContext, readPipelineStages(responseBufferFactory))"));
+    }
+
     @Then("the orchestrator requests one committed snapshot containing the manifest plus optional COMPRESS and CRYPT inverse descriptors")
     public void orchestratorLoadsOneManifestAndPreparesStreams() {
-        String prepareRead = methodBody(orchestratorSource,
-            "public Mono<Flux<DataBuffer>> prepareReadBuffers(");
+        String sharedRead = methodBody(orchestratorSource,
+            "private Mono<Flux<DataBuffer>> prepareReadBuffers(");
         String planRead = methodBody(orchestratorSource,
             "private Mono<StorageContext> planRead(");
-        assertTrue(prepareRead.contains("readPipelineStages(responseBufferFactory)"));
+        assertTrue(sharedRead.contains("readPipelineStages(responseBufferFactory)"));
         assertTrue(occurrences(planRead,
             "objectManifestRepository.findCommittedSnapshot(manifestId)") == 1);
         assertFalse(planRead.contains("objectManifestRepository.findBy("));
@@ -2060,11 +2075,17 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
                 methodName + " must pass " + sourceExpression + " directly to multipart part storage");
     }
 
-    @Then("method {string} streams copied source content directly to multipart part storage")
-    public void methodStreamsCopiedSourceContentDirectlyToMultipartPartStorage(String methodName) {
+    @Then("method {string} streams source content or its bounded byte range to multipart part storage")
+    public void methodStreamsSourceOrRangeToMultipartPartStorage(String methodName) {
         assertMethodLoaded();
-        assertTrue(inspectedMethodBody.contains("partStore.savePart(upload, targetPartNumber, objectService.getContent(sourceObjectKey))"),
-                methodName + " must stream source object content directly into multipart part storage");
+        assertTrue(inspectedMethodBody.contains("Flux<DataBuffer> content = objectService.getContent(sourceObjectKey)"),
+                methodName + " must obtain the source as a DataBuffer stream");
+        assertTrue(inspectedMethodBody.contains("content = S3StreamingBody.sliceRange(content, range.start(), range.end())"),
+                methodName + " must use the bounded range slicer for ranged copies");
+        assertTrue(inspectedMethodBody.contains("partStore.savePart(upload, targetPartNumber, content)"),
+                methodName + " must stream that source or range into multipart part storage");
+        assertFalse(inspectedMethodBody.contains("DataBufferUtils.join("),
+                methodName + " must not aggregate the source body");
     }
 
     @Then("method {string} accepts multipart content as {string}")
@@ -2105,9 +2126,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(inspectedMethodBody.contains(
                 "S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class))"),
                 "PutObject must consume the request through the finite-demand DataBuffer boundary");
+        assertTrue(inspectedMethodBody.contains("objectService.saveObjectWithContent("),
+                "PutObject must delegate body persistence and repository-owned measurement through the object service");
         assertTrue(inspectedMethodBody.contains(
-                "saveObjectWithContent(active, content, effectiveStorageClass)"),
-                "PutObject must pass the same bounded content Flux to repository-owned measurement");
+                "userMetadata != null ? userMetadata.entries() : Map.of(),\n                content,"),
+                "PutObject must pass the same bounded content Flux as the repository measurement input before optional write preconditions");
         assertFalse(inspectedMethodBody.contains("UploadDigest"));
         assertFalse(inspectedMethodBody.contains("doOnNext(uploadDigest::update)"));
     }

@@ -13,6 +13,7 @@ import java.util.Optional;
  */
 @JacksonXmlRootElement(localName = "CORSConfiguration")
 public record BucketCorsQuery(
+    @JacksonXmlElementWrapper(localName = "CORSRule", useWrapping = false)
     @JacksonXmlProperty(localName = "CORSRule")
     List<CorsRuleEntry> corsRules
 ) {

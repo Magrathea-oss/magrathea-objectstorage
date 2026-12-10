@@ -21,6 +21,7 @@ import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
@@ -34,9 +35,11 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(properties = {
     "admin.server.port=0",
-    "storage.engine.filesystem.root=target/default-backend-context"
+    "storage.engine.filesystem.root=target/default-backend-context",
+    "storage.engine.policies.dir=../storage-engine-reactive-infrastructure/src/main/resources/storage-policies"
 })
 class DefaultBackendContextTest {
 
@@ -79,10 +82,10 @@ class DefaultBackendContextTest {
         byte[] bytes = "hello-default".getBytes(StandardCharsets.UTF_8);
         Flux<DataBuffer> content = Flux.just(new DefaultDataBufferFactory().wrap(bytes));
         S3Object pendingObject = S3Object.restoreActive(
-            key, "PLAIN", Map.of(), null, null, bytes.length, ZonedDateTime.now(), List.of());
+            key, "STANDARD", Map.of(), null, null, bytes.length, ZonedDateTime.now(), List.of());
 
         assertThat(objectCommandRepository
-            .saveWithContent(pendingObject, content, "PLAIN").block()).isNotNull();
+            .saveWithContent(pendingObject, content, "STANDARD").block()).isNotNull();
 
         String readContent = objectQueryRepository.getContent(key)
             .map(buffer -> {

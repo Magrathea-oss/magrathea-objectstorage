@@ -131,6 +131,30 @@ final class ControlPlaneCodec {
     static byte[] queryMultipartUploads() {
         return write(out -> { out.writeByte(68); });
     }
+    static byte[] queryMultipartUploadPage(MultipartUploadPageQuery query) {
+        if (query == null) throw new IllegalArgumentException("multipart page query is required");
+        return write(out -> {
+            out.writeByte(72);
+            out.writeBoolean(query.exclusiveAfter() != null);
+            if (query.exclusiveAfter() != null) out.writeUTF(query.exclusiveAfter());
+            out.writeInt(query.limit());
+        });
+    }
+    static byte[] queryMultipartSummary(String uploadId) {
+        return write(out -> { out.writeByte(73); out.writeUTF(uploadId); });
+    }
+    static byte[] queryMultipartPartPage(MultipartPartPageQuery query) {
+        if (query == null) throw new IllegalArgumentException("multipart part-page query is required");
+        return write(out -> {
+            out.writeByte(74);
+            out.writeUTF(query.uploadId());
+            out.writeBoolean(query.exclusiveAfterPartNumber() != null);
+            if (query.exclusiveAfterPartNumber() != null) {
+                out.writeInt(query.exclusiveAfterPartNumber());
+            }
+            out.writeInt(query.limit());
+        });
+    }
 
     static byte[] repair(RepairCommands.Command command) {
         return write(out -> {
@@ -484,6 +508,18 @@ final class ControlPlaneCodec {
             if (type == 18) return new QueryMultipart(in.readUTF());
             if (type == 19) return new QueryMultiparts(in.readUTF());
             if (type == 68) return new QueryMultipartUploads();
+            if (type == 72) {
+                String cursor = in.readBoolean() ? in.readUTF() : null;
+                return new QueryMultipartUploadPage(
+                        new MultipartUploadPageQuery(cursor, in.readInt()));
+            }
+            if (type == 73) return new QueryMultipartSummary(in.readUTF());
+            if (type == 74) {
+                String uploadId = in.readUTF();
+                Integer cursor = in.readBoolean() ? in.readInt() : null;
+                return new QueryMultipartPartPage(new MultipartPartPageQuery(
+                        uploadId, cursor, in.readInt()));
+            }
             if (type >= 21 && type <= 28) {
                 int repairVersion = readRepairVersion(in, type);
                 String commandId = in.readUTF(); RepairJobId jobId = new RepairJobId(in.readUTF()); Instant at = readInstant(in);
@@ -950,6 +986,26 @@ final class ControlPlaneCodec {
                     in.readLong());
         });
     }
+    private static void writeMultipartSummary(
+            DataOutputStream out, ClusterMultipartUploadSummary summary) throws IOException {
+        out.writeUTF(summary.bucketId());
+        out.writeUTF(summary.bucket());
+        out.writeUTF(summary.objectKey());
+        out.writeUTF(summary.uploadId());
+        writeInstant(out, summary.initiated());
+        writeInstant(out, summary.latestCommittedActivity());
+        out.writeInt(summary.partCount());
+        out.writeBoolean(summary.completed());
+        out.writeBoolean(summary.aborted());
+        out.writeLong(summary.revision());
+    }
+    private static ClusterMultipartUploadSummary readMultipartSummary(
+            DataInputStream in) throws IOException {
+        return new ClusterMultipartUploadSummary(
+                in.readUTF(), in.readUTF(), in.readUTF(), in.readUTF(),
+                readInstant(in), readInstant(in), in.readInt(),
+                in.readBoolean(), in.readBoolean(), in.readLong());
+    }
     static String encodeMultiparts(List<ClusterMultipartUploadState> uploads) {
         return encodeBinary(out -> {
             out.writeInt(uploads.size());
@@ -966,6 +1022,76 @@ final class ControlPlaneCodec {
                 uploads.add(decodeMultipart(in.readUTF()));
             }
             return List.copyOf(uploads);
+        });
+    }
+    static String encodeMultipartSummary(ClusterMultipartUploadSummary summary) {
+        return encodeBinary(out -> writeMultipartSummary(out, summary));
+    }
+    static ClusterMultipartUploadSummary decodeMultipartSummary(String encoded) {
+        return decodeBinary(encoded, ControlPlaneCodec::readMultipartSummary);
+    }
+    static String encodeMultipartUploadPage(MultipartUploadPage page) {
+        return encodeBinary(out -> {
+            out.writeInt(page.uploads().size());
+            for (ClusterMultipartUploadSummary upload : page.uploads()) {
+                out.writeUTF(encodeMultipartSummary(upload));
+            }
+            out.writeBoolean(page.terminal());
+            out.writeBoolean(page.nextExclusiveCursor() != null);
+            if (page.nextExclusiveCursor() != null) {
+                out.writeUTF(page.nextExclusiveCursor());
+            }
+        });
+    }
+    static MultipartUploadPage decodeMultipartUploadPage(String encoded) {
+        return decodeBinary(encoded, in -> {
+            int count = readCount(in, "multipart upload page");
+            if (count > MultipartUploadPageQuery.MAXIMUM_LIMIT) {
+                throw new IOException("multipart upload page exceeds hard limit");
+            }
+            List<ClusterMultipartUploadSummary> uploads = new ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                uploads.add(decodeMultipartSummary(in.readUTF()));
+            }
+            boolean terminal = in.readBoolean();
+            String cursor = in.readBoolean() ? in.readUTF() : null;
+            return new MultipartUploadPage(
+                    uploads, cursor, terminal, encoded.length() + 5L);
+        });
+    }
+    static String encodeMultipartPartPage(MultipartPartPage page) {
+        return encodeBinary(out -> {
+            out.writeUTF(page.uploadId());
+            out.writeInt(page.parts().size());
+            for (ClusterMultipartPart part : page.parts()) {
+                out.writeInt(part.partNumber());
+                out.writeUTF(part.etag());
+                out.writeLong(part.size());
+                writeInstant(out, part.lastModified());
+            }
+            out.writeBoolean(page.terminal());
+            out.writeBoolean(page.nextExclusiveCursor() != null);
+            if (page.nextExclusiveCursor() != null) {
+                out.writeInt(page.nextExclusiveCursor());
+            }
+        });
+    }
+    static MultipartPartPage decodeMultipartPartPage(String encoded) {
+        return decodeBinary(encoded, in -> {
+            String uploadId = in.readUTF();
+            int count = readCount(in, "multipart part page");
+            if (count > MultipartPartPageQuery.MAXIMUM_LIMIT) {
+                throw new IOException("multipart part page exceeds hard limit");
+            }
+            List<ClusterMultipartPart> parts = new ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                parts.add(new ClusterMultipartPart(in.readInt(), in.readUTF(),
+                        in.readLong(), readInstant(in)));
+            }
+            boolean terminal = in.readBoolean();
+            Integer cursor = in.readBoolean() ? in.readInt() : null;
+            return new MultipartPartPage(
+                    uploadId, parts, cursor, terminal, encoded.length() + 5L);
         });
     }
 
@@ -1639,6 +1765,7 @@ final class ControlPlaneCodec {
             EcPublish, RebalanceEc, RebalanceEcParameterized, QueryMembership, QueryBucket,
             QueryReference, QueryBuckets, QueryReferences, QueryObjectGeneration, QueryTombstone,
             QueryMultipart, QueryMultiparts, QueryMultipartUploads,
+            QueryMultipartUploadPage, QueryMultipartSummary, QueryMultipartPartPage,
             RepairWrite, QueryRepair, QueryRepairs, CleanupWrite, QueryCleanup,
             QueryCleanups, MaintenanceCycleWrite, QueryMaintenanceCycle,
             MultipartExpiryWrite, MultipartExpiryWriteV2, QueryMultipartExpiry,
@@ -1703,6 +1830,9 @@ final class ControlPlaneCodec {
     record QueryMultipart(String uploadId) implements Command {}
     record QueryMultiparts(String bucketId) implements Command {}
     record QueryMultipartUploads() implements Command {}
+    record QueryMultipartUploadPage(MultipartUploadPageQuery query) implements Command {}
+    record QueryMultipartSummary(String uploadId) implements Command {}
+    record QueryMultipartPartPage(MultipartPartPageQuery query) implements Command {}
     record MaintenanceCycleWrite(
             MaintenanceCycleCommands.Command command) implements Command {}
     record QueryMaintenanceCycle(String taskId) implements Command {}

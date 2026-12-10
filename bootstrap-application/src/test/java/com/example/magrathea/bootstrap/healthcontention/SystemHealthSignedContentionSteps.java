@@ -246,7 +246,9 @@ public class SystemHealthSignedContentionSteps {
         assertThat(number(status, "foregroundPressureSkips")).isEqualTo(1);
         assertThat(number(status, "cyclesStarted")).isZero();
         assertThat(deadlineProofTask.invocations()).isZero();
-        assertThat(healthThreadCount("system-health-worker-")).isZero();
+        assertThat(healthThreadCount("system-health-worker-"))
+                .as("live health workers: %s", healthThreadDiagnostics("system-health-worker-"))
+                .isZero();
         assertThat(currentManifestId("health-under-load", "fences/current.bin"))
                 .isEqualTo(firstManifestId);
         assertThat(taskStatus(status, "local-artifact-garbage-collection"))
@@ -808,6 +810,13 @@ public class SystemHealthSignedContentionSteps {
         awaitCondition(() -> healthThreadCount("system-health-calendar-") == 0
                         && healthThreadCount("system-health-worker-") == 0,
                 timeout, "system-health lifecycle threads did not terminate");
+    }
+
+    private static String healthThreadDiagnostics(String prefix) {
+        return Thread.getAllStackTraces().entrySet().stream()
+                .filter(entry -> entry.getKey().isAlive() && entry.getKey().getName().startsWith(prefix))
+                .map(entry -> entry.getKey() + " " + java.util.Arrays.toString(entry.getValue()))
+                .collect(java.util.stream.Collectors.joining("; "));
     }
 
     private static int healthThreadCount(String prefix) {

@@ -3,12 +3,27 @@ package com.example.magrathea.bootstrap.ep10;
 import com.example.magrathea.bootstrap.ClusterNodeRuntime;
 import com.example.magrathea.bootstrap.SystemHealthMaintenanceCoordinator;
 import com.example.magrathea.cluster.data.grpc.ReplicaTransferFaultPlan;
+import com.example.magrathea.cluster.protocol.v2.MultipartExpiryProtocolV2;
 import com.example.magrathea.storageengine.cluster.application.ClusterDiscoveryCheckpoint;
+import com.example.magrathea.storageengine.cluster.application.ClusterMultipartUploadSummary;
 import com.example.magrathea.storageengine.cluster.application.ClusterObjectMetadata;
+import com.example.magrathea.storageengine.cluster.application.ClusterMultipartUploadState;
+import com.example.magrathea.storageengine.cluster.application.ClusterMultipartUploadSummary;
 import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceCycleFence;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallenge;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallengeV2;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProof;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProofV2;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeSource;
+import com.example.magrathea.storageengine.cluster.application.MultipartExpiryCommandResult;
+import com.example.magrathea.storageengine.cluster.application.MultipartExpiryCommands;
+import com.example.magrathea.storageengine.cluster.application.MultipartExpiryPolicy;
+import com.example.magrathea.storageengine.cluster.application.MultipartPartPage;
+import com.example.magrathea.storageengine.cluster.application.MultipartPartPageQuery;
+import com.example.magrathea.storageengine.cluster.application.MultipartUploadPage;
+import com.example.magrathea.storageengine.cluster.application.MultipartUploadPageQuery;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
 import com.example.magrathea.storageengine.cluster.application.ObjectReferenceGeneration;
 import com.example.magrathea.storageengine.cluster.application.PublicationProposal;
@@ -17,6 +32,7 @@ import com.example.magrathea.storageengine.cluster.application.RepairExecutionGa
 import com.example.magrathea.storageengine.cluster.application.RepairJobQuery;
 import com.example.magrathea.storageengine.cluster.application.ReplicaAcknowledgement;
 import com.example.magrathea.storageengine.cluster.application.TransferRequest;
+import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.X509MaintenanceTimeProofVerifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,11 +43,14 @@ import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
 
 import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -220,7 +239,9 @@ class Ep10AcceptanceControlConfiguration {
             MutableReplicaFaultPlan faultPlan,
             AcceptancePublicationBarrier barrier,
             AcceptanceRepairGate repairGate,
-            AcceptanceDiscoveryCheckpoint discoveryCheckpoint) {
+            AcceptanceDiscoveryCheckpoint discoveryCheckpoint,
+            @Value("${magrathea.cluster.tls.control.trust-certificate}")
+            Path controlTrustCertificate) {
         return route()
                 .POST("/__acceptance/fault/{mode}", request -> {
                     faultPlan.set(request.pathVariable("mode"));
@@ -283,6 +304,19 @@ class Ep10AcceptanceControlConfiguration {
                     return status(runtime, faultPlan, barrier, repairGate,
                             discoveryCheckpoint);
                 })
+                .POST("/__acceptance/multipart-expiry/proposal-checks/{activeUploadId}/{completedUploadId}",
+                        request -> multipartExpiryProposalChecks(runtime,
+                                request.pathVariable("activeUploadId"),
+                                request.pathVariable("completedUploadId")))
+                .POST("/__acceptance/multipart-expiry/time-proof/{uploadId}",
+                        request -> multipartExpiryTimeProof(runtime,
+                                controlTrustCertificate,
+                                request.pathVariable("uploadId")))
+                .GET("/__acceptance/multipart-expiry/pages", request ->
+                        multipartExpiryPageBounds(runtime))
+                .GET("/__acceptance/multipart-expiry/artifact/{uploadId}/{partNumber}", request ->
+                        multipartExpiryArtifact(runtime, request.pathVariable("uploadId"),
+                                Integer.parseInt(request.pathVariable("partNumber"))))
                 .POST("/__acceptance/repair/setup/{generation}/{localState}", request ->
                         setup(runtime, Integer.parseInt(request.pathVariable("generation")),
                                 request.pathVariable("localState"))
@@ -304,6 +338,226 @@ class Ep10AcceptanceControlConfiguration {
                 .GET("/__acceptance/status", request -> status(runtime, faultPlan,
                         barrier, repairGate, discoveryCheckpoint))
                 .build();
+    }
+
+    private Mono<ServerResponse> multipartExpiryPageBounds(
+            ClusterNodeRuntime runtime) {
+        MultipartPageProbe probe = new MultipartPageProbe();
+        return collectMultipartUploadPages(runtime, null, probe)
+                .flatMap(result -> ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .bodyValue(Map.ofEntries(
+                                Map.entry("uploadPages", result.uploadPages),
+                                Map.entry("uploadRecords", result.uploadRecords),
+                                Map.entry("partPages", result.partPages),
+                                Map.entry("partRecords", result.partRecords),
+                                Map.entry("maximumUploadResponseBytes",
+                                        result.maximumUploadBytes),
+                                Map.entry("maximumPartResponseBytes",
+                                        result.maximumPartBytes),
+                                Map.entry("maximumRecords", 64),
+                                Map.entry("maximumEncodedBytes", 65_536),
+                                Map.entry("responsePayloadsIncluded", false))));
+    }
+
+    private Mono<ServerResponse> multipartExpiryArtifact(
+            ClusterNodeRuntime runtime, String uploadId, int partNumber) {
+        if (partNumber < 1 || partNumber > 10_000) {
+            return ServerResponse.badRequest().build();
+        }
+        return runtime.controlPlane().multipartSummary(uploadId)
+                .flatMap(upload -> runtime.controlPlane().objectReference(upload.bucket(),
+                        ".magrathea-internal/multipart/" + upload.uploadId()
+                                + "/part-" + partNumber))
+                .flatMap(reference -> ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .bodyValue(Map.of(
+                                "artifactId", reference.artifactId(),
+                                "length", reference.length(),
+                                "sha256", reference.sha256(),
+                                "replicas", reference.replicas().stream()
+                                        .map(NodeIdentity::toString).toList())));
+    }
+
+    private Mono<MultipartPageProbe> collectMultipartUploadPages(
+            ClusterNodeRuntime runtime, String cursor, MultipartPageProbe probe) {
+        return runtime.controlPlane().multipartUploadPage(
+                        new MultipartUploadPageQuery(cursor, 64))
+                .flatMap(page -> {
+                    probe.record(page);
+                    return reactor.core.publisher.Flux.fromIterable(page.uploads())
+                            .concatMap(upload -> collectMultipartPartPages(
+                                    runtime, upload.uploadId(), null, probe))
+                            .then(Mono.defer(() -> page.terminal()
+                                    ? Mono.just(probe)
+                                    : collectMultipartUploadPages(runtime,
+                                            page.nextExclusiveCursor(), probe)));
+                });
+    }
+
+    private Mono<Void> collectMultipartPartPages(
+            ClusterNodeRuntime runtime, String uploadId, Integer cursor,
+            MultipartPageProbe probe) {
+        return runtime.controlPlane().multipartPartPage(
+                        new MultipartPartPageQuery(uploadId, cursor, 64))
+                .flatMap(page -> {
+                    probe.record(page);
+                    return page.terminal()
+                            ? Mono.empty()
+                            : collectMultipartPartPages(runtime, uploadId,
+                                    page.nextExclusiveCursor(), probe);
+                });
+    }
+
+    private Mono<ServerResponse> multipartExpiryTimeProof(
+            ClusterNodeRuntime runtime, Path controlTrustCertificate, String uploadId) {
+        return Mono.zip(runtime.controlPlane().multipartSummary(uploadId),
+                        runtime.controlPlane().committedMultipartExpiryPolicy())
+                .flatMap(state -> {
+                    ClusterMultipartUploadSummary upload = state.getT1();
+                    MultipartExpiryPolicy policy = state.getT2().orElseThrow(() ->
+                            new IllegalStateException(
+                                    "multipart expiry time proof requires a committed policy"));
+                    Instant due = Instant.now();
+                    Instant deadline = due.plusSeconds(20);
+                    String commandId = "acceptance-multipart-expiry-time-"
+                            + UUID.randomUUID();
+                    MaintenanceTimeChallengeV2 challenge =
+                            new MaintenanceTimeChallengeV2(commandId,
+                                    "cluster-multipart-expiry", upload.uploadId(),
+                                    runtime.localIdentity(), runtime.processSession(),
+                                    runtime.localVoterTerm(), 0, due, deadline,
+                                    upload.revision(), policy.policyVersion(),
+                                    policy.digest());
+                    return runtime.timeProofSource().proveV2(challenge)
+                            .map(proof -> new X509MaintenanceTimeProofVerifier(
+                                    controlTrustCertificate,
+                                    runtime.configuredMembership(),
+                                    Duration.ofSeconds(1)).verifyV2(proof));
+                })
+                .flatMap(evidence -> ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .bodyValue(Map.ofEntries(
+                                Map.entry("timeAuthority", evidence.mode().name()),
+                                Map.entry("authoritativeAt",
+                                        evidence.authoritativeAt().toString()),
+                                Map.entry("signerCount", evidence.signers().size()),
+                                Map.entry("signers", evidence.signers().stream()
+                                        .map(Object::toString).toList()),
+                                Map.entry("presentedAttestations",
+                                        evidence.presentedAttestations()),
+                                Map.entry("skewMillis", evidence.selectedSkewMillis()))));
+    }
+
+    private Mono<ServerResponse> multipartExpiryProposalChecks(
+            ClusterNodeRuntime runtime, String activeUploadId,
+            String completedUploadId) {
+        return Mono.zip(
+                        runtime.controlPlane().multipart(activeUploadId),
+                        runtime.controlPlane().multipart(completedUploadId),
+                        runtime.controlPlane().committedMultipartExpiryPolicy())
+                .flatMap(state -> {
+                    ClusterMultipartUploadState active = state.getT1();
+                    ClusterMultipartUploadState completed = state.getT2();
+                    Optional<MultipartExpiryPolicy> committed = state.getT3();
+                    if (committed.isEmpty() || active.completed() || active.aborted()
+                            || !completed.completed() || completed.aborted()) {
+                        return Mono.error(new IllegalStateException(
+                                "multipart proposal checks lack active/completed committed state"));
+                    }
+                    MultipartExpiryPolicy policy = committed.orElseThrow();
+                    int wrongVersion = Math.addExact(policy.policyVersion(), 1);
+                    byte[] wrongDigest = MultipartExpiryProtocolV2.policyDigest(
+                            wrongVersion, policy.idleAgeSeconds());
+                    return Mono.zip(
+                                    expiryV2Proposal(runtime, active,
+                                            active.revision() - 1,
+                                            policy.policyVersion(), policy.digest()),
+                                    legacyExpiryProposal(runtime, active),
+                                    expiryV2Proposal(runtime, active,
+                                            active.revision(), wrongVersion, wrongDigest),
+                                    expiryV2Proposal(runtime, completed,
+                                            completed.revision(), policy.policyVersion(),
+                                            policy.digest()))
+                            .flatMap(results -> Mono.zip(
+                                            runtime.controlPlane().multipart(activeUploadId),
+                                            runtime.controlPlane().multipart(completedUploadId))
+                                    .flatMap(after -> ServerResponse.ok()
+                                            .contentType(MediaType.APPLICATION_JSON)
+                                            .bodyValue(Map.ofEntries(
+                                                    Map.entry("staleRevisionCode",
+                                                            results.getT1().code().name()),
+                                                    Map.entry("staleRevisionAccepted",
+                                                            results.getT1().accepted()),
+                                                    Map.entry("legacyPolicyCode",
+                                                            results.getT2().code().name()),
+                                                    Map.entry("legacyPolicyAccepted",
+                                                            results.getT2().accepted()),
+                                                    Map.entry("wrongPolicyCode",
+                                                            results.getT3().code().name()),
+                                                    Map.entry("wrongPolicyAccepted",
+                                                            results.getT3().accepted()),
+                                                    Map.entry("completedCode",
+                                                            results.getT4().code().name()),
+                                                    Map.entry("completedAccepted",
+                                                            results.getT4().accepted()),
+                                                    Map.entry("activeRevisionBefore",
+                                                            active.revision()),
+                                                    Map.entry("activeRevisionAfter",
+                                                            after.getT1().revision()),
+                                                    Map.entry("activePartCountBefore",
+                                                            active.parts().size()),
+                                                    Map.entry("activePartCountAfter",
+                                                            after.getT1().parts().size()),
+                                                    Map.entry("completedRevisionBefore",
+                                                            completed.revision()),
+                                                    Map.entry("completedRevisionAfter",
+                                                            after.getT2().revision()),
+                                                    Map.entry("completedRemainsCompleted",
+                                                            after.getT2().completed()),
+                                                    Map.entry("payloadBytesIncluded", false)))));
+                });
+    }
+
+    private Mono<MultipartExpiryCommandResult> expiryV2Proposal(
+            ClusterNodeRuntime runtime, ClusterMultipartUploadState upload,
+            long expectedRevision, int policyVersion, byte[] policyDigest) {
+        Instant due = Instant.now();
+        Instant deadline = due.plusSeconds(20);
+        long leaderTerm = runtime.localVoterTerm();
+        String commandId = "acceptance-multipart-expiry-" + UUID.randomUUID();
+        String taskId = "cluster-multipart-expiry";
+        MaintenanceTimeChallengeV2 challenge = new MaintenanceTimeChallengeV2(
+                commandId, taskId, upload.uploadId(), runtime.localIdentity(),
+                runtime.processSession(), leaderTerm, 0,
+                due, deadline, expectedRevision, policyVersion, policyDigest);
+        return runtime.timeProofSource().proveV2(challenge)
+                .flatMap(proof -> runtime.controlPlane().expireMultipartV2(
+                        new MultipartExpiryCommands.ExpireV2(
+                                commandId, upload.uploadId(), taskId,
+                                runtime.localIdentity(), runtime.processSession(),
+                                leaderTerm, due, deadline, 0,
+                                expectedRevision, policyVersion, policyDigest, proof)));
+    }
+
+    private Mono<MultipartExpiryCommandResult> legacyExpiryProposal(
+            ClusterNodeRuntime runtime, ClusterMultipartUploadState upload) {
+        Instant due = Instant.now();
+        Instant deadline = due.plusSeconds(20);
+        long leaderTerm = runtime.localVoterTerm();
+        String commandId = "acceptance-multipart-expiry-v1-" + UUID.randomUUID();
+        String taskId = "cluster-multipart-expiry";
+        MaintenanceTimeChallenge challenge = new MaintenanceTimeChallenge(
+                MaintenanceTimeChallenge.Action.EXPIRE, commandId, taskId, due,
+                runtime.localIdentity(), runtime.processSession(),
+                leaderTerm, 0, deadline);
+        return runtime.timeProofSource().prove(challenge)
+                .flatMap(proof -> runtime.controlPlane().expireMultipart(
+                        new MultipartExpiryCommands.Expire(
+                                commandId, upload.uploadId(), taskId,
+                                runtime.localIdentity(), runtime.processSession(),
+                                leaderTerm, due, deadline, 0,
+                                upload.revision(), upload.latestCommittedActivity(), proof)));
     }
 
     private Mono<Void> setup(ClusterNodeRuntime runtime, int generation, String localState) {
@@ -454,6 +708,39 @@ class Ep10AcceptanceControlConfiguration {
                 Map.entry("processSession", runtime.processSession()),
                 Map.entry("repairMetrics", runtime.repairMetrics().snapshot()),
                 Map.entry("repairDispatch", runtime.repairDispatchStatus())));
+    }
+
+    private static final class MultipartPageProbe {
+        private int uploadPages;
+        private int uploadRecords;
+        private int partPages;
+        private int partRecords;
+        private long maximumUploadBytes;
+        private long maximumPartBytes;
+
+        private void record(MultipartUploadPage page) {
+            uploadPages++;
+            uploadRecords += page.uploads().size();
+            maximumUploadBytes = Math.max(maximumUploadBytes,
+                    page.encodedResponseBytes());
+            if (page.uploads().size() > 64
+                    || page.encodedResponseBytes() > 65_536) {
+                throw new IllegalStateException(
+                        "multipart upload page exceeded the acceptance bound");
+            }
+        }
+
+        private void record(MultipartPartPage page) {
+            partPages++;
+            partRecords += page.parts().size();
+            maximumPartBytes = Math.max(maximumPartBytes,
+                    page.encodedResponseBytes());
+            if (page.parts().size() > 64
+                    || page.encodedResponseBytes() > 65_536) {
+                throw new IllegalStateException(
+                        "multipart part page exceeded the acceptance bound");
+            }
+        }
     }
 
     private static NodeIdentity identity(String name) {

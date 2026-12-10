@@ -110,8 +110,8 @@ public class PhaseEp2MetadataDurabilitySteps {
         currentBucket = bucket;
     }
 
-    @When("the application process is stopped and started again with the same filesystem root")
-    public void applicationProcessStoppedAndStartedAgainWithSameFilesystemRoot() {
+    @When("the storage-engine metadata is reloaded from the same filesystem root")
+    public void storageEngineMetadataIsReloadedFromSameFilesystemRoot() {
         resetRepositories();
     }
 

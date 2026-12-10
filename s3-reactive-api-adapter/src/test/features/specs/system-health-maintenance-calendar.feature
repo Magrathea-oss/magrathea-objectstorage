@@ -67,8 +67,9 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     local artifact removal against its remaining shared cycle allowance, reserves before effects,
     and retains exact continuation or uncertainty across failure, cancellation and restart.
     Bounded upload and part queries must bound examined records and encoded/decoded bytes before
-    aggregation. The complete cross-node workflow is shared REQ-CLUSTER-057 and remains partial;
-    its source and in-memory mechanism checks do not validate this health-provider contract.
+    aggregation. The fixed-topology shared REQ-CLUSTER-057 workflow is separately implemented and
+    validated; that bounded result does not implement this broader health-provider contract or its
+    remaining provider, discovery, and distributed-authority obligations.
 
     @REQ-HEALTH-003 @functional-requirement @non-functional-requirement @durability @restart-safety @idempotence @not-implemented
     Scenario: A calendar cycle discovers every supported health obligation without request notifications
@@ -559,7 +560,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
     read/publication fences. Consensus topology/policy epoch changes and destructive cluster tokens
     remain separately governed by REQ-HEALTH-005 and are not inferred from local pressure evidence.
 
-    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @signed-contention @real-listener-required @component-spec-required @implemented-and-validated
+    @REQ-HEALTH-004 @functional-requirement @non-functional-requirement @performance @backpressure @resource-bounds @signed-contention @real-listener-required @component-spec-required @partial
     Scenario: Signed foreground work and local generation fences make bounded maintenance yield without blocking requests
       Given validation mode "secured real S3 listener, production pressure gauge and coordinator, shared filesystem AIO inspection, repository fence inspection, and filesystem outcomes" is selected for the signed-contention slice of requirement "REQ-HEALTH-004"
       And one UTC cycle has these finite bounds and pressure thresholds:
@@ -644,7 +645,7 @@ Ability: Calendar-owned system health maintenance remains outside S3 requests
 
   Rule: Sustained foreground traffic stays isolated and converges only after calendar admission
 
-    @REQ-HEALTH-010 @functional-requirement @non-functional-requirement @request-isolation @resource-bounds @durability @real-listener-required @implemented-and-validated
+    @REQ-HEALTH-010 @functional-requirement @non-functional-requirement @request-isolation @resource-bounds @durability @real-listener-required @partial
     Scenario: Ten thousand signed foreground operations activate no maintenance before bounded post-phase calendar convergence
       Given validation mode "secured real S3 listener, atomic coordinator inspection, thread inspection, and filesystem convergence" is selected for requirement "REQ-HEALTH-010"
       And the single-node storage-engine root is fresh, system-health scheduling is disabled with readiness enforcement explicitly disabled, and no maintenance timer or worker exists

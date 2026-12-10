@@ -18,7 +18,7 @@ final class S3XmlErrorResponse {
         var response = exchange.getResponse();
         response.setStatusCode(status);
         response.getHeaders().setContentType(MediaType.APPLICATION_XML);
-        String body = "<Error><code>" + escapeXml(code) + "</code><message>" + escapeXml(message) + "</message></Error>";
+        String body = "<Error><Code>" + escapeXml(code) + "</Code><Message>" + escapeXml(message) + "</Message></Error>";
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         response.getHeaders().set(HttpHeaders.CONTENT_LENGTH, String.valueOf(bytes.length));
         DataBuffer buffer = response.bufferFactory().wrap(bytes);

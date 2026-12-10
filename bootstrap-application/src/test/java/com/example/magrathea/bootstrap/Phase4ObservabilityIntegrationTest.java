@@ -165,7 +165,8 @@ class Phase4ObservabilityIntegrationTest {
         String body = "CORRUPTIBLE-CONTENT-WITHOUT-SENSITIVE-PAYLOAD";
 
         createBucket(bucket);
-        putObject(bucket, key, body, "x-amz-meta-secret", "top-secret");
+        putObjectWithStorageClass(bucket, key, body, "PLAIN",
+                "x-amz-meta-secret", "top-secret");
         for (Path artifact : committedStorageArtifacts(STORAGE_ROOT)) {
             byte[] corrupted = Files.readAllBytes(artifact);
             corrupted[0] ^= 0x7f;
@@ -219,10 +220,21 @@ class Phase4ObservabilityIntegrationTest {
         assertThat(events.events()).filteredOn(event -> event.type() == StorageEventType.RECOVERY_ARTIFACT_QUARANTINED)
                 .extracting(event -> ((StorageEvent.RecoveryArtifactQuarantined) event).artifactType())
                 .contains("orphaned-chunk", "incomplete-manifest", "broken-reference", "checksum-mismatch");
-        assertCounterAtLeast(MicrometerStorageEventListener.RECOVERY_FINDINGS, 4,
-                "operation", "recovery", "stage", "recovery-scan");
-        assertCounterAtLeast(MicrometerStorageEventListener.RECOVERY_QUARANTINES, 4,
-                "operation", "recovery", "stage", "recovery-quarantine");
+        assertCounterAtLeast(MicrometerStorageEventListener.RECOVERY_SCANS, 1,
+                "operation", "recovery", "stage", "recovery-scan", "outcome", "findings",
+                "artifact.type", "all", "action", "scan");
+        for (String artifactType : List.of("orphaned-chunk", "incomplete-manifest", "broken-reference",
+                "checksum-mismatch")) {
+            assertCounterAtLeast(MicrometerStorageEventListener.RECOVERY_FINDINGS, 1,
+                    "operation", "recovery", "stage", "recovery-finding", "outcome", "detected",
+                    "artifact.type", artifactType, "action", "operator-review");
+            assertCounterAtLeast(MicrometerStorageEventListener.RECOVERY_QUARANTINES, 1,
+                    "operation", "recovery", "stage", "recovery-quarantine", "outcome", "quarantined",
+                    "artifact.type", artifactType, "action", "quarantine");
+        }
+        assertCounterAtLeast(MicrometerStorageEventListener.RECOVERY_CORRUPTIONS, 1,
+                "operation", "recovery", "stage", "recovery-finding", "outcome", "detected",
+                "artifact.type", "checksum-mismatch", "action", "operator-review");
         assertThat(output).contains("Storage recovery", "artifactType=orphaned-chunk", "artifactType=checksum-mismatch");
         assertNoSensitiveLeak(output, "SECRET-PAYLOAD-MUST-NOT-LEAK", "top-secret", "AKIA-MUST-NOT-LEAK");
     }
@@ -264,16 +276,25 @@ class Phase4ObservabilityIntegrationTest {
     }
 
     private void putObject(String bucket, String key, String body, String... extraHeaderPairs) {
+        putObjectWithStorageClass(bucket, key, body, "STANDARD", extraHeaderPairs);
+    }
+
+    private void putObjectWithStorageClass(
+            String bucket, String key, String body, String storageClass, String... extraHeaderPairs) {
         WebTestClient.RequestBodySpec spec = client.put()
                 .uri(path(bucket, key))
                 .contentType(MediaType.TEXT_PLAIN)
-                .header("x-amz-storage-class", "STANDARD");
+                .header("x-amz-storage-class", storageClass);
         for (int index = 0; index < extraHeaderPairs.length; index += 2) {
             spec.header(extraHeaderPairs[index], extraHeaderPairs[index + 1]);
         }
-        spec.bodyValue(body)
+        var result = spec.bodyValue(body)
                 .exchange()
-                .expectStatus().isOk();
+                .expectBody()
+                .returnResult();
+        assertThat(result.getStatus().value())
+                .as("S3 PUT succeeded and recorded storage events: %s", events.events())
+                .isEqualTo(200);
     }
 
     private void putObject(String bucket, String key, String body) {

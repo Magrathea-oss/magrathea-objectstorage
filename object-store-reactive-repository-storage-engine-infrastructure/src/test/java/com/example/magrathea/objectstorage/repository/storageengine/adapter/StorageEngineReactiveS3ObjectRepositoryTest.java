@@ -619,6 +619,25 @@ class StorageEngineReactiveS3ObjectRepositoryTest {
                 ManifestId manifestId, DataBufferFactory responseBufferFactory) {
             return Mono.just(read(manifestId).map(responseBufferFactory::wrap));
         }
+
+        @Override
+        public Mono<Flux<DataBuffer>> prepareReadBuffers(
+                ManifestId manifestId,
+                String bucketName,
+                String objectKey,
+                DataBufferFactory responseBufferFactory) {
+            return prepareReadBuffers(manifestId, responseBufferFactory);
+        }
+
+        @Override
+        public Flux<DataBuffer> readBuffers(
+                ManifestId manifestId,
+                String bucketName,
+                String objectKey,
+                DataBufferFactory responseBufferFactory) {
+            return prepareReadBuffers(manifestId, responseBufferFactory)
+                    .flatMapMany(java.util.function.Function.identity());
+        }
     }
 
     private static final class RecordingDataBufferFactory implements DataBufferFactory {

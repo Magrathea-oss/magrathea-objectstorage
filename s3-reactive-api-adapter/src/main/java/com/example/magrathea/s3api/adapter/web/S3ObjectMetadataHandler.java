@@ -2,6 +2,8 @@ package com.example.magrathea.s3api.adapter.web;
 
 import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectTaggingConfiguration;
+import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor;
 import com.example.magrathea.s3api.dto.command.LegalHoldCommand;
@@ -22,8 +24,7 @@ import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
 
-import java.util.HashMap;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -93,6 +94,9 @@ public class S3ObjectMetadataHandler {
 
     /** GET /{bucket}/{key}?tagging — GetObjectTagging */
     public Mono<ServerResponse> getObjectTagging(ServerRequest request) {
+        if (request.queryParam("versionId").isPresent()) {
+            return versionSpecificObjectTaggingNotImplemented();
+        }
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
         return objectService.getObject(ObjectKey.of(bucketName, key))
@@ -107,16 +111,19 @@ public class S3ObjectMetadataHandler {
             })
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")));
+                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")))
+            .onErrorResume(BucketNotFoundException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
 
     /** PUT /{bucket}/{key}?tagging — PutObjectTagging */
     public Mono<ServerResponse> putObjectTagging(ServerRequest request) {
+        if (request.queryParam("versionId").isPresent()) {
+            return versionSpecificObjectTaggingNotImplemented();
+        }
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
-        // Coerce content-type to application/xml to handle AWS CLI which may send
-        // application/octet-stream or no content-type header.
-        var xmlRequest = asXmlRequest(request);
+        var xmlRequest = S3WebSupport.xmlCommandRequest(request);
         return objectService.getObject(ObjectKey.of(bucketName, key))
             .flatMap(obj -> {
                 if (!(obj instanceof ActiveS3Object)) {
@@ -125,48 +132,27 @@ public class S3ObjectMetadataHandler {
                         .bodyValue(ErrorQuery.from("InvalidObjectState",
                             "Object is not in an active state"));
                 }
-                return xmlRequest.bodyToMono(TaggingCommand.class)
-                    .defaultIfEmpty(new TaggingCommand(new TaggingCommand.TagSet(List.of())))
-                    .flatMap(cmd -> {
-                        Map<String, String> tags = new HashMap<>();
-                        if (cmd.tagSet() != null && cmd.tagSet().tags() != null) {
-                            for (var tag : cmd.tagSet().tags()) {
-                                if (tag.key() != null) {
-                                    tags.put(tag.key(), tag.value() != null ? tag.value() : "");
-                                }
-                            }
-                        }
-                        return objectService.updateObjectTags(ObjectKey.of(bucketName, key), tags)
-                            .then(ServerResponse.ok().build());
-                    })
-                    .onErrorResume(Throwable.class, e ->
-                        // Fallback: if XML deserialization fails, still accept the request
-                        // and return 200 (tagging not persisted in this edge case)
-                        ServerResponse.ok().build());
+                return readObjectTagging(xmlRequest)
+                    .flatMap(configuration -> objectService.updateObjectTags(
+                            ObjectKey.of(bucketName, key), configuration.tags())
+                        .then(ServerResponse.ok().build()))
+                    .onErrorResume(InvalidObjectTaggingRequestException.class, error ->
+                        S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidTag",
+                            "The object tagging request is invalid"))
+                    .onErrorResume(MalformedObjectTaggingXmlException.class, error ->
+                        S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                            "The XML you provided was not well-formed or did not validate against our published schema"));
             })
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")));
     }
 
-    /**
-     * Wraps a request to ensure Content-Type is application/xml, enabling
-     * Jackson XML deserialization when AWS CLI sends application/octet-stream.
-     */
-    private static ServerRequest asXmlRequest(ServerRequest request) {
-        var contentType = request.headers().contentType();
-        if (contentType.isEmpty()
-                || contentType.filter(org.springframework.http.MediaType.APPLICATION_XML::isCompatibleWith).isEmpty()) {
-            return ServerRequest.from(request)
-                .headers(headers -> headers.setContentType(MediaType.APPLICATION_XML))
-                .body(request.exchange().getRequest().getBody())
-                .build();
-        }
-        return request;
-    }
-
     /** DELETE /{bucket}/{key}?tagging — DeleteObjectTagging */
     public Mono<ServerResponse> deleteObjectTagging(ServerRequest request) {
+        if (request.queryParam("versionId").isPresent()) {
+            return versionSpecificObjectTaggingNotImplemented();
+        }
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
         return objectService.getObject(ObjectKey.of(bucketName, key))
@@ -180,6 +166,61 @@ public class S3ObjectMetadataHandler {
                 .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")));
     }
 
+    private static Mono<ServerResponse> versionSpecificObjectTaggingNotImplemented() {
+        return S3WebSupport.xmlError(HttpStatus.NOT_IMPLEMENTED, "NotImplemented",
+            "Version-specific object tagging is not implemented");
+    }
+
+    private static Mono<ObjectTaggingConfiguration> readObjectTagging(ServerRequest request) {
+        return request.bodyToMono(TaggingCommand.class)
+            .switchIfEmpty(Mono.error(new MalformedObjectTaggingXmlException(
+                new IllegalArgumentException("Object tagging XML is required"))))
+            .map(S3ObjectMetadataHandler::toObjectTaggingConfiguration)
+            .onErrorResume(error -> error instanceof InvalidObjectTaggingRequestException
+                ? Mono.error(error)
+                : Mono.error(new MalformedObjectTaggingXmlException(error)));
+    }
+
+    private static ObjectTaggingConfiguration toObjectTaggingConfiguration(TaggingCommand command) {
+        if (command == null || command.tagSet() == null) {
+            throw new MalformedObjectTaggingXmlException(
+                new IllegalArgumentException("Object tagging XML must contain a TagSet"));
+        }
+        var tags = new LinkedHashMap<String, String>();
+        if (command.tagSet().tags() != null) {
+            var submittedTags = command.tagSet().tags();
+            for (var tag : submittedTags) {
+                if (tag == null || tag.key() == null || tag.value() == null || tag.key().isBlank()) {
+                    throw new InvalidObjectTaggingRequestException("Object tag keys and values must be present");
+                }
+                if (tags.putIfAbsent(tag.key(), tag.value()) != null) {
+                    throw new InvalidObjectTaggingRequestException("Object tag keys must be unique");
+                }
+            }
+        }
+        try {
+            return new ObjectTaggingConfiguration(tags);
+        } catch (IllegalArgumentException invalidTags) {
+            throw new InvalidObjectTaggingRequestException(invalidTags.getMessage(), invalidTags);
+        }
+    }
+
+    private static final class MalformedObjectTaggingXmlException extends RuntimeException {
+        private MalformedObjectTaggingXmlException(Throwable cause) {
+            super(cause);
+        }
+    }
+
+    private static final class InvalidObjectTaggingRequestException extends RuntimeException {
+        private InvalidObjectTaggingRequestException(String message) {
+            super(message);
+        }
+
+        private InvalidObjectTaggingRequestException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     /** GET /{bucket}/{key}?attributes — GetObjectAttributes */
     public Mono<ServerResponse> getObjectAttributes(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
@@ -190,7 +231,9 @@ public class S3ObjectMetadataHandler {
                 .bodyValue(GetObjectAttributesQuery.from(obj)))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")));
+                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")))
+            .onErrorResume(BucketNotFoundException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
 
     /** GET /{bucket}/{key}?encryption — GetObjectEncryption */

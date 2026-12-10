@@ -4,8 +4,7 @@ Date: 2026-09-27
 
 ## Status
 
-Accepted — resource-policy separation and requirement realignment only. The concrete HA profile,
-runner adaptation and new acceptance evidence remain pending; `REQ-CLUSTER-055` stays `@partial`.
+Accepted — resource-policy separation and requirement realignment only; no sizing target or runtime-default change. The versioned HA profile, runner adaptation and evidence wiring are now present. A fresh 900-second packaged acceptance and post-`055` candidate revalidation remain pending; `REQ-CLUSTER-055` stays `@partial`.
 
 Supersedes only the fixed small-resource acceptance policy in ADR 0057's **Bounded runtime envelope
 and soak mode** section. It does not supersede that ADR's fixed topology, S3 semantics, consensus,
@@ -106,11 +105,17 @@ an observation/control surface only for its sanctioned operational capabilities.
 
 ### 4. Requirement-first transition; no runtime change in this slice
 
-The shared `phase-ep10-s3-production-ha.feature` is refreshed before any corresponding runner work.
-It remains `@partial`; existing old steps/constants are not an implementation of the revised profile.
-The new Gherkin steps require glue work before another `ha3-packaged-soak` acceptance claim.
+The shared `phase-ep10-s3-production-ha.feature` was refreshed before runner work and remains `@partial`.
+The follow-up implementation is now present: `deploy/ha3/ha3-soak-resource-profile.json` selects the
+versioned host-unrestricted profile; `Ha3ResourceProfile` validates it; `Ha3PackagedEnvironment`
+preflights source/profile/host facts and available listener ports before node or volume setup; and
+`Ha3SoakValidation` records effective resource settings, per-window observations, thresholds and
+full retained-write verification. `Ha3ResourceProfileTest` passes 4/4 and static step-dispatch
+validation covers all 15 shared `REQ-CLUSTER-055` steps. These implementation checks do not execute
+the revised acceptance: the fresh 900-second packaged run has not been performed, so `055` remains
+`@partial` and no post-`055` coherent-candidate claim follows.
 
-Follow-up implementation must load and validate the profile before destructive setup, collect its
+The acceptance must still load and validate the profile before destructive setup, collect its
 required observations, distinguish absent resource limits from inspection failures, reconcile full
 retained-write verification and report all verdicts. A hard-coded assertion of 768 MiB/2 CPUs/512
 PIDs/512-MiB heap, or replacing an unreadable value with an expected value, cannot satisfy this
@@ -138,8 +143,9 @@ be edited by hand or used to invent validation status.
 - The intended performance comparison is not accidentally replaced by a low-resource contest.
 - Adequate provisioning and bounded internal work/resource-growth safety remain compatible goals.
 - HA capacity evidence becomes profile-specific and cannot hide missing or post-selected budgets.
-- The runner has explicit follow-up work; documentation completion does not increase the fixed-HA3
-  outcome count, promote `055`/`057`, or clear the separate packaged Admin baseline failures.
+- The runner and evidence wiring are implemented, but the acceptance remains open; documentation
+  completion does not increase the fixed-HA3 outcome count, promote `055`/`057`, or erase historical
+  failed-run observations.
 - Existing MinIO evidence stays scoped to its exact workload and revision; no universal or fresh
   current-tree superiority claim follows from this decision.
 

@@ -35,8 +35,8 @@ public final class S3ResponseBuilder {
     // ─────────────────────────────────────────────────────
 
     private static void applyEtag(ServerResponse.HeadersBuilder<?> builder, S3Object obj) {
-        // Prefer the pre-computed hex MD5 ETag stored on the aggregate;
-        // fall back to checksum-based computation for backward compat (e.g. Content-MD5 echo).
+        // Prefer the pre-computed ETag stored on the aggregate; use the internal
+        // checksum representation only for legacy aggregates without an ETag.
         var etag = obj.etag() != null ? obj.etag() : computeEtag(obj);
         builder.header("ETag", etag);
     }
@@ -152,9 +152,9 @@ public final class S3ResponseBuilder {
         var checksums = checksum.checksums();
         if (checksums != null && !checksums.isEmpty()) {
             for (var cv : checksums) {
-                if (cv.algorithm() == ChecksumAlgorithm.MD5) {
-                    builder.header(S3Header.CONTENT_MD5.headerName(), cv.base64Value());
-                } else {
+                // Content-MD5 is a PutObject request-integrity header, not a
+                // persisted response header. ETag is exposed separately above.
+                if (cv.algorithm() != ChecksumAlgorithm.MD5) {
                     builder.header("x-amz-checksum-" + cv.algorithm().apiName(), cv.base64Value());
                 }
             }

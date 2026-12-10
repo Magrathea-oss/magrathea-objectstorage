@@ -23,12 +23,13 @@ public final class StoragePipelineExecutor {
     public Mono<StorageContext> execute(StorageContext initialContext, List<StorageStage> stages) {
         return Mono.usingWhen(
                 Mono.fromSupplier(() -> new ExecutionState(
-                        initialContext, stages.isEmpty() ? "pipeline" : stages.getFirst().name())),
+                        initialContext, stages.isEmpty() ? "pipeline" : stages.getFirst().name(), Instant.now())),
                 state -> executeNext(initialContext, stages, 0,
-                        state.lastContext(), state.activeStageName()),
+                        state.lastContext(), state.activeStageName(), state.requestStartedAt()),
                 ignored -> Mono.empty(),
                 (ignored, error) -> Mono.empty(),
-                state -> publish(cancelled(state.lastContext().get(), state.activeStageName().get()))
+                state -> publish(cancelled(state.lastContext().get(), state.activeStageName().get(),
+                                state.requestStartedAt()))
                         .then(cleanup(state.lastContext().get())));
     }
 
@@ -37,7 +38,8 @@ public final class StoragePipelineExecutor {
             List<StorageStage> stages,
             int index,
             AtomicReference<StorageContext> lastContext,
-            AtomicReference<String> activeStageName) {
+            AtomicReference<String> activeStageName,
+            Instant requestStartedAt) {
         if (index >= stages.size()) {
             return Mono.just(context);
         }
@@ -46,13 +48,15 @@ public final class StoragePipelineExecutor {
         Instant startedAt = Instant.now();
         return publish(started(context, stage.name(), startedAt))
                 .then(stage.execute(context)
-                        .onErrorResume(error -> publish(failed(context, stage.name(), startedAt, error))
+                        .onErrorResume(error -> publish(failed(
+                                        context, stage.name(), startedAt, requestStartedAt, error))
                                 .then(cleanup(lastContext.get()))
                                 .then(Mono.error(error))))
                 .flatMap(updated -> {
                     lastContext.set(updated);
-                    return publish(succeeded(updated, stage.name(), startedAt))
-                            .then(executeNext(updated, stages, index + 1, lastContext, activeStageName));
+                    return publish(succeeded(updated, stage.name(), startedAt, requestStartedAt))
+                            .then(executeNext(updated, stages, index + 1,
+                                    lastContext, activeStageName, requestStartedAt));
                 });
     }
 
@@ -92,7 +96,16 @@ public final class StoragePipelineExecutor {
                 startedAt);
     }
 
-    private static StorageEvent.StageSucceeded succeeded(StorageContext context, String stageName, Instant startedAt) {
+    private static StorageEvent.StageSucceeded succeeded(
+            StorageContext context,
+            String stageName,
+            Instant stageStartedAt,
+            Instant requestStartedAt) {
+        Instant completedAt = Instant.now();
+        StorageEventMeasurements measurements = measurements(context, stageName);
+        if (isTerminalSuccess(context.operation(), stageName)) {
+            measurements = measurements.withRequestDuration(Duration.between(requestStartedAt, completedAt));
+        }
         return new StorageEvent.StageSucceeded(
                 context.operation(),
                 context.correlationId(),
@@ -100,12 +113,18 @@ public final class StoragePipelineExecutor {
                 context.bucketName(),
                 context.objectKey(),
                 manifestIdValue(context),
-                Instant.now(),
-                Duration.between(startedAt, Instant.now()),
-                measurements(context, stageName));
+                completedAt,
+                Duration.between(stageStartedAt, completedAt),
+                measurements);
     }
 
-    private static StorageEvent.StageFailed failed(StorageContext context, String stageName, Instant startedAt, Throwable error) {
+    private static StorageEvent.StageFailed failed(
+            StorageContext context,
+            String stageName,
+            Instant stageStartedAt,
+            Instant requestStartedAt,
+            Throwable error) {
+        Instant failedAt = Instant.now();
         return new StorageEvent.StageFailed(
                 context.operation(),
                 context.correlationId(),
@@ -113,13 +132,16 @@ public final class StoragePipelineExecutor {
                 context.bucketName(),
                 context.objectKey(),
                 manifestIdValue(context),
-                Instant.now(),
-                Duration.between(startedAt, Instant.now()),
+                failedAt,
+                Duration.between(stageStartedAt, failedAt),
                 error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage(),
-                StorageEventMeasurements.failure());
+                StorageEventMeasurements.failure().withRequestDuration(
+                        Duration.between(requestStartedAt, failedAt)));
     }
 
-    private static StorageEvent.StageCancelled cancelled(StorageContext context, String stageName) {
+    private static StorageEvent.StageCancelled cancelled(
+            StorageContext context, String stageName, Instant requestStartedAt) {
+        Instant cancelledAt = Instant.now();
         return new StorageEvent.StageCancelled(
                 context.operation(),
                 context.correlationId(),
@@ -127,7 +149,14 @@ public final class StoragePipelineExecutor {
                 context.bucketName(),
                 context.objectKey(),
                 manifestIdValue(context),
-                Instant.now());
+                cancelledAt,
+                StorageEventMeasurements.empty().withRequestDuration(
+                        Duration.between(requestStartedAt, cancelledAt)));
+    }
+
+    private static boolean isTerminalSuccess(StorageOperation operation, String stageName) {
+        return operation == StorageOperation.WRITE && "object-index-persistence".equals(stageName)
+                || operation == StorageOperation.READ && "response-streaming".equals(stageName);
     }
 
     private static Optional<String> manifestIdValue(StorageContext context) {
@@ -163,10 +192,13 @@ public final class StoragePipelineExecutor {
 
     private record ExecutionState(
             AtomicReference<StorageContext> lastContext,
-            AtomicReference<String> activeStageName) {
+            AtomicReference<String> activeStageName,
+            Instant requestStartedAt) {
 
-        private ExecutionState(StorageContext initialContext, String initialStageName) {
-            this(new AtomicReference<>(initialContext), new AtomicReference<>(initialStageName));
+        private ExecutionState(
+                StorageContext initialContext, String initialStageName, Instant requestStartedAt) {
+            this(new AtomicReference<>(initialContext),
+                    new AtomicReference<>(initialStageName), requestStartedAt);
         }
     }
 

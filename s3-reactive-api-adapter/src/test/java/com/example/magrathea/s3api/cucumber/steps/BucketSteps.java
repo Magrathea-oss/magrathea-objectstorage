@@ -164,6 +164,24 @@ public class BucketSteps {
         commonSteps.setResponseStatus(status);
     }
 
+    @Then("the bucket tagging response contains exactly {string} = {string}")
+    public void bucketTaggingResponseContainsExactly(String expectedKey, String expectedValue) {
+        var body = commonSteps.getResponseBody();
+        assertNotNull(body, "GetBucketTagging should return an XML response body");
+        assertEquals(1, body.split("<Tag>", -1).length - 1,
+            "The in-memory bucket should return exactly one tag: " + body);
+        assertTrue(body.contains("<Key>" + expectedKey + "</Key>"), body);
+        assertTrue(body.contains("<Value>" + expectedValue + "</Value>"), body);
+    }
+
+    @Then("the bucket tagging response is empty")
+    public void bucketTaggingResponseIsEmpty() {
+        var body = commonSteps.getResponseBody();
+        assertNotNull(body, "GetBucketTagging should return an XML response body");
+        assertTrue(body.contains("<TagSet"), "GetBucketTagging should include an empty TagSet: " + body);
+        assertFalse(body.contains("<Tag>"), "DeleteBucketTagging should clear all tags: " + body);
+    }
+
     @When("the buckets are listed")
     public void bucketsListed() {
         var result = webTestClient.get()
@@ -189,6 +207,14 @@ public class BucketSteps {
     @Then("the response status is {int}")
     public void responseStatusIs(int status) {
         assertEquals(status, commonSteps.getResponseStatus().value());
+    }
+
+    @Then("the bucket error code is {string}")
+    public void bucketErrorCodeIs(String expectedCode) {
+        var body = commonSteps.getResponseBody();
+        assertNotNull(body, "the S3 error response should include an XML body");
+        assertTrue(body.contains("<Code>" + expectedCode + "</Code>"),
+            "expected S3 XML error code " + expectedCode + " in response: " + body);
     }
 
     @Then("the bucket appears in the bucket list")

@@ -15,6 +15,7 @@ import com.example.magrathea.objectstore.domain.valueobject.BucketNotificationCo
 import com.example.magrathea.objectstore.domain.valueobject.BucketOwnershipControls;
 import com.example.magrathea.objectstore.domain.valueobject.BucketReplicationConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketRequestPaymentConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.BucketTaggingConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketWebsiteConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.CorsConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration;
@@ -178,6 +179,26 @@ class BucketTest {
         assertTrue(versioned.versioningEnabled());
         assertNotNull(versioned.bucketConfig());
         assertTrue(versioned.bucketConfig().getCorsConfiguration().isPresent());
+    }
+
+    @Test
+    void bucketTagging_isPreservedByOtherConfigUpdatesAndCanBeCleared() {
+        var tags = new BucketTaggingConfiguration(java.util.Map.of("environment", "staging"));
+        var bucket = Bucket.create(Bucket.Id.generate(), "tagged-bucket",
+            Region.US_EAST_1, StorageClass.STANDARD)
+            .withBucketTaggingConfiguration(tags);
+
+        var cors = new CorsConfiguration(List.of(
+            new CorsConfiguration.CorsRule(List.of("https://app.example.com"),
+                List.of("GET"), null, 0, null, null)));
+        var withCors = bucket.withCorsConfiguration(cors);
+        assertEquals(tags, withCors.bucketConfig().getBucketTaggingConfiguration().orElseThrow());
+
+        var withoutCors = withCors.withCorsConfigurationDeleted();
+        assertEquals(tags, withoutCors.bucketConfig().getBucketTaggingConfiguration().orElseThrow());
+
+        var withoutTags = withoutCors.withBucketTaggingConfigurationDeleted();
+        assertTrue(withoutTags.bucketConfig().getBucketTaggingConfiguration().orElseThrow().tags().isEmpty());
     }
 
     @Test

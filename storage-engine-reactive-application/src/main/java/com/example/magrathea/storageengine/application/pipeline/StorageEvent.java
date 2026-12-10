@@ -6,7 +6,8 @@ import java.util.Optional;
 
 public sealed interface StorageEvent permits StorageEvent.StageStarted, StorageEvent.StageSucceeded,
         StorageEvent.StageFailed, StorageEvent.StageCancelled, StorageEvent.CleanupCompleted,
-        StorageEvent.RecoveryScanCompleted, StorageEvent.RecoveryArtifactQuarantined {
+        StorageEvent.RecoveryScanCompleted, StorageEvent.RecoveryFindingDetected,
+        StorageEvent.RecoveryArtifactQuarantined {
 
     StorageEventType type();
 
@@ -145,7 +146,21 @@ public sealed interface StorageEvent permits StorageEvent.StageStarted, StorageE
             Optional<String> bucket,
             Optional<String> objectKey,
             Optional<String> manifestId,
-            Instant occurredAt) implements StorageEvent {
+            Instant occurredAt,
+            StorageEventMeasurements measurements) implements StorageEvent {
+
+        public StageCancelled(
+                StorageOperation operation,
+                String correlationId,
+                String stageName,
+                Optional<String> bucket,
+                Optional<String> objectKey,
+                Optional<String> manifestId,
+                Instant occurredAt) {
+            this(operation, correlationId, stageName, bucket, objectKey, manifestId,
+                    occurredAt, StorageEventMeasurements.empty());
+        }
+
         @Override
         public StorageEventType type() {
             return StorageEventType.STAGE_CANCELLED;
@@ -194,7 +209,19 @@ public sealed interface StorageEvent permits StorageEvent.StageStarted, StorageE
             Instant occurredAt,
             Duration elapsed,
             String status,
-            StorageEventMeasurements measurements) implements StorageEvent {
+            StorageEventMeasurements measurements,
+            String storageRootHash) implements StorageEvent {
+
+        public RecoveryScanCompleted(
+                String correlationId,
+                String stageName,
+                Instant occurredAt,
+                Duration elapsed,
+                String status,
+                StorageEventMeasurements measurements) {
+            this(correlationId, stageName, occurredAt, elapsed, status, measurements, "");
+        }
+
         @Override
         public StorageEventType type() {
             return StorageEventType.RECOVERY_SCAN_COMPLETED;
@@ -231,13 +258,73 @@ public sealed interface StorageEvent permits StorageEvent.StageStarted, StorageE
         }
     }
 
+    record RecoveryFindingDetected(
+            String correlationId,
+            String stageName,
+            Instant occurredAt,
+            String storageRootHash,
+            String artifactType,
+            String action,
+            String status,
+            String artifactHash,
+            StorageEventMeasurements measurements) implements StorageEvent {
+        @Override
+        public StorageEventType type() {
+            return StorageEventType.RECOVERY_FINDING_DETECTED;
+        }
+
+        @Override
+        public StorageOperation operation() {
+            return StorageOperation.RECOVERY;
+        }
+
+        @Override
+        public Optional<String> bucket() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<String> objectKey() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<String> manifestId() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<Duration> duration() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<String> outcome() {
+            return Optional.of(status);
+        }
+    }
+
     record RecoveryArtifactQuarantined(
             String correlationId,
             String stageName,
             Instant occurredAt,
+            String storageRootHash,
             String artifactType,
+            String action,
+            String status,
             String artifactHash,
             StorageEventMeasurements measurements) implements StorageEvent {
+
+        public RecoveryArtifactQuarantined(
+                String correlationId,
+                String stageName,
+                Instant occurredAt,
+                String artifactType,
+                String artifactHash,
+                StorageEventMeasurements measurements) {
+            this(correlationId, stageName, occurredAt, "", artifactType, "quarantine",
+                    "quarantined", artifactHash, measurements);
+        }
         @Override
         public StorageEventType type() {
             return StorageEventType.RECOVERY_ARTIFACT_QUARANTINED;
@@ -270,7 +357,7 @@ public sealed interface StorageEvent permits StorageEvent.StageStarted, StorageE
 
         @Override
         public Optional<String> outcome() {
-            return Optional.of(artifactType);
+            return Optional.of(status);
         }
     }
 }

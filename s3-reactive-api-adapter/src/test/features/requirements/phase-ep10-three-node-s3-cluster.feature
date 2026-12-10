@@ -436,15 +436,74 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
     This slice adds no renewable claim, cross-owner same-term takeover, dynamic trust, EC cleanup authority,
     cluster-wide shared deletion pool, S3 versioning or general object-history retention policy.
 
-    @REQ-CLUSTER-057 @functional-requirement @non-functional-requirement @multipart @expiry @durability @restart-safety @consensus @fencing @deadline @security @calendarization @request-isolation @admin-api @webclient-required @awscli-required @real-process-required @partial
+    @REQ-CLUSTER-057 @functional-requirement @non-functional-requirement @multipart @terminal-state @consensus @s3-api @webclient-required @awscli-required @real-process-required @implemented-and-validated @terminal-listparts
+    Scenario Outline: An aborted cluster multipart upload never exposes retained part metadata
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-057"
+      And clean fixed cluster nodes A, B, and C run with the declared UUIDs, ports, roots, and three-voter bootstrap manifest
+      And bucket "ep10-cluster-multipart-expiry" has a consensus-committed bucket generation
+      And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" has length 134 and SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+      When the S3 client initiates multipart upload for key "exports/2026/aborted-ledger.bin" through node A
+      And the S3 client uploads fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and MD5 ETag "1ae14a405348c337d00821e272868e71" as part 1 through node B
+      Then ListParts through node C reports part 1 with size 134 and the fixture ETag
+      When the S3 client aborts that multipart upload through node A
+      Then ListParts through nodes A, B, and C returns S3 "NoSuchUpload" without the retained part ETag, size, or payload
+      And each node has durably removed 1 exact tombstoned part artifact and reports 1 local successful deletion across pages capped at two per cycle
+
+      @webclient
+      Examples: Aborted multipart visibility through WebTestClient
+        | validation_mode        |
+        | multi-node-webtestclient |
+
+      @awscli
+      Examples: Aborted multipart visibility through AWS CLI
+        | validation_mode   |
+        | multi-node-aws-cli |
+
+    @REQ-CLUSTER-057 @functional-requirement @non-functional-requirement @multipart @expiry @consensus @security @calendarization @request-isolation @admin-api @s3-api @webclient-required @awscli-required @real-process-required @implemented-and-validated @signed-expiry-visibility
+    Scenario Outline: A calendar-expired multipart upload becomes terminal only after signed-voter time
+      Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-057"
+      And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+      And each lifecycle owner uses a one-second UTC calendar and a two-second non-renewable maximum cycle duration
+      And every system-health calendar is paused before the multipart obligation exists
+      And each node has a distinct mounted control-plane certificate whose URI SAN binds its fixed voter UUID to the common cluster trust
+      And node A's maintenance-time signer is ten minutes fast while B and C remain coherent within one second
+      And ordinary Ratis leadership transfer makes A the sole leader-ready discovery node in a recorded committed term
+      And bucket "ep10-cluster-multipart-expiry" has a consensus-committed bucket generation
+      And fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" has length 134 and SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800"
+      When an Admin API client commits multipart expiry policy version 1 with an idle age of exactly ten seconds through node A
+      Then nodes B and C report the same committed policy version, idle age, and digest without exposing object keys or payloads
+      When the S3 client initiates multipart upload for key "exports/2026/calendar-expired-ledger.bin" through node A
+      And the S3 client uploads fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and MD5 ETag "1ae14a405348c337d00821e272868e71" as part 1 through node B
+      And the S3 client uploads fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and MD5 ETag "1ae14a405348c337d00821e272868e71" as part 2 through node C
+      And the S3 client uploads fixture "s3-reactive-api-adapter/src/test/resources/fixtures/upload/large-object.bin" with length 134, SHA-256 "46918899a9ddbe1d1c2f1613416501b3e8d7cdbc2a63a78298d0cc3ee388e800", and MD5 ETag "1ae14a405348c337d00821e272868e71" as part 3 through node A
+      Then ListParts through node C reports part 1 with size 134 and the fixture ETag
+      And ListParts through node C reports part 2 with size 134 and the fixture ETag
+      And ListParts through node C reports part 3 with size 134 and the fixture ETag
+      When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+      Then the committed expiry result reports a fresh signed B-and-C quorum and excludes A's ten-minute-fast sample
+      And after the committed parts have been idle for strictly more than ten seconds, ListParts through nodes A, B, and C returns S3 "NoSuchUpload" without retained part ETags, sizes, or payload
+      And each node has durably removed 3 exact tombstoned part artifacts and reports 3 local successful deletions across pages capped at two per cycle
+
+      @webclient
+      Examples: Calendar expiry visibility through WebTestClient
+        | validation_mode                          |
+        | multi-node-webtestclient-multipart-expiry |
+
+      @awscli
+      Examples: Calendar expiry visibility through AWS CLI
+        | validation_mode                     |
+        | multi-node-aws-cli-multipart-expiry  |
+
+    @REQ-CLUSTER-057 @functional-requirement @non-functional-requirement @multipart @expiry @durability @restart-safety @consensus @fencing @deadline @security @calendarization @request-isolation @admin-api @webclient-required @awscli-required @real-process-required @implemented-and-validated
     Scenario Outline: Expired cluster multipart part payloads are reclaimed only after consensus abort and signed-voter time
       Given validation mode "<validation_mode>" is selected for requirement "REQ-CLUSTER-057"
       And clean fixed cluster nodes A, B, and C run as three isolated JVMs with separate persistent roots, real Ratis networking, and UUID-bound mTLS replica networking
+      And each lifecycle owner uses a one-second UTC calendar and a two-second non-renewable maximum cycle duration
       And every system-health calendar is paused before the multipart obligation exists
       And each node has a distinct mounted control-plane certificate whose URI SAN binds its fixed voter UUID to the common cluster trust
       And node A's maintenance-time signer is ten minutes fast while B and C remain coherent within one second
       And the agreed test expiry policy is 10 seconds of inactivity while the production default remains seven days
-      And fixture "target/test-fixtures/ep10/multipart-expiry-part-5m.bin" contains 5242880 bytes defined by "(absoluteOffset * 31 + 17) & 0xff"
+      And generated fixture "target/test-fixtures/ep10/multipart-expiry-part-5m.bin" contains 5242880 bytes defined by byte formula "(absoluteOffset * 31 + 17) & 0xff", SHA-256 "7a08184abed2d0db04944fbd5acc5652f5f52e604c02d525edb74a955bb0731b", and MD5/ETag "4f6667657e4a06f77b553f9e5ebf3744"
       And real S3 UploadPart requests in bucket "ep10-cluster-multipart-expiry" prepare these PLAIN multipart obligations using "target/test-fixtures/ep10/multipart-expiry-part-5m.bin":
         | upload alias   | object key                         | committed parts | initial condition                         |
         | expired-ledger | exports/2026/expired-ledger.bin     | 2               | older than the agreed idle age             |
@@ -456,14 +515,14 @@ Business Need: Preserve S3 bucket and whole-object behavior across one node loss
       And each node offers at most 2 actual artifact deletions per shared health cycle across every upload and provider
       And the expiry query admits at most 64 examined records and 65536 encoded bytes per response while the complete page, decoded records, queued work and copies retain at most 4194304 bytes
       And one foreground UploadPart on a different ingress node holds admission for "expired-ledger" and subsequently commits part number 3 with newer activity before the expiry CAS
-      When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
-      Then a fresh coherent B-and-C proof supplies authoritative time without accepting A's ten-minute-fast observation
-      And stale-revision, forged-activity, wrong-policy and completed-upload expiry proposals leave authority and artifact bytes unchanged
+      Then stale-revision, legacy caller-supplied-activity, wrong-policy and completed-upload expiry proposals are rejected without changing committed multipart authority or part artifact bytes
       And the next page treats the refreshed upload and "young-ledger" as current until their actual committed activity is strictly older than signed authoritative time minus the agreed age
       And no process-local fence is reported as a cross-node mutex or as proof that cancelled I/O has terminated
       And all five current parts of the two expired uploads have exact replicas on A, B and C before retirement
-      When only the two expired uploads become eligible and the leader commits their abort and logical part-reference retirements
-      Then Admin evidence distinguishes committed aborts and logical retirements from physical artifact deletions and reports persisted continuation
+      When all three lifecycle owners resume for their next independently scheduled UTC calendar instant
+      And only the two expired uploads become eligible and the leader commits their abort and logical part-reference retirements
+      Then a fresh coherent B-and-C proof supplies authoritative time without accepting A's ten-minute-fast observation
+      And Admin evidence distinguishes committed aborts and logical retirements from physical artifact deletions and reports persisted continuation
       And no control-plane response first aggregates all uploads or all parts and then slices the result
       When the expiry leader exits after committed retirement while a target node retains undeleted replica files and one admitted local deletion fails
       Then other live nodes remain within their own remaining deletion budgets and report failure separately from absence

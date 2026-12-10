@@ -117,7 +117,7 @@ public class MultipartSteps {
         var body = result.getResponseBody();
         assertNotNull(body, "List parts response body is null");
         commonSteps.setResponseBody(body);
-        commonSteps.setResponseStatus(200);
+        commonSteps.setResponseStatus(result.getStatus());
     }
 
     @Then("the list parts response contains {int} part")
@@ -127,6 +127,20 @@ public class MultipartSteps {
         var matcher = Pattern.compile("<Part>").matcher(body);
         int actual = (int) matcher.results().count();
         assertEquals(count, actual, "Expected " + count + " parts but found " + actual);
+    }
+
+    @Then("the list parts response reports part {int}, size {int}, and the uploaded ETag")
+    public void thenListPartsResponseReportsPartSizeAndUploadedEtag(int partNumber, int size) {
+        var body = commonSteps.getResponseBody();
+        assertNotNull(body, "ListParts response should contain XML");
+        assertTrue(body.contains("<PartNumber>" + partNumber + "</PartNumber>"),
+            "Expected ListParts to report part number " + partNumber + ": " + body);
+        assertTrue(body.contains("<Size>" + size + "</Size>"),
+            "Expected ListParts to report part size " + size + ": " + body);
+        var uploadedEtag = commonSteps.getString("partEtag");
+        assertNotNull(uploadedEtag, "The uploaded part ETag should have been captured");
+        assertTrue(body.contains("<ETag>" + uploadedEtag + "</ETag>"),
+            "Expected ListParts to preserve the uploaded part ETag: " + body);
     }
 
     @When("the multipart upload is completed")
@@ -177,7 +191,7 @@ public class MultipartSteps {
         var body = result.getResponseBody();
         assertNotNull(body, "List uploads response body is null");
         commonSteps.setResponseBody(body);
-        commonSteps.setResponseStatus(200);
+        commonSteps.setResponseStatus(result.getStatus());
     }
 
     @Then("the list uploads response contains {int} upload")
@@ -187,6 +201,22 @@ public class MultipartSteps {
         var matcher = Pattern.compile("<Upload>").matcher(body);
         int actual = (int) matcher.results().count();
         assertEquals(count, actual, "Expected " + count + " uploads but found " + actual);
+    }
+
+    @Then("the list uploads response contains object key {string}")
+    public void thenListUploadsContainsObjectKey(String key) {
+        var body = commonSteps.getResponseBody();
+        assertNotNull(body, "ListMultipartUploads response should contain XML");
+        assertTrue(body.contains("<Key>" + key + "</Key>"),
+            "Expected ListMultipartUploads response to contain key " + key + ": " + body);
+    }
+
+    @Then("the multipart XML error code is {string}")
+    public void multipartXmlErrorCodeIs(String expectedCode) {
+        var body = commonSteps.getResponseBody();
+        assertNotNull(body, "the S3 error response should include an XML body");
+        assertTrue(body.contains("<Code>" + expectedCode + "</Code>"),
+            "expected multipart S3 XML error code " + expectedCode + " in response: " + body);
     }
 
     @When("the multipart upload is aborted")

@@ -212,14 +212,14 @@ Ability: Reproducible EP-6 resource-bound validation
 
   Rule: Capacity-control components are deterministic before load validation
 
-    @implemented-and-validated @REQ-PERF-COMP-001 @component-spec-required @configuration @capacity
+    @implemented-and-validated @REQ-PERF-COMP-001 @non-functional-requirement @component-spec-required @configuration @capacity
     Scenario: The S3 capacity envelope has safe preview defaults
       Given a default S3 capacity configuration
       Then capacity controls are enabled with 268435456 single PUT bytes, 67108864 multipart part bytes, and 268435456 assembled bytes
       And the defaults allow 16 concurrent requests with a 300 second timeout
       And the default token bucket refills 100 requests per second with burst 200
 
-    @implemented-and-validated @REQ-PERF-COMP-002 @component-spec-required @streaming @fail-closed
+    @implemented-and-validated @REQ-PERF-COMP-002 @non-functional-requirement @component-spec-required @streaming @fail-closed
     Scenario: Body limits reject declared and streamed excess without aggregation
       Given a component capacity filter with a 4 byte single PUT limit
       When PUT declares a 5 byte Content-Length
@@ -228,7 +228,7 @@ Ability: Reproducible EP-6 resource-bound validation
       Then the filter rejects it incrementally as "EntityTooLarge" after observing the excess chunk
       And every rejected or subsequently discarded pooled body buffer is released exactly once
 
-    @implemented-and-validated @REQ-PERF-COMP-003 @component-spec-required @concurrency @timeout @rate-limiting @metrics @redaction
+    @implemented-and-validated @REQ-PERF-COMP-003 @non-functional-requirement @component-spec-required @concurrency @timeout @rate-limiting @metrics @redaction
     Scenario: Admission controls fail fast, recover permits, and emit bounded telemetry
       Given deterministic capacity controls with one concurrency permit, a 50 millisecond timeout, and a two-token burst
       Then a third immediate token request is rejected as "SlowDown" with Retry-After "1"

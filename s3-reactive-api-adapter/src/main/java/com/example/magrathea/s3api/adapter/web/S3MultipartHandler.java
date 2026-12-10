@@ -51,6 +51,10 @@ import javax.xml.parsers.DocumentBuilderFactory;
  */
 public class S3MultipartHandler {
 
+    private static final java.util.regex.Pattern COPY_SOURCE_RANGE =
+        java.util.regex.Pattern.compile("bytes=([0-9]+)-([0-9]+)");
+    private static final long MIN_RANGED_COPY_SOURCE_BYTES = 5L * 1024 * 1024;
+
     private final ReactiveMultipartUploadService multipartUploadService;
     private final ReactiveObjectService objectService;
     private final S3MultipartPartStore partStore;
@@ -119,8 +123,13 @@ public class S3MultipartHandler {
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("InvalidArgument", "Invalid x-amz-copy-source header"));
         }
+        if (S3WebSupport.hasUnsupportedCopySourceConditions(request)) {
+            return xmlError(HttpStatus.NOT_IMPLEMENTED, "NotImplemented",
+                "Conditional UploadPartCopy is not implemented");
+        }
         var sourceObjectKey = ObjectKey.of(source.get()[0], source.get()[1]);
         var targetPartNumber = PartNumber.of(partNumber);
+        var rangeHeader = request.headers().firstHeader("x-amz-copy-source-range");
 
         return withForegroundFence(uploadId, () ->
             multipartUploadService.findById(uploadId)
@@ -130,12 +139,30 @@ public class S3MultipartHandler {
                     }
                     return objectService.getObject(sourceObjectKey)
                     .flatMap(sourceObject -> {
+                        CopySourceRange range = null;
+                        if (rangeHeader != null) {
+                            if (sourceObject.size() <= MIN_RANGED_COPY_SOURCE_BYTES) {
+                                return xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+                                    "A ranged copy source must exceed 5 MiB");
+                            }
+                            try {
+                                range = parseCopySourceRange(rangeHeader, sourceObject.size());
+                            } catch (IllegalArgumentException invalidRange) {
+                                return xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, "InvalidRange",
+                                    "The copy source range is invalid or unsatisfiable");
+                            }
+                        }
+                        long copiedBytes = range == null ? sourceObject.size() : range.length();
                         if (capacityProperties.isEnabled()
-                            && sourceObject.size() > capacityProperties.getMaxMultipartPartBytes()) {
+                            && copiedBytes > capacityProperties.getMaxMultipartPartBytes()) {
                             return xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
                                 "The copied part exceeds the configured maximum allowed part size");
                         }
-                        return partStore.savePart(upload, targetPartNumber, objectService.getContent(sourceObjectKey))
+                        Flux<DataBuffer> content = objectService.getContent(sourceObjectKey);
+                        if (range != null) {
+                            content = S3StreamingBody.sliceRange(content, range.start(), range.end());
+                        }
+                        return partStore.savePart(upload, targetPartNumber, content)
                         .flatMap(storedPart -> {
                             var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
                                 targetPartNumber, storedPart.etag(), storedPart.size());
@@ -154,6 +181,27 @@ public class S3MultipartHandler {
                 .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.APPLICATION_XML)
                     .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found"))));
+    }
+
+    private static CopySourceRange parseCopySourceRange(String header, long sourceSize) {
+        var matcher = COPY_SOURCE_RANGE.matcher(header);
+        if (!matcher.matches()) {
+            throw new IllegalArgumentException("invalid copy source range");
+        }
+        try {
+            long start = Long.parseLong(matcher.group(1));
+            long end = Long.parseLong(matcher.group(2));
+            if (start > end || end >= sourceSize) {
+                throw new IllegalArgumentException("unsatisfiable copy source range");
+            }
+            return new CopySourceRange(start, end);
+        } catch (NumberFormatException invalidNumber) {
+            throw new IllegalArgumentException("invalid copy source range", invalidNumber);
+        }
+    }
+
+    private record CopySourceRange(long start, long end) {
+        long length() { return end - start + 1; }
     }
 
     /** PUT /{bucket}/{key}?uploadId=...&partNumber=... — Upload a part */
@@ -310,6 +358,10 @@ public class S3MultipartHandler {
 
         return multipartUploadService.findById(uploadId)
             .flatMap(upload -> {
+                if (!upload.isActive()) {
+                    return xmlError(HttpStatus.NOT_FOUND,
+                            "NoSuchUpload", "UploadId not found");
+                }
                 Flux<ListPartsQuery.PartEntry> partEntries = Flux.fromIterable(upload.parts())
                     .map(p -> ListPartsQuery.PartEntry.from(p.partNumber().value(), p.etag(),
                         p.size(), p.lastModified()));

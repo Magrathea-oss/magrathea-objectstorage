@@ -10,44 +10,49 @@
     "payloads": ["1 MiB", "2 MiB", "5 MiB + 1 MiB multipart"]
   },
   "hostCapacity": {
-    "comment": "Facts are recorded from the designated host before the run and compared again during it; the run is rejected when the declared headroom cannot be offered.",
-    "minimumFreeHostMemoryBytes": 42949672960,
-    "hostMemoryReservationPercent": 25
+    "comment": "Effective CPU, RAM, swap, filesystem and device facts are captured before startup. The run is rejected when available host memory or its predeclared ratio is insufficient.",
+    "minimumFreeHostMemoryBytes": 42949672960
+  },
+  "deployment": {
+    "composeFile": "deploy/ha3/docker-compose.host-validation.yml",
+    "volumeNamePrefix": "magrathea-ha3-soak"
   },
   "nodeAllocation": {
-    "comment": "An empty string declares the deliberate absence of an imposed limit, which is the host-unrestricted capacity condition; a number declares that limit.",
+    "comment": "Zero declares the deliberate absence of an imposed cgroup limit; a positive number declares that limit. Whether the selected Compose service actually enforces these limits is inspected before workload start.",
     "cpuQuota": {
       "mode": "host-unrestricted",
       "timeQuotaMicrosPerPeriod": 0,
       "periodMicros": 100000
     },
+    "cpuSet": "",
     "memoryLimitBytes": 0,
     "memorySwapLimitBytes": 0,
     "pidLimit": 0
   },
   "jvmPolicy": {
-    "comment": "No heap ceiling and no processor ceiling is imposed, so each node must receive an empty JAVA_TOOL_OPTIONS and derive its own heap and active-processor count from the host.",
+    "comment": "The actual JVM arguments are observed from each node. Heap and native-memory usage are not inferred from these options; their runtime observability remains tracked under SB-27.",
     "heapOption": "host-default",
     "collectorOption": "default",
     "activeProcessorCountOption": "unset",
     "expectedJavaToolOptions": ""
   },
   "observationPolicy": {
+    "cgroupVersion": 2,
     "samplingIntervalSeconds": 5,
     "windows": [
-      {"windowId": "startup", "startSeconds": 0, "endSeconds": 15},
-      {"windowId": "steady-state-before-restart", "startSeconds": 15, "endSeconds": 300},
-      {"windowId": "node-b-restart", "startSeconds": 300, "endSeconds": 330},
-      {"windowId": "post-recovery", "startSeconds": 330, "endSeconds": 900}
+      {"windowId": "startup", "startSeconds": 0, "endSeconds": 10},
+      {"windowId": "steady-state-before-restart", "startSeconds": 10, "endSeconds": 300},
+      {"windowId": "node-b-restart", "startSeconds": 300, "endSeconds": 360},
+      {"windowId": "post-recovery", "startSeconds": 360, "endSeconds": 900}
     ]
   },
   "acceptanceBounds": {
-    "comment": "Predeclared before observation. Growth is measured against the post-warm-up baseline inside the same window class, so a wide host-unrestricted envelope is still rejected without a number being invented after the fact.",
+    "comment": "Predeclared before observation. Growth is measured against each node's first post-warm-up steady-state sample; every declared window receives a numerical verdict, so a wide host-unrestricted envelope is still rejected without inventing bounds after the fact.",
     "maximumWindowMemoryGrowthRatio": 1.50,
-    "minimumHeadroomRatio": 0.25D,
+    "minimumHeadroomRatio": 0.25,
     "maximumRetainedTaskGrowth": 0,
     "maximumConvergenceSeconds": 60,
-    "memoryGrowthAppliesTo": "cgroup memory.current and process RSS and native memory",
+    "memoryGrowthAppliesTo": "cgroup memory usage; JVM heap and native-memory observability tracked under SB-27",
     "throughputComparisonPublished": false
   }
 }

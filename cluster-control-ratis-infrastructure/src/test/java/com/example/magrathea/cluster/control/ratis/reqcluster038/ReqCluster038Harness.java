@@ -7,10 +7,14 @@ import com.example.magrathea.storageengine.cluster.infrastructure.control.ratis.
 import com.example.magrathea.storageengine.infrastructure.pipeline.GaloisField256Codec;
 
 import java.io.IOException;
+import java.net.BindException;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.time.*;
 import java.util.*;
@@ -34,13 +38,18 @@ public final class ReqCluster038Harness implements AutoCloseable {
     static final long SHARD_BYTES = 1_048_576L;
     static final Instant COMMITTED_AT = Instant.parse("2026-07-16T12:00:00Z");
     static final Instant RETIRE_AT = Instant.parse("2026-07-16T12:05:00Z");
-    static final Path ROOT = Path.of("target/reqcluster038");
+    private static final Path ROOT_BASE = Path.of("target/reqcluster038");
     static final Path OBJECT_ROOT = Path.of("target/ep10/three-node");
     static final Path FIXED_CODEC_ROOT = Path.of(
             "target/test-fixtures/ep10/control-codec/fixed-cleanup-version-1");
     static final Path HISTORICAL_ROOT = Path.of(
             "target/test-fixtures/ep10/control-codec/historical-snapshots");
+    private static final int RATIS_CLIENT_PORT_OFFSET = 100;
+    private static final int RATIS_ADMIN_PORT_OFFSET = 200;
+    private static final int PORT_ALLOCATION_ATTEMPTS = 256;
+    private static final Set<Integer> RESERVED_LOCAL_PORTS = new HashSet<>();
 
+    private final Path root;
     final FileLocalArtifactStore aStore;
     final FileLocalArtifactStore bStore;
     final FileLocalArtifactStore cStore;
@@ -74,27 +83,28 @@ public final class ReqCluster038Harness implements AutoCloseable {
     final Map<Path, String> fixtureHashes = new LinkedHashMap<>();
 
     public ReqCluster038Harness() throws Exception {
-        deleteRecursively(ROOT);
+        root = ROOT_BASE.resolve("scenario-" + UUID.randomUUID());
+        Files.createDirectories(root);
         deleteRecursively(OBJECT_ROOT);
         logicalObject = fixture();
         require(logicalObject.length == 3 * SHARD_BYTES
                         && sha256(logicalObject).equals(OBJECT_SHA),
                 "REQ-CLUSTER-038 logical fixture differs");
-        TestCertificateAuthority authority = new TestCertificateAuthority(ROOT.resolve("pki"));
+        TestCertificateAuthority authority = new TestCertificateAuthority(root.resolve("pki"));
         TestCertificateAuthority.Material am = authority.create("A", A);
         TestCertificateAuthority.Material bm = authority.create("B", B);
         TestCertificateAuthority.Material cm = authority.create("C", C);
         aStore = store("node-a", A); bStore = store("node-b", B); cStore = store("node-c", C);
         membership = new MembershipSnapshot(List.of(
-                member("A", A, freePort(), "zone-a"),
-                member("B", B, freePort(), "zone-b"),
-                member("C", C, freePort(), "zone-c")), TOPOLOGY, POLICY);
+                member("A", A, "zone-a"),
+                member("B", B, "zone-b"),
+                member("C", C, "zone-c")), TOPOLOGY, POLICY);
         Set<NodeIdentity> voters = membership.voterIdentities();
         tls.put(A, ratisTls(am, A, voters)); tls.put(B, ratisTls(bm, B, voters));
         tls.put(C, ratisTls(cm, C, voters));
         for (ClusterMember member : membership.voters()) {
-            identityRoots.put(member.identity(), ROOT.resolve("control/" + member.name() + "/identity"));
-            ratisRoots.put(member.identity(), ROOT.resolve("control/" + member.name() + "/ratis"));
+            identityRoots.put(member.identity(), root.resolve("control/" + member.name() + "/identity"));
+            ratisRoots.put(member.identity(), root.resolve("control/" + member.name() + "/ratis"));
         }
         startControl(List.of(A, B, C));
         control.createBucket(BUCKET).block(Duration.ofSeconds(10));
@@ -257,7 +267,8 @@ public final class ReqCluster038Harness implements AutoCloseable {
             verifyRetirementFacts();
         } else if (step.startsWith("exactly two permanent global publication fences")) {
             assertPublicationFences();
-        } else if (step.startsWith("object and shard payload bytes are absent")) {
+        } else if (step.startsWith(
+                "after every voter’s Ratis log and snapshot inventory stabilizes, object and shard payload bytes are absent")) {
             payloadChecked = payloadAbsentFromRatis();
             require(payloadChecked, "payload bytes entered Ratis state");
         } else if (step.startsWith("the old shard-0/A and shard-1/B files remain present")) {
@@ -1039,21 +1050,115 @@ public final class ReqCluster038Harness implements AutoCloseable {
 
     private boolean payloadAbsentFromRatis() {
         byte[] marker = Arrays.copyOf(logicalObject, 65_536);
-        for (Path root : ratisRoots.values()) {
-            try (Stream<Path> files = Files.walk(root)) {
-                for (Path file : files.filter(Files::isRegularFile).toList()) {
-                    try {
-                        if (contains(Files.readAllBytes(file), marker)) return false;
-                    } catch (NoSuchFileException transientRatisFile) {
-                        // Ratis atomically renames checksum and snapshot temporary files.
-                    }
-                }
-            } catch (IOException failure) {
-                throw new IllegalStateException("cannot inspect Ratis files", failure);
+        Map<Path, RatisFileStamp> previousInventory = null;
+        long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+        do {
+            RatisInventory scan = scanRatisFiles(marker);
+            if (scan.payloadFound()) return false;
+            if (!scan.transientFilesObserved()
+                    && scan.files().equals(previousInventory)) {
+                return true;
             }
-        }
-        return true;
+            previousInventory = scan.files();
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(
+                        "interrupted while waiting for the Ratis artifact inventory to stabilize",
+                        interrupted);
+            }
+        } while (System.nanoTime() < deadline);
+        throw new IllegalStateException(
+                "Ratis log and snapshot inventory did not stabilize before payload inspection");
     }
+
+    private RatisInventory scanRatisFiles(byte[] marker) {
+        Map<Path, RatisFileStamp> inventory = new TreeMap<>();
+        boolean[] transientFilesObserved = {false};
+        boolean[] payloadFound = {false};
+        for (Path root : ratisRoots.values()) {
+            if (!Files.isDirectory(root)) {
+                throw new IllegalStateException("Ratis artifact root is missing: " + root);
+            }
+            try {
+                Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                    @Override
+                    public FileVisitResult visitFile(
+                            Path file, BasicFileAttributes discovered) throws IOException {
+                        if (!discovered.isRegularFile()) return FileVisitResult.CONTINUE;
+                        try {
+                            BasicFileAttributes before = Files.readAttributes(
+                                    file, BasicFileAttributes.class);
+                            byte[] bytes = Files.readAllBytes(file);
+                            BasicFileAttributes after = Files.readAttributes(
+                                    file, BasicFileAttributes.class);
+                            if (contains(bytes, marker)) {
+                                payloadFound[0] = true;
+                                return FileVisitResult.TERMINATE;
+                            }
+                            if (!sameFileVersion(before, after)
+                                    || bytes.length != after.size()
+                                    || file.getFileName().toString().endsWith(".tmp")) {
+                                transientFilesObserved[0] = true;
+                            } else {
+                                inventory.put(file, stamp(after));
+                            }
+                            return FileVisitResult.CONTINUE;
+                        } catch (NoSuchFileException renamedByRatis) {
+                            transientFilesObserved[0] = true;
+                            return FileVisitResult.CONTINUE;
+                        }
+                    }
+
+                    @Override
+                    public FileVisitResult visitFileFailed(Path file, IOException failure)
+                            throws IOException {
+                        if (failure instanceof NoSuchFileException) {
+                            transientFilesObserved[0] = true;
+                            return FileVisitResult.CONTINUE;
+                        }
+                        throw failure;
+                    }
+
+                    @Override
+                    public FileVisitResult postVisitDirectory(Path directory, IOException failure)
+                            throws IOException {
+                        if (failure == null) return FileVisitResult.CONTINUE;
+                        if (failure instanceof NoSuchFileException) {
+                            transientFilesObserved[0] = true;
+                            return FileVisitResult.CONTINUE;
+                        }
+                        throw failure;
+                    }
+                });
+            } catch (IOException failure) {
+                throw new IllegalStateException("cannot inspect Ratis files beneath " + root, failure);
+            }
+            if (payloadFound[0]) break;
+        }
+        return new RatisInventory(
+                Map.copyOf(inventory), transientFilesObserved[0], payloadFound[0]);
+    }
+
+    private static boolean sameFileVersion(
+            BasicFileAttributes left, BasicFileAttributes right) {
+        return left.size() == right.size()
+                && left.lastModifiedTime().equals(right.lastModifiedTime())
+                && Objects.equals(left.fileKey(), right.fileKey());
+    }
+
+    private static RatisFileStamp stamp(BasicFileAttributes attributes) {
+        return new RatisFileStamp(
+                attributes.size(), attributes.lastModifiedTime(), attributes.fileKey());
+    }
+
+    private record RatisFileStamp(long size, FileTime modified, Object fileKey) { }
+
+    private record RatisInventory(
+            Map<Path, RatisFileStamp> files,
+            boolean transientFilesObserved,
+            boolean payloadFound) { }
 
     private static boolean contains(byte[] value, byte[] marker) {
         outer: for (int offset = 0; offset <= value.length - marker.length; offset++) {
@@ -1125,7 +1230,7 @@ public final class ReqCluster038Harness implements AutoCloseable {
 
     private FileLocalArtifactStore store(String name, NodeIdentity node) throws IOException {
         return new FileLocalArtifactStore(OBJECT_ROOT.resolve(name + "/objects"),
-                ROOT.resolve("temporary/" + name), node);
+                root.resolve("temporary/" + name), node);
     }
 
     private static void publish(FileLocalArtifactStore store, String operation,
@@ -1148,8 +1253,9 @@ public final class ReqCluster038Harness implements AutoCloseable {
     }
 
     private static ClusterMember member(String name, NodeIdentity identity,
-                                        int port, String zone) throws IOException {
-        return new ClusterMember(name, identity, "127.0.0.1", port,
+                                        String zone) throws IOException {
+        int controlPort = freeRatisControlPort();
+        return new ClusterMember(name, identity, "127.0.0.1", controlPort,
                 "127.0.0.1", freePort(), zone);
     }
 
@@ -1187,8 +1293,51 @@ public final class ReqCluster038Harness implements AutoCloseable {
         catch (IOException failure) { return false; }
     }
 
-    private static int freePort() throws IOException {
-        try (ServerSocket socket = new ServerSocket(0)) { return socket.getLocalPort(); }
+    private static synchronized int freeRatisControlPort() throws IOException {
+        for (int attempt = 0; attempt < PORT_ALLOCATION_ATTEMPTS; attempt++) {
+            try (ServerSocket controlProbe = new ServerSocket(0)) {
+                int controlPort = controlProbe.getLocalPort();
+                int clientPort = controlPort - RATIS_CLIENT_PORT_OFFSET;
+                int adminPort = controlPort - RATIS_ADMIN_PORT_OFFSET;
+                if (adminPort < 1024 || RESERVED_LOCAL_PORTS.contains(controlPort)
+                        || RESERVED_LOCAL_PORTS.contains(clientPort)
+                        || RESERVED_LOCAL_PORTS.contains(adminPort)) {
+                    continue;
+                }
+                try (ServerSocket clientProbe = probePort(clientPort);
+                     ServerSocket adminProbe = probePort(adminPort)) {
+                    RESERVED_LOCAL_PORTS.add(controlPort);
+                    RESERVED_LOCAL_PORTS.add(clientPort);
+                    RESERVED_LOCAL_PORTS.add(adminPort);
+                    return controlPort;
+                } catch (BindException occupiedEndpoint) {
+                    // Ratis derives its client and admin endpoints from the control port.
+                }
+            }
+        }
+        throw new IOException("could not reserve a free three-port Ratis listener set");
+    }
+
+    private static synchronized int freePort() throws IOException {
+        for (int attempt = 0; attempt < PORT_ALLOCATION_ATTEMPTS; attempt++) {
+            try (ServerSocket socket = new ServerSocket(0)) {
+                int port = socket.getLocalPort();
+                if (RESERVED_LOCAL_PORTS.add(port)) return port;
+            }
+        }
+        throw new IOException("could not reserve a free local test port");
+    }
+
+    private static ServerSocket probePort(int port) throws IOException {
+        ServerSocket socket = new ServerSocket();
+        try {
+            socket.setReuseAddress(false);
+            socket.bind(new InetSocketAddress(port));
+            return socket;
+        } catch (IOException failure) {
+            socket.close();
+            throw failure;
+        }
     }
 
     private static String quotedValue(String step) {

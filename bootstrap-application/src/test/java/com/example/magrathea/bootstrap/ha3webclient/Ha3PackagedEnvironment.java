@@ -5,6 +5,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -33,7 +35,9 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
     private static final Duration CONVERGENCE_TIMEOUT = Duration.ofMinutes(5);
 
     private final Path root;
-    private final String composeFile;
+    private String composeFile;
+    private String composeProjectName = "magrathea-ha3";
+    private String volumeNamePrefix = "magrathea-ha3";
     private final String accessKey;
     private final String secretKey;
     private final String imageTag;
@@ -60,6 +64,10 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
 
     Path root() { return root; }
     String endpoint() { return "https://127.0.0.1:" + s3Port; }
+    String composeFile() { return composeFile; }
+    String composeProjectName() { return composeProjectName; }
+    String volumeNamePrefix() { return volumeNamePrefix; }
+    boolean started() { return started; }
     Path caCertificate() { return root.resolve("deploy/ha3/runtime/pki/ca/ca.crt"); }
     String accessKey() { return accessKey; }
     String secretKey() { return secretKey; }
@@ -73,6 +81,68 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
         runChecked(compose("up", "--detach"));
         started = true;
         waitAllConverged();
+    }
+
+    /**
+     * Start the soak deployment from its already preflighted profile under a unique Compose
+     * project and volume namespace. The profile path is confined to this checkout, and no command
+     * in this soak can down or remove another deployment's fixed HA3 volumes.
+     */
+    void startClean(Ha3ResourceProfile profile, String runId) throws Exception {
+        Path selected = root.resolve(profile.composeFile()).normalize();
+        if (!selected.startsWith(root) || !Files.isRegularFile(selected)) {
+            throw new IllegalStateException("profile Compose file is missing or escapes the checkout: "
+                    + profile.composeFile());
+        }
+        if (runId == null || !runId.matches("[a-z0-9]{8,24}")) {
+            throw new IllegalArgumentException("invalid disposable HA3 soak run id");
+        }
+        composeFile = root.relativize(selected).toString();
+        composeProjectName = "magrathea-ha3-soak-" + runId;
+        volumeNamePrefix = profile.volumeNamePrefix() + "-" + runId;
+        if (volumeNamePrefix.length() > 63) {
+            throw new IllegalArgumentException("disposable Compose volume prefix is too long");
+        }
+        requireCommand("docker", "version");
+        runChecked(compose("config", "--quiet"));
+        if (!profile.limitsAbsent()) {
+            throw new IllegalStateException("the selected host-validation Compose file has no declared "
+                    + "resource overrides for the requested bounded profile");
+        }
+        if (!profile.jvmDefaultsUnrestricted()) {
+            throw new IllegalStateException("the selected host-validation Compose file cannot enforce "
+                    + "the profile's JVM ceilings");
+        }
+        assertHostPortsAvailable();
+        if (!Files.isRegularFile(caCertificate())) {
+            runChecked(List.of("bash", "deploy/ha3/generate-runtime-secrets.sh"));
+        }
+        runIgnoringFailure(compose("down", "--volumes", "--remove-orphans"));
+        try {
+            runChecked(compose("up", "--detach"));
+            started = true;
+            waitAllConverged();
+        } catch (Exception failure) {
+            runIgnoringFailure(compose("down", "--volumes", "--remove-orphans"));
+            started = false;
+            throw failure;
+        }
+    }
+
+    private void assertHostPortsAvailable() throws IOException {
+        List<Integer> ports = new ArrayList<>(List.of(18001, 18002, 18003,
+                18441, 18442, 18443, 19001, 19002, 19003));
+        ports.addAll(adminPorts.values());
+        ports.add(s3Port);
+        for (int port : ports.stream().distinct().toList()) {
+            try (ServerSocket socket = new ServerSocket()) {
+                socket.setReuseAddress(false);
+                socket.bind(new InetSocketAddress(port));
+            } catch (IOException occupied) {
+                throw new IOException("abort HA3 soak: host TCP port " + port
+                        + " is already occupied; no existing service will be stopped", occupied);
+            }
+        }
     }
 
     void stop(String service) throws Exception {
@@ -237,9 +307,17 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
             if (cluster != null
                     && expectedNode.equals(cluster.path("localNodeId").asText())
                     && cluster.path("quorum").path("available").asBoolean(false)
+                    && cluster.path("readyForSupportedReads").asBoolean(false)
+                    && cluster.path("readyForSupportedWrites").asBoolean(false)
+                    && cluster.path("members").size() == 3
                     && cluster.path("convergence").path("placementScanComplete")
                             .asBoolean(false)
+                    && cluster.path("convergence").path("targetsInspected").asLong(-1)
+                            == cluster.path("convergence").path("exactTargetsObserved").asLong(-2)
+                    && cluster.path("convergence").path("missingTargetsObserved").asLong(-1) == 0
+                    && cluster.path("convergence").path("corruptTargetsObserved").asLong(-1) == 0
                     && cluster.path("repairs").path("backlog").asLong(-1) == 0
+                    && cluster.path("repairs").path("integrityFailures").asLong(-1) == 0
                     && !cluster.path("degraded").asBoolean(true)) {
                 return;
             }
@@ -261,7 +339,8 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
     }
 
     private List<String> compose(String... arguments) {
-        List<String> command = new ArrayList<>(List.of("docker", "compose", "-f", composeFile));
+        List<String> command = new ArrayList<>(List.of("docker", "compose", "-p",
+                composeProjectName, "-f", composeFile));
         command.addAll(Arrays.asList(arguments));
         return command;
     }
@@ -290,6 +369,8 @@ final class Ha3PackagedEnvironment implements AutoCloseable {
         environment.put("MAGRATHEA_S3_ACCESS_KEY", accessKey);
         environment.put("MAGRATHEA_S3_SECRET_KEY", secretKey);
         environment.put("MAGRATHEA_IMAGE_TAG", imageTag);
+        environment.put("MAGRATHEA_HA3_VOLUME_PREFIX", volumeNamePrefix);
+        environment.put("COMPOSE_PROJECT_NAME", composeProjectName);
         Process process = processBuilder.start();
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         Thread reader = Thread.ofVirtual().name("ha3-command-output").start(() -> {

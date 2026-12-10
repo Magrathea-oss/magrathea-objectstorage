@@ -8,11 +8,14 @@ import com.example.magrathea.objectstore.domain.valueobject.EncryptionContext;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionKeyReference;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectTaggingConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.UserMetadata;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.ServerRequest;
 
-import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -242,15 +245,65 @@ public final class S3RequestExtractor {
             return Map.of();
         }
         Map<String, String> tags = new HashMap<>();
-        for (String pair : tagging.split("&")) {
+        for (String pair : tagging.split("&", -1)) {
             var idx = pair.indexOf('=');
-            if (idx > 0) {
-                var key = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8);
-                var value = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8);
-                tags.put(key, value);
+            if (idx <= 0) {
+                throw new IllegalArgumentException("Invalid object tag pair");
+            }
+            var key = decodeTagComponent(pair.substring(0, idx));
+            var value = decodeTagComponent(pair.substring(idx + 1));
+            if (key.isEmpty() || tags.putIfAbsent(key, value) != null) {
+                throw new IllegalArgumentException("Object tag keys must be nonempty and unique");
+            }
+            if (tags.size() > ObjectTaggingConfiguration.MAX_TAGS) {
+                throw new IllegalArgumentException("Too many object tags");
             }
         }
-        return Map.copyOf(tags);
+        return new ObjectTaggingConfiguration(tags).tags();
+    }
+
+    private static String decodeTagComponent(String encoded) {
+        var decoded = new StringBuilder(encoded.length());
+        for (int index = 0; index < encoded.length();) {
+            char current = encoded.charAt(index);
+            if (current != '%') {
+                decoded.append(current == '+' ? ' ' : current);
+                index++;
+                continue;
+            }
+            int start = index;
+            while (index < encoded.length() && encoded.charAt(index) == '%') {
+                if (index + 2 >= encoded.length()) {
+                    throw new IllegalArgumentException("Incomplete tag percent escape");
+                }
+                if (asciiHex(encoded.charAt(index + 1)) < 0 || asciiHex(encoded.charAt(index + 2)) < 0) {
+                    throw new IllegalArgumentException("Invalid tag percent escape");
+                }
+                index += 3;
+            }
+            byte[] octets = new byte[(index - start) / 3];
+            for (int offset = 0; offset < octets.length; offset++) {
+                int position = start + offset * 3;
+                octets[offset] = (byte) ((asciiHex(encoded.charAt(position + 1)) << 4)
+                    | asciiHex(encoded.charAt(position + 2)));
+            }
+            try {
+                decoded.append(StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(octets)));
+            } catch (CharacterCodingException invalidUtf8) {
+                throw new IllegalArgumentException("Invalid UTF-8 in object tag", invalidUtf8);
+            }
+        }
+        return decoded.toString();
+    }
+
+    private static int asciiHex(char value) {
+        if (value >= '0' && value <= '9') return value - '0';
+        if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+        if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+        return -1;
     }
 
     // ─────────────────────────────────────────────────────

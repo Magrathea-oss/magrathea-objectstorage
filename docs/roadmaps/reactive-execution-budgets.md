@@ -1,7 +1,7 @@
 # RX-00 execution contracts, reviewed boundaries and open decisions
 
 **Status: partial; RX-01 not started.** RX-00 now includes the complete syntax baseline, a checked
-manual review registry for **796 exact scopes in 26 groups**, a library/default-profile audit, two
+manual review registry for **1,303 exact scopes in 30 groups**, a library/default-profile audit, two
 accepted ADRs and the exact expiry design envelope. Source review is not runtime dispatch proof, a
 measured budget or approval of a native residual. Production is based on `53ccd84cb4e237ce424d985009323ebff3e7e489`
 plus the separately authorized single-bean/alias bootstrap correction; that fix establishes no new budget.
@@ -31,8 +31,7 @@ preserved in [the initial manifest](reactive-execution-initial-candidates.txt).
   future expiry vertical scope. Accepted [ADR 0106](../adr/0106-explicit-linux-jdk-native-execution-residuals.md)
   defines the native-residual policy. [RXA-001](reactive-execution-design-approval.json) records explicit user
   approval of both and PROP-EXPIRY as design contracts, not runtime implementation or individual residuals.
-- The [lifecycle/authority continuation](reactive-execution-lifecycle-review.md) adds seven source-review
-  groups and 13 numeric observations: **39** total, still not execution or memory certification.
+- The [lifecycle/authority continuation](reactive-execution-lifecycle-review.md) added seven source-review groups and 13 numeric observations. The current S3 lifecycle review adds one further group of 397 exact scopes; the inventory binds **39** numeric observations total. These are not execution or memory certification.
 
 RefactorKit class definitions/references corroborate composition; its earlier method lookup and generated
 source diagnostics did not establish a resolved call graph. The deterministic Java-21 parse-only AST
@@ -89,11 +88,12 @@ The registry supplies exact signatures/spans rather than fragile hand-maintained
 
 | Group | Reviewed boundary and conclusion |
 |---|---|
-| RXB-EXPIRY | Configured order-65 provider: eager argument validation, deferred scan admission, sequential per-upload work, pre-terminal scan release, swallowed proposal errors, no actual drain in close. Configured idle age is not supplied to this provider. |
-| RXB-RECLAIM | Bootstrap override queries aborted state and removes logical part references; helper maps all deletion errors to false, iteration continues after quota stop, no durable cursor. `Instant.now` differs from the provider clock. |
+| RXB-EXPIRY | Order-65 calendar provider reads the consensus-committed idle-age policy before bounded upload-summary/part pages; absent policy is inert, eligible aborts retire logical references under the shared record budget, and separate order-66 work charges physical artifact deletion. Upload continuation is process-local and safely re-scans after restart; runtime remains pending. |
+| RXB-RECLAIM | Bootstrap override uses bounded summary/part pages and removes logical references only; query/delete errors are preserved and a failed attempt stops before later parts. Its cursor is process-local and re-scans safely after restart; no durable cursor is claimed. Local `Instant.now` is distinct from the provider Clock and signed authority. |
 | RXB-AUTHORITY | Ratis applies the command's activity versus signed time without recomputing committed activity, applying idle age, or rejecting completed state in that branch. Aggregate query/codec work precedes Flux emission. |
 | RXB-RETIREMENT | `deleteObject(S3Object)` selects the cluster repository, removes reference and records tombstone. It does not call physical whole-object replica deletion; current `deleteRetired` production caller is EC cleanup. |
-| RXB-WIRING | Combined `storage-engine & cluster` selection, actual factory/constructor/part-store replacement, and post-cycle status mapping. `scanActive` cannot express continuation after guard release. |
+| RXB-WIRING | The shared cluster part-store is a Spring alias, not a duplicate definition; order-65 consensus multipart expiry, order-66 node-local physical cleanup, and order-40 non-cluster S3 lifecycle are separate providers with separate logical-record/deletion accounting. Status maps completed work after the active guard is released; broader partial-start unwind and runtime composition remain pending. |
+| RXB-S3-LIFECYCLE | Order-40 local calendar pages committed current-object references, applying enabled Prefix/Expiration Days and generation-checked deletion under shared record/deletion budgets. The tested slice is current objects in unversioned, unlocked buckets only. Cursor file/parent metadata is forced, but reference records use atomic replacement without file/directory force; no power-loss guarantee or RX runtime certification follows. |
 | RXB-LIFECYCLE | Selected seven-argument runtime construction and overload delegation; existing start-failure cleanup retained, later constructor failure and checked termination still missing. |
 | RXB-GRPC-CLIENT | Two peer clients in fixed-node composition, unbounded producer queue, inherited cached callback/offload pools, readiness polling, synchronous read-sink acceptance and incomplete cancellation/drain ownership. |
 | RXB-GRPC-SERVER | Explicit probe 1/16 bound preserved; normal callback and delayed queues unbounded, executors precede TLS build, synchronous sink work and unchecked shutdown waits. |
@@ -125,9 +125,9 @@ the shared relocated Ratis callback/TLS pool does not. Those handles are not ind
   accounting, continuation and terminal targets. The runtime Business Need remains partial.
 - **RXD-004 — accepted design:** authoritative query/part pages and physical retirement belong in the same
   future useful expiry slice; unrelated history compaction stays later. RX-01 is not authorized or started.
-- **RXD-002 — still open:** extend exact caller/profile/terminal review beyond the 796 attached scopes and
-  validate actual selected/runtime composition. The 47 target files and 72 guarded source/POM files are
-  different quantities; 111 ledger files still have no targeted scope review. Assignment is not closure.
+- **RXD-002 — still open:** extend exact caller/profile/terminal review beyond the 1,303 attached scopes and
+  validate actual selected/runtime composition. The 79 target files and 109 guarded source/POM files are
+  different quantities; 103 ledger files still have no targeted scope review. Assignment is not closure.
 - **RXD-005:** finish shaded transport, DNS/native/logging and optional exporter resource/lifecycle review,
   and validate the observed defaults under the real selected profile rather than citing source alone.
 - **RXD-006:** fill the remaining per-boundary active/pending/byte/input/deadline/retry/drain and terminal

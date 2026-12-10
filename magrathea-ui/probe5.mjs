@@ -1,0 +1,29 @@
+import { chromium } from 'playwright-core'
+const b = await chromium.launch()
+for (const width of [360, 768, 1440]) {
+  const ctx = await b.newContext({ viewport: { width, height: 800 } })
+  const page = await ctx.newPage()
+  await page.goto('http://127.0.0.1:4173/admin', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(200)
+  // Inject CSS override: li must NOT grow to fill the row -> links flow horizontally
+  await page.addStyleTag({ content: `
+    .product-shell__navigation li { flex: 0 1 auto !important; }
+    .product-shell__navigation ul { justify-content: flex-start !important; }
+  ` })
+  await page.waitForTimeout(200)
+  const d = await page.evaluate(() => {
+    const nav = document.querySelector('#primary-navigation')
+    const header = document.querySelector('.product-shell__header')
+    const sections = Array.from(document.querySelectorAll('.product-shell__nav-section'))
+    const linkTops = Array.from(nav?.querySelectorAll('a') ?? []).map(a => Math.round(a.getBoundingClientRect().top))
+    return {
+      headerH: Math.round(header.getBoundingClientRect().height),
+      linkCount: nav?.querySelectorAll('a').length,
+      linkTops, distinctTops: new Set(linkTops).size,
+      sections: sections.map(s => Math.round(s.getBoundingClientRect().x)),
+    }
+  })
+  console.log(width, JSON.stringify(d))
+  await ctx.close()
+}
+await b.close()

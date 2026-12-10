@@ -111,6 +111,7 @@ public final class ReqCluster046TestFacade implements AutoCloseable {
     private boolean partitionActive;
     private boolean reconciliationObserved;
     private boolean resourcesClosed;
+    private long experimentCloseNanos;
     private boolean compatibilityObserved;
     private Map<NodeIdentity, OpaquePeerIngressProxy.Snapshot> startupProxyEvidence = Map.of();
     private Map<NodeIdentity, OpaquePeerIngressProxy.Snapshot> terminalSnapshots = Map.of();
@@ -152,6 +153,7 @@ public final class ReqCluster046TestFacade implements AutoCloseable {
         partitionActive = false;
         reconciliationObserved = false;
         resourcesClosed = false;
+        experimentCloseNanos = -1L;
         compatibilityObserved = false;
         startupProxyEvidence = Map.of();
         terminalSnapshots = Map.of();
@@ -767,10 +769,16 @@ public final class ReqCluster046TestFacade implements AutoCloseable {
                 "proxy evidence exposes content-bearing fields");
     }
 
-    public void closeExperiment() { close(); }
+    public void closeExperiment() {
+        long started = System.nanoTime();
+        close();
+        experimentCloseNanos = System.nanoTime() - started;
+    }
 
     public void assertClosed(int seconds) {
-        require(seconds == 5 && resourcesClosed && terminalSnapshots.size() == 3
+        require(seconds == 5 && experimentCloseNanos >= 0
+                        && experimentCloseNanos <= TimeUnit.SECONDS.toNanos(seconds)
+                        && resourcesClosed && terminalSnapshots.size() == 3
                         && terminalSnapshots.values().stream().allMatch(snapshot ->
                         snapshot.activeControls() == 0 && snapshot.openListeners() == 0
                                 && snapshot.openSockets() == 0 && snapshot.activeConnections() == 0

@@ -51,6 +51,15 @@ For each family, the plan must identify what is currently only mapped or stubbed
 
 Accepted
 
+## Documentation authority reconciliation (2026-10-24)
+
+The original proposal above names `PLAN.md` as the destination for the family-by-family matrix.
+That is a historical planning direction, not current authority: `PLAN.md` is a legacy artifact and
+must not be updated. Shared Gherkin owns executable scope and status; ADRs own architecture; the
+deterministic generator produces `docs/api-coverage.md` as the current operation-level report. This
+reconciliation changes no semantic acceptance criteria and does not promote route presence to
+implementation evidence.
+
 ## Date
 
 2026-06-12

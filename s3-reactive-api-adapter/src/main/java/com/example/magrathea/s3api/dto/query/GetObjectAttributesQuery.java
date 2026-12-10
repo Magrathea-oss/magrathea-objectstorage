@@ -26,7 +26,7 @@ public record GetObjectAttributesQuery(
             null, // contentType not stored on sealed hierarchy
             obj.size(),
             obj.storageClass() != null ? obj.storageClass() : "STANDARD",
-            "\"\""
+            obj.etag()
         );
     }
 }

@@ -130,7 +130,7 @@ public class SystemHealthForegroundIsolationSteps {
         assertThat(healthProperties.isReadinessRequired()).isFalse();
         assertThat(coordinator.isRunning()).isFalse();
         assertThat(number(coordinator.status(), "cyclesStarted")).isZero();
-        assertThat(healthThreadCount()).isZero();
+        assertThat(healthThreadCount()).as("live health threads: %s", healthThreadDiagnostics()).isZero();
         assertThat(countManifestFiles()).isZero();
         assertThat(countReferenceFiles()).isZero();
         assertThat(countNodePayloadFiles()).isZero();
@@ -234,6 +234,7 @@ public class SystemHealthForegroundIsolationSteps {
     @Then("all {int} committed manifests and their persisted representations remain physically present while {int} current references remain")
     public void obsoleteRepresentationsRemain(int expectedManifests, int expectedReferences) {
         assertThat(expectedManifests).isEqualTo(EXPECTED_MANIFESTS);
+        logArtifactInventory();
         assertThat(countManifestFiles()).isEqualTo(expectedManifests);
         assertThat(countNodePayloadFiles()).isEqualTo(expectedManifests);
         assertThat(countNodeChecksumFiles()).isEqualTo(expectedManifests);
@@ -646,6 +647,37 @@ public class SystemHealthForegroundIsolationSteps {
                 .sum();
     }
 
+    private void logArtifactInventory() {
+        Map<String, Long> artifactKinds = new java.util.TreeMap<>();
+        Path manifests = storageRoot.resolve("metadata/manifests");
+        try (var files = Files.list(manifests)) {
+            for (Path manifest : files.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".properties")
+                            || path.getFileName().toString().endsWith(".json"))
+                    .toList()) {
+                java.util.Properties properties = new java.util.Properties();
+                properties.load(new java.io.StringReader(Files.readString(manifest)));
+                int schema = Integer.parseInt(properties.getProperty("manifest.schemaVersion", "0"));
+                int artifacts = Integer.parseInt(properties.getProperty(
+                        schema >= 2 ? "artifactCount" : "chunkCount", "0"));
+                for (int index = 0; index < artifacts; index++) {
+                    String prefix = schema >= 2 ? "artifact." + index + "." : "chunk." + index + ".";
+                    String kind = properties.getProperty(prefix + (schema >= 2 ? "kind" : ""),
+                            schema >= 2 ? "UNKNOWN" : "LEGACY_CHUNK");
+                    artifactKinds.merge(kind, 1L, Long::sum);
+                }
+            }
+            System.out.printf("REQ-HEALTH-010 pre-maintenance manifests=%d artifactKinds=%s "
+                            + "indexEntries=%d nodePayloads=%d nodeChecksums=%d metadataObjects=%d%n",
+                    countManifestFiles(), artifactKinds,
+                    countRegularFiles(storageRoot.resolve("metadata/content-address-index"), ignored -> true),
+                    countNodePayloadFiles(), countNodeChecksumFiles(),
+                    countRegularFiles(storageRoot.resolve("metadata/objects"), ignored -> true));
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Failed to inspect REQ-HEALTH-010 artifacts", failure);
+        }
+    }
+
     private long countManifestFiles() {
         return countRegularFiles(storageRoot.resolve("metadata/manifests"),
                 path -> path.getFileName().toString().endsWith(".properties")
@@ -693,6 +725,15 @@ public class SystemHealthForegroundIsolationSteps {
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
+    }
+
+    private static String healthThreadDiagnostics() {
+        return Thread.getAllStackTraces().entrySet().stream()
+                .filter(entry -> entry.getKey().isAlive())
+                .filter(entry -> entry.getKey().getName().startsWith("system-health-calendar-")
+                        || entry.getKey().getName().startsWith("system-health-worker-"))
+                .map(entry -> entry.getKey() + " " + java.util.Arrays.toString(entry.getValue()))
+                .collect(java.util.stream.Collectors.joining("; "));
     }
 
     private static long healthThreadCount() {

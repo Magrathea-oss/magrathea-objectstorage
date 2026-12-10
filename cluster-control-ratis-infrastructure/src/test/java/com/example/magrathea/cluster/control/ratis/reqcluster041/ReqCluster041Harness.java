@@ -50,7 +50,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
@@ -98,6 +101,9 @@ final class ReqCluster041Harness implements AutoCloseable {
     private ObjectReferenceGeneration readback;
     private Throwable publicationFailure;
     private boolean stopControlsAtBarrier;
+    private CompletableFuture<Void> controlLossBarrierReached;
+    private CompletableFuture<Void> controlLossBarrierRelease;
+    private CompletableFuture<Void> controlLossPublication;
     private boolean compatibilityVerified;
     private Map<Path, byte[]> stableFilesBeforeRetry = Map.of();
     private long localModifiedBeforeRetry;
@@ -124,6 +130,9 @@ final class ReqCluster041Harness implements AutoCloseable {
         readback = null;
         publicationFailure = null;
         stopControlsAtBarrier = false;
+        controlLossBarrierReached = null;
+        controlLossBarrierRelease = null;
+        controlLossPublication = null;
         compatibilityVerified = false;
         stableFilesBeforeRetry = Map.of();
         localModifiedBeforeRetry = -1;
@@ -327,20 +336,38 @@ final class ReqCluster041Harness implements AutoCloseable {
 
     void armControlLossBarrier() {
         stopControlsAtBarrier = true;
+        controlLossBarrierReached = new CompletableFuture<>();
+        controlLossBarrierRelease = new CompletableFuture<>();
         coordinator = newCoordinator();
     }
 
     void publishThroughControlLossBarrier() {
-        publish();
-        require(counters.barrierWaits.get() == 1, "publication barrier did not observe prepared evidence");
+        require(stopControlsAtBarrier && controlLossBarrierReached != null
+                        && controlLossBarrierRelease != null,
+                "control-loss publication barrier was not armed");
+        controlLossPublication = CompletableFuture.runAsync(this::publish);
+        awaitControlLossBarrier();
+        stopControlsBAndC();
+    }
+
+    void assertNoReferenceCommandBeforeControlLoss() {
+        require(counters.referenceCommands.get() == 0 && counters.proposals.get() == 0
+                        && counters.submissions.get() == 0 && counters.commits.get() == 0,
+                "reference publication started before the control-loss barrier was released: " + counters);
     }
 
     void assertControlQuorumLostBeforeProposal() {
         require(ratis.runningVoters().equals(Set.of(A)), "A is not the only active control voter");
+        require(ratis.leaderIdentity().isEmpty(), "a control voter remains leader-ready after quorum loss");
         require(activeDataServers() == 3, "replica-data servers stopped with control voters");
+        require(controlLossBarrierReached != null && controlLossBarrierReached.isDone()
+                        && controlLossBarrierRelease != null && !controlLossBarrierRelease.isDone()
+                        && controlLossPublication != null && !controlLossPublication.isDone()
+                        && counters.barrierWaits.get() == 1,
+                "publication barrier did not hold the coordinator while control quorum was removed");
         require(counters.referenceCommands.get() == 0 && counters.proposals.get() == 0
                         && counters.submissions.get() == 0 && counters.commits.get() == 0,
-                "control-quorum loss occurred after proposal");
+                "control-quorum loss occurred after proposal: " + counters);
     }
 
     void assertControlLossFailure() {
@@ -350,8 +377,11 @@ final class ReqCluster041Harness implements AutoCloseable {
         require(quorumFailure || boundedTimeout,
                 "control-quorum loss did not fail within its bounded control path: "
                         + publicationFailure);
-        require(published == null && readback == null && counters.uncertainSubmissions.get() == 0,
-                "control-quorum loss produced authority");
+        require(published == null && readback == null
+                        && counters.referenceCommands.get() == 0 && counters.proposals.get() == 0
+                        && counters.submissions.get() == 0 && counters.uncertainSubmissions.get() == 0
+                        && counters.commits.get() == 0,
+                "control-quorum loss produced a proposal, submission, or authority: " + counters);
     }
 
     void assertNonAuthoritativeCopies() throws Exception {
@@ -549,8 +579,11 @@ final class ReqCluster041Harness implements AutoCloseable {
             require(proposal.acknowledgements().stream().map(ack -> ack.node()).distinct().count()
                             == proposal.acknowledgements().size(),
                     "barrier observed duplicate acknowledgement evidence");
-            if (stopControlsAtBarrier) stopControlsBAndC();
-        });
+        }).then(Mono.defer(() -> {
+            if (!stopControlsAtBarrier) return Mono.empty();
+            controlLossBarrierReached.complete(null);
+            return Mono.fromFuture(controlLossBarrierRelease);
+        }));
         ReplicaTransferPort transfers = new ReplicaTransferPort() {
             @Override
             public CompletionStage<TransferResult> stage(TransferRequest request,
@@ -580,11 +613,22 @@ final class ReqCluster041Harness implements AutoCloseable {
 
     private void stopControlsBAndC() {
         long started = System.nanoTime();
+        long deadline = started + DEADLINE.toNanos();
         ratis.stopBlocking(B);
         counters.controlTransitions.incrementAndGet();
         ratis.stopBlocking(C);
         counters.controlTransitions.incrementAndGet();
-        require(elapsedWithinDeadline(started), "control-voter stop exceeded 5 seconds");
+        while (ratis.leaderIdentity().isPresent() && System.nanoTime() - deadline < 0) {
+            try {
+                TimeUnit.MILLISECONDS.sleep(25);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("control-quorum loss observation interrupted", interrupted);
+            }
+        }
+        require(ratis.leaderIdentity().isEmpty(),
+                "A remained leader-ready after B and C control voters stopped");
+        require(elapsedWithinDeadline(started), "control-voter stop and quorum-loss observation exceeded 5 seconds");
     }
 
     private void recordAccepted(PublicationProposal proposal) {
@@ -704,8 +748,46 @@ final class ReqCluster041Harness implements AutoCloseable {
         }
     }
 
+    private void awaitControlLossBarrier() {
+        long deadline = System.nanoTime() + DEADLINE.toNanos();
+        while (!controlLossBarrierReached.isDone()
+                && !controlLossPublication.isDone()
+                && System.nanoTime() - deadline < 0) {
+            try {
+                TimeUnit.MILLISECONDS.sleep(10);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("control-loss publication barrier wait interrupted", interrupted);
+            }
+        }
+        require(controlLossBarrierReached.isDone(),
+                "coordinator did not reach the pre-submission publication barrier: "
+                        + publicationFailure);
+    }
+
+    void releaseControlLossBarrierAndAwaitPublication() {
+        require(controlLossBarrierRelease != null && controlLossPublication != null,
+                "control-loss publication barrier has no pending coordinator");
+        controlLossBarrierRelease.complete(null);
+        awaitControlLossPublication();
+    }
+
+    private void awaitControlLossPublication() {
+        if (controlLossPublication == null) return;
+        try {
+            controlLossPublication.get(DEADLINE.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("control-loss publication wait interrupted", interrupted);
+        } catch (ExecutionException | TimeoutException failure) {
+            throw new AssertionError("control-loss publication did not terminate within 5 seconds", failure);
+        }
+    }
+
     @Override
     public void close() {
+        if (controlLossBarrierRelease != null) controlLossBarrierRelease.complete(null);
+        awaitControlLossPublication();
         new ArrayList<>(clients.values()).forEach(GrpcReplicaClient::close);
         new ArrayList<>(servers.values()).forEach(GrpcReplicaServer::close);
         if (ratis != null) ratis.close();
@@ -789,10 +871,13 @@ final class ReqCluster041Harness implements AutoCloseable {
 
         @Override public String toString() {
             return "attempts=" + transferAttempts + ", success=" + transferSuccesses
-                    + ", failure=" + transferFailures + ", proposals=" + proposals
-                    + ", submissions=" + submissions + ", commits=" + commits
-                    + ", queries=" + committedQueries + ", controlTransitions=" + controlTransitions
-                    + ", dataTransitions=" + dataTransitions;
+                    + ", failure=" + transferFailures + ", referenceCommands=" + referenceCommands
+                    + ", proposals=" + proposals + ", submissions=" + submissions
+                    + ", uncertainSubmissions=" + uncertainSubmissions + ", commits=" + commits
+                    + ", queries=" + committedQueries + ", barrierWaits=" + barrierWaits
+                    + ", controlTransitions=" + controlTransitions
+                    + ", dataTransitions=" + dataTransitions
+                    + ", activeOperationHandles=" + activeOperationHandles;
         }
     }
 }

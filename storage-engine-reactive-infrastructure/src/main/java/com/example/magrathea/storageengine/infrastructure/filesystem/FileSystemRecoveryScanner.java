@@ -110,15 +110,29 @@ public class FileSystemRecoveryScanner {
         scanManifests(storageRoot, findings);
         scanObjectReferences(storageRoot, findings);
 
-        ScanReport report = new ScanReport(List.copyOf(findings));
-        logScanReport(correlationId, report);
+        String storageRootHash = safeStorageRootHash(storageRoot);
+        ScanReport report = new ScanReport(correlationId, storageRootHash, List.copyOf(findings));
+        logScanReport(report);
+        for (Finding finding : report.findings()) {
+            publish(new StorageEvent.RecoveryFindingDetected(
+                    correlationId,
+                    "recovery-finding",
+                    Instant.now(),
+                    storageRootHash,
+                    finding.artifactType(),
+                    "operator-review",
+                    "detected",
+                    safeArtifactHash(Path.of(finding.artifactPath())),
+                    StorageEventMeasurements.recoveryScan(1)));
+        }
         publish(new StorageEvent.RecoveryScanCompleted(
                 correlationId,
                 "recovery-scan",
                 Instant.now(),
                 Duration.between(startedAt, Instant.now()),
                 report.isEmpty() ? "clean" : "findings",
-                StorageEventMeasurements.recoveryScan(report.size())));
+                StorageEventMeasurements.recoveryScan(report.size()),
+                storageRootHash));
         return report;
     }
 
@@ -130,7 +144,14 @@ public class FileSystemRecoveryScanner {
      * @param report      the report produced by {@link #scan(Path)}
      */
     public void quarantine(Path storageRoot, ScanReport report) {
-        String correlationId = UUID.randomUUID().toString();
+        java.util.Objects.requireNonNull(storageRoot, "storageRoot must not be null");
+        java.util.Objects.requireNonNull(report, "report must not be null");
+        String storageRootHash = safeStorageRootHash(storageRoot);
+        if (!report.storageRootHash().isBlank()
+                && !report.storageRootHash().equals(storageRootHash)) {
+            throw new IllegalArgumentException("Recovery report belongs to a different storage root");
+        }
+        String correlationId = report.correlationId();
         Path quarantineRoot = storageRoot.resolve(QUARANTINE_DIR);
         for (Finding finding : report.findings()) {
             Path artifact = Path.of(finding.artifactPath());
@@ -143,19 +164,7 @@ public class FileSystemRecoveryScanner {
                 Files.createDirectories(destination.getParent());
                 Files.move(artifact, destination,
                         StandardCopyOption.REPLACE_EXISTING);
-                log.warn("Storage recovery quarantined artifact correlationId={} artifactType={} artifactHash={} reason={}",
-                        correlationId,
-                        finding.artifactType(),
-                        safeArtifactHash(artifact),
-                        finding.reason());
-                publish(new StorageEvent.RecoveryArtifactQuarantined(
-                        correlationId,
-                        "recovery-quarantine",
-                        Instant.now(),
-                        finding.artifactType(),
-                        safeArtifactHash(artifact),
-                        StorageEventMeasurements.recoveryQuarantine(1)));
-                // Also move the .sha256 sidecar if quarantining a chunk
+                // Also move the .sha256 sidecar if quarantining a chunk or whole object.
                 if (finding.artifactType().equals("checksum-mismatch")
                         || finding.artifactType().equals("orphaned-chunk")
                         || finding.artifactType().equals("orphaned-whole-object")) {
@@ -167,6 +176,19 @@ public class FileSystemRecoveryScanner {
                         Files.move(sidecar, sidecarDest, StandardCopyOption.REPLACE_EXISTING);
                     }
                 }
+                String artifactHash = safeArtifactHash(artifact);
+                log.warn("Storage recovery quarantined artifact correlationId={} backend=filesystem storageRootHash={} artifactType={} action=quarantine outcome=quarantined artifactHash={}",
+                        correlationId, storageRootHash, finding.artifactType(), artifactHash);
+                publish(new StorageEvent.RecoveryArtifactQuarantined(
+                        correlationId,
+                        "recovery-quarantine",
+                        Instant.now(),
+                        storageRootHash,
+                        finding.artifactType(),
+                        "quarantine",
+                        "quarantined",
+                        artifactHash,
+                        StorageEventMeasurements.recoveryQuarantine(1)));
             } catch (IOException e) {
                 throw new UncheckedIOException(
                         "Failed to quarantine artifact: " + finding.artifactPath(), e);
@@ -362,31 +384,30 @@ public class FileSystemRecoveryScanner {
     //  Observability helper
     // ─────────────────────────────────────────────────────
 
-    private void logScanReport(String correlationId, ScanReport report) {
+    private void logScanReport(ScanReport report) {
         if (report.isEmpty()) {
-            log.info("Storage recovery scan completed cleanly correlationId={}", correlationId);
+            log.info("Storage recovery scan completed cleanly correlationId={} backend=filesystem storageRootHash={} findingCount=0",
+                    report.correlationId(), report.storageRootHash());
             return;
         }
         Map<String, Long> counts = report.findings().stream()
                 .collect(Collectors.groupingBy(Finding::artifactType, Collectors.counting()));
-        log.warn("Storage recovery scan found artifacts correlationId={} findingCount={} artifactTypeCounts={}",
-                correlationId, report.size(), counts);
-        report.findings().forEach(finding -> log.warn(
-                "Storage recovery finding correlationId={} artifactType={} artifactHash={} reason={}",
-                correlationId,
-                finding.artifactType(),
-                safeArtifactHash(Path.of(finding.artifactPath())),
-                finding.reason()));
+        log.warn("Storage recovery scan found artifacts correlationId={} backend=filesystem storageRootHash={} findingCount={} artifactTypeCounts={}",
+                report.correlationId(), report.storageRootHash(), report.size(), counts);
     }
 
     private void publish(StorageEvent event) {
         eventPublisher.publish(event)
                 .onErrorResume(error -> {
-                    log.warn("Storage recovery observability publication failed eventType={} error={}",
-                            event.type(), error.toString());
+                    log.warn("Storage recovery observability publication failed eventType={} failureClass={}",
+                            event.type(), error.getClass().getSimpleName());
                     return Mono.empty();
                 })
-                .subscribe();
+                .block();
+    }
+
+    private static String safeStorageRootHash(Path storageRoot) {
+        return StorageObservabilityFields.sha256Hex(storageRoot.toAbsolutePath().normalize().toString());
     }
 
     private static String safeArtifactHash(Path artifact) {
@@ -462,11 +483,24 @@ public class FileSystemRecoveryScanner {
     }
 
     /**
-     * The result of a {@link #scan(Path)} operation.
+     * The result of a {@link #scan(Path)} operation. Raw paths stay in this local operational
+     * report; event, metric, trace, and log adapters receive only safe hashes.
      *
+     * @param correlationId stable identifier shared by findings and quarantine outcomes
+     * @param storageRootHash safe identifier for the scanned root
      * @param findings immutable list of findings
      */
-    public record ScanReport(List<Finding> findings) {
+    public record ScanReport(String correlationId, String storageRootHash, List<Finding> findings) {
+
+        public ScanReport(List<Finding> findings) {
+            this(UUID.randomUUID().toString(), "", findings);
+        }
+
+        public ScanReport {
+            java.util.Objects.requireNonNull(correlationId, "correlationId must not be null");
+            java.util.Objects.requireNonNull(storageRootHash, "storageRootHash must not be null");
+            findings = List.copyOf(java.util.Objects.requireNonNull(findings, "findings must not be null"));
+        }
 
         public boolean isEmpty() {
             return findings.isEmpty();

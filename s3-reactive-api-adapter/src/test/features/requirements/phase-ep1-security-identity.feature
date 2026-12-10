@@ -69,7 +69,7 @@ Business Need: EP-1 S3 security and identity
       And the S3 error code is "AccessDenied"
       And an audit event records decision "deny" with reason "no-allowing-policy"
 
-    @REQ-SEC-005 @functional-requirement @security @authorization @bucket-policy @webclient-required @awscli-required @implemented-and-validated
+    @REQ-SEC-005 @functional-requirement @security @authorization @bucket-policy @webclient-required @awscli-required @partial
     Scenario: Explicit bucket policy deny overrides an allow
       Given secured S3 mode is enabled with principal "tenant-a-writer"
       And bucket policy for "secure-ingest" allows principal "tenant-a-writer" action "s3:PutObject" on prefix "incoming/"
@@ -80,7 +80,7 @@ Business Need: EP-1 S3 security and identity
       And object "incoming/blocked.csv" is not stored in bucket "secure-ingest"
       And an audit event records decision "deny" with reason "explicit-deny"
 
-    @REQ-SEC-006 @functional-requirement @security @authorization @acl @public-access-block @webclient-required @awscli-required @implemented-and-validated
+    @REQ-SEC-006 @functional-requirement @security @authorization @acl @public-access-block @webclient-required @awscli-required @partial
     Scenario: PublicAccessBlock prevents public ACL access even when an object ACL is public-read
       Given secured S3 mode is enabled
       And bucket "secure-public-block" has PublicAccessBlock setting "BlockPublicAcls" enabled
@@ -90,7 +90,7 @@ Business Need: EP-1 S3 security and identity
       And the S3 error code is "AccessDenied"
       And an audit event records decision "deny" with reason "public-access-block"
 
-    @REQ-SEC-007 @functional-requirement @security @authorization @expected-owner @webclient-required @awscli-required @implemented-and-validated
+    @REQ-SEC-007 @functional-requirement @security @authorization @expected-owner @webclient-required @awscli-required @partial
     Scenario: Expected bucket owner mismatch rejects an otherwise authorized request
       Given secured S3 mode is enabled with principal "tenant-a-reader"
       And bucket "secure-ingest" is owned by account "111122223333"
@@ -115,9 +115,160 @@ Business Need: EP-1 S3 security and identity
       And the S3 error code is "AccessDenied"
       And an audit event records selected action "s3:GetObject", bucket "secure-ingest", key "incoming/route-metadata.txt", and decision "deny"
 
+    @REQ-SEC-025 @functional-requirement @non-functional-requirement @security @authorization @expected-owner @audit @observability @webclient-required @awscli-required @partial
+    Scenario: A configured expected owner permits the matching account and denies a different account
+      Given secured S3 mode is enabled with principal "tenant-a-writer"
+      And bucket "secure-ingest" exists for account "111122223333"
+      And principal "tenant-a-writer" has stored object "incoming/owner-match.csv" with body "owner-matched report"
+      When principal "tenant-a-writer" requests "incoming/owner-match.csv" with expected bucket owner "111122223333"
+      Then the expected-owner object request returns body "owner-matched report"
+      When principal "tenant-a-writer" requests "incoming/owner-match.csv" with expected bucket owner "999900001111"
+      Then the expected-owner object request is denied with error code "AccessDenied"
+      And an audit event records decision "deny" with reason "expected-owner-mismatch"
+      And a subsequent signed GetObject for "incoming/owner-match.csv" returns body "owner-matched report"
+
+    @REQ-SEC-024 @functional-requirement @non-functional-requirement @security @authorization @expected-owner @audit @observability @webclient-required @awscli-required @partial
+    Scenario Outline: An expected owner fails closed when secured mode cannot establish the bucket owner
+      Given secured S3 mode is enabled with principal "tenant-a-writer"
+      And bucket "secure-owner-unknown" exists with owner configuration "<owner_state>" and writer object access
+      And principal "tenant-a-writer" has stored object "incoming/owner-report.csv" with body "owner-guarded report"
+      When principal "tenant-a-writer" requests "incoming/owner-report.csv" with expected bucket owner "111122223333"
+      Then the expected-owner object request is denied with error code "AccessDenied"
+      And an audit event records decision "deny" with reason "expected-owner-unavailable"
+      And a subsequent signed GetObject for "incoming/owner-report.csv" returns body "owner-guarded report"
+
+      Examples:
+        | owner_state   |
+        | absent        |
+        | blank         |
+
+    @REQ-SEC-023 @functional-requirement @non-functional-requirement @security @authorization @cors @audit @observability @webclient-required @awscli-required @partial
+    Scenario: Secured PutBucketCors, GetBucketCors, and DeleteBucketCors use S3 IAM permissions
+      AWS S3 authorizes DeleteBucketCors with s3:PutBucketCORS, not a separate delete action.
+      Given secured S3 mode is enabled with principal "tenant-a-writer"
+      And bucket "secure-ingest" exists for account "111122223333"
+      And principal "tenant-a-writer" may read and update bucket CORS for "secure-ingest"
+      And principal "tenant-a-reader" may only read bucket CORS for "secure-ingest"
+      When principal "tenant-a-writer" stores a bucket CORS rule on "secure-ingest" allowing GET from "https://console.example.test" with header "authorization"
+      Then the S3 bucket CORS update succeeds
+      And the latest audit event records principal "tenant-a-writer", action "s3:PutBucketCORS", bucket "secure-ingest", no object key, and decision "allow"
+      When principal "tenant-a-reader" deletes bucket CORS on "secure-ingest"
+      Then the S3 bucket CORS deletion is denied with error code "AccessDenied"
+      And the latest audit event records principal "tenant-a-reader", action "s3:PutBucketCORS", bucket "secure-ingest", no object key, and decision "deny"
+      When principal "tenant-a-reader" reads bucket CORS on "secure-ingest"
+      Then the S3 bucket CORS response contains exactly one rule allowing GET from "https://console.example.test" with header "authorization"
+      And the latest audit event records principal "tenant-a-reader", action "s3:GetBucketCORS", bucket "secure-ingest", no object key, and decision "allow"
+      When principal "tenant-a-writer" deletes bucket CORS on "secure-ingest"
+      Then the S3 bucket CORS deletion succeeds
+      And the latest audit event records principal "tenant-a-writer", action "s3:PutBucketCORS", bucket "secure-ingest", no object key, and decision "allow"
+      When principal "tenant-a-reader" reads bucket CORS on "secure-ingest"
+      Then the S3 bucket CORS read fails with error code "NoSuchCORSConfiguration"
+
+    @REQ-SEC-022 @functional-requirement @non-functional-requirement @security @authorization @bucket-tagging @audit @observability @webclient-required @awscli-required @partial
+    Scenario: Secured PutBucketTagging, GetBucketTagging, and DeleteBucketTagging use S3 IAM permissions
+      AWS S3 authorizes DeleteBucketTagging with s3:PutBucketTagging, not a separate delete action.
+      Given secured S3 mode is enabled with principal "tenant-a-writer"
+      And bucket "secure-ingest" exists for account "111122223333"
+      And principal "tenant-a-writer" may read and update bucket tags for "secure-ingest"
+      And principal "tenant-a-reader" may only read bucket tags for "secure-ingest"
+      When principal "tenant-a-writer" replaces bucket tags on "secure-ingest" with "environment=staging"
+      Then the S3 bucket tag update succeeds
+      And the latest audit event records principal "tenant-a-writer", action "s3:PutBucketTagging", bucket "secure-ingest", no object key, and decision "allow"
+      When principal "tenant-a-reader" deletes bucket tags on "secure-ingest"
+      Then the S3 bucket tag deletion is denied with error code "AccessDenied"
+      And the latest audit event records principal "tenant-a-reader", action "s3:PutBucketTagging", bucket "secure-ingest", no object key, and decision "deny"
+      When principal "tenant-a-reader" reads bucket tags on "secure-ingest"
+      Then the S3 bucket tag set is exactly "environment=staging"
+      And the latest audit event records principal "tenant-a-reader", action "s3:GetBucketTagging", bucket "secure-ingest", no object key, and decision "allow"
+      When principal "tenant-a-writer" deletes bucket tags on "secure-ingest"
+      Then the S3 bucket tag deletion succeeds
+      And the latest audit event records principal "tenant-a-writer", action "s3:PutBucketTagging", bucket "secure-ingest", no object key, and decision "allow"
+      When principal "tenant-a-reader" reads bucket tags on "secure-ingest"
+      Then the S3 bucket tag read fails with error code "NoSuchTagSet"
+
+    @REQ-SEC-021 @functional-requirement @non-functional-requirement @security @authorization @versioning @audit @observability @webclient-required @awscli-required @partial
+    Scenario: Secured bucket versioning uses separate read and update permissions
+      This scenario validates configuration only, not object versioning behavior.
+      Given secured S3 mode is enabled with principal "tenant-a-writer"
+      And bucket "secure-ingest" exists for account "111122223333"
+      And principal "tenant-a-writer" may read and update bucket versioning for "secure-ingest"
+      And principal "tenant-a-reader" may only read bucket versioning for "secure-ingest"
+      When principal "tenant-a-writer" sets bucket versioning for "secure-ingest" to "Enabled"
+      Then the S3 bucket versioning update succeeds
+      And an audit event records selected action "s3:PutBucketVersioning", bucket "secure-ingest", no object key, and decision "allow"
+      When principal "tenant-a-reader" sets bucket versioning for "secure-ingest" to "Suspended"
+      Then the S3 bucket versioning update is denied with error code "AccessDenied"
+      And an audit event records selected action "s3:PutBucketVersioning", bucket "secure-ingest", no object key, and decision "deny"
+      When principal "tenant-a-reader" reads bucket versioning for "secure-ingest"
+      Then the S3 bucket versioning status is "Enabled"
+      And an audit event records selected action "s3:GetBucketVersioning", bucket "secure-ingest", no object key, and decision "allow"
+      When principal "tenant-a-writer" sets bucket versioning for "secure-ingest" to "Suspended"
+      Then the S3 bucket versioning update succeeds
+      When principal "tenant-a-reader" reads bucket versioning for "secure-ingest"
+      Then the S3 bucket versioning status is "Suspended"
+
+    @REQ-SEC-020 @functional-requirement @non-functional-requirement @security @authorization @bucket-policy @audit @observability @webclient-required @awscli-required @partial
+    Scenario: Secured GetBucketPolicy requires its own permission and returns the stored policy
+      Given secured S3 mode is enabled with principal "tenant-a-writer"
+      And bucket "secure-ingest" exists for account "111122223333"
+      And principal "tenant-a-writer" has permission to manage the S3 bucket policy for "secure-ingest"
+      And principal "tenant-a-writer" is allowed S3 GetBucketPolicy on "secure-ingest"
+      When an administrator stores an S3 bucket policy denying everyone "s3:PutObject" on "incoming/protected.csv" in "secure-ingest"
+      Then the S3 bucket policy update succeeds
+      When principal "tenant-a-writer" retrieves the S3 bucket policy for "secure-ingest"
+      Then the retrieved S3 bucket policy denies everyone "s3:PutObject" on "incoming/protected.csv" in "secure-ingest"
+      And an audit event records selected action "s3:GetBucketPolicy", bucket "secure-ingest", no object key, and decision "allow"
+      When principal "tenant-a-reader" retrieves the S3 bucket policy for "secure-ingest"
+      Then the S3 bucket policy retrieval is denied with error code "AccessDenied"
+      And an audit event records selected action "s3:GetBucketPolicy", bucket "secure-ingest", no object key, and decision "deny"
+      When an administrator deletes the S3 bucket policy for "secure-ingest"
+      Then the S3 bucket policy deletion succeeds
+
+    @REQ-SEC-018 @functional-requirement @non-functional-requirement @security @authorization @bucket-policy @audit @observability @webclient-required @awscli-required @partial
+    Scenario Outline: An S3 bucket policy deny protects an existing object until the policy is deleted
+      Given secured S3 mode is enabled with principal "tenant-a-writer"
+      And bucket "secure-ingest" exists for account "111122223333"
+      And principal "tenant-a-writer" has permission to manage the S3 bucket policy for "secure-ingest"
+      And principal "tenant-a-writer" has stored object "incoming/policy-protected.csv" with body "original report"
+      When an administrator stores an S3 bucket policy denying everyone "<action_pattern>" on "<resource_key_pattern>" in "secure-ingest"
+      Then the S3 bucket policy update succeeds
+      When principal "tenant-a-writer" performs S3 PutObject for "incoming/policy-protected.csv" with body "forbidden replacement"
+      Then the S3 PutObject is denied with error code "AccessDenied"
+      And an audit event records decision "deny" with reason "bucket-policy-deny"
+      And a subsequent signed GetObject for "incoming/policy-protected.csv" returns body "original report"
+      When principal "tenant-a-writer" performs S3 PutObject for "incoming/policy-unrestricted.csv" with body "other report"
+      Then the S3 PutObject succeeds
+      And a subsequent signed GetObject for "incoming/policy-unrestricted.csv" returns body "other report"
+      When an administrator deletes the S3 bucket policy for "secure-ingest"
+      Then the S3 bucket policy deletion succeeds
+      When principal "tenant-a-writer" performs S3 PutObject for "incoming/policy-protected.csv" with body "allowed replacement"
+      Then the S3 PutObject succeeds
+      And a subsequent signed GetObject for "incoming/policy-protected.csv" returns body "allowed replacement"
+
+      Examples:
+        | action_pattern | resource_key_pattern          |
+        | s3:PutObject   | incoming/policy-protected.csv |
+        | s3:Put*        | incoming/policy-protected.csv |
+        | s3:PutObject   | incoming/policy-protected.*   |
+
+    @REQ-SEC-019 @functional-requirement @non-functional-requirement @security @authorization @bucket-policy @audit @observability @webclient-required @awscli-required @partial
+    Scenario: Unsupported deny constraints fail closed until principal and condition evaluation is implemented
+      Given secured S3 mode is enabled with principal "tenant-a-writer"
+      And bucket "secure-ingest" exists for account "111122223333"
+      And principal "tenant-a-writer" has permission to manage the S3 bucket policy for "secure-ingest"
+      And principal "tenant-a-writer" has stored object "incoming/policy-constrained.csv" with body "original constrained report"
+      When an administrator stores an S3 bucket policy denying principal "arn:aws:iam::999900001111:root" when "aws:PrincipalArn" equals "arn:aws:iam::999900001111:root" for "s3:PutObject" on "incoming/policy-constrained.csv" in "secure-ingest"
+      Then the S3 bucket policy update succeeds
+      When principal "tenant-a-writer" performs S3 PutObject for "incoming/policy-constrained.csv" with body "potentially forbidden replacement"
+      Then the S3 PutObject is denied with error code "AccessDenied"
+      And an audit event records decision "deny" with reason "bucket-policy-deny"
+      When an administrator deletes the S3 bucket policy for "secure-ingest"
+      Then the S3 bucket policy deletion succeeds
+      And a subsequent signed GetObject for "incoming/policy-constrained.csv" returns body "original constrained report"
+
   Rule: Security side effects are observable and safe
 
-    @REQ-SEC-008 @functional-requirement @non-functional-requirement @security @audit @observability @webclient-required @awscli-required @implemented-and-validated
+    @REQ-SEC-008 @functional-requirement @non-functional-requirement @security @audit @observability @webclient-required @awscli-required @partial
     Scenario: Audit events are durable and redact secrets and object bodies
       Given secured S3 mode is enabled with principal "tenant-a-writer"
       When principal "tenant-a-writer" sends a signed PutObject request for "incoming/secret.txt" with body "do-not-log-this-body"
@@ -126,7 +277,7 @@ Business Need: EP-1 S3 security and identity
       And the audit event does not contain object body text "do-not-log-this-body"
       And the audit event remains available after an application restart
 
-    @REQ-SEC-009 @functional-requirement @non-functional-requirement @security @encryption @sse @durability @webclient-required @awscli-required @implemented-and-validated
+    @REQ-SEC-009 @functional-requirement @non-functional-requirement @security @encryption @sse @durability @webclient-required @awscli-required @partial
     Scenario: SSE-S3 encrypted object bytes are not stored as plaintext at rest
       Given secured S3 mode is enabled with SSE-S3 default encryption for bucket "secure-encrypted"
       When a signed PutObject request stores object "records/pii.json" with body "{\"ssn\":\"123-45-6789\"}"
@@ -135,7 +286,7 @@ Business Need: EP-1 S3 security and identity
       And filesystem inspection under storage root "target/storage-engine-it/REQ-SEC-009-sse" finds no plaintext occurrence of "123-45-6789"
       And an audit event records encryption mode "SSE-S3"
 
-    @REQ-SEC-017 @functional-requirement @non-functional-requirement @security @encryption @sse @confidentiality @nonce-safety @webclient-required @awscli-required @implemented-and-validated
+    @REQ-SEC-017 @functional-requirement @non-functional-requirement @security @encryption @sse @confidentiality @nonce-safety @webclient-required @awscli-required @partial
     Scenario: Repeated SSE-S3 overwrites use distinct authenticated ciphertext envelopes
       Given secured S3 mode is enabled with SSE-S3 default encryption for bucket "secure-encrypted"
       When the same signed PutObject request stores object "records/rotation-safe.json" with body "{\"account\":\"acct-production-4711\"}" twice and captures each committed ciphertext

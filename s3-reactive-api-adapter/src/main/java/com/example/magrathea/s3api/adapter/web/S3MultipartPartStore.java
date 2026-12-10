@@ -610,14 +610,20 @@ public class S3MultipartPartStore {
     }
 
     public record CleanupPage(
+            long examined,
             long deleted,
             long failed,
             boolean incomplete,
             String stopReason) {
+        public CleanupPage(
+                long deleted, long failed, boolean incomplete, String stopReason) {
+            this(deleted + failed, deleted, failed, incomplete, stopReason);
+        }
+
         public CleanupPage {
             stopReason = Objects.requireNonNull(
                     stopReason, "stopReason must not be null");
-            if (deleted < 0 || failed < 0) {
+            if (examined < 0 || deleted < 0 || failed < 0) {
                 throw new IllegalArgumentException(
                         "multipart cleanup counters must be non-negative");
             }

@@ -10,6 +10,7 @@ import com.example.magrathea.objectstore.domain.valueobject.BucketMetadataConfig
 import com.example.magrathea.objectstore.domain.valueobject.BucketMetadataTableConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketJournalTableConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketObjectLockConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.BucketTaggingConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionAlgorithm;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
@@ -115,7 +116,7 @@ class MetadataDurabilityRestartTest {
     class BucketConfigFamilies {
 
         @Test
-        @DisplayName("object-lock, inventory-table and journal-table bucket config survive a restart")
+        @DisplayName("bucket configuration families including tagging survive a restart")
         void bucketConfigFamiliesSurviveRestart() {
             Path root = storageRoot.resolve("metadata").resolve("buckets");
             BucketStore store = new BucketStore(root);
@@ -131,7 +132,9 @@ class MetadataDurabilityRestartTest {
                         "md-1", "Enabled", "OBJECT", "TAGS"))))
                 .withMetadataTableConfiguration(BucketMetadataTableConfiguration.of(List.of(
                     BucketMetadataTableConfiguration.MetadataTableRule.of(
-                        "mdt-1", "Enabled", "ep2-metadata-table", "analytics-db"))));
+                        "mdt-1", "Enabled", "ep2-metadata-table", "analytics-db"))))
+                .withBucketTaggingConfiguration(
+                    new BucketTaggingConfiguration(java.util.Map.of("environment", "staging")));
             store.save(Bucket.restore(
                 Bucket.Id.of("bucket-id-config"), "ep2-bucket-config-test",
                 Region.US_EAST_1, StorageClass.STANDARD, false, false, false, config));
@@ -155,6 +158,9 @@ class MetadataDurabilityRestartTest {
             assertEquals("ep2-metadata-table",
                 reloaded.getMetadataTableConfiguration().orElseThrow().rules().get(0).metadataTableName(),
                 "metadata-table configuration must survive restart");
+            assertEquals(java.util.Map.of("environment", "staging"),
+                reloaded.getBucketTaggingConfiguration().orElseThrow().tags(),
+                "bucket tagging configuration must survive restart");
         }
     }
 

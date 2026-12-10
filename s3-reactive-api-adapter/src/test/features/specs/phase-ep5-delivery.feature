@@ -10,6 +10,7 @@ Ability: Reproducible single-node preview delivery
       Given the canonical supported artifact is the Linux JVM 21 OCI image
       When a pull request or release tag runs the repository CI workflow
       Then the workflow executes the complete root Maven test gate without fail-never mode
+      And Ratis control-infrastructure tests use one fresh Surefire JVM per test class with fork count 1
       And the workflow checks the Gherkin appendix, S3 API coverage, and source hygiene for freshness
       And the JVM image build starts only after those mandatory gates pass
       And focused Cucumber jobs may fail fast but cannot replace the complete gate

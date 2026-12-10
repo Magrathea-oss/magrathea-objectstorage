@@ -259,10 +259,24 @@ public class ReactiveStorageOrchestrator {
      */
     public Mono<Flux<DataBuffer>> prepareReadBuffers(
             ManifestId manifestId, DataBufferFactory responseBufferFactory) {
+        return prepareReadBuffers(StorageContext.read(manifestId), responseBufferFactory);
+    }
+
+    /** Prepares a read pipeline with the S3 identity known by the repository adapter. */
+    public Mono<Flux<DataBuffer>> prepareReadBuffers(
+            ManifestId manifestId,
+            String bucketName,
+            String objectKey,
+            DataBufferFactory responseBufferFactory) {
+        return prepareReadBuffers(
+                StorageContext.read(manifestId, bucketName, objectKey), responseBufferFactory);
+    }
+
+    private Mono<Flux<DataBuffer>> prepareReadBuffers(
+            StorageContext readContext, DataBufferFactory responseBufferFactory) {
         java.util.Objects.requireNonNull(
                 responseBufferFactory, "responseBufferFactory must not be null");
-        return pipelineExecutor.execute(
-                StorageContext.read(manifestId), readPipelineStages(responseBufferFactory))
+        return pipelineExecutor.execute(readContext, readPipelineStages(responseBufferFactory))
             .map(context -> context.responseContent()
                 .orElseThrow(() -> new IllegalStateException(
                     "Read pipeline completed without response content")));
@@ -272,6 +286,16 @@ public class ReactiveStorageOrchestrator {
     public Flux<DataBuffer> readBuffers(
             ManifestId manifestId, DataBufferFactory responseBufferFactory) {
         return prepareReadBuffers(manifestId, responseBufferFactory)
+            .flatMapMany(Function.identity());
+    }
+
+    /** Streams response-native buffers while retaining the known S3 bucket/key identity. */
+    public Flux<DataBuffer> readBuffers(
+            ManifestId manifestId,
+            String bucketName,
+            String objectKey,
+            DataBufferFactory responseBufferFactory) {
+        return prepareReadBuffers(manifestId, bucketName, objectKey, responseBufferFactory)
             .flatMapMany(Function.identity());
     }
 

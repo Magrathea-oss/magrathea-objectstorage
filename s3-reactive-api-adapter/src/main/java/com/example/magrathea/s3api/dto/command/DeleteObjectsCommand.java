@@ -9,14 +9,31 @@ import java.util.List;
 /**
  * Command DTO for DeleteObjects XML body (POST /{bucket}?delete).
  */
-@JacksonXmlRootElement(localName = "Delete")
+@JacksonXmlRootElement(
+    localName = "Delete",
+    namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
 public record DeleteObjectsCommand(
-    @JacksonXmlElementWrapper(localName = "Object", useWrapping = false)
-    @JacksonXmlProperty(localName = "Object")
-    List<ObjectEntry> objects
+    @JacksonXmlElementWrapper(
+        localName = "Object",
+        namespace = "http://s3.amazonaws.com/doc/2006-03-01/",
+        useWrapping = false)
+    @JacksonXmlProperty(
+        localName = "Object",
+        namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+    List<ObjectEntry> objects,
+    @JacksonXmlProperty(
+        localName = "Quiet",
+        namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+    boolean quiet
 ) {
     public record ObjectEntry(
-        @JacksonXmlProperty(localName = "Key")
-        String key
+        @JacksonXmlProperty(
+            localName = "Key",
+            namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+        String key,
+        @JacksonXmlProperty(
+            localName = "VersionId",
+            namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+        String versionId
     ) {}
 }

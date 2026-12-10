@@ -9,6 +9,7 @@ import com.example.magrathea.s3api.security.S3AuthenticationEntryPoint;
 import com.example.magrathea.s3api.security.S3CredentialStore;
 import com.example.magrathea.s3api.security.S3ReactiveAuthenticationManager;
 import com.example.magrathea.s3api.security.S3ReactiveAuthorizationManager;
+import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.s3api.security.S3SecurityAuditSink;
 import com.example.magrathea.s3api.security.S3SecurityAuthorizer;
 import com.example.magrathea.s3api.security.S3SecurityProperties;
@@ -22,6 +23,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpMethod;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
@@ -107,7 +109,9 @@ public class S3SecurityConfig {
                 .authenticationEntryPoint(authenticationEntryPoint)
                 .accessDeniedHandler(accessDeniedHandler))
             .addFilterAt(authenticationWebFilter, SecurityWebFiltersOrder.AUTHENTICATION)
-            .authorizeExchange(exchanges -> exchanges.anyExchange().access(authorizationManager))
+            .authorizeExchange(exchanges -> exchanges
+                .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .anyExchange().access(authorizationManager))
             .build();
     }
 
@@ -184,8 +188,9 @@ public class S3SecurityConfig {
     public S3ReactiveAuthorizationManager s3ReactiveAuthorizationManager(
             S3SecurityAuthorizer authorizer,
             S3SecurityAuditSink auditSink,
-            @Qualifier("s3Routes") RouterFunction<ServerResponse> s3Routes) {
-        return new S3ReactiveAuthorizationManager(authorizer, auditSink, s3Routes);
+            @Qualifier("s3Routes") RouterFunction<ServerResponse> s3Routes,
+            ReactiveBucketService bucketService) {
+        return new S3ReactiveAuthorizationManager(authorizer, auditSink, s3Routes, bucketService);
     }
 
     @Bean

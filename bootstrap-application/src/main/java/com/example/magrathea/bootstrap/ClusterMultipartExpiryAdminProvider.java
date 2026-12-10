@@ -5,6 +5,8 @@ import com.example.magrathea.cluster.protocol.v2.MultipartExpiryProtocolV2;
 import com.example.magrathea.storageengine.cluster.application.MultipartExpiryPolicy;
 import com.example.magrathea.storageengine.cluster.application.MultipartExpiryPolicyCommit;
 import com.example.magrathea.storageengine.cluster.application.MultipartExpiryPolicyCommitResult;
+import com.example.magrathea.storageengine.cluster.application.MultipartExpiryCommandResult;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeEvidence;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
@@ -34,12 +36,15 @@ public class ClusterMultipartExpiryAdminProvider implements AdminMultipartExpiry
 
     private final ClusterNodeRuntime runtime;
     private final ClusterMultipartExpiryTask task;
+    private final ClusterMultipartArtifactCleanupTask artifactCleanup;
 
     public ClusterMultipartExpiryAdminProvider(
             ClusterNodeRuntime runtime,
-            ClusterMultipartExpiryTask task) {
+            ClusterMultipartExpiryTask task,
+            ClusterMultipartArtifactCleanupTask artifactCleanup) {
         this.runtime = runtime;
         this.task = task;
+        this.artifactCleanup = artifactCleanup;
     }
 
     @Override
@@ -82,12 +87,67 @@ public class ClusterMultipartExpiryAdminProvider implements AdminMultipartExpiry
             Map.entry("overlapSkips", status.overlapSkips()),
             Map.entry("aborted", status.aborted()),
             Map.entry("reclaimed", status.reclaimed()),
+            Map.entry("recordsExamined", status.recordsExamined()),
+            Map.entry("lastCycleIncomplete", status.lastCycleIncomplete()),
+            Map.entry("lastStopReason", status.lastStopReason()),
             Map.entry("skipped", status.skipped()),
             Map.entry("blocked", status.blocked()),
             Map.entry("failures", status.failures()),
             Map.entry("closed", status.closed())));
+        body.put("lastExpiryResult", task.lastResult()
+                .<Map<String, Object>>map(ClusterMultipartExpiryAdminProvider::resultBody)
+                .orElseGet(() -> Map.of("present", false)));
+        body.put("artifactCleanup", artifactCleanupBody(artifactCleanup.status()));
         body.put("leaderReady", leaderReady);
         return body;
+    }
+
+    private static Map<String, Object> artifactCleanupBody(
+            ClusterMultipartArtifactCleanupTask.Status status) {
+        ClusterMultipartArtifactCleanupTask.Page page = status.lastPage();
+        return Map.ofEntries(
+                Map.entry("pages", status.pages()),
+                Map.entry("pageActive", status.pageActive()),
+                Map.entry("continuationPresent", status.continuationPresent()),
+                Map.entry("continuationRestored", status.continuationRestored()),
+                Map.entry("totalTombstones", status.totalTombstones()),
+                Map.entry("totalDeletedArtifacts", status.totalDeletedArtifacts()),
+                Map.entry("totalAlreadyMissing", status.totalAlreadyMissing()),
+                Map.entry("totalSkipped", status.totalSkipped()),
+                Map.entry("totalFailed", status.totalFailed()),
+                Map.entry("maximumPageDeletedArtifacts",
+                        status.maximumPageDeletedArtifacts()),
+                Map.entry("examinedRecords", page.examinedRecords()),
+                Map.entry("tombstones", page.tombstones()),
+                Map.entry("deletedArtifacts", page.deletedArtifacts()),
+                Map.entry("alreadyMissing", page.alreadyMissing()),
+                Map.entry("skipped", page.skipped()),
+                Map.entry("failed", page.failed()),
+                Map.entry("incomplete", page.incomplete()),
+                Map.entry("cancelled", page.cancelled()),
+                Map.entry("stopReason", page.stopReason()),
+                Map.entry("failureCategory", page.failureCategory()));
+    }
+
+    private static Map<String, Object> resultBody(
+            MultipartExpiryCommandResult result) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("present", true);
+        body.put("accepted", result.accepted());
+        body.put("code", result.code().name());
+        body.put("revision", result.revision());
+        MaintenanceTimeEvidence evidence = result.timeEvidence();
+        if (evidence != null) {
+            body.put("timeAuthority", evidence.mode().name());
+            body.put("timeAuthoritativeAt", evidence.authoritativeAt().toString());
+            body.put("timeSignerCount", evidence.signers().size());
+            body.put("timeSigners", evidence.signers().stream()
+                    .map(Object::toString).toList());
+            body.put("timePresentedAttestations",
+                    evidence.presentedAttestations());
+            body.put("timeSkewMillis", evidence.selectedSkewMillis());
+        }
+        return Map.copyOf(body);
     }
 
     private Map<String, Object> commitBody(MultipartExpiryPolicyCommitResult result) {

@@ -84,6 +84,22 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
         return query(ControlPlaneCodec.queryMultipartUploads()).flatMapMany(result ->
                 Flux.fromIterable(ControlPlaneCodec.decodeMultiparts(success(result, "V"))));
     }
+    @Override public Mono<MultipartUploadPage> multipartUploadPage(
+            MultipartUploadPageQuery query) {
+        return query(ControlPlaneCodec.queryMultipartUploadPage(query))
+                .map(result -> ControlPlaneCodec.decodeMultipartUploadPage(
+                        success(result, "W")));
+    }
+    @Override public Mono<ClusterMultipartUploadSummary> multipartSummary(String uploadId) {
+        return query(ControlPlaneCodec.queryMultipartSummary(uploadId))
+                .map(result -> ControlPlaneCodec.decodeMultipartSummary(
+                        success(result, "Z")));
+    }
+    @Override public Mono<MultipartPartPage> multipartPartPage(MultipartPartPageQuery query) {
+        return query(ControlPlaneCodec.queryMultipartPartPage(query))
+                .map(result -> ControlPlaneCodec.decodeMultipartPartPage(
+                        success(result, "Y")));
+    }
     @Override public Mono<MultipartExpiryCommandResult> expireMultipart(
             MultipartExpiryCommands.Expire command) {
         return write(ControlPlaneCodec.multipartExpiry(command))

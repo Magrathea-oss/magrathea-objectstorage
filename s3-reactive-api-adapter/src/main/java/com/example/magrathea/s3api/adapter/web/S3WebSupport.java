@@ -8,6 +8,7 @@ import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.dto.query.ErrorQuery;
+import com.example.magrathea.s3api.adapter.web.headers.S3Header;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.ServerRequest;
@@ -19,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
+import java.util.function.Consumer;
 
 final class S3WebSupport {
 
@@ -52,10 +54,44 @@ final class S3WebSupport {
         return Optional.of(new String[] { decoded.substring(0, separator), decoded.substring(separator + 1) });
     }
 
+    static boolean hasUnsupportedCopySourceConditions(ServerRequest request) {
+        var headers = request.headers().asHttpHeaders();
+        return java.util.List.of(S3Header.X_AMZ_COPY_SOURCE_IF_MATCH,
+                S3Header.X_AMZ_COPY_SOURCE_IF_NONE_MATCH,
+                S3Header.X_AMZ_COPY_SOURCE_IF_MODIFIED_SINCE,
+                S3Header.X_AMZ_COPY_SOURCE_IF_UNMODIFIED_SINCE).stream()
+            .anyMatch(header -> headers.containsHeader(header.headerName()));
+    }
+
     static Mono<ServerResponse> xmlError(HttpStatus status, String code, String message) {
-        return ServerResponse.status(status)
-            .contentType(MediaType.APPLICATION_XML)
-            .bodyValue(ErrorQuery.from(code, message));
+        return xmlError(status, code, message, ignored -> { });
+    }
+
+    /**
+     * Normalizes S3 XML command requests whose clients omit Content-Type or send
+     * an opaque body type, while preserving explicit XML media types.
+     */
+    static ServerRequest xmlCommandRequest(ServerRequest request) {
+        var contentType = request.headers().contentType();
+        if (contentType.filter(type -> MediaType.APPLICATION_XML.isCompatibleWith(type)
+                || MediaType.TEXT_XML.isCompatibleWith(type)
+                || type.getSubtype().endsWith("+xml"))
+                .isPresent()) {
+            return request;
+        }
+        return ServerRequest.from(request)
+            .headers(headers -> headers.setContentType(MediaType.APPLICATION_XML))
+            .body(request.exchange().getRequest().getBody())
+            .build();
+    }
+
+    static Mono<ServerResponse> xmlError(
+            HttpStatus status, String code, String message,
+            Consumer<ServerResponse.BodyBuilder> configureResponse) {
+        var response = ServerResponse.status(status)
+            .contentType(MediaType.APPLICATION_XML);
+        configureResponse.accept(response);
+        return response.bodyValue(ErrorQuery.from(code, message));
     }
 
     // ─────────────────────────────────────────────────────

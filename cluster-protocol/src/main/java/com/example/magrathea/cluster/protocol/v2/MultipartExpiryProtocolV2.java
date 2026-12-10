@@ -41,6 +41,51 @@ public final class MultipartExpiryProtocolV2 {
         return challenge.toByteArray();
     }
 
+    /**
+     * Builds the canonical signed payload from transport-neutral challenge facts.
+     * Protobuf runtime and generated-message details stay inside this module.
+     */
+    public static byte[] challengePayload(
+            int version,
+            String commandId,
+            String taskId,
+            String uploadId,
+            String ownerNodeId,
+            String processSession,
+            long leaderTerm,
+            long fencingToken,
+            long cycleDueEpochSecond,
+            int cycleDueNano,
+            long deadlineEpochSecond,
+            int deadlineNano,
+            long expectedRevision,
+            int policyVersion,
+            byte[] policyDigest,
+            String signerNodeId,
+            long observedAtEpochSecond,
+            int observedAtNano) {
+        return challengePayload(MultipartExpiryChallengeV2.newBuilder()
+                .setVersion(version)
+                .setCommandId(commandId)
+                .setTaskId(taskId)
+                .setUploadId(uploadId)
+                .setOwnerNodeId(ownerNodeId)
+                .setProcessSession(processSession)
+                .setLeaderTerm(leaderTerm)
+                .setFencingToken(fencingToken)
+                .setCycleDueEpochSecond(cycleDueEpochSecond)
+                .setCycleDueNano(cycleDueNano)
+                .setDeadlineEpochSecond(deadlineEpochSecond)
+                .setDeadlineNano(deadlineNano)
+                .setExpectedRevision(expectedRevision)
+                .setPolicyVersion(policyVersion)
+                .setPolicyDigest(ByteString.copyFrom(policyDigest))
+                .setSignerNodeId(signerNodeId)
+                .setObservedAtEpochSecond(observedAtEpochSecond)
+                .setObservedAtNano(observedAtNano)
+                .build());
+    }
+
     private static byte[] sha256(byte[] bytes) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(bytes);

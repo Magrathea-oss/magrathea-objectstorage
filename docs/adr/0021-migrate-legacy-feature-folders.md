@@ -284,9 +284,10 @@ concerns:
    and — most notably — explicit documentation that SigV4-related headers
    (`X-Amz-Date`, `X-Amz-Content-SHA256`, `Authorization`) are accepted without
    signature validation in the default unsecured compatibility mode. At ADR time this
-   matched the then-absent EP-1 SigV4 implementation; current `PLAN.md` status is more
+   matched the then-absent EP-1 SigV4 implementation; the `PLAN.md` status consulted during this 2026-07-07 migration was more
    precise: an opt-in secured mode verifies configured SigV4 credentials, while
-   default unsecured mode and the broader authorization/audit/SSE scope remain open.
+   default unsecured mode and the broader authorization/audit/SSE scope remained open.
+   `PLAN.md` is now a legacy artifact and is not the current status authority.
    These scenarios stay tagged `@not-implemented` in addition to `@protocol-smoke`
    because they document the unsecured compatibility behavior rather than completing
    EP-1 security.
@@ -504,8 +505,9 @@ regenerated using the canonical Docker-driven generator
 repository `Dockerfile` runs as a `--check` quality gate before the deterministic
 regeneration step), per AGENTS.md §B.6. The previously committed appendix was stale
 (7 feature files / 87 scenarios, predating this ADR's migrations); the regenerated
-appendix was later extended to include both `requirements/` and `specs/`; the current
-appendix reflects 18 feature files / 363 scenarios.
+appendix was later extended to include both `requirements/` and `specs/`; at this
+migration checkpoint, it reflected 18 feature files / 363 scenarios. The live appendix
+is regenerated from current shared Gherkin and its current counts are reported separately.
 
 Regenerating surfaced one additional migration defect: `validation_mode_tags` in
 the generator reads only **scenario-level** tags ending in `-required`, not

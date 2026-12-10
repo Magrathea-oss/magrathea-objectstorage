@@ -30,12 +30,12 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-final class Phase4ObservabilityTestSupport {
+public final class Phase4ObservabilityTestSupport {
 
     private Phase4ObservabilityTestSupport() {
     }
 
-    static Path createStorageRoot(String prefix) {
+    public static Path createStorageRoot(String prefix) {
         try {
             return Files.createTempDirectory(prefix);
         } catch (IOException e) {
@@ -43,12 +43,15 @@ final class Phase4ObservabilityTestSupport {
         }
     }
 
-    static void registerStorageEngineProperties(DynamicPropertyRegistry registry, Path storageRoot, String catalogPrefix) {
+    public static void registerStorageEngineProperties(
+            DynamicPropertyRegistry registry, Path storageRoot, String catalogPrefix) {
         registry.add("storage.engine.filesystem.root", () -> storageRoot.toString());
         try {
             Path catalogRoot = Files.createTempDirectory(catalogPrefix);
             registry.add("storage.engine.policies.dir",
-                    () -> extractCatalogDir(catalogRoot, "storage-policies", List.of("minio-standard.yaml")).toString());
+                    () -> extractCatalogDir(catalogRoot, "storage-policies",
+                            List.of("minio-standard.yaml", "plain-streaming.yaml", "pipeline-streaming.yaml",
+                                    "observability-dedup.yaml")).toString());
             registry.add("storage.engine.devices.dir",
                     () -> extractCatalogDir(catalogRoot, "storage-devices", List.of("local-disk-0.yaml")).toString());
             registry.add("storage.engine.disksets.dir",
@@ -58,7 +61,7 @@ final class Phase4ObservabilityTestSupport {
         }
     }
 
-    static void cleanStorageRoot(Path storageRoot) {
+    public static void cleanStorageRoot(Path storageRoot) {
         try {
             if (Files.exists(storageRoot)) {
                 try (var paths = Files.walk(storageRoot)) {
@@ -74,6 +77,7 @@ final class Phase4ObservabilityTestSupport {
                 }
             }
             Files.createDirectories(storageRoot.resolve("nodes/node-001/chunks"));
+            Files.createDirectories(storageRoot.resolve("nodes/node-001/whole-objects"));
             Files.createDirectories(storageRoot.resolve("metadata/manifests"));
             Files.createDirectories(storageRoot.resolve("metadata/objects"));
             Files.createDirectories(storageRoot.resolve("metadata/s3-object-references"));
@@ -82,7 +86,7 @@ final class Phase4ObservabilityTestSupport {
         }
     }
 
-    static String drain(Flux<DataBuffer> content) {
+    public static String drain(Flux<DataBuffer> content) {
         return content
                 .map(buffer -> {
                     try {
@@ -96,15 +100,15 @@ final class Phase4ObservabilityTestSupport {
                 .block();
     }
 
-    static String path(String bucket) {
+    public static String path(String bucket) {
         return "/" + bucket;
     }
 
-    static String path(String bucket, String key) {
+    public static String path(String bucket, String key) {
         return "/" + bucket + "/" + key;
     }
 
-    static List<Path> committedStorageArtifacts(Path storageRoot) {
+    public static List<Path> committedStorageArtifacts(Path storageRoot) {
         Path nodesRoot = storageRoot.resolve("nodes");
         try (var paths = Files.walk(nodesRoot)) {
             List<Path> artifacts = paths.filter(Files::isRegularFile)
@@ -122,7 +126,7 @@ final class Phase4ObservabilityTestSupport {
         }
     }
 
-    static String sha256Hex(String content) {
+    public static String sha256Hex(String content) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(content.getBytes(StandardCharsets.UTF_8)));
@@ -131,7 +135,7 @@ final class Phase4ObservabilityTestSupport {
         }
     }
 
-    static List<SpanData> finishedSpans(InMemorySpanExporter exporter) {
+    public static List<SpanData> finishedSpans(InMemorySpanExporter exporter) {
         return exporter.getFinishedSpanItems();
     }
 
@@ -155,7 +159,7 @@ final class Phase4ObservabilityTestSupport {
         }
     }
 
-    static final class RecordingStorageEventListener implements StorageEventListener {
+    public static final class RecordingStorageEventListener implements StorageEventListener {
         private final CopyOnWriteArrayList<StorageEvent> events = new CopyOnWriteArrayList<>();
 
         @Override
@@ -164,17 +168,17 @@ final class Phase4ObservabilityTestSupport {
             return Mono.empty();
         }
 
-        List<StorageEvent> events() {
+        public List<StorageEvent> events() {
             return List.copyOf(events);
         }
 
-        void clear() {
+        public void clear() {
             events.clear();
         }
     }
 
     @TestConfiguration
-    static class ObservabilityProbeConfig {
+    public static class ObservabilityProbeConfig {
         @Bean
         SimpleMeterRegistry meterRegistry() {
             return new SimpleMeterRegistry();

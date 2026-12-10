@@ -5,6 +5,7 @@ import com.example.magrathea.reactive.application.service.ReactiveMultipartUploa
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
 import com.example.magrathea.s3api.adapter.web.S3BucketConfigHandler;
+import com.example.magrathea.s3api.adapter.web.S3CorsHandler;
 import com.example.magrathea.s3api.adapter.web.S3BucketMetadataHandler;
 import com.example.magrathea.s3api.adapter.web.S3BucketOperationsHandler;
 import com.example.magrathea.s3api.adapter.web.S3MultipartHandler;
@@ -13,6 +14,7 @@ import com.example.magrathea.s3api.adapter.web.S3ObjectAclStore;
 import com.example.magrathea.s3api.adapter.web.S3ObjectMetadataHandler;
 import com.example.magrathea.s3api.adapter.web.S3ObjectOperationsHandler;
 import com.example.magrathea.s3api.adapter.web.S3PathRouter;
+import com.example.magrathea.s3api.dto.query.ListObjectsV2ContinuationToken;
 import com.example.magrathea.s3api.adapter.web.S3SessionHandler;
 import com.example.magrathea.s3api.security.S3RouteSelectionMemoizer;
 import com.example.magrathea.s3api.capacity.S3CapacityMetrics;
@@ -114,9 +116,20 @@ public class S3ApiConfig {
     }
 
     @Bean
-    public S3BucketOperationsHandler s3BucketOperationsHandler(ReactiveBucketService bucketService,
-                                                               ReactiveObjectService objectService) {
-        return new S3BucketOperationsHandler(bucketService, objectService);
+    @ConditionalOnMissingBean
+    public ListObjectsV2ContinuationToken listObjectsV2ContinuationToken(
+            @Value("${s3.api.list-objects-v2.token-signing-key:}") String signingKey) {
+        return signingKey == null || signingKey.isBlank()
+            ? ListObjectsV2ContinuationToken.ephemeral()
+            : new ListObjectsV2ContinuationToken(signingKey);
+    }
+
+    @Bean
+    public S3BucketOperationsHandler s3BucketOperationsHandler(
+            ReactiveBucketService bucketService,
+            ReactiveObjectService objectService,
+            ListObjectsV2ContinuationToken continuationTokenCodec) {
+        return new S3BucketOperationsHandler(bucketService, objectService, continuationTokenCodec);
     }
 
     @Bean
@@ -145,6 +158,11 @@ public class S3ApiConfig {
     @Bean
     public S3BucketConfigHandler s3BucketConfigHandler(ReactiveBucketService bucketService) {
         return new S3BucketConfigHandler(bucketService);
+    }
+
+    @Bean
+    public S3CorsHandler s3CorsHandler(ReactiveBucketService bucketService) {
+        return new S3CorsHandler(bucketService);
     }
 
     @Bean
@@ -185,9 +203,11 @@ public class S3ApiConfig {
                                         S3ObjectOperationsHandler objectOperations,
                                         S3ObjectMetadataHandler objectMetadata,
                                         S3BucketConfigHandler bucketConfig,
+                                        S3CorsHandler corsHandler,
                                         S3MultipartHandler multipartHandler,
                                         S3SessionHandler sessionHandler) {
-        return new S3PathRouter(bucketOperations, bucketMetadata, objectOperations, objectMetadata, bucketConfig, multipartHandler, sessionHandler);
+        return new S3PathRouter(bucketOperations, bucketMetadata, objectOperations, objectMetadata,
+            bucketConfig, corsHandler, multipartHandler, sessionHandler);
     }
 
     @Bean

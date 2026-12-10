@@ -80,6 +80,21 @@ final class ObjectConfigMetadataStore {
         }
     }
 
+    void deleteIfUnchanged(
+            String bucket, String key, StoredObjectConfig expected) {
+        java.util.Objects.requireNonNull(expected, "expected config must not be null");
+        ReentrantLock lock = lockFor(bucket, key);
+        lock.lock();
+        try {
+            StoredObjectConfig current = find(bucket, key).orElse(StoredObjectConfig.EMPTY);
+            if (current.equals(expected)) {
+                DurableJson.delete(configPath(bucket, key));
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** Clears all persisted per-object config documents (test reset). */
     void wipe() {
         DurableJson.wipeDirectory(configRoot);

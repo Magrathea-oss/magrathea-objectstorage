@@ -4,7 +4,7 @@ Date: 2026-05-21
 
 ## Status
 
-Accepted
+Accepted as a historical endpoint-mapping inventory (2026-05-21). The Phase A–E `completed`/`Implemented` labels below record route/endpoint mapping at that time; they do not establish current support, durable behavior, AWS CLI compatibility, or semantic S3 conformance. ADR 0018 supersedes any route-count completion interpretation. Use shared Gherkin plus the generated `docs/api-coverage.md` for current operation status and qualifying evidence. The implementation-rule reference to updating `PLAN.md` is historical and superseded by the current documentation authority; do not update that legacy file.
 
 ## Context
 

@@ -1,5 +1,6 @@
 package com.example.magrathea.storageengine.cluster.application;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 
 /** S3-visible metadata for one quorum-durable multipart part. */
@@ -15,6 +16,9 @@ public record ClusterMultipartPart(
         }
         if (etag == null || etag.isBlank()) {
             throw new IllegalArgumentException("multipart part ETag is required");
+        }
+        if (etag.getBytes(StandardCharsets.UTF_8).length > 128) {
+            throw new IllegalArgumentException("multipart part ETag exceeds 128 UTF-8 bytes");
         }
         if (size < 0) {
             throw new IllegalArgumentException("multipart part size cannot be negative");

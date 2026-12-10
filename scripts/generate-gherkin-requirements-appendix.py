@@ -108,7 +108,14 @@ class ScenarioInfo:
 
     @property
     def validation_mode_tags(self) -> tuple[str, ...]:
-        return tuple(tag for tag in self.scenario_tags if tag.endswith("-required"))
+        scenario_modes = [tag for tag in self.scenario_tags if tag.endswith("-required")]
+        example_modes = [
+            tag
+            for examples in self.examples
+            for tag in examples.tags
+            if tag.endswith("-required")
+        ]
+        return tuple(dedupe([*scenario_modes, *example_modes]))
 
     @property
     def status_tags(self) -> tuple[str, ...]:

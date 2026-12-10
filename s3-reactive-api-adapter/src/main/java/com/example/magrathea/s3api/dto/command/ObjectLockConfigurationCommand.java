@@ -28,6 +28,6 @@ public record ObjectLockConfigurationCommand(
     ) {}
 
     public boolean isEnabled() {
-        return "true".equals(objectLockEnabled);
+        return "Enabled".equals(objectLockEnabled);
     }
 }

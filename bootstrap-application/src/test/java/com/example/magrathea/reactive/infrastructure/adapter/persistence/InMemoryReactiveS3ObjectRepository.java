@@ -3,6 +3,7 @@ package com.example.magrathea.reactive.infrastructure.adapter.persistence;
 import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
+import com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.objectstore.domain.valueobject.ChecksumValue;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
@@ -10,6 +11,8 @@ import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
+import com.example.magrathea.objectstore.reactive.repository.application.InvalidObjectChecksumException;
+import com.example.magrathea.objectstore.reactive.repository.application.ObjectChecksumMismatchException;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
@@ -110,6 +113,7 @@ public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandReposi
             )
             .flatMap(bytes -> {
                 var md5Hash = md5Base64(bytes);
+                verifyDeclaredMd5(object.checksum(), md5Hash);
 
                 // Build ObjectChecksum with MD5 checksum
                 var existingChecksum = object.checksum();
@@ -145,7 +149,7 @@ public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandReposi
                     storedObject = ActiveS3Object.restoreActive(
                         active.key(), active.storageClass(), active.userMetadata(),
                         active.encryption(), combinedChecksum, bytes.length,
-                        active.createdAt(), active.domainEvents()).clearEvents();
+                        active.createdAt(), active.domainEvents()).withObjectTags(active.objectTags()).clearEvents();
                     if (hexEtag != null) {
                         storedObject = ((ActiveS3Object) storedObject).withEtag(hexEtag);
                     }
@@ -153,7 +157,7 @@ public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandReposi
                     storedObject = ActiveS3Object.restoreActive(
                         object.key(), object.storageClass(), object.userMetadata(),
                         object.encryption(), combinedChecksum, bytes.length,
-                        object.createdAt(), object.domainEvents()).clearEvents();
+                        object.createdAt(), object.domainEvents()).withObjectTags(object.objectTags()).clearEvents();
                     if (hexEtag != null) {
                         storedObject = ((ActiveS3Object) storedObject).withEtag(hexEtag);
                     }
@@ -350,6 +354,30 @@ public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandReposi
         lockConfigByKey.clear();
         retentionByKey.clear();
         restoreByKey.clear();
+    }
+
+    private static void verifyDeclaredMd5(ObjectChecksum checksum, String actualBase64) {
+        if (checksum == null) return;
+        checksum.checksums().stream()
+            .filter(value -> value.algorithm() == ChecksumAlgorithm.MD5)
+            .findFirst()
+            .ifPresent(value -> {
+                final byte[] expected;
+                final byte[] actual;
+                try {
+                    expected = java.util.Base64.getDecoder().decode(value.base64Value());
+                    actual = java.util.Base64.getDecoder().decode(actualBase64);
+                } catch (IllegalArgumentException invalidEncoding) {
+                    throw new InvalidObjectChecksumException("MD5", invalidEncoding);
+                }
+                if (expected.length != 16) {
+                    throw new InvalidObjectChecksumException("MD5",
+                        new IllegalArgumentException("MD5 digest must contain 16 bytes"));
+                }
+                if (!MessageDigest.isEqual(expected, actual)) {
+                    throw new ObjectChecksumMismatchException("MD5");
+                }
+            });
     }
 
     private static String md5Base64(byte[] bytes) {

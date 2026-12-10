@@ -392,16 +392,20 @@ public class ReactiveExecutionInventorySteps {
         }
     }
 
-    @Then("the cluster expiry review distinguishes logical reference removal from physical replica deletion")
+    @Then("the multipart cluster review separates logical reference retirement from order-66 physical artifact deletion")
     public void deletionUnits() {
         assertThat(inventory.at("/manual_reviews/RXB-RETIREMENT/effects/deletion").asText())
-                .contains("Logical reference removal", "physical", "EC cleanup worker");
+                .contains("Logical reference removal only", "Multipart physical retirement", "order-66");
+        assertThat(inventory.at("/manual_reviews/RXB-MULTIPART-PHYSICAL-CLEANUP/effects/deletion").asText())
+                .contains("One exact local file unlink", "distinct", "directory force");
     }
 
-    @Then("the signed expiry review retains committed activity and configured age as unresolved implementation obligations")
+    @Then("the signed expiry review records V2 policy and activity revalidation with frozen historical V1 semantics")
     public void expiryAuthorityGaps() {
         assertThat(inventory.at("/manual_reviews/RXB-AUTHORITY/effects/activity").asText())
-                .contains("command.latestActivity", "no configured age", "no recomputation", "no completed-state rejection");
+                .contains("ExpireV2", "current committed multipart state", "strict cutoff", "committed policy", "V1 command semantics remain historical");
+        assertThat(inventory.at("/manual_reviews/RXB-EXPIRY/effects/age").asText())
+                .contains("consensus-committed MultipartExpiryPolicy", "whole cycle is inert while the policy is absent");
     }
 
     @Then("manually reviewed scopes remain separate from runtime-validated or approved native residuals")

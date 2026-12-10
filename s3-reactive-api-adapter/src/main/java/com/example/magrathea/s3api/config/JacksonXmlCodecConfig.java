@@ -4,11 +4,13 @@ import com.example.magrathea.s3api.dto.query.ListAllMyBucketsResultQuery;
 import com.example.magrathea.s3api.dto.query.UploadPartCopyResultQuery;
 import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.ResolvableType;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.AbstractJacksonDecoder;
 import org.springframework.http.codec.AbstractJacksonEncoder;
 import org.springframework.http.codec.ServerCodecConfigurer;
 import org.springframework.web.reactive.config.WebFluxConfigurer;
+import org.springframework.util.MimeType;
 import tools.jackson.dataformat.xml.XmlMapper;
 
 /**
@@ -52,6 +54,11 @@ public class JacksonXmlCodecConfig implements WebFluxConfigurer {
         public JacksonXmlEncoder(XmlMapper mapper) {
             super(mapper, DEFAULT_XML_MEDIA_TYPES);
         }
+
+        @Override
+        public boolean canEncode(ResolvableType elementType, MimeType mimeType) {
+            return elementType.resolve() != String.class && super.canEncode(elementType, mimeType);
+        }
     }
 
     /**
@@ -73,6 +80,11 @@ public class JacksonXmlCodecConfig implements WebFluxConfigurer {
 
         public JacksonXmlDecoder(XmlMapper mapper) {
             super(mapper, DEFAULT_XML_MEDIA_TYPES);
+        }
+
+        @Override
+        public boolean canDecode(ResolvableType elementType, MimeType mimeType) {
+            return elementType.resolve() != String.class && super.canDecode(elementType, mimeType);
         }
     }
 }

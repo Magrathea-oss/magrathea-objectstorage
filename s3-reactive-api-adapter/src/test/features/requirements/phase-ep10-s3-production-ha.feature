@@ -139,11 +139,11 @@ Business Need: Operate the supported S3 data plane through one highly available 
       And a versioned HA capacity profile is fixed before node startup and retained as "target/ep10/production-ha/evidence/ha3-soak/resource-profile.json" with these declarations:
         | profile fact       | required declaration                                                                                         |
         | identity           | profile identifier, version, SHA-256 and intended eight-worker mixed S3 workload                               |
-        | host capacity      | effective CPUs, RAM, swap, filesystem and device facts, and minimum free host memory                          |
+        | host capacity      | effective CPUs, RAM, swap, filesystem and device facts observed before startup, plus minimum free host memory and headroom |
         | node allocation    | CPU, memory, swap and PID limits for A, B and C, or the explicit absence of each imposed limit                 |
-        | JVM policy         | configured heap, collector and active-processor options or ergonomic defaults, with startup effective values |
+        | JVM policy         | configured JVM arguments or explicit ergonomic defaults, as observed from each node at startup; heap/native-memory measurement remains tracked under SB-27 |
         | observation policy | sampling cadence and startup, steady-state, restart and post-recovery observation windows                     |
-        | acceptance bounds  | numerical memory-growth, RSS/native-memory headroom, task-retention and convergence-time bounds               |
+        | acceptance bounds  | numerical cgroup-memory-growth, available-host-memory headroom, task-retention and convergence-time bounds    |
       And the packaged A, B and C nodes use that profile with distinct persistent roots and UUID-bound mTLS behind "https://127.0.0.1:19443"
       And missing profile declarations, unavailable required measurements, or insufficient declared host headroom reject the run before starting the workload
       And load seed "ha3-soak-0.1.x" assigns deterministic PutObject, GetObject, HeadObject, ranged GetObject, multipart completion, and DeleteObject work to eight workers
@@ -152,8 +152,8 @@ Business Need: Operate the supported S3 data plane through one highly available 
       Then every acknowledged PutObject or completed multipart object in bucket "prod-ha-soak" that was not subsequently deleted or overwritten is byte-for-byte readable through the unchanged endpoint
       And acknowledged object and verified-read counts reconcile without substituting sampled readback for complete retained-write verification
       And every workload failure is classified with zero corruptions, out-of-memory exits, or unexpected container restarts
-      And observed CPU, RSS, heap, native memory and PID use are recorded across the declared observation windows
-      And actual node and JVM settings match the declared profile, enforced limits are respected, and resource growth, headroom and task retention satisfy its predeclared numerical bounds
+      And observed cgroup CPU, cgroup memory and PID use are recorded across the declared observation windows; JVM heap and native-memory observability remains tracked under SB-27
+      And actual node cgroup limits and JVM arguments match the declared profile, enforced limits are respected, and cgroup memory growth, available-host-memory headroom, task retention and convergence satisfy the predeclared numerical bounds
       And Admin status returns to quorum-available, non-degraded, zero-repair-backlog N=3 convergence on A, B, and C within the predeclared recovery bound
-      And a machine-readable manifest records source revision, image identity, seed, duration, operation and retry counts, latency summary, restart timing, resource peaks, artifact checksums, and the non-benchmark disclaimer
+      And a machine-readable manifest records the clean source revision and source-manifest SHA-256, image identity, seed, duration, operation and retry counts, latency summary, restart timing, resource peaks, artifact checksums, and the non-benchmark disclaimer
       And the manifest binds the profile hash, effective resource settings, acknowledged-write verification coverage, required measurements and every acceptance-bound verdict without secrets or post-run threshold changes

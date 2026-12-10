@@ -1,9 +1,13 @@
 package com.example.magrathea.s3api.awscli;
 
 import com.example.magrathea.reactive.s3testfixture.persistence.InMemoryReactiveBucketRepository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import com.example.magrathea.reactive.s3testfixture.persistence.InMemoryReactiveMultipartUploadRepository;
 import com.example.magrathea.reactive.s3testfixture.persistence.InMemoryReactiveS3ObjectRepository;
 import com.example.magrathea.s3api.adapter.web.S3BucketConfigHandler;
+import com.example.magrathea.s3api.testfixture.BucketPolicySizeFixture;
+import io.cucumber.datatable.DataTable;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.When;
@@ -50,6 +54,8 @@ public class AwsCliObjectSteps {
     private String stderr;
     private String currentUploadId;
     private String currentPartETag;
+    private boolean deleteObjectsQuiet;
+    private String paddedPolicy;
 
     private String getEndpoint() {
         return "http://localhost:" + port;
@@ -108,6 +114,30 @@ public class AwsCliObjectSteps {
         return path;
     }
 
+    private void storeObjectViaAwsCliWithUserMetadata(Map<String, String> metadata) throws Exception {
+        var body = writeTempFile(currentContent);
+        try {
+            var args = new ArrayList<String>(List.of("put-object", "--bucket", currentBucket,
+                "--key", currentKey, "--body", body.toString()));
+            if (!metadata.isEmpty()) {
+                var metadataArgument = metadata.entrySet().stream()
+                    .map(entry -> entry.getKey() + "=" + entry.getValue())
+                    .collect(java.util.stream.Collectors.joining(","));
+                args.add("--metadata");
+                args.add(metadataArgument);
+            }
+            runAws(args.toArray(String[]::new));
+        } finally {
+            Files.deleteIfExists(body);
+        }
+    }
+
+    private JsonNode headObjectUserMetadata() throws Exception {
+        runAws("head-object", "--bucket", currentBucket, "--key", currentKey, "--output", "json");
+        assertEquals(0, exitCode, "HeadObject should succeed. Output: " + stdout);
+        return JsonMapper.builder().build().readTree(stdout).path("Metadata");
+    }
+
     @Before
     public void resetRepositories() {
         Assumptions.assumeTrue(AWS_CLI_PREFLIGHT.available(), AWS_CLI_PREFLIGHT.reason());
@@ -124,6 +154,7 @@ public class AwsCliObjectSteps {
         stderr = "";
         currentUploadId = null;
         currentPartETag = null;
+        paddedPolicy = null;
     }
 
     // ── Given steps ──
@@ -181,6 +212,25 @@ public class AwsCliObjectSteps {
         Files.deleteIfExists(body);
     }
 
+    @Given("object {string} contains {string} with user metadata:")
+    public void objectContainsWithUserMetadata(String key, String content, DataTable metadata) throws Exception {
+        currentKey = key;
+        currentContent = content;
+        storeObjectViaAwsCliWithUserMetadata(metadata.asMap(String.class, String.class));
+        assertEquals(0, exitCode, "Object with metadata should exist. Output: " + stdout);
+    }
+
+    @Given("object {string} is stored in bucket {string} with body {string}")
+    public void objectIsStoredInBucketWithBody(String key, String bucket, String body) throws Exception {
+        objectExistsInBucket(key, bucket, body);
+    }
+
+    @Given("object {string} exists in bucket {string} with content {string}")
+    public void objectExistsInBucket(String key, String bucket, String content) throws Exception {
+        currentBucket = bucket;
+        objectExistsWithContent(key, content);
+    }
+
     @Given("object {string} exists")
     public void objectExists(String key) throws Exception {
         objectExistsWithContent(key, "dummy content");
@@ -203,6 +253,18 @@ public class AwsCliObjectSteps {
         runAws("put-object", "--bucket", currentBucket, "--key", currentKey,
             "--body", body.toString());
         Files.deleteIfExists(body);
+    }
+
+    @When("the object is stored via AWS CLI with user metadata")
+    public void objectStoredViaAwsCliWithUserMetadata(DataTable metadata) throws Exception {
+        storeObjectViaAwsCliWithUserMetadata(metadata.asMap(String.class, String.class));
+    }
+
+    @When("the object is overwritten via AWS CLI with content {string} and user metadata")
+    public void objectOverwrittenViaAwsCliWithContentAndUserMetadata(
+            String content, DataTable metadata) throws Exception {
+        currentContent = content;
+        storeObjectViaAwsCliWithUserMetadata(metadata.asMap(String.class, String.class));
     }
 
     @When("the object is stored via AWS CLI in bucket {string}")
@@ -240,6 +302,11 @@ public class AwsCliObjectSteps {
         Files.deleteIfExists(body);
     }
 
+    @When("the object is stored via AWS CLI with storage class {string}")
+    public void awsCliObjectStoredWithStorageClass(String storageClass) throws Exception {
+        objectStoredWithStorageClass(storageClass);
+    }
+
     @When("the object is stored via S3 API in bucket {string}")
     public void objectStoredInBucket(String bucket) throws Exception {
         currentBucket = bucket;
@@ -264,10 +331,160 @@ public class AwsCliObjectSteps {
         objectRetrieved();
     }
 
+    @When("the object with key {string} is retrieved in bucket {string} via S3 API")
+    public void objectWithKeyRetrievedInBucket(String key, String bucket) throws Exception {
+        currentBucket = bucket;
+        currentKey = key;
+        objectRetrieved();
+    }
+
+    @When("object versions are listed via S3 API")
+    public void objectVersionsListed() throws Exception {
+        runAws("list-object-versions", "--bucket", currentBucket, "--output", "json");
+    }
+
+    @When("object {string} is copied to {string} in bucket {string}")
+    public void objectCopiedToBucket(String sourceKey, String targetKey, String targetBucket) throws Exception {
+        currentBucket = targetBucket;
+        currentKey = targetKey;
+        runAws("copy-object", "--bucket", targetBucket, "--key", targetKey,
+            "--copy-source", "/test-bucket/" + sourceKey);
+    }
+
+    @When("object {string} is copied to {string} with metadata directive {string} and user metadata:")
+    public void copyWithUserMetadata(String source, String target, String directive, DataTable metadata) throws Exception {
+        currentKey = target;
+        var args = new ArrayList<String>(List.of("copy-object", "--bucket", currentBucket,
+            "--key", target, "--copy-source", "/" + currentBucket + "/" + source,
+            "--metadata", metadata.asMap(String.class, String.class).entrySet().stream()
+                .map(entry -> entry.getKey() + "=" + entry.getValue())
+                .collect(java.util.stream.Collectors.joining(","))));
+        if (!"DEFAULT".equals(directive)) {
+            args.add("--metadata-directive");
+            args.add(directive);
+        }
+        runAws(args.toArray(String[]::new));
+    }
+
+    @When("object {string} is copied to {string} with source condition {string} value {string}")
+    public void copyWithSourceCondition(String source, String target, String condition, String value) throws Exception {
+        currentKey = target;
+        runAws("copy-object", "--bucket", currentBucket, "--key", target,
+            "--copy-source", "/" + currentBucket + "/" + source,
+            "--copy-source-" + condition, value);
+    }
+
+    @When("object {string} is copied to {string} with directive REPLACE and no user metadata")
+    public void copyReplacingWithNoUserMetadata(String source, String target) throws Exception {
+        currentKey = target;
+        runAws("copy-object", "--bucket", currentBucket, "--key", target,
+            "--copy-source", "/" + currentBucket + "/" + source,
+            "--metadata-directive", "REPLACE");
+    }
+
+    @Then("object {string} has exactly user metadata JSON {string}")
+    public void objectHasExactlyUserMetadata(String key, String expectedJson) throws Exception {
+        currentKey = key;
+        var actual = headObjectUserMetadata();
+        assertEquals(JsonMapper.builder().build().readTree(expectedJson), actual,
+            "HeadObject metadata should match exactly: " + stdout);
+    }
+
+    @When("the following tag set is applied to object {string} in bucket {string} via PutObjectTagging")
+    public void applyObjectTagSet(String key, String bucket, DataTable tags) throws Exception {
+        var tagging = JsonMapper.builder().build().writeValueAsString(
+            Map.of("TagSet", tags.asMaps(String.class, String.class)));
+        runAws("put-object-tagging", "--bucket", bucket, "--key", key, "--tagging", tagging);
+    }
+
+    @When("object tags are requested for {string} in bucket {string}")
+    public void objectTagsRequestedInBucket(String key, String bucket) throws Exception {
+        runAws("get-object-tagging", "--bucket", bucket, "--key", key, "--output", "json");
+    }
+
+    @When("CopyObject copies {string} to {string} in bucket {string} with tagging directive {string}")
+    public void copyWithTaggingDirective(String source, String destination, String bucket, String directive) throws Exception {
+        var args = new ArrayList<String>(List.of("copy-object", "--bucket", bucket, "--key", destination,
+            "--copy-source", bucket + "/" + source));
+        if (!"DEFAULT".equals(directive)) {
+            args.add("--tagging-directive");
+            args.add(directive);
+        }
+        runAws(args.toArray(String[]::new));
+    }
+
+    @When("CopyObject copies {string} to {string} in bucket {string} with tagging directive {string} and tagging header {string}")
+    public void copyWithTaggingDirectiveAndHeader(String source, String destination, String bucket,
+                                                  String directive, String tags) throws Exception {
+        runAws("copy-object", "--bucket", bucket, "--key", destination, "--copy-source", bucket + "/" + source,
+            "--tagging-directive", directive, "--tagging", tags);
+    }
+
+    @Then("the copy request fails with S3 error code {string}")
+    public void copyFailsWithCode(String code) {
+        assertNotEquals(0, exitCode, stdout);
+        assertTrue(stdout.contains(code), stdout);
+    }
+
+    @When("the S3 GetObject API fetches object {string} from bucket {string} without a Range header")
+    public void fetchObjectWithoutRange(String key, String bucket) throws Exception {
+        objectWithKeyRetrievedInBucket(key, bucket);
+    }
+
+    @Then("the response body is {string}")
+    public void responseBodyIs(String expected) {
+        assertEquals(expected, retrievedContent);
+    }
+
+    @Then("the GetObjectTagging response returns exactly these tags:")
+    public void objectTaggingReturnsExactly(DataTable tags) throws Exception {
+        var actual = new java.util.HashMap<String, String>();
+        var tagSet = JsonMapper.builder().build().readTree(stdout).path("TagSet");
+        assertTrue(tagSet.isArray(), stdout);
+        tagSet.forEach(tag -> actual.put(tag.path("Key").asText(), tag.path("Value").asText()));
+        var expected = new java.util.HashMap<String, String>();
+        tags.asMaps(String.class, String.class).forEach(row -> expected.put(row.get("Key"), row.get("Value")));
+        assertEquals(expected.size(), tagSet.size(), stdout);
+        assertEquals(expected, actual, stdout);
+    }
+
+    @Then("the GetObjectTagging response contains an empty tag set")
+    public void objectTaggingReturnsEmptySet() throws Exception {
+        var tagSet = JsonMapper.builder().build().readTree(stdout).path("TagSet");
+        assertTrue(tagSet.isArray(), stdout);
+        assertEquals(0, tagSet.size(), stdout);
+    }
+
     @When("HEAD request is sent for object {string}")
     public void headObject(String key) throws Exception {
         currentKey = key;
         runAws("head-object", "--bucket", currentBucket, "--key", key);
+    }
+
+    @Then("AWS CLI HeadObject contains user metadata {string} with value {string}")
+    public void awsCliHeadObjectContainsUserMetadata(String key, String expectedValue) throws Exception {
+        var metadata = headObjectUserMetadata();
+        assertTrue(metadata.isObject(), "HeadObject should return a Metadata object: " + stdout);
+        assertEquals(expectedValue, metadata.path(key).asText(),
+            "HeadObject should return user metadata " + key + ": " + stdout);
+    }
+
+    @Then("AWS CLI HeadObject does not contain user metadata {string}")
+    public void awsCliHeadObjectDoesNotContainUserMetadata(String key) throws Exception {
+        var metadata = headObjectUserMetadata();
+        assertTrue(metadata.isObject(), "HeadObject should return a Metadata object: " + stdout);
+        assertFalse(metadata.has(key), "HeadObject should not retain superseded user metadata " + key + ": " + stdout);
+    }
+
+    @Then("AWS CLI HeadObject reports ContentLength {int} and ETag {string}")
+    public void awsCliHeadObjectReportsContentLengthAndEtag(int expectedLength, String expectedEtag) throws Exception {
+        runAws("head-object", "--bucket", currentBucket, "--key", currentKey, "--output", "json");
+        assertEquals(0, exitCode, "HeadObject should succeed. Output: " + stdout);
+        var metadata = JsonMapper.builder().build().readTree(stdout);
+        assertEquals(expectedLength, metadata.path("ContentLength").asInt(),
+            "HeadObject ContentLength should match the stored object's byte size: " + stdout);
+        assertEquals(expectedEtag, metadata.path("ETag").asText(),
+            "HeadObject ETag should match the stored representation: " + stdout);
     }
 
     @When("the bucket is created via AWS CLI")
@@ -311,6 +528,91 @@ public class AwsCliObjectSteps {
         runAws("delete-bucket", "--bucket", bucket);
     }
 
+    /**
+     * AWS CLI validation mode for the shared bucket-configuration enforcement scenarios
+     * (AGENTS.md §B.4: WebTestClient and AWS CLI reuse the same feature text; only the
+     * transport differs). The CLI submits the same configuration document the
+     * WebTestClient glue submits, through the real {@code aws s3api} command.
+     */
+    @When("bucket public access block is configured for {string} with blockPublicAcls {string}, "
+        + "ignorePublicAcls {string}, blockPublicPolicy {string}, restrictPublicBuckets {string}")
+    public void bucketPublicAccessBlockConfiguredViaAwsCli(String bucket, String blockPublicAcls,
+                                                           String ignorePublicAcls, String blockPublicPolicy,
+                                                           String restrictPublicBuckets) throws Exception {
+        currentBucket = bucket;
+        runAws("put-public-access-block", "--bucket", bucket,
+            "--public-access-block-configuration",
+            "BlockPublicAcls=" + blockPublicAcls + ",IgnorePublicAcls=" + ignorePublicAcls
+                + ",BlockPublicPolicy=" + blockPublicPolicy + ",RestrictPublicBuckets=" + restrictPublicBuckets);
+    }
+
+    @When("bucket policy is set for {string} to a public read policy")
+    public void bucketPublicReadPolicySetViaAwsCli(String bucket) throws Exception {
+        currentBucket = bucket;
+        var policy = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\","
+            + "\"Principal\":\"*\",\"Action\":\"s3:GetObject\","
+            + "\"Resource\":\"arn:aws:s3:::" + bucket + "/*\"}]}";
+        var file = writeTempFile(policy);
+        try {
+            runAws("put-bucket-policy", "--bucket", bucket, "--policy", "file://" + file);
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @When("bucket policy is submitted for {string} as JSON:")
+    public void bucketPolicySubmittedAsJsonViaAwsCli(String bucket, String policy) throws Exception {
+        var file = writeTempFile(policy);
+        try {
+            runAws("put-bucket-policy", "--bucket", bucket, "--policy", "file://" + file);
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @When("bucket policy is requested for {string}")
+    public void bucketPolicyRequestedViaAwsCli(String bucket) throws Exception {
+        runAws("get-bucket-policy", "--bucket", bucket, "--output", "json");
+    }
+
+    @When("a private policy for {string} is padded to exactly {int} UTF-8 bytes and submitted")
+    public void paddedPrivatePolicySubmitted(String bucket, int byteLength) throws Exception {
+        paddedPolicy = BucketPolicySizeFixture.paddedPrivatePolicy(bucket, byteLength);
+        bucketPolicySubmittedAsJsonViaAwsCli(bucket, paddedPolicy);
+    }
+
+    @When("a Unicode private policy for {string} is padded to exactly {int} UTF-8 bytes and submitted")
+    public void paddedUnicodePrivatePolicySubmitted(String bucket, int byteLength) throws Exception {
+        paddedPolicy = BucketPolicySizeFixture.paddedUnicodePrivatePolicy(bucket, byteLength);
+        bucketPolicySubmittedAsJsonViaAwsCli(bucket, paddedPolicy);
+    }
+
+    @Then("the returned policy matches the padded private policy for {string}")
+    public void returnedPaddedPolicyMatches(String bucket) {
+        assertNotNull(paddedPolicy, "A padded policy must be submitted first for " + bucket);
+        assertEquals(0, exitCode, "GetBucketPolicy should succeed. Output: " + stdout);
+        var policy = JsonMapper.builder().build().readTree(stdout).path("Policy");
+        assertTrue(policy.isString(), "GetBucketPolicy must return a policy document: " + stdout);
+        assertEquals(paddedPolicy, policy.asString());
+    }
+
+    @Then("the returned bucket policy is JSON:")
+    public void returnedBucketPolicyIsJson(String expected) {
+        assertEquals(0, exitCode, "get-bucket-policy should succeed. Output: " + stdout);
+        var mapper = JsonMapper.builder().build();
+        var policy = mapper.readTree(stdout).path("Policy");
+        assertTrue(policy.isString(), "GetBucketPolicy must return a policy document: " + stdout);
+        assertEquals(mapper.readTree(expected), mapper.readTree(policy.asString()));
+    }
+
+    @Then("the response body contains {string}")
+    public void responseBodyContains(String fragment) {
+        assertNotEquals(0, exitCode,
+            "The AWS CLI must report the rejected request as a failure. Output: " + stdout);
+        assertTrue(stdout.contains(fragment),
+            "Expected the S3 service message in the AWS CLI error output: " + stdout);
+    }
+
     @When("the objects are listed via AWS CLI")
     public void objectsListedViaAwsCli() throws Exception {
         runAws("list-objects", "--bucket", currentBucket);
@@ -332,6 +634,81 @@ public class AwsCliObjectSteps {
         objectDeletedViaAwsCli();
     }
 
+    @When("the {string} sends a DeleteObjects request for bucket {string} with Quiet {string} for the requested keys")
+    public void deleteObjectsViaAwsCli(String client, String bucket, String quiet, DataTable table) throws Exception {
+        assertEquals("AWS CLI", client);
+        assertEquals(currentBucket, bucket, "DeleteObjects must target the prepared bucket");
+        assertTrue("true".equalsIgnoreCase(quiet) || "false".equalsIgnoreCase(quiet),
+            "Quiet must be the literal true or false");
+        deleteObjectsQuiet = Boolean.parseBoolean(quiet);
+        var json = new StringBuilder("{\"Objects\":[");
+        var keys = table.asList();
+        for (int index = 0; index < keys.size(); index++) {
+            if (index > 0) json.append(',');
+            json.append("{\"Key\":").append(jsonString(keys.get(index))).append('}');
+        }
+        json.append("],\"Quiet\":").append(deleteObjectsQuiet).append('}');
+        var requestFile = writeTempFile(json.toString());
+        try {
+            runAws("delete-objects", "--bucket", bucket, "--delete", "file://" + requestFile);
+        } finally {
+            Files.deleteIfExists(requestFile);
+        }
+    }
+
+    @When("the {string} sends a DeleteObjects request for bucket {string} with Quiet {string} for entries")
+    public void deleteObjectsEntriesViaAwsCli(String client, String bucket, String quiet, DataTable table) throws Exception {
+        assertEquals("AWS CLI", client);
+        assertEquals(currentBucket, bucket, "DeleteObjects must target the prepared bucket");
+        assertTrue("true".equalsIgnoreCase(quiet) || "false".equalsIgnoreCase(quiet),
+            "Quiet must be the literal true or false");
+        deleteObjectsQuiet = Boolean.parseBoolean(quiet);
+        var objects = new StringBuilder("[ ");
+        var entries = table.asMaps(String.class, String.class);
+        for (int index = 0; index < entries.size(); index++) {
+            if (index > 0) objects.append(',');
+            var entry = entries.get(index);
+            var key = entry.get("key");
+            assertNotNull(key, "DeleteObjects entry must include a key");
+            objects.append("{\"Key\":").append(jsonString(key));
+            var versionId = entry.get("versionId");
+            if (versionId != null && !versionId.isBlank()) {
+                objects.append(",\"VersionId\":").append(jsonString(versionId));
+            }
+            objects.append('}');
+        }
+        objects.append(" ]");
+        var request = "{\"Objects\":" + objects + ",\"Quiet\":" + deleteObjectsQuiet + "}";
+        var requestFile = writeTempFile(request);
+        try {
+            runAws("delete-objects", "--bucket", bucket, "--delete", "file://" + requestFile);
+        } finally {
+            Files.deleteIfExists(requestFile);
+        }
+    }
+
+    @When("the {string} sends a DeleteObjects request for bucket {string} selecting version {string} of key {string} with Quiet {string}")
+    public void deleteObjectsSelectingVersionViaAwsCli(
+            String client, String bucket, String versionId, String key, String quiet) throws Exception {
+        assertEquals("AWS CLI", client);
+        assertEquals(currentBucket, bucket, "DeleteObjects must target the prepared bucket");
+        assertTrue("true".equalsIgnoreCase(quiet) || "false".equalsIgnoreCase(quiet),
+            "Quiet must be the literal true or false");
+        deleteObjectsQuiet = Boolean.parseBoolean(quiet);
+        var json = "{\"Objects\":[{\"Key\":" + jsonString(key)
+            + ",\"VersionId\":" + jsonString(versionId) + "}],\"Quiet\":" + deleteObjectsQuiet + "}";
+        var requestFile = writeTempFile(json);
+        try {
+            runAws("delete-objects", "--bucket", bucket, "--delete", "file://" + requestFile);
+        } finally {
+            Files.deleteIfExists(requestFile);
+        }
+    }
+
+    private static String jsonString(String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
     @When("object attributes are requested via AWS CLI for {string}")
     public void objectAttributesRequestedViaAwsCli(String key) throws Exception {
         currentKey = key;
@@ -341,6 +718,34 @@ public class AwsCliObjectSteps {
 
     // ── Then steps ──
 
+    @Then("the versions response contains object {string}")
+    public void versionsResponseContainsObject(String key) throws Exception {
+        assertEquals(0, exitCode, "list-object-versions should succeed. Output: " + stdout);
+        var versions = JsonMapper.builder().build().readTree(stdout).path("Versions");
+        assertTrue(versions.isArray(), "ListObjectVersions should return a Versions array: " + stdout);
+        boolean found = false;
+        for (var version : versions) {
+            if (key.equals(version.path("Key").asText())) {
+                found = true;
+                break;
+            }
+        }
+        assertTrue(found, "ListObjectVersions must expose current key " + key + ": " + stdout);
+    }
+
+    @Then("the version listing contains exactly one version and no delete markers")
+    public void versionListingContainsOneCurrentVersionAndNoDeleteMarkers() throws Exception {
+        assertEquals(0, exitCode, "list-object-versions should succeed. Output: " + stdout);
+        var result = JsonMapper.builder().build().readTree(stdout);
+        var versions = result.path("Versions");
+        assertTrue(versions.isArray(), "ListObjectVersions should return a Versions array: " + stdout);
+        assertEquals(1, versions.size(), "The unversioned backend must not imply retained history: " + stdout);
+        var deleteMarkers = result.path("DeleteMarkers");
+        assertTrue(deleteMarkers.isMissingNode() || deleteMarkers.isNull()
+                || (deleteMarkers.isArray() && deleteMarkers.isEmpty()),
+            "The unversioned backend must not imply delete-marker history: " + stdout);
+    }
+
     @Then("the response status is {int}")
     public void responseStatusIs(int expectedStatus) {
         // AWS CLI returns 0 for success (200/204), non-zero for failure
@@ -349,6 +754,21 @@ public class AwsCliObjectSteps {
         } else {
             assertNotEquals(0, exitCode, "Expected AWS CLI failure (exit non-zero)");
         }
+    }
+
+    @Then("AWS CLI PutObject response has no VersionId")
+    public void awsCliPutObjectResponseHasNoVersionId() throws Exception {
+        assertEquals(0, exitCode, "PutObject should succeed. Output: " + stdout);
+        var response = JsonMapper.builder().build().readTree(stdout);
+        assertFalse(response.has("VersionId"),
+            "Versioning-disabled PutObject response must omit VersionId: " + stdout);
+    }
+
+    @Then("the S3 error code is {string}")
+    public void s3ErrorCodeIs(String expectedCode) {
+        assertNotEquals(0, exitCode, "AWS CLI must report the requested S3 error code as a failure");
+        assertTrue(stdout.contains("(" + expectedCode + ")"),
+            "Expected AWS CLI to report S3 error code " + expectedCode + ": " + stdout);
     }
 
     @Then("the content is {string}")
@@ -373,6 +793,16 @@ public class AwsCliObjectSteps {
     @Then("the AWS CLI output contains object {string}")
     public void awsCliOutputContainsObject(String key) {
         assertTrue(stdout.contains(key), "AWS CLI output should contain object key '" + key + "': " + stdout);
+    }
+
+    @Then("the AWS CLI object listing reports size {int} for key {string}")
+    public void awsCliObjectListingReportsSizeForKey(int expectedSize, String key) {
+        assertEquals(0, exitCode, "list-objects should succeed. Output: " + stdout);
+        var keyField = String.format("\"Key\": \"%s\"", key);
+        var sizeField = String.format("\"Size\": %d", expectedSize);
+        assertTrue(stdout.contains(keyField), "ListObjects should include key '" + key + "': " + stdout);
+        assertTrue(stdout.contains(sizeField),
+            "ListObjects should report size " + expectedSize + " for key '" + key + "': " + stdout);
     }
 
     @Then("the AWS CLI output contains bucket {string}")
@@ -414,6 +844,51 @@ public class AwsCliObjectSteps {
     @Then("the AWS CLI output does not contain object {string}")
     public void awsCliOutputDoesNotContainObject(String key) {
         assertFalse(stdout.contains(key), "AWS CLI output should not contain object key '" + key + "': " + stdout);
+    }
+
+    @Then("the DeleteObjects response contains error {string} for key {string} and version {string}")
+    public void deleteObjectsResponseContainsVersionError(String code, String key, String versionId) throws Exception {
+        assertEquals(0, exitCode, "delete-objects should return per-key errors with exit 0. Output: " + stdout);
+        var errors = JsonMapper.builder().build().readTree(stdout).path("Errors");
+        assertTrue(errors.isArray(), "DeleteObjects response should contain an Errors array: " + stdout);
+        assertTrue(errors.toString().contains("\"Code\":\"" + code + "\""), stdout);
+        assertTrue(errors.toString().contains("\"Key\":\"" + key + "\""), stdout);
+        assertTrue(errors.toString().contains("\"VersionId\":\"" + versionId + "\""), stdout);
+        if (deleteObjectsQuiet) {
+            assertFalse(stdout.contains("\"Deleted\""), "Quiet=true must suppress successful entries: " + stdout);
+        }
+    }
+
+    @Then("the DeleteObjects response includes successful deletion for key {string}")
+    public void deleteObjectsResponseIncludesSuccessfulDeletion(String key) throws Exception {
+        assertEquals(0, exitCode, "delete-objects should return a per-key result. Output: " + stdout);
+        var deleted = JsonMapper.builder().build().readTree(stdout).path("Deleted");
+        assertTrue(deleted.isArray(), "DeleteObjects response should include a Deleted array: " + stdout);
+        boolean found = false;
+        for (var entry : deleted) {
+            if (key.equals(entry.path("Key").asText())) {
+                found = true;
+                break;
+            }
+        }
+        assertTrue(found, "DeleteObjects response should report successful deletion for key " + key + ": " + stdout);
+    }
+
+    @Then("the DeleteObjects response reports each requested key only when Quiet is false")
+    public void deleteObjectsResponseAppliesQuiet(DataTable table) {
+        assertEquals(0, exitCode, "delete-objects should succeed. Output: " + stdout);
+        for (var key : table.asList()) {
+            assertEquals(!deleteObjectsQuiet, stdout.contains(key),
+                "DeleteObjects response must " + (deleteObjectsQuiet ? "suppress" : "report") + " key " + key
+                    + ": " + stdout);
+        }
+    }
+
+    @Then("object {string} does not appear in the object list for bucket {string}")
+    public void objectDoesNotAppearInObjectListForBucket(String key, String bucket) throws Exception {
+        runAws("list-objects", "--bucket", bucket);
+        assertEquals(0, exitCode, "list-objects should succeed. Output: " + stdout);
+        assertFalse(stdout.contains(key), "Object key should not appear in list-objects output: " + stdout);
     }
 
     @Then("object {string} does not appear in the object list")
@@ -476,6 +951,24 @@ public class AwsCliObjectSteps {
         runAws("delete-bucket-tagging", "--bucket", bucket);
     }
 
+    @Then("the AWS CLI bucket tag set contains exactly {string} = {string}")
+    public void awsCliBucketTagSetContainsExactly(String expectedKey, String expectedValue) throws Exception {
+        assertEquals(0, exitCode, "get-bucket-tagging should succeed. Output: " + stdout);
+        var tagSet = JsonMapper.builder().build().readTree(stdout).path("TagSet");
+        assertTrue(tagSet.isArray(), "GetBucketTagging should return a TagSet array: " + stdout);
+        assertEquals(1, tagSet.size(), "GetBucketTagging should return exactly one tag: " + stdout);
+        assertEquals(expectedKey, tagSet.get(0).path("Key").asText(), stdout);
+        assertEquals(expectedValue, tagSet.get(0).path("Value").asText(), stdout);
+    }
+
+    @Then("the AWS CLI bucket tag set is empty")
+    public void awsCliBucketTagSetIsEmpty() throws Exception {
+        assertEquals(0, exitCode, "get-bucket-tagging should succeed. Output: " + stdout);
+        var tagSet = JsonMapper.builder().build().readTree(stdout).path("TagSet");
+        assertTrue(tagSet.isArray(), "GetBucketTagging should return a TagSet array: " + stdout);
+        assertEquals(0, tagSet.size(), "DeleteBucketTagging should clear all tags: " + stdout);
+    }
+
     @When("object tag {string} = {string} is applied via AWS CLI to {string}")
     public void objectTagAppliedViaAwsCli(String k, String v, String key) throws Exception {
         currentKey = key;
@@ -495,11 +988,39 @@ public class AwsCliObjectSteps {
         runAws("delete-object-tagging", "--bucket", currentBucket, "--key", key);
     }
 
+    @Then("the AWS CLI object tag set contains exactly {string} = {string}")
+    public void awsCliObjectTagSetContainsExactly(String expectedKey, String expectedValue) throws Exception {
+        assertEquals(0, exitCode, "get-object-tagging should succeed. Output: " + stdout);
+        var tagSet = JsonMapper.builder().build().readTree(stdout).path("TagSet");
+        assertTrue(tagSet.isArray(), "GetObjectTagging should return a TagSet array: " + stdout);
+        assertEquals(1, tagSet.size(), "GetObjectTagging should return exactly one tag: " + stdout);
+        assertEquals(expectedKey, tagSet.get(0).path("Key").asText(), stdout);
+        assertEquals(expectedValue, tagSet.get(0).path("Value").asText(), stdout);
+    }
+
+    @Then("the AWS CLI object tag set is empty")
+    public void awsCliObjectTagSetIsEmpty() throws Exception {
+        assertEquals(0, exitCode, "get-object-tagging should succeed. Output: " + stdout);
+        var tagSet = JsonMapper.builder().build().readTree(stdout).path("TagSet");
+        assertTrue(tagSet.isArray(), "GetObjectTagging should return a TagSet array: " + stdout);
+        assertEquals(0, tagSet.size(), "DeleteObjectTagging should clear all tags: " + stdout);
+    }
+
     @When("object attributes are requested via AWS CLI for {string} including ETag and ObjectSize")
     public void objectAttributesWithEtagAndSizeRequestedViaAwsCli(String key) throws Exception {
         currentKey = key;
         runAws("get-object-attributes", "--bucket", currentBucket, "--key", key,
             "--object-attributes", "ETag", "ObjectSize");
+    }
+
+    @Then("the AWS CLI object attributes report ETag {string} and ObjectSize {int}")
+    public void awsCliObjectAttributesReportEtagAndSize(String expectedHexEtag, int expectedSize) throws Exception {
+        assertEquals(0, exitCode, "get-object-attributes should succeed. Output: " + stdout);
+        var attributes = JsonMapper.builder().build().readTree(stdout);
+        assertEquals("\"" + expectedHexEtag + "\"", attributes.path("ETag").asText(),
+            "GetObjectAttributes must report the actual quoted ETag: " + stdout);
+        assertEquals(expectedSize, attributes.path("ObjectSize").asInt(-1),
+            "GetObjectAttributes must report exact object byte size: " + stdout);
     }
 
     // ── Multipart upload steps ──
@@ -587,6 +1108,12 @@ public class AwsCliObjectSteps {
         runAws("put-object", "--bucket", currentBucket, "--key", currentKey,
             "--body", body.toString(), "--content-md5", md5Value);
         Files.deleteIfExists(body);
+    }
+
+    @When("the object is overwritten via AWS CLI with content {string} and content-md5 {string}")
+    public void objectOverwrittenViaAwsCliWithContentMd5(String content, String md5Value) throws Exception {
+        currentContent = content;
+        objectStoredViaAwsCliWithContentMd5(md5Value);
     }
 
     @Then("HEAD response contains header {string}")

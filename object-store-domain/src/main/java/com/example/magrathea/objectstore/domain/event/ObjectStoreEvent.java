@@ -18,6 +18,7 @@ import com.example.magrathea.objectstore.domain.valueobject.BucketNotificationCo
 import com.example.magrathea.objectstore.domain.valueobject.BucketOwnershipControls;
 import com.example.magrathea.objectstore.domain.valueobject.BucketReplicationConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketRequestPaymentConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.BucketTaggingConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketWebsiteConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.CorsConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
@@ -138,4 +139,7 @@ public sealed interface ObjectStoreEvent {
 
     record BucketIntelligentTieringConfigured(Bucket.Id id, BucketIntelligentTieringConfiguration config, Instant occurredOn) implements ObjectStoreEvent {}
     record BucketIntelligentTieringDeleted(Bucket.Id id, Instant occurredOn) implements ObjectStoreEvent {}
+
+    record BucketTaggingConfigured(Bucket.Id id, BucketTaggingConfiguration config, Instant occurredOn) implements ObjectStoreEvent {}
+    record BucketTaggingDeleted(Bucket.Id id, Instant occurredOn) implements ObjectStoreEvent {}
 }

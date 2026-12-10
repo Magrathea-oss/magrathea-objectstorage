@@ -14,7 +14,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME,
         value = "com.example.magrathea.bootstrap.ep10")
 @ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME,
-        value = "@REQ-CLUSTER-057 and @partial")
+        value = "@REQ-CLUSTER-057 and @bootstrap-component-spec-required")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME,
         value = "pretty,json:target/cucumber-json/cluster-multipart-expiry-page.json")
 public class ClusterMultipartExpiryPageCucumberTest { }

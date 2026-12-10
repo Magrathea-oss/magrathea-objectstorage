@@ -55,7 +55,7 @@ These files support the S3Object sealed state machine hierarchy (`ActiveS3Object
 - **Repository layer gains responsibility**: preconditions, ETag computation, CORS, website routing, and state management move to the infrastructure layer where they belong
 - **Postponed tests removed**: tests for validation, bucket checks, ETag, CORS, website routing are removed until those features are implemented in repositories
 - **S3BucketConfigHandler remains complex**: its cleanup is deferred to a separate phase
-- **Risk**: postponed features may be forgotten. Tracked in PLAN.md "Postponed Items" table
+- **Risk**: postponed features may be forgotten. The historical `PLAN.md` reference is superseded; current open scope is tracked in shared Gherkin and `docs/roadmaps/standby-backlog.md` (do not update `PLAN.md`).
 - **Verification**: `mvn test` passes with 0 failures
 
 ## Status

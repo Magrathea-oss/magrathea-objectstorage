@@ -1,6 +1,6 @@
 # Fixed A/B/C HA3 S3 operations
 
-Status: operator procedures for the fixed-membership path (`REQ-CLUSTER-050..052`), with packaged AWS CLI and WebTestClient evidence scoped to each recorded artifact and topology. The revised `REQ-CLUSTER-055` HA resource-profile contract in [ADR 0108](../adr/0108-separate-ha-capacity-and-competitive-performance-profiles.md) remains `@partial`; runner adaptation and new acceptance are pending. This runbook does **not** describe dynamic membership or arbitrary node replacement. A replacement process must retain the declared A, B, or C UUID.
+Status: operator procedures for the fixed-membership path (`REQ-CLUSTER-050..052`), with packaged AWS CLI and WebTestClient evidence scoped to each recorded artifact and topology. The revised `REQ-CLUSTER-055` HA resource-profile contract in [ADR 0108](../adr/0108-separate-ha-capacity-and-competitive-performance-profiles.md) remains `@partial`; its versioned host-unrestricted cgroup-v2 profile and packaged-runner adaptation are implemented, and focused profile tests plus all scenario-step dispatch checks pass. The fresh 900-second acceptance and evidence audit remain pending. This runbook does **not** describe dynamic membership or arbitrary node replacement. A replacement process must retain the declared A, B, or C UUID.
 
 ## Deployment boundary
 
@@ -101,51 +101,35 @@ sha256sum "$fixture" /tmp/ha3-download.bin
 
 ## Opt-in fixed-HA3 soak validation
 
-**Current gate: documentation contract revised; runner adaptation and a complete passing run
-are pending.** The existing `ha3-packaged-soak` Maven profile still selects a validator with the
-historical hard-coded resource assertions and sampled write retention. It is not an implementation
-of the revised Gherkin steps. Do not present an old command or a completed load window as current
-`REQ-CLUSTER-055` acceptance.
+**Current gate: the shared runner adaptation is implemented and focused compile/profile tests pass; the fresh 900-second packaged acceptance is still pending.** `REQ-CLUSTER-055` remains `@partial` until the whole revised scenario succeeds and its retained evidence is audited. Historical constrained-profile results and failed inspection attempts are not acceptance of this profile.
 
-[ADR 0108](../adr/0108-separate-ha-capacity-and-competitive-performance-profiles.md) separates
-HA capacity/recovery, the unrestricted MinIO comparison (`REQ-PERF-042`), and any optional
-constrained-capacity regression. Select adequate resources for the intended HA workload; there
-is no mandatory 768-MiB / 2-CPU / 512-PID / 512-MiB-heap target for the revised soak.
+[ADR 0108](../adr/0108-separate-ha-capacity-and-competitive-performance-profiles.md) separates HA capacity/recovery, the unrestricted MinIO comparison (`REQ-PERF-042`), and any optional constrained-capacity regression. The selected source profile, `deploy/ha3/ha3-soak-resource-profile.json`, is a host-unrestricted, cgroup-observable capacity characterization; it does not impose the historical 768-MiB / 2-CPU / 512-PID / 512-MiB-heap limits. Runtime JVM heap/native-memory measurement remains tracked under SB-27.
 
-The root `docker-compose.yml` still supplies those configurable node defaults and separate NGINX
-limits. The host-network fallback `deploy/ha3/docker-compose.host-validation.yml` does not supply
-those bounds. Neither deployment file has been changed by the documentation realignment. Record
-actual settings; absent limits, unknown values and inspection failures are different states. Do not
-add old limits to the fallback merely to satisfy the old runner, or replace missing observations
-with expected constants.
+The root `docker-compose.yml` retains its configurable **resource** defaults and separate NGINX limits. The host-network fallback has no imposed node resource limits. Both compose files now parameterize named volumes so the soak can use a unique run-specific prefix; it also uses a unique Compose project. The runner records host facts before startup, refuses a dirty Git tree, preflights the profile/headroom before any node or volume setup, then compares Docker's `HostConfig` and effective cgroup v2 limits plus JVM arguments before workload. Missing cgroup/JVM measurements, profile mismatches or insufficient host headroom block the workload. It records CPU, cgroup memory, PID and host-headroom measurements across each declared window, applies predeclared numerical verdicts, and tracks every acknowledged object write through overwrite/delete accounting, full checksum GET readback and `ListObjectsV2` set reconciliation.
 
-Before a future accepted execution:
+Before an accepted execution:
 
-1. Complete the runner's shared-requirement adaptation, including profile preflight **before any
-   destructive volume setup**. Use only explicitly authorized disposable roots; this runbook is
-   not authorization to erase an existing cluster.
-2. Freeze the versioned HA profile and retain its sanitized copy at
-   `target/ep10/production-ha/evidence/ha3-soak/resource-profile.json`. Declare actual host capacity,
-   per-node allocations or explicit absence of imposed limits, JVM/GC policy, observation windows,
-   sampling cadence and numerical resource-growth/headroom/task-retention/recovery acceptance bounds.
-   Include capacity for all JVMs, the load balancer and the client. These are required profile facts,
-   not already supported CLI options. Missing facts, unavailable required measurements or insufficient
-   host headroom block the workload; thresholds cannot be selected after seeing a result.
-3. Execute the complete shared workflow: eight deterministic signed workers, 900 seconds through
-   the single TLS endpoint, and graceful B restart after 300 seconds with unchanged UUID/roots/PKI.
-   Reconcile every retained acknowledged PutObject/completed multipart object with exact readback;
-   a sample cannot be labelled exhaustive verification. Require the profile's resource verdicts and
-   final quorum-available, non-degraded, zero-backlog N=3 convergence on every node.
-4. Require the selected Cucumber scenario to pass, then retain `result.json`, `summary.md`, the
-   profile/hash, resource samples, verification counts, Cucumber JSON, Failsafe XML, final Admin
-   reports and redacted Compose logs. Bind the exact image and source manifest, including relevant
-   working-tree changes; a Git revision or tracked-only digest is insufficient when the tested
-   source includes untracked code.
+1. Use a clean checkout and build/pin the packaged image from that exact commit. Confirm the image's `org.opencontainers.image.revision` label matches `git rev-parse HEAD`; the runner computes a SHA-256 over `git archive --format=tar HEAD` and refuses dirty/untracked source rather than claiming `HEAD` alone identifies it.
+2. Confirm the selected profile at `deploy/ha3/ha3-soak-resource-profile.json` is reviewed and unchanged for the run. The runner retains the source profile hash and pre-start effective CPU, RAM, swap, filesystem/device facts under `target/ep10/production-ha/evidence/ha3-soak/resource-profile.json`. No acceptance threshold may be changed after observation.
+3. Use only an authorized disposable checkout/volume namespace. Each run gets a random project and volume prefix, so `down --volumes` targets only that run. Check fixed host listener ports are free; if they collide with any existing service, abort rather than stopping or modifying it. Unique volume names do not resolve host-port conflicts.
+4. Build and label the image from the clean revision, then pass that exact tag to the opt-in runner (JDK 21):
 
-Never retain credentials, private PKI, raw container environments or object bodies. The manifest
-must state that this is finite profile-specific HA capacity/recovery evidence, not universal sizing,
-indefinite leak-freedom, saturation or a competitive benchmark. The separate unrestricted MinIO
-protocol and its accepted workload-specific results remain unchanged.
+   ```sh
+   REVISION=$(git rev-parse HEAD)
+   IMAGE_TAG="ha3-soak-${REVISION}"
+   docker build --build-arg SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" \
+     --build-arg OCI_VERSION="$IMAGE_TAG" --build-arg OCI_REVISION="$REVISION" \
+     --build-arg OCI_SOURCE="$(git remote get-url origin)" \
+     -t "magrathea/objectstorage:${IMAGE_TAG}" -f Dockerfile .
+   test "$(docker image inspect --format='{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+     "magrathea/objectstorage:${IMAGE_TAG}")" = "$REVISION"
+   MAGRATHEA_IMAGE_TAG="$IMAGE_TAG" mvn -Pha3-packaged-soak -pl bootstrap-application -am verify
+   ```
+
+   The shared workflow must complete eight deterministic signed workers for 900 seconds through the single TLS endpoint, gracefully restart B after 300 seconds without changing UUID/roots/PKI, verify every retained acknowledged PutObject/completed multipart object, and end with quorum-available, non-degraded, zero-repair-backlog N=3 convergence on every node within the declared bound.
+5. Require the Cucumber scenario and all acceptance verdicts to pass. Retain `result.json`, `summary.md`, the profile/hash, per-sample/per-window resource records, full-write reconciliation counts, Cucumber JSON, Failsafe XML, final Admin reports, image digest and redacted Compose logs. The manifest must bind the clean source revision/archive hash, image revision/digest, effective limits, required measurements and every numerical verdict without secrets.
+
+Never retain credentials, private PKI, raw container environments or object bodies. The manifest must state that the result is finite, profile-specific HA capacity/recovery evidence—not universal sizing, indefinite leak-freedom, saturation, or a competitive benchmark. The separate unrestricted MinIO protocol and its accepted workload-specific results remain unchanged.
 
 ## One-node failure and graceful maintenance
 

@@ -17,6 +17,7 @@ import com.example.magrathea.objectstore.domain.valueobject.BucketNotificationCo
 import com.example.magrathea.objectstore.domain.valueobject.BucketOwnershipControls;
 import com.example.magrathea.objectstore.domain.valueobject.BucketReplicationConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketRequestPaymentConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.BucketTaggingConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketWebsiteConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.CorsConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration;
@@ -670,20 +671,44 @@ public record Bucket(
             directoryBucket, newConfig, newEvents);
     }
 
+    /** Set the bucket's S3 tagging configuration. */
+    public Bucket withBucketTaggingConfiguration(BucketTaggingConfiguration tagging) {
+        Objects.requireNonNull(tagging);
+        var newConfig = bucketConfig.withBucketTaggingConfiguration(tagging);
+        var newEvents = appendEvent(
+            new ObjectStoreEvent.BucketTaggingConfigured(id, tagging, Instant.now())
+        );
+        return new Bucket(id, name, region, storageClass, versioningEnabled, encryptionEnabled,
+            directoryBucket, newConfig, newEvents);
+    }
+
+    /** Clear all bucket tags while retaining an explicit empty tag set. */
+    public Bucket withBucketTaggingConfigurationDeleted() {
+        var empty = BucketTaggingConfiguration.empty();
+        var newConfig = bucketConfig.withBucketTaggingConfiguration(empty);
+        var newEvents = appendEvent(
+            new ObjectStoreEvent.BucketTaggingDeleted(id, Instant.now())
+        );
+        return new Bucket(id, name, region, storageClass, versioningEnabled, encryptionEnabled,
+            directoryBucket, newConfig, newEvents);
+    }
+
     // ── Helper: clear a single config field ──
     // BucketConfig constructor parameter order:
     //   (logging, website, notification, accelerate, analytics, inventory, metrics,
     //    intelligentTiering, encryption, lifecycle, replication, requestPayment,
     //    ownershipControls, publicAccessBlock, corsConfiguration, bucketPolicy,
-    //    abacConfiguration, metadataConfiguration, metadataTableConfiguration)
-    // Field indices by constructor position:
-    //   0=logging, 1=website, 2=notification, 3=accelerate, 4=analytics,
-    //   5=inventory, 6=metrics, 7=intelligentTiering, 8=encryption, 9=lifecycle,
-    //   10=replication, 11=requestPayment, 12=ownershipControls, 13=publicAccessBlock,
-    //   14=cors, 15=policy, 16=abac, 17=metadata, 18=metadataTable
+    //    abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+    //    inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration)
+    // clearConfigField indexes are operation ids assigned by the transition methods,
+    // not BucketConfig constructor positions: 0=CORS, 1=lifecycle, 2=logging,
+    // 3=notification, 4=website, 5=policy, 6=encryption, 7=replication,
+    // 8=request-payment, 9=ownership-controls, 10=public-access-block, 11=accelerate,
+    // 12=analytics, 13=inventory, 14=metrics, 15=intelligent-tiering.
+    // Bucket tagging is explicitly set to an empty tag set rather than removed.
     private BucketConfig clearConfigField(int fieldIndex) {
         var cfg = bucketConfig;
-        return switch (fieldIndex) {
+        var cleared = switch (fieldIndex) {
             // 0 = CORS → null position 14 (corsConfiguration)
             case 0  -> new BucketConfig(cfg.loggingConfiguration(), cfg.websiteConfiguration(), cfg.notificationConfiguration(), cfg.accelerateConfiguration(), cfg.analyticsConfiguration(), cfg.inventoryConfiguration(), cfg.metricsConfiguration(), cfg.intelligentTieringConfiguration(), cfg.encryptionConfiguration(), cfg.lifecycleConfiguration(), cfg.replicationConfiguration(), cfg.requestPaymentConfiguration(), cfg.ownershipControls(), cfg.publicAccessBlockConfiguration(), null, cfg.bucketPolicy(), cfg.abacConfiguration(), cfg.metadataConfiguration(), cfg.metadataTableConfiguration(), cfg.objectLockConfiguration(), cfg.inventoryTableConfiguration(), cfg.journalTableConfiguration());
             // 1 = Lifecycle → null position 9 (lifecycleConfiguration)
@@ -718,6 +743,9 @@ public record Bucket(
             case 15 -> new BucketConfig(cfg.loggingConfiguration(), cfg.websiteConfiguration(), cfg.notificationConfiguration(), cfg.accelerateConfiguration(), cfg.analyticsConfiguration(), cfg.inventoryConfiguration(), cfg.metricsConfiguration(), null, cfg.encryptionConfiguration(), cfg.lifecycleConfiguration(), cfg.replicationConfiguration(), cfg.requestPaymentConfiguration(), cfg.ownershipControls(), cfg.publicAccessBlockConfiguration(), cfg.corsConfiguration(), cfg.bucketPolicy(), cfg.abacConfiguration(), cfg.metadataConfiguration(), cfg.metadataTableConfiguration(), cfg.objectLockConfiguration(), cfg.inventoryTableConfiguration(), cfg.journalTableConfiguration());
             default -> cfg;
         };
+        return cfg.bucketTaggingConfiguration() == null
+            ? cleared
+            : cleared.withBucketTaggingConfiguration(cfg.bucketTaggingConfiguration());
     }
 
     // ── Event management ──

@@ -7,6 +7,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+import java.util.Arrays;
+import java.util.stream.Collectors;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 public class ConfigSteps {
@@ -21,10 +24,7 @@ public class ConfigSteps {
 
     @Given("bucket CORS is preset with origin {string} and methods {string}")
     public void bucketCorsPreset(String origin, String methods) {
-        var body = "<CORSConfiguration><CORSRule>" +
-            "<AllowedOrigin>" + origin + "</AllowedOrigin>" +
-            "<AllowedMethod>GET</AllowedMethod>" +
-            "</CORSRule></CORSConfiguration>";
+        var body = corsConfigurationBody(origin, methods);
         webTestClient.put()
             .uri("/test-bucket?cors")
             .contentType(MediaType.APPLICATION_XML)
@@ -89,10 +89,7 @@ public class ConfigSteps {
 
     @When("bucket CORS is configured with origin {string} and methods {string}")
     public void putBucketCors(String origin, String methods) {
-        var body = "<CORSConfiguration><CORSRule>" +
-            "<AllowedOrigin>" + origin + "</AllowedOrigin>" +
-            "<AllowedMethod>GET</AllowedMethod>" +
-            "</CORSRule></CORSConfiguration>";
+        var body = corsConfigurationBody(origin, methods);
         var status = webTestClient.put()
             .uri("/test-bucket?cors")
             .contentType(MediaType.APPLICATION_XML)
@@ -149,10 +146,7 @@ public class ConfigSteps {
 
     @When("bucket CORS is configured for {string} with origin {string} and methods {string}")
     public void putBucketCorsFor(String bucket, String origin, String methods) {
-        var body = "<CORSConfiguration><CORSRule>" +
-            "<AllowedOrigin>" + origin + "</AllowedOrigin>" +
-            "<AllowedMethod>GET</AllowedMethod>" +
-            "</CORSRule></CORSConfiguration>";
+        var body = corsConfigurationBody(origin, methods);
         var status = webTestClient.put()
             .uri("/{bucket}?cors", bucket)
             .contentType(MediaType.APPLICATION_XML)
@@ -161,6 +155,30 @@ public class ConfigSteps {
             .returnResult()
             .getStatus();
         commonSteps.setResponseStatus(status);
+    }
+
+    private static String corsConfigurationBody(String origin, String methods) {
+        String allowedMethods = Arrays.stream(methods.split(",", -1))
+            .map(String::trim)
+            .map(method -> {
+                if (method.isEmpty()) {
+                    throw new IllegalArgumentException("CORS method list contains an empty method");
+                }
+                return "<AllowedMethod>" + escapeXml(method) + "</AllowedMethod>";
+            })
+            .collect(Collectors.joining());
+        return "<CORSConfiguration><CORSRule>"
+            + "<AllowedOrigin>" + escapeXml(origin) + "</AllowedOrigin>"
+            + allowedMethods
+            + "</CORSRule></CORSConfiguration>";
+    }
+
+    private static String escapeXml(String value) {
+        return value.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;");
     }
 
     // ── Lifecycle ──
@@ -461,24 +479,22 @@ public class ConfigSteps {
 
     // ── Website ──
 
-    @Given("bucket website is preset with index {string}")
-    public void bucketWebsitePreset(String indexDoc) {
-        var body = "<WebsiteConfiguration><IndexDocument>" + indexDoc + "</IndexDocument></WebsiteConfiguration>";
+    @Given("bucket website is preset with index suffix {string} and error key {string}")
+    public void bucketWebsitePreset(String indexDoc, String errorKey) {
         webTestClient.put()
             .uri("/test-bucket?website")
             .contentType(MediaType.APPLICATION_XML)
-            .bodyValue(body)
+            .bodyValue(websiteConfigurationXml(indexDoc, errorKey))
             .exchange()
             .expectStatus().isOk();
     }
 
-    @When("bucket website is configured with index {string}")
-    public void putBucketWebsite(String indexDoc) {
-        var body = "<WebsiteConfiguration><IndexDocument>" + indexDoc + "</IndexDocument></WebsiteConfiguration>";
+    @When("bucket website is configured with index suffix {string} and error key {string}")
+    public void putBucketWebsite(String indexDoc, String errorKey) {
         var result = webTestClient.put()
             .uri("/test-bucket?website")
             .contentType(MediaType.APPLICATION_XML)
-            .bodyValue(body)
+            .bodyValue(websiteConfigurationXml(indexDoc, errorKey))
             .exchange()
             .returnResult();
         commonSteps.setResponseStatus(result.getStatus());
@@ -528,16 +544,21 @@ public class ConfigSteps {
         commonSteps.setResponseStatus(status);
     }
 
-    @When("bucket website is configured for {string} with index {string}")
-    public void putBucketWebsiteFor(String bucket, String indexDoc) {
-        var body = "<WebsiteConfiguration><IndexDocument>" + indexDoc + "</IndexDocument></WebsiteConfiguration>";
+    @When("bucket website is configured for {string} with index suffix {string} and error key {string}")
+    public void putBucketWebsiteFor(String bucket, String indexDoc, String errorKey) {
         var result = webTestClient.put()
             .uri("/{bucket}?website", bucket)
             .contentType(MediaType.APPLICATION_XML)
-            .bodyValue(body)
+            .bodyValue(websiteConfigurationXml(indexDoc, errorKey))
             .exchange()
             .returnResult();
         commonSteps.setResponseStatus(result.getStatus());
+    }
+
+    private static String websiteConfigurationXml(String indexSuffix, String errorKey) {
+        return "<WebsiteConfiguration><IndexDocument><Suffix>" + indexSuffix
+            + "</Suffix></IndexDocument><ErrorDocument><Key>" + errorKey
+            + "</Key></ErrorDocument></WebsiteConfiguration>";
     }
 
     // ── Notification ──
@@ -1801,7 +1822,7 @@ public class ConfigSteps {
 
     private String objectLockBody(String mode, int days) {
         return "<ObjectLockConfiguration>" +
-            "<ObjectLockEnabled>true</ObjectLockEnabled>" +
+            "<ObjectLockEnabled>Enabled</ObjectLockEnabled>" +
             "<Rule><DefaultRetention><Mode>" + mode + "</Mode><Days>" + days +
             "</Days></DefaultRetention></Rule>" +
             "</ObjectLockConfiguration>";

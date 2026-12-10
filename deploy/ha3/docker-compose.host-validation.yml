@@ -188,7 +188,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  ha3-secrets: { name: magrathea-ha3-secrets }
-  node-a-data: { name: magrathea-ha3-node-a }
-  node-b-data: { name: magrathea-ha3-node-b }
-  node-c-data: { name: magrathea-ha3-node-c }
+  ha3-secrets: { name: ${MAGRATHEA_HA3_VOLUME_PREFIX:-magrathea-ha3}-secrets }
+  node-a-data: { name: ${MAGRATHEA_HA3_VOLUME_PREFIX:-magrathea-ha3}-node-a }
+  node-b-data: { name: ${MAGRATHEA_HA3_VOLUME_PREFIX:-magrathea-ha3}-node-b }
+  node-c-data: { name: ${MAGRATHEA_HA3_VOLUME_PREFIX:-magrathea-ha3}-node-c }

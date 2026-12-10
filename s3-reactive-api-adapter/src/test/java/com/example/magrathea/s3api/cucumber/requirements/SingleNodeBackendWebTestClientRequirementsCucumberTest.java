@@ -29,10 +29,11 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @SelectClasspathResource("requirements/single-node-backend-object-crud.feature")
 @SelectClasspathResource("requirements/single-node-backend-put-object-header-handling.feature")
 @SelectClasspathResource("requirements/single-node-backend-object-extended-operations.feature")
+@SelectClasspathResource("requirements/single-node-backend-delete-objects.feature")
 @SelectClasspathResource("requirements/single-node-backend-bucket-configuration.feature")
 @SelectClasspathResource("requirements/single-node-backend-runtime-effects.feature")
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "com.example.magrathea.s3api.cucumber.steps")
-@ConfigurationParameter(key = "cucumber.filter.tags", value = "@webclient-required")
+@ConfigurationParameter(key = "cucumber.filter.tags", value = "@webclient-required and not @awscli-only")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME, value = "pretty,json:target/cucumber-json/cucumber-single-node-backend-webclient.json")
 public class SingleNodeBackendWebTestClientRequirementsCucumberTest {
 }

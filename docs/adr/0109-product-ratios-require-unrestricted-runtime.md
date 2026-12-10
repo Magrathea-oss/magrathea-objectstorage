@@ -91,14 +91,15 @@ zero foreign process and earlier packets were contaminated by `llama-server` at 
 3. **`REQ-PERF-022` becomes a non-comparative constrained characterization.** It keeps the declared
    4-CPU / 768 MiB / 512-PID profile as a bounded-behavior budget, requires each product's effective
    runtime policy at startup, and reports per-product observations separately with no PUT or GET
-   ratio. Its Gherkin tag moves from `@implemented-and-validated` to `@partial` because the runner
-   still publishes ratios and does not yet capture runtime policy.
+   ratio. At the decision baseline it was marked `@partial` because the runner still published
+   ratios and did not capture runtime policy. The adapted shared scenario is now
+   `@implemented-not-e2e-validated`; its constrained runner has not been re-executed.
 4. **`REQ-PERF-044` is added as a new obligation.** The unrestricted gate must record the JVM's
    effective maximum heap, the collector actually selected, the container-derived default heap for
    host memory, and the Go runtime's effective memory-target and collection percentage, including
    defaults; it must name every foreign CPU-active process in each interference sample and invalidate
-   that phase's ratio, with no threshold change permitted after observation. It is admitted
-   `@partial` until implemented.
+   that phase's ratio, with no threshold change permitted after observation. It was initially admitted
+   `@partial`; the accepted implementation and run are recorded below.
 5. **Deployment budgets are profiles, not comparisons.** A budget such as two GiB may be used to
    characterize a deployment shape under ADR 0108's profile contract, with runtime consequences
    recorded. It cannot be a comparison and cannot establish a product's natural footprint.
@@ -127,18 +128,16 @@ zero foreign process and earlier packets were contaminated by `llama-server` at 
   effective runtime policy, resolved from live processes and the pinned image environment. The
   opt-in matched profile has not been re-executed since the rescoping, and re-execution requires a
   designated test host rather than a development machine.
-- `REQ-PERF-044` is `@implemented-not-e2e-validated`. Its contract is implemented in the matched and
-  ABBA runners and has never been executed. The cgroup phase observer records epoch-millisecond
-  windows per measured phase; the host-interference sampler must declare a `foreignProcesses` column
-  and name every CPU-active foreign process as `name=pid=cpuPercent`, with malformed or non-positive
-  entries rejected; any named process overlapping either product's phase window vetoes that paired
-  observation; wins, the geometric mean and the exact one-sided sign probability are computed only
-  over surviving observations; and a concurrency satisfies the predeclared criterion only with six
-  surviving observations and no veto. Evidence gains `interferenceVetoPolicy`, whose
-  `thresholdFixedBeforeObservation` is recorded true so that no threshold may be relaxed after the
-  observation, and `verdictValidity`, which publishes a verdict only when every observation survived
-  and both runtime policies resolved. Packet `schemaVersion` is 4 for the matched runner and 2 for
-  the ABBA runner; historical packets keep their recorded versions.
+- `REQ-PERF-044` remains `@implemented-and-validated` for the declared host-unrestricted ABBA run on
+  `192.168.5.161`; this is not a universal benchmark claim. The matched and ABBA runner contract
+  records epoch-millisecond windows per measured phase and requires the `foreignProcesses` sample
+  column to name every CPU-active foreign process as `name=pid=cpuPercent`, rejecting malformed or
+  non-positive entries. A phase is vetoed only by the predeclared materiality limits; vetoed phases
+  are excluded from paired ratios, sign probability, and geometric means. Evidence records
+  `interferenceVetoPolicy.thresholdFixedBeforeObservation=true` and publishes a verdict only when
+  every observation survives and both runtime policies resolve. Packet `schemaVersion` is 4 for the
+  matched runner and 2 for the ABBA runner; historical packets keep their recorded versions. The
+  constrained `REQ-PERF-022` runner remains a separate not-yet-reexecuted validation obligation.
 - The sampler naming contract is written into `docs/runbooks/performance-capacity.md` as part of the
   harness contract rather than as an operator note, and historical packets whose sampler recorded
   only a count cannot satisfy it.

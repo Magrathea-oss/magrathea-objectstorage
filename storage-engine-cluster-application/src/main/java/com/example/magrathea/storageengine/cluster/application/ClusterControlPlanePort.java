@@ -77,6 +77,24 @@ public interface ClusterControlPlanePort {
                 "cluster multipart enumeration is not implemented"));
     }
 
+    /** Bounded, ordered multipart upload enumeration for maintenance workers. */
+    default Mono<MultipartUploadPage> multipartUploadPage(MultipartUploadPageQuery query) {
+        return Mono.error(new UnsupportedOperationException(
+                "bounded cluster multipart enumeration is not implemented"));
+    }
+
+    /** Reads one upload's lifecycle metadata without transferring its part collection. */
+    default Mono<ClusterMultipartUploadSummary> multipartSummary(String uploadId) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster multipart summary lookup is not implemented"));
+    }
+
+    /** Bounded read-only page of committed part metadata within one upload. */
+    default Mono<MultipartPartPage> multipartPartPage(MultipartPartPageQuery query) {
+        return Mono.error(new UnsupportedOperationException(
+                "bounded cluster multipart part enumeration is not implemented"));
+    }
+
     /** Consensus-fences and durably aborts one expired cluster multipart upload. */
     default Mono<MultipartExpiryCommandResult> expireMultipart(
             MultipartExpiryCommands.Expire command) {

@@ -129,7 +129,7 @@ workspace "Magrathea ObjectStore" "C4 model for the Magrathea S3-compatible obje
           tags "FixedClusterRuntime"
         }
 
-        futureClusteredObjectSemantics = component "Excluded clustered object semantics" "Outside the fixed-cluster functional scope: clustered multipart state and part transfer, conditional writes, S3 versioning, and chunked-object transfer. Single-node behavior does not provide these clustered semantics." "Excluded cluster application scope" {
+        futureClusteredObjectSemantics = component "Excluded clustered object semantics" "The fixed A/B/C cluster scope excludes clustered multipart and conditional/versioned writes. It also excludes clustered multipart state and part transfer, S3 versioning, and chunked-object transfer; single-node behavior does not provide these clustered semantics." "Excluded cluster application scope" {
           tags "ExcludedScope"
         }
         futureErasureCodedTransfer = component "Excluded erasure-coded transfer" "Outside the fixed whole-object replication scope: data/parity shard encoding and transfer, policy-specific acknowledgement thresholds, and shard reconstruction. The N=3/W=2 data path replicates whole objects and does not perform erasure coding." "Excluded cluster data-plane scope" {

@@ -33,8 +33,8 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
 
   Rule: CreateBucket, HeadBucket, and ListBuckets must reflect bucket existence consistently
 
-    @REQ-SINGLENODE-BUCKET-001 @functional-requirement @awscli-required
-    Scenario: AWS CLI create-bucket and list-buckets show the bucket
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-001 @functional-requirement @awscli-required
+    Scenario: AWS CLI CreateBucket and ListBuckets show the bucket
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And a bucket name "awscli-create-list-bucket"
       When the bucket is created via AWS CLI
@@ -43,15 +43,15 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
       Then the response status is 200
       And the AWS CLI output contains bucket "awscli-create-list-bucket"
 
-    @REQ-SINGLENODE-BUCKET-001 @functional-requirement @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-001 @functional-requirement @webclient-required
     Scenario: Create a bucket
       Given a bucket name "test-bucket"
       When the bucket is created via S3 API
       Then the response status is 200
       And the bucket appears in the bucket list
 
-    @REQ-SINGLENODE-BUCKET-001 @functional-requirement @webclient-required
-    Scenario: List buckets
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-001 @functional-requirement @webclient-required
+    Scenario: ListBuckets returns the created bucket
       Given bucket "list-bucket-test" exists
       When the buckets are listed
       Then the response status is 200
@@ -100,30 +100,39 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
 
   Rule: GetBucketLocation must return the configured region for an existing bucket, and reject a nonexistent bucket
 
-    @REQ-SINGLENODE-BUCKET-005 @functional-requirement @awscli-required
-    Scenario: AWS CLI get-bucket-location returns the bucket region
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-005 @functional-requirement @awscli-required
+    Scenario: AWS CLI GetBucketLocation returns the bucket region
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-location-bucket" exists
       When bucket location is requested via AWS CLI for "awscli-location-bucket"
       Then the response status is 200
       And the AWS CLI bucket location contains "us-east-1"
 
-    @REQ-SINGLENODE-BUCKET-005 @functional-requirement @webclient-required
-    Scenario: Get bucket location
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-005 @functional-requirement @webclient-required
+    Scenario: GetBucketLocation returns the bucket region
       Given bucket "test-bucket" exists
       When bucket location is requested for "test-bucket"
       Then the response status is 200
       And the bucket location response contains "us-east-1"
 
-    @REQ-SINGLENODE-BUCKET-010 @protocol-smoke @webclient-required
-    Scenario: Get bucket location for nonexistent bucket
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-010 @functional-requirement @webclient-required
+    Scenario: GetBucketLocation identifies a nonexistent bucket in the S3 error body
       Given bucket "ghost-bucket" does not exist
       When bucket location is requested for "ghost-bucket"
       Then the response status is 404
+      And the bucket error code is "NoSuchBucket"
+
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-010 @functional-requirement @awscli-required
+    Scenario: AWS CLI GetBucketLocation identifies NoSuchBucket for a nonexistent bucket
+      Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
+      And bucket "awscli-ghost-location-bucket" does not exist
+      When bucket location is requested via AWS CLI for "awscli-ghost-location-bucket"
+      Then the response status is 404
+      And the AWS CLI output contains "NoSuchBucket"
 
   Rule: GetBucketVersioning and PutBucketVersioning must report configuration state without enforcing versioning semantics
 
-    @REQ-SINGLENODE-BUCKET-006 @functional-requirement @awscli-required
+    @partial @REQ-SINGLENODE-BUCKET-006 @functional-requirement @awscli-required
     Scenario: AWS CLI get-bucket-versioning returns suspended by default
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-versioning-default-bucket" exists
@@ -131,7 +140,7 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
       Then the response status is 200
       And the AWS CLI bucket versioning contains status "Suspended"
 
-    @REQ-SINGLENODE-BUCKET-006 @functional-requirement @webclient-required
+    @partial @REQ-SINGLENODE-BUCKET-006 @functional-requirement @webclient-required
     Scenario: Get bucket versioning
       Given bucket "test-bucket" exists
       When bucket versioning is requested for "test-bucket"
@@ -144,7 +153,7 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
       When bucket versioning is requested for "ghost-bucket"
       Then the response status is 404
 
-    @REQ-SINGLENODE-BUCKET-007 @config-only @awscli-required
+    @REQ-SINGLENODE-BUCKET-007 @functional-requirement @config-only @awscli-required
     Scenario: AWS CLI put-bucket-versioning enables versioning
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-versioning-enabled-bucket" exists
@@ -156,7 +165,7 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
       # Note: this validates config-only acceptance and readback. Object versioning
       # enforcement (version IDs, delete markers) is not implemented; see REQ-S3-007-B.
 
-    @REQ-SINGLENODE-BUCKET-007 @config-only @webclient-required
+    @REQ-SINGLENODE-BUCKET-007 @functional-requirement @config-only @webclient-required
     Scenario: Put bucket versioning
       Given bucket "test-bucket" exists
       When bucket versioning is enabled for "test-bucket"
@@ -171,7 +180,7 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
 
   Rule: DeleteBucket must remove existing buckets and reject nonexistent ones
 
-    @REQ-SINGLENODE-BUCKET-008 @functional-requirement @awscli-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-008 @functional-requirement @awscli-required
     Scenario: AWS CLI delete-bucket removes an existing bucket
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-delete-bucket" exists
@@ -179,7 +188,7 @@ Business Need: Bucket lifecycle operations against the single-node in-memory bac
       Then the response status is 204
       And bucket "awscli-delete-bucket" does not appear in the bucket list
 
-    @REQ-SINGLENODE-BUCKET-008 @functional-requirement @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-BUCKET-008 @functional-requirement @webclient-required
     Scenario: Delete bucket
       Given bucket "test-bucket" exists
       When the bucket is deleted via S3 API

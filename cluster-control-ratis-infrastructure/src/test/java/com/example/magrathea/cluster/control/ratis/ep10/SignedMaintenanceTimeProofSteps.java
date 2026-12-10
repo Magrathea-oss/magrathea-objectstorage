@@ -558,7 +558,9 @@ public final class SignedMaintenanceTimeProofSteps {
                         && result.lease() != null
                         && result.lease().fencingToken() == 2
                         && result.equals(replay),
-                "invalid proof gained consensus or replay authority: " + reason);
+                "invalid proof gained consensus or replay authority: " + reason
+                        + ", command=" + challenge.commandId()
+                        + ", result=" + result + ", replay=" + replay);
         invalidReplayCommand = command;
         invalidReplayResult = result;
     }

@@ -7,15 +7,45 @@ import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.S3ObjectKeyOrder;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Flux;
 
+import java.util.Comparator;
+
 public interface S3ObjectQueryRepository {
     Mono<S3Object> findByBucketAndKey(Bucket.Id bucketId, ObjectKey key);
     Mono<S3Object> findByBucketAndKey(ObjectKey key);
     Flux<S3Object> findByBucket(String bucketName);
+
+    /**
+     * Finds an ordered, bounded set of listing candidates. Repositories with an ordered
+     * reference index should override this fallback to seek directly to the requested range;
+     * the default sorts a complete bucket stream and therefore is not a traversal bound.
+     */
+    default Flux<S3Object> findByBucketPage(S3ObjectListingPageQuery query) {
+        java.util.Objects.requireNonNull(query, "query must not be null");
+        return findByBucket(query.bucket())
+                .filter(object -> object.key().key().startsWith(query.prefix()))
+                .filter(object -> S3ObjectKeyOrder.compare(
+                        object.key().key(), query.afterExclusive()) > 0)
+                .filter(object -> query.excludedKeyPrefixes().stream()
+                        .noneMatch(object.key().key()::startsWith))
+                .sort(Comparator.comparing(
+                        object -> object.key().key(), S3ObjectKeyOrder.UTF8))
+                .take(query.candidateLimit());
+    }
+
+    /**
+     * Tests bucket occupancy without requiring the caller to consume object metadata.
+     * Adapters with an authoritative presence index should override this default.
+     */
+    default Mono<Boolean> hasObjectsInBucket(String bucketName) {
+        return findByBucket(bucketName).hasElements();
+    }
+
     Flux<DataBuffer> getContent(ObjectKey key);
 
     /**

@@ -11,6 +11,14 @@
     </parent>
     <artifactId>object-store-reactive-repository-storage-engine-infrastructure</artifactId>
 
+    <build>
+        <testResources>
+            <testResource>
+                <directory>../s3-reactive-api-adapter/src/test/features</directory>
+            </testResource>
+        </testResources>
+    </build>
+
     <dependencies>
         <!-- Internal: repository interfaces to implement -->
         <dependency>
@@ -72,6 +80,21 @@
         <dependency>
             <groupId>io.projectreactor</groupId>
             <artifactId>reactor-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>cucumber-java</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.cucumber</groupId>
+            <artifactId>cucumber-junit-platform-engine</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-suite</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

@@ -3,6 +3,8 @@ package com.example.magrathea.bootstrap;
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.LocalBucketCapacityAuditTask;
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.LocalConfiguredEmptyBucketCapacityAuditTask;
 import com.example.magrathea.objectstorage.repository.storageengine.adapter.StorageEngineReactiveS3ObjectRepository;
+import com.example.magrathea.objectstore.domain.service.LifecycleExpirationPolicy;
+import com.example.magrathea.objectstore.reactive.repository.application.BucketQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
@@ -17,6 +19,7 @@ import com.example.magrathea.storageengine.application.observability.StorageObse
 import com.example.magrathea.storageengine.application.observability.StorageTraceRetentionSource;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventListener;
 import com.example.magrathea.storageengine.application.port.ConfiguredBucketCapacityAuditSource;
+import com.example.magrathea.storageengine.application.port.S3LifecycleMaintenancePort;
 import com.example.magrathea.storageengine.application.port.StorageDeviceCatalog;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemCertificateHealthTask;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemIntegrityScrubTask;
@@ -30,6 +33,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -48,6 +52,26 @@ import java.util.concurrent.ExecutorService;
 @Profile("storage-engine")
 @EnableConfigurationProperties(SystemHealthProperties.class)
 public class SystemHealthMaintenanceConfig {
+
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean(Clock.class)
+    Clock objectStoreClock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    @Profile("!cluster")
+    @ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
+    LocalS3LifecycleExpirationTask localS3LifecycleExpirationTask(
+            S3LifecycleMaintenancePort references,
+            BucketQueryRepository buckets,
+            Clock clock,
+            @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}")
+            String storageRoot) {
+        return new LocalS3LifecycleExpirationTask(
+                references, buckets, new LifecycleExpirationPolicy(), clock,
+                Path.of(storageRoot));
+    }
 
     @Bean
     @Profile("!cluster")
@@ -81,6 +105,7 @@ public class SystemHealthMaintenanceConfig {
 
     @Bean
     @Profile("!cluster")
+    @ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
     LocalMultipartUploadCleanupTask localMultipartUploadCleanupProvider(
             MultipartUploadMaintenanceRepository repository,
             S3MultipartPartStore partStore,
@@ -95,6 +120,7 @@ public class SystemHealthMaintenanceConfig {
 
     @Bean
     @Profile("!cluster")
+    @ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
     SystemHealthTask localMultipartUploadCleanupTask(
             LocalMultipartUploadCleanupTask provider) {
         return new MultipartUploadCleanupSystemTask(provider);
@@ -102,6 +128,7 @@ public class SystemHealthMaintenanceConfig {
 
     @Bean
     @Profile("!cluster")
+    @ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
     LocalMultipartOrphanCleanupTask localMultipartOrphanCleanupProvider(
             MultipartUploadMaintenanceRepository repository,
             S3MultipartPartStore partStore,
@@ -116,6 +143,7 @@ public class SystemHealthMaintenanceConfig {
 
     @Bean
     @Profile("!cluster")
+    @ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
     SystemHealthTask localMultipartOrphanCleanupTask(
             LocalMultipartOrphanCleanupTask provider) {
         return new MultipartOrphanCleanupSystemTask(provider);
@@ -444,6 +472,18 @@ public class SystemHealthMaintenanceConfig {
 
     @Bean
     @Profile("cluster")
+    ClusterMultipartArtifactCleanupTask clusterMultipartArtifactCleanupProvider(
+            ClusterNodeRuntime runtime) {
+        FileMultipartArtifactCleanupCheckpointStore checkpointStore =
+                new FileMultipartArtifactCleanupCheckpointStore(
+                        runtime.runtimeRoot().resolve("multipart-artifact-cleanup-v1.cursor"),
+                        runtime.localIdentity().value());
+        return new ClusterMultipartArtifactCleanupTask(
+                runtime.controlPlane(), runtime.artifacts(), checkpointStore);
+    }
+
+    @Bean
+    @Profile("cluster")
     ClusterMultipartExpiryTask clusterMultipartExpiryProvider(
             ClusterNodeRuntime runtime,
             MultipartUploadAccessFence fence,
@@ -476,7 +516,7 @@ public class SystemHealthMaintenanceConfig {
                 return provider.runCycle(
                                 leaderTerm, context.cycleDueAt(),
                                 context.cycleDeadline(),
-                                context.maximumDeletions(),
+                                context.maximumRecords(),
                                 context::foregroundBusy)
                         .then(reactor.core.publisher.Mono.fromSupplier(provider::status))
                         .map(after -> {
@@ -484,18 +524,52 @@ public class SystemHealthMaintenanceConfig {
                                     after.failures() - before.failures());
                             long blocked = Math.max(0,
                                     after.blocked() - before.blocked());
-                            boolean incomplete = after.scanActive();
+                            boolean incomplete = after.lastCycleIncomplete();
+                            long scanned = Math.max(0,
+                                    after.recordsExamined() - before.recordsExamined());
                             return new Result(
                                     id(), failures == 0
-                                            ? "COMPLETED" : "COMPLETED_WITH_FAILURES",
-                                    Math.max(0, after.aborted() - before.aborted()),
-                                    Math.max(0, after.reclaimed() - before.reclaimed()),
+                                            ? incomplete ? "INCOMPLETE" : "COMPLETED"
+                                            : "COMPLETED_WITH_FAILURES",
+                                    scanned,
+                                    0,
                                     0,
                                     Math.max(0, after.skipped() - before.skipped()),
                                     blocked, failures, incomplete,
                                     failures == 0 ? "NONE" : "MultipartExpiryFailure",
-                                    incomplete ? "TASK_CONTINUATION" : "NONE");
+                                    incomplete ? after.lastStopReason() : "NONE");
                         });
+            }
+        };
+    }
+
+    @Bean
+    @Profile("cluster")
+    SystemHealthTask clusterMultipartArtifactCleanupTask(
+            ClusterMultipartArtifactCleanupTask provider) {
+        return new SystemHealthTask() {
+            @Override public String id() { return "cluster-multipart-artifact-cleanup"; }
+            @Override public int order() { return 66; }
+
+            @Override
+            public ProviderSnapshot providerSnapshot() {
+                return ProviderSnapshot.available(false, false);
+            }
+
+            @Override
+            public reactor.core.publisher.Mono<Result> run(Context context) {
+                return provider.runPage(context.maximumRecords(),
+                                context.maximumDeletions(), context.cycleDeadline(),
+                                context::foregroundBusy)
+                        .map(page -> new Result(
+                                id(), page.failed() == 0
+                                        ? page.incomplete() ? "INCOMPLETE" : "COMPLETED"
+                                        : "COMPLETED_WITH_FAILURES",
+                                page.examinedRecords(), 0,
+                                page.deletedArtifacts(),
+                                page.alreadyMissing() + page.skipped(), 0,
+                                page.failed(), 0, page.incomplete(),
+                                page.failureCategory(), page.stopReason()));
             }
         };
     }

@@ -1,5 +1,6 @@
 package com.example.magrathea.bootstrap.ep10;
 
+import com.example.magrathea.bootstrap.SystemHealthProperties;
 import com.example.magrathea.storageengine.cluster.application.EcShardReference;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
@@ -38,11 +39,13 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -65,9 +68,16 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     private static final String EC_FIXTURE_SHA =
             "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45";
     private static final String EC_FIXTURE_ETAG = "6571ec0aad63dcd09f50e76da3cb20cd";
+    private static final String MULTIPART_EXPIRY_FIXTURE_SHA =
+            "7a08184abed2d0db04944fbd5acc5652f5f52e604c02d525edb74a955bb0731b";
+    private static final String MULTIPART_EXPIRY_FIXTURE_ETAG =
+            "4f6667657e4a06f77b553f9e5ebf3744";
     private static final Pattern MD5_HEX = Pattern.compile("[a-f0-9]{32}");
+    private static final Pattern MULTIPART_LAST_MODIFIED = Pattern.compile(
+            "(?:<LastModified>|\\\"LastModified\\\"\\s*:\\s*\\\")([^<\\\"]+)");
 
     private final Map<String, Process> processes = new LinkedHashMap<>();
+    private final Map<String, List<String>> processArguments = new LinkedHashMap<>();
     private final Map<String, WebTestClient> clients = new HashMap<>();
     private final Map<String, WebTestClient> adminClients = new HashMap<>();
     private final Map<String, String> originalIdentities = new HashMap<>();
@@ -97,6 +107,42 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     private int successfulRepairGets;
     private String repairJobsBeforeRequest;
     private String lastAwsOutput;
+    private String multipartUploadId;
+    private String multipartBucket;
+    private String multipartKey;
+    private String multipartPartEtag;
+    private final Map<Integer, String> multipartPartEtags = new HashMap<>();
+    private final Map<Integer, Map<String, Path>> multipartPartArtifacts = new HashMap<>();
+    private final Map<String, ExpiryMultipartUpload> expiryMultipartUploads =
+            new LinkedHashMap<>();
+    private final AtomicBoolean keepYoungMultipartActive = new AtomicBoolean();
+    private final AtomicReference<Throwable> youngMultipartActivityFailure =
+            new AtomicReference<>();
+    private final AtomicReference<String> youngMultipartIngress =
+            new AtomicReference<>("C");
+    private final AtomicInteger nextYoungMultipartPartNumber = new AtomicInteger(2);
+    private Thread youngMultipartActivityThread;
+    private String foregroundUploadIngress;
+    private String multipartExpiryProposalChecks;
+    private String physicalExpiryLeader;
+    private String physicalExpiryOriginalLeader;
+    private String physicalExpirySuccessor;
+    private String physicalExpiryLaterLeader;
+    private String physicalExpiryTarget;
+    private String physicalExpiryTargetSessionBeforeRestart;
+    private String physicalExpiryLeaderSessionBeforeRestart;
+    private long physicalExpiryLeaderTerm = -1;
+    private Instant physicalExpiryProofTime;
+    private Path physicalExpiryFailArtifact;
+    private Set<java.nio.file.attribute.PosixFilePermission>
+            physicalExpiryOriginalPermissions = Set.of();
+    private final Map<String, Long> physicalExpiryDeletesBeforeRestart = new HashMap<>();
+    private final Map<String, Long> physicalExpiryMissingBeforeRestart = new HashMap<>();
+    private final Map<String, String> physicalExpiryAdminBeforeRestart = new HashMap<>();
+    private final Set<String> physicalExpiryRestartedNodes = new java.util.HashSet<>();
+    private int nextMultipartExpiryCaptureKey = 1;
+    private long multipartPartCommittedAtMillis;
+    private String expiryPolicyDigest;
     private long repairEnsuresBeforeRequest;
     private long repairFetchesBeforeRequest;
     private long repairPublicationsBeforeRequest;
@@ -182,6 +228,38 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         successfulRepairGets = 0;
         repairJobsBeforeRequest = "";
         lastAwsOutput = "";
+        multipartUploadId = null;
+        multipartBucket = null;
+        multipartKey = null;
+        multipartPartEtag = null;
+        multipartPartEtags.clear();
+        multipartPartArtifacts.clear();
+        expiryMultipartUploads.clear();
+        keepYoungMultipartActive.set(false);
+        youngMultipartActivityFailure.set(null);
+        nextYoungMultipartPartNumber.set(2);
+        youngMultipartIngress.set("C");
+        youngMultipartActivityThread = null;
+        foregroundUploadIngress = null;
+        multipartExpiryProposalChecks = null;
+        physicalExpiryLeader = null;
+        physicalExpiryOriginalLeader = null;
+        physicalExpirySuccessor = null;
+        physicalExpiryLaterLeader = null;
+        physicalExpiryTarget = null;
+        physicalExpiryTargetSessionBeforeRestart = null;
+        physicalExpiryLeaderSessionBeforeRestart = null;
+        physicalExpiryLeaderTerm = -1;
+        physicalExpiryProofTime = null;
+        physicalExpiryFailArtifact = null;
+        physicalExpiryOriginalPermissions = Set.of();
+        physicalExpiryDeletesBeforeRestart.clear();
+        physicalExpiryMissingBeforeRestart.clear();
+        physicalExpiryAdminBeforeRestart.clear();
+        physicalExpiryRestartedNodes.clear();
+        nextMultipartExpiryCaptureKey = 1;
+        multipartPartCommittedAtMillis = 0;
+        expiryPolicyDigest = null;
         repairEnsuresBeforeRequest = 0;
         repairFetchesBeforeRequest = 0;
         repairPublicationsBeforeRequest = 0;
@@ -240,6 +318,13 @@ public class PhaseEp10CreateBucketRealProcessSteps {
 
     @After
     public void close() throws Exception {
+        stopYoungMultipartActivity();
+        if (physicalExpiryFailArtifact != null
+                && !physicalExpiryOriginalPermissions.isEmpty()
+                && Files.exists(physicalExpiryFailArtifact)) {
+            Files.setPosixFilePermissions(physicalExpiryFailArtifact,
+                    physicalExpiryOriginalPermissions);
+        }
         stopProcesses();
         preserveProcessEvidence();
     }
@@ -249,13 +334,16 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         require(Set.of("REQ-CLUSTER-001", "REQ-CLUSTER-002", "REQ-CLUSTER-003",
                         "REQ-CLUSTER-004", "REQ-CLUSTER-005", "REQ-CLUSTER-019",
                         "REQ-CLUSTER-020", "REQ-CLUSTER-030", "REQ-HEALTH-005")
-                .contains(selectedRequirement),
+                .contains(selectedRequirement)
+                        || selectedRequirement.equals("REQ-CLUSTER-057"),
                 "unexpected requirement selector");
         require(Set.of("multi-node-webtestclient", "multi-node-aws-cli",
                         "multi-node-webtestclient-restart", "multi-node-aws-cli-restart",
                         "multi-node-webtestclient-expiry", "multi-node-aws-cli-expiry",
                         "multi-node-webtestclient-signed-time",
-                        "multi-node-aws-cli-signed-time")
+                        "multi-node-aws-cli-signed-time",
+                        "multi-node-webtestclient-multipart-expiry",
+                        "multi-node-aws-cli-multipart-expiry")
                         .contains(mode),
                 "unexpected validation mode");
         validationMode = mode;
@@ -279,6 +367,1435 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 return false;
             }
         }, Duration.ofSeconds(30), "fixed A/B/C control quorum did not become S3-visible");
+    }
+
+    @When("the S3 client initiates multipart upload for key {string} through node {word}")
+    public void initiateMultipartUpload(String key, String node) throws Exception {
+        require(currentBucket != null && !currentBucket.isBlank(),
+                "a consensus-committed multipart bucket is required");
+        multipartBucket = currentBucket;
+        multipartKey = key;
+        if (awsMode()) {
+            AwsResult result = runAws(node, "create-multipart-upload",
+                    "--bucket", multipartBucket, "--key", multipartKey);
+            require(result.exitCode() == 0,
+                    "CreateMultipartUpload failed through AWS CLI: " + result.output());
+            Matcher match = Pattern.compile("\\\"UploadId\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"")
+                    .matcher(result.output());
+            require(match.find(), "AWS CLI omitted multipart UploadId: " + result.output());
+            multipartUploadId = match.group(1);
+        } else {
+            EntityExchangeResult<byte[]> result = client(node).post()
+                    .uri("/" + multipartBucket + "/" + multipartKey + "?uploads")
+                    .exchange().expectBody().returnResult();
+            String body = new String(result.getResponseBody(), StandardCharsets.UTF_8);
+            require(result.getStatus().value() == 200,
+                    "CreateMultipartUpload failed through WebTestClient: " + body);
+            Matcher match = Pattern.compile("<UploadId>([^<]+)</UploadId>").matcher(body);
+            require(match.find(), "CreateMultipartUpload omitted UploadId: " + body);
+            multipartUploadId = match.group(1);
+        }
+        require(multipartUploadId != null && !multipartUploadId.isBlank(),
+                "CreateMultipartUpload returned a blank UploadId");
+    }
+
+    @When("the S3 client uploads fixture {string} with length {int}, SHA-256 {string}, and MD5 ETag {string} as part {int} through node {word}")
+    public void uploadMultipartFixture(
+            String path, int length, String sha, String etag, int partNumber, String node)
+            throws Exception {
+        require(fixture != null && fixturePath != null
+                        && fixturePath.toString().endsWith(Path.of(path).getFileName().toString())
+                        && fixture.length == length && sha256(fixture).equals(sha)
+                        && md5(fixture).equals(etag) && partNumber >= 1 && partNumber <= 10_000,
+                "multipart fixture facts differ from the shared requirement");
+        if (awsMode()) {
+            AwsResult result = runAws(node, "upload-part", "--bucket", multipartBucket,
+                    "--key", multipartKey, "--part-number", Integer.toString(partNumber),
+                    "--upload-id", multipartUploadId, "--body", fixturePath.toString());
+            require(result.exitCode() == 0,
+                    "UploadPart failed through AWS CLI: " + result.output());
+            multipartPartEtag = extractEtag(result.output());
+        } else {
+            EntityExchangeResult<byte[]> result = client(node).put()
+                    .uri("/" + multipartBucket + "/" + multipartKey
+                            + "?uploadId=" + multipartUploadId + "&partNumber=" + partNumber)
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .contentLength(fixture.length)
+                    .bodyValue(fixture)
+                    .exchange().expectBody().returnResult();
+            require(result.getStatus().value() == 200,
+                    "UploadPart failed through WebTestClient: " + result.getStatus());
+            multipartPartEtag = unquote(result.getResponseHeaders().getETag());
+        }
+        require(etag.equals(multipartPartEtag),
+                "UploadPart ETag differs from the fixture MD5: " + multipartPartEtag);
+        multipartPartEtags.put(partNumber, multipartPartEtag);
+        captureMultipartPartArtifacts(partNumber);
+        multipartPartCommittedAtMillis = System.currentTimeMillis();
+    }
+
+    @Given("the agreed test expiry policy is {int} seconds of inactivity while the production default remains seven days")
+    public void agreedMultipartExpiryPolicy(int idleAgeSeconds) throws Exception {
+        require(idleAgeSeconds == 10,
+                "REQ-CLUSTER-057 acceptance requires the agreed ten-second idle age");
+        commitMultipartExpiryPolicyThroughAdmin(1, "A");
+    }
+
+    @Given("real S3 UploadPart requests in bucket {string} prepare these PLAIN multipart obligations using {string}:")
+    public void prepareExpiryMultipartObligations(
+            String bucket, String path, io.cucumber.datatable.DataTable table)
+            throws Exception {
+        require("ep10-cluster-multipart-expiry".equals(bucket)
+                        && fixturePath != null
+                        && fixturePath.normalize().equals(Path.of(path).normalize())
+                        && fixture.length == 5_242_880
+                        && sha256(fixture).equals(MULTIPART_EXPIRY_FIXTURE_SHA),
+                "multipart expiry S3 requests do not use the exact shared PLAIN fixture");
+        currentBucket = bucket;
+        int createStatus = createBucketThroughSelectedClient(bucket);
+        require(createStatus == 200,
+                "S3 CreateBucket did not commit the multipart-expiry bucket: "
+                        + createStatus);
+        waitFor(() -> Arrays.stream(NAMES).allMatch(node -> {
+                    try { return listBuckets(node) == 200; }
+                    catch (Exception unavailable) { return false; }
+                }), Duration.ofSeconds(30),
+                "multipart-expiry bucket did not become visible through every S3 ingress");
+
+        Map<String, Integer> expectedPartCounts = Map.of(
+                "expired-ledger", 2, "expired-index", 2,
+                "young-ledger", 1, "completed", 1);
+        Map<String, String> expectedConditions = Map.of(
+                "expired-ledger", "older than the agreed idle age",
+                "expired-index", "older than the agreed idle age",
+                "young-ledger", "younger than the agreed idle age",
+                "completed", "completed object, regardless of old activity");
+        List<Map<String, String>> rows = table.asMaps(String.class, String.class);
+        require(rows.size() == expectedPartCounts.size(),
+                "multipart-expiry fixture must declare exactly four uploads");
+        int ingress = 0;
+        for (Map<String, String> row : rows) {
+            String alias = row.get("upload alias");
+            String key = row.get("object key");
+            int partCount = Integer.parseInt(row.get("committed parts").trim());
+            String condition = row.get("initial condition");
+            require(expectedPartCounts.get(alias) != null
+                            && expectedPartCounts.get(alias) == partCount
+                            && Objects.equals(expectedConditions.get(alias), condition)
+                            && key != null && !key.isBlank()
+                            && expiryMultipartUploads.keySet().stream()
+                                    .noneMatch(alias::equals),
+                    "unexpected multipart-expiry upload row: " + row);
+            multipartBucket = bucket;
+            multipartKey = key;
+            initiateMultipartUpload(key, NAMES[ingress++ % NAMES.length]);
+            ExpiryMultipartUpload upload = new ExpiryMultipartUpload(
+                    alias, bucket, key, multipartUploadId, condition);
+            expiryMultipartUploads.put(alias, upload);
+            for (int partNumber = 1; partNumber <= partCount; partNumber++) {
+                uploadExpiryPart(upload, partNumber,
+                        NAMES[ingress++ % NAMES.length], true);
+            }
+            if ("completed".equals(alias)) {
+                completeExpiryMultipartUpload(upload, NAMES[ingress++ % NAMES.length]);
+            }
+        }
+        require(expiryMultipartUploads.keySet().equals(expectedPartCounts.keySet())
+                        && expiryMultipartUploads.values().stream()
+                                .filter(upload -> upload.completed).count() == 1,
+                "S3 multipart setup did not establish the four declared obligations");
+    }
+
+    @Then("the four initially expired-upload parts have exact committed artifact replicas beneath the distinct A, B and C object roots")
+    public void expiredMultipartPartsHaveExactReplicas() throws Exception {
+        long committedParts = 0;
+        Set<Path> uniqueArtifacts = new java.util.HashSet<>();
+        for (String alias : List.of("expired-ledger", "expired-index")) {
+            ExpiryMultipartUpload upload = expiryMultipartUploads.get(alias);
+            require(upload != null && upload.etags.size() == 2
+                            && upload.artifactReplicas.size() == 2,
+                    "initial expired upload does not contain exactly two committed parts: "
+                            + alias);
+            for (Map<String, Path> replicas : upload.artifactReplicas.values()) {
+                require(replicas.keySet().equals(Set.of(NAMES)),
+                        "part replicas do not cover distinct A/B/C roots: " + alias);
+                for (String node : NAMES) {
+                    Path artifact = replicas.get(node);
+                    require(artifact != null && Files.isRegularFile(artifact)
+                                    && Files.size(artifact) == fixture.length
+                                    && Arrays.equals(Files.readAllBytes(artifact), fixture)
+                                    && uniqueArtifacts.add(artifact),
+                            "expired PLAIN part is not one exact local whole-object artifact: "
+                                    + alias + " on " + node);
+                }
+                committedParts++;
+            }
+        }
+        require(committedParts == 4 && uniqueArtifacts.size() == 12,
+                "the four initial expiry parts do not have twelve distinct exact replicas");
+    }
+
+    @Given("S3 clients keep {string} active within the idle age throughout the observation without initiating maintenance")
+    public void keepMultipartUploadYoung(String alias) throws Exception {
+        ExpiryMultipartUpload upload = expiryMultipartUploads.get(alias);
+        require("young-ledger".equals(alias) && upload != null
+                        && !upload.completed && upload.etags.size() == 1,
+                "young multipart activity must start from the one-part active upload");
+        nextYoungMultipartPartNumber.set(2);
+        startYoungMultipartActivity("C");
+        waitFor(() -> System.currentTimeMillis()
+                        - expiryMultipartUploads.get("expired-ledger")
+                                .lastCommittedActivityMillis > 10_000
+                        && System.currentTimeMillis()
+                                - expiryMultipartUploads.get("expired-index")
+                                        .lastCommittedActivityMillis > 10_000
+                        && youngMultipartActivityFailure.get() == null
+                        && upload.lastCommittedActivityMillis > 0
+                        && System.currentTimeMillis() - upload.lastCommittedActivityMillis
+                                < 9_000,
+                Duration.ofSeconds(25),
+                "expired uploads did not age past ten seconds while young S3 activity continued");
+    }
+
+    @When("an Admin API client commits multipart expiry policy version {int} with an idle age of exactly ten seconds through node {word}")
+    public void commitMultipartExpiryPolicyThroughAdmin(int version, String node)
+            throws Exception {
+        require(version == 1
+                        && new SystemHealthProperties().getMultipartExpiryAge()
+                                .equals(Duration.ofDays(7)),
+                "the runtime default must remain seven days while the test policy is explicit");
+        String body = "{\"policyVersion\":1,\"idleAgeSeconds\":10}";
+        EntityExchangeResult<byte[]> response = adminClient(node).post()
+                .uri("/admin/expiry-policy")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(body)
+                .exchange().expectBody().returnResult();
+        String payload = new String(response.getResponseBody(), StandardCharsets.UTF_8);
+        require(response.getStatus().value() == 200
+                        && booleanField(payload, "accepted", false)
+                        && numberField(payload, "policyVersion") == 1
+                        && numberField(payload, "idleAgeSeconds") == 10,
+                "Admin did not commit expiry policy version 1 / ten seconds: " + payload);
+        expiryPolicyDigest = stringField(payload, "digest");
+        require(expiryPolicyDigest.matches("[a-f0-9]{64}"),
+                "Admin policy digest is not stable lowercase SHA-256");
+    }
+
+    @Given("one foreground UploadPart on a different ingress node holds admission for {string} and subsequently commits part number {int} with newer activity before the expiry CAS")
+    public void foregroundPartRefreshesExpiredUpload(String alias, int partNumber)
+            throws Exception {
+        ExpiryMultipartUpload upload = expiryMultipartUploads.get(alias);
+        require("expired-ledger".equals(alias) && partNumber == 3 && upload != null
+                        && upload.etags.size() == 2 && !upload.completed,
+                "foreground admission race requires the two-part active expired-ledger upload");
+        List<String> leaders = leaderReadyNodes(processes.keySet());
+        require(leaders.size() == 1,
+                "multipart expiry test did not identify one initial Ratis leader");
+        String leader = leaders.get(0);
+        String ingress = Arrays.stream(NAMES).filter(node -> !node.equals(leader))
+                .findFirst().orElseThrow();
+        foregroundUploadIngress = ingress;
+        if (!awsMode()) client(ingress);
+        String armed = acceptancePost(ingress, "/__acceptance/publication/arm");
+        require(armed.contains("publicationReached>false"),
+                "foreground multipart write barrier was not freshly armed");
+        CompletableFuture<String> foreground = CompletableFuture.supplyAsync(() -> {
+            try {
+                return uploadExpiryPart(upload, partNumber, ingress, false);
+            } catch (Exception failure) {
+                throw new java.util.concurrent.CompletionException(failure);
+            }
+        });
+        try {
+            waitFor(() -> booleanField(acceptanceStatus(ingress),
+                            "publicationReached", false),
+                    Duration.ofSeconds(30),
+                    "foreground UploadPart did not reach its held publication admission");
+            require(!foreground.isDone(),
+                    "foreground UploadPart completed before its admission barrier was released");
+            multipartBucket = upload.bucket;
+            multipartKey = upload.key;
+            multipartUploadId = upload.uploadId;
+            MultipartResponse held = listMultipartParts(leader);
+            require(held.status() == 200
+                            && multipartPartListed(held.body(), 1)
+                            && multipartPartListed(held.body(), 2)
+                            && !multipartPartListed(held.body(), 3),
+                    "held foreground part changed committed multipart authority before release: "
+                            + held);
+        } finally {
+            acceptancePost(ingress, "/__acceptance/publication/release");
+        }
+        String etag = foreground.get(30, TimeUnit.SECONDS);
+        require(md5(fixture).equals(etag),
+                "foreground UploadPart committed a different part payload ETag");
+        upload.artifactReplicas.put(partNumber,
+                captureMultipartArtifactReplicas(upload, partNumber));
+        multipartPartCommittedAtMillis = upload.lastCommittedActivityMillis;
+        require(upload.etags.size() == 3 && upload.artifactReplicas.size() == 3
+                        && upload.lastCommittedActivityMillis > 0
+                        && upload.lastCommittedActivityMillis
+                                > expiryMultipartUploads.get("expired-index")
+                                        .lastCommittedActivityMillis
+                        && youngMultipartActivityFailure.get() == null,
+                "foreground UploadPart did not commit newer activity and exact part 3 replicas");
+        MultipartResponse committed = listMultipartParts(leader);
+        require(committed.status() == 200
+                        && multipartPartListed(committed.body(), 3)
+                        && committed.body().contains(etag),
+                "committed part 3 is not S3-visible through the leader ingress: " + committed);
+    }
+
+    @Then("nodes B and C report the same committed policy version, idle age, and digest without exposing object keys or payloads")
+    public void expiryPolicyConvergesWithoutObjectDisclosure() throws Exception {
+        require(expiryPolicyDigest != null, "Admin policy commit was not observed");
+        for (String node : List.of("B", "C")) {
+            String payload = expiryPolicyStatus(node);
+            String policy = adminObject(payload, "policy");
+            require(booleanField(policy, "present", false)
+                            && numberField(policy, "policyVersion") == 1
+                            && numberField(policy, "idleAgeSeconds") == 10
+                            && expiryPolicyDigest.equals(stringField(policy, "digest"))
+                            && !payload.contains("objectKey")
+                            && !payload.contains("payload"),
+                    "Admin policy/status differs or discloses object material on "
+                            + node + ": " + payload);
+        }
+    }
+
+    @Then("ListParts through node {word} reports part {int} with size {int} and the fixture ETag")
+    public void listMultipartPart(String node, int partNumber, int size) throws Exception {
+        MultipartResponse response = listMultipartParts(node);
+        String expectedEtag = multipartPartEtags.getOrDefault(partNumber, multipartPartEtag);
+        boolean exactPart = awsMode()
+                ? response.body().contains("\"PartNumber\": " + partNumber)
+                        && response.body().contains("\"Size\": " + size)
+                        && response.body().contains(expectedEtag)
+                : response.body().contains("<PartNumber>" + partNumber + "</PartNumber>")
+                        && response.body().contains("<Size>" + size + "</Size>")
+                        && response.body().contains(expectedEtag);
+        require(partNumber >= 1 && partNumber <= multipartPartEtags.size()
+                        && size == fixture.length && response.status() == 200 && exactPart,
+                "active ListParts did not expose the committed exact part through "
+                        + node + ": " + response);
+    }
+
+    @When("the S3 client aborts that multipart upload through node {word}")
+    public void abortMultipartUpload(String node) throws Exception {
+        if (awsMode()) {
+            AwsResult result = runAws(node, "abort-multipart-upload", "--bucket",
+                    multipartBucket, "--key", multipartKey, "--upload-id", multipartUploadId);
+            require(result.exitCode() == 0,
+                    "AbortMultipartUpload failed through AWS CLI: " + result.output());
+        } else {
+            EntityExchangeResult<byte[]> result = client(node).delete()
+                    .uri("/" + multipartBucket + "/" + multipartKey
+                            + "?uploadId=" + multipartUploadId)
+                    .exchange().expectBody().returnResult();
+            require(result.getStatus().value() == 204,
+                    "AbortMultipartUpload failed through WebTestClient: "
+                            + result.getStatus());
+        }
+    }
+
+    @Then("ListParts through nodes A, B, and C returns S3 {string} without the retained part ETag, size, or payload")
+    public void terminalListParts(String expectedCode) throws Exception {
+        require(expectedCode.equals("NoSuchUpload"), "unexpected terminal S3 error code");
+        for (String node : NAMES) {
+            MultipartResponse response = listMultipartParts(node);
+            require(response.status() == 404
+                            && response.body().contains(expectedCode)
+                            && multipartPartEtags.values().stream()
+                                    .noneMatch(response.body()::contains)
+                            && !response.body().contains("<Size>" + fixture.length + "</Size>")
+                            && !response.body().contains(new String(fixture, StandardCharsets.ISO_8859_1)),
+                    "terminal ListParts exposed retired metadata or payload through "
+                            + node + ": " + response);
+        }
+        System.out.println("REQ_CLUSTER_057_TERMINAL_LISTPARTS mode=" + validationMode
+                + " upload=" + multipartUploadId + " objectRoots=A,B,C"
+                + " physicalReclamation=not-asserted");
+    }
+
+    @Then("after the committed parts have been idle for strictly more than ten seconds, ListParts through nodes A, B, and C returns S3 {string} without retained part ETags, sizes, or payload")
+    public void expiredMultipartIsTerminal(String expectedCode) throws Exception {
+        require(!multipartPartEtags.isEmpty() && multipartPartCommittedAtMillis > 0
+                        && System.currentTimeMillis() - multipartPartCommittedAtMillis > 10_000,
+                "all multipart parts have not been idle for strictly more than ten seconds");
+        terminalListParts(expectedCode);
+    }
+
+    @Then("the committed expiry result reports a fresh signed B-and-C quorum and excludes A's ten-minute-fast sample")
+    public void committedExpiryUsesCoherentSignedTime() throws Exception {
+        require(multipartPartCommittedAtMillis > 0,
+                "expiry proof was inspected before the part was committed");
+        waitFor(() -> {
+            try {
+                String status = expiryPolicyStatus("A");
+                String result = adminObject(status, "lastExpiryResult");
+                return booleanField(result, "present", false)
+                        && booleanField(result, "accepted", false)
+                        && "APPLIED".equals(stringField(result, "code"));
+            } catch (Exception notYetExpired) {
+                return false;
+            }
+        }, Duration.ofSeconds(35),
+                "the calendar did not commit an expiry result under fresh signed time");
+        String status = expiryPolicyStatus("A");
+        String result = adminObject(status, "lastExpiryResult");
+        require("SIGNED_FIXED_VOTER_QUORUM".equals(
+                        stringField(result, "timeAuthority"))
+                        && numberField(result, "timeSignerCount") == 2
+                        && numberField(result, "timePresentedAttestations") == 3
+                        && numberField(result, "timeSkewMillis") <= 1_000
+                        && result.contains(IDS[1]) && result.contains(IDS[2])
+                        && !result.contains(IDS[0]),
+                "Admin expiry result did not select coherent B/C and exclude fast A: "
+                        + result);
+        require(Duration.ofMillis(System.currentTimeMillis()
+                        - multipartPartCommittedAtMillis)
+                        .compareTo(Duration.ofSeconds(10)) > 0,
+                "expiry committed before the exact part idle age elapsed");
+        for (String forbidden : List.of("certificate", "signature", "processSession",
+                "commandId", "uploadId", "objectKey", "payload")) {
+            require(!result.contains(forbidden),
+                    "sanitized expiry Admin result exposed " + forbidden + ": " + result);
+        }
+    }
+
+    @Then("stale-revision, legacy caller-supplied-activity, wrong-policy and completed-upload expiry proposals are rejected without changing committed multipart authority or part artifact bytes")
+    public void rejectUnsafeMultipartExpiryProposals() throws Exception {
+        physicalExpiryLeader = leaderReadyNodes(processes.keySet()).stream()
+                .findFirst().orElseThrow(() -> new AssertionError(
+                        "multipart proposal checks require a leader-ready node"));
+        physicalExpiryLeaderTerm = numberField(
+                discoveryAuthority(physicalExpiryLeader), "term");
+        ExpiryMultipartUpload active = expiryMultipartUploads.get("expired-ledger");
+        ExpiryMultipartUpload completed = expiryMultipartUploads.get("completed");
+        require(active != null && active.etags.size() == 3
+                        && completed != null && completed.completed,
+                "multipart proposal checks lack refreshed active and completed uploads");
+        Map<Path, byte[]> partBytes = new LinkedHashMap<>();
+        active.artifactReplicas.values().forEach(replicas -> replicas.values()
+                .forEach(path -> {
+                    try { partBytes.put(path, Files.readAllBytes(path)); }
+                    catch (IOException failure) {
+                        throw new java.io.UncheckedIOException(failure);
+                    }
+                }));
+        String path = "/__acceptance/multipart-expiry/proposal-checks/"
+                + active.uploadId + "/" + completed.uploadId;
+        multipartExpiryProposalChecks = acceptancePost(physicalExpiryLeader, path);
+        require("STALE_GENERATION".equals(stringField(
+                        multipartExpiryProposalChecks, "staleRevisionCode"))
+                        && !booleanField(multipartExpiryProposalChecks,
+                                "staleRevisionAccepted", true)
+                        && "UNSUPPORTED_VERSION".equals(stringField(
+                                multipartExpiryProposalChecks, "legacyPolicyCode"))
+                        && !booleanField(multipartExpiryProposalChecks,
+                                "legacyPolicyAccepted", true)
+                        && "POLICY_MISMATCH".equals(stringField(
+                                multipartExpiryProposalChecks, "wrongPolicyCode"))
+                        && !booleanField(multipartExpiryProposalChecks,
+                                "wrongPolicyAccepted", true)
+                        && "COMPLETED".equals(stringField(
+                                multipartExpiryProposalChecks, "completedCode"))
+                        && !booleanField(multipartExpiryProposalChecks,
+                                "completedAccepted", true),
+                "stale, caller-activity, wrong-policy, or completed expiry proposal was not rejected: "
+                        + multipartExpiryProposalChecks);
+        require(numberField(multipartExpiryProposalChecks, "activeRevisionBefore")
+                        == numberField(multipartExpiryProposalChecks, "activeRevisionAfter")
+                        && numberField(multipartExpiryProposalChecks, "activePartCountBefore")
+                                == numberField(multipartExpiryProposalChecks,
+                                        "activePartCountAfter")
+                        && numberField(multipartExpiryProposalChecks,
+                                "completedRevisionBefore")
+                                == numberField(multipartExpiryProposalChecks,
+                                        "completedRevisionAfter")
+                        && booleanField(multipartExpiryProposalChecks,
+                                "completedRemainsCompleted", false)
+                        && !booleanField(multipartExpiryProposalChecks,
+                                "payloadBytesIncluded", true),
+                "rejected expiry proposals changed multipart authority or exposed payloads");
+        for (Map.Entry<Path, byte[]> entry : partBytes.entrySet()) {
+            require(Files.isRegularFile(entry.getKey())
+                            && Arrays.equals(Files.readAllBytes(entry.getKey()), entry.getValue()),
+                    "rejected expiry proposal changed committed active part bytes: "
+                            + entry.getKey());
+        }
+    }
+
+    @Then("the next page treats the refreshed upload and {string} as current until their actual committed activity is strictly older than signed authoritative time minus the agreed age")
+    public void verifyMultipartExpiryIdleBoundary(String youngAlias) throws Exception {
+        require("young-ledger".equals(youngAlias)
+                        && physicalExpiryLeader != null
+                        && youngMultipartActivityFailure.get() == null,
+                "signed idle-boundary check lacks the live young-upload client");
+        ExpiryMultipartUpload refreshed = expiryMultipartUploads.get("expired-ledger");
+        ExpiryMultipartUpload young = expiryMultipartUploads.get(youngAlias);
+        require(refreshed != null && young != null,
+                "signed idle-boundary check lacks both multipart uploads");
+        String initialProof = acceptancePost(physicalExpiryLeader,
+                "/__acceptance/multipart-expiry/time-proof/" + refreshed.uploadId);
+        validateFreshBAndCProof(initialProof);
+        Instant firstCutoff = Instant.parse(stringField(initialProof,
+                "authoritativeAt")).minusSeconds(10);
+        require(!latestMultipartPartActivity(listMultipartPartsFor(refreshed,
+                        physicalExpiryLeader).body()).isBefore(firstCutoff)
+                        && !latestMultipartPartActivity(listMultipartPartsFor(young,
+                                physicalExpiryLeader).body()).isBefore(firstCutoff),
+                "fresh committed UploadPart activity was already strictly older than the signed cutoff");
+        waitFor(() -> {
+            try {
+                Instant latest = latestMultipartPartActivity(
+                        listMultipartPartsFor(refreshed, physicalExpiryLeader).body());
+                Instant currentCutoff = Instant.now().minusSeconds(12);
+                Instant youngLatest = latestMultipartPartActivity(
+                        listMultipartPartsFor(young, physicalExpiryLeader).body());
+                return latest.isBefore(currentCutoff)
+                        && !youngLatest.isBefore(Instant.now().minusSeconds(9))
+                        && youngMultipartActivityFailure.get() == null;
+            } catch (Exception unavailable) {
+                return false;
+            }
+        }, Duration.ofSeconds(25),
+                "refreshed UploadPart did not cross the strict idle cutoff while young S3 activity continued");
+        String boundaryProof = acceptancePost(physicalExpiryLeader,
+                "/__acceptance/multipart-expiry/time-proof/" + refreshed.uploadId);
+        validateFreshBAndCProof(boundaryProof);
+        physicalExpiryProofTime = Instant.parse(stringField(boundaryProof,
+                "authoritativeAt"));
+        Instant signedCutoff = physicalExpiryProofTime.minusSeconds(10);
+        Instant refreshedActivity = latestMultipartPartActivity(
+                listMultipartPartsFor(refreshed, physicalExpiryLeader).body());
+        Instant youngActivity = latestMultipartPartActivity(
+                listMultipartPartsFor(young, physicalExpiryLeader).body());
+        require(refreshedActivity.isBefore(signedCutoff)
+                        && !youngActivity.isBefore(signedCutoff)
+                        && youngMultipartActivityFailure.get() == null,
+                "fresh signed-voter cutoff did not distinguish idle refreshed activity from the live upload");
+    }
+
+    @Then("no process-local fence is reported as a cross-node mutex or as proof that cancelled I\\/O has terminated")
+    public void processLocalFenceIsNotClusterMutex() throws Exception {
+        require(foregroundUploadIngress != null
+                        && !foregroundUploadIngress.equals(physicalExpiryLeader)
+                        && multipartExpiryProposalChecks != null
+                        && "STALE_GENERATION".equals(stringField(
+                                multipartExpiryProposalChecks, "staleRevisionCode")),
+                "cross-ingress stale-revision CAS did not prove consensus fencing after part 3 committed");
+        String ingressStatus = acceptanceStatus(foregroundUploadIngress);
+        String leaderStatus = expiryPolicyStatus(physicalExpiryLeader);
+        for (String response : List.of(ingressStatus, leaderStatus)) {
+            require(!response.toLowerCase(java.util.Locale.ROOT).contains("crossnodemutex")
+                            && !response.toLowerCase(java.util.Locale.ROOT)
+                                    .contains("distributedmutex")
+                            && !response.toLowerCase(java.util.Locale.ROOT)
+                                    .contains("cancellediohasterminated"),
+                    "process-local admission state was exposed as a distributed mutex or I/O proof");
+        }
+        require(booleanField(ingressStatus, "publicationReached", false)
+                        && youngMultipartActivityFailure.get() == null,
+                "foreground publication gate did not complete independently of the cross-node CAS");
+    }
+
+    @Then("no control-plane response first aggregates all uploads or all parts and then slices the result")
+    public void multipartPagesRemainBoundedInRealProcesses() throws Exception {
+        require(physicalExpiryLeader != null,
+                "real-process multipart page probe has no reachable cluster node");
+        String evidence = acceptanceGet(physicalExpiryLeader,
+                "/__acceptance/multipart-expiry/pages");
+        require(numberField(evidence, "uploadPages") >= 1
+                        && numberField(evidence, "uploadRecords")
+                                == expiryMultipartUploads.size()
+                        && numberField(evidence, "partPages") >= expiryMultipartUploads.size()
+                        && numberField(evidence, "partRecords") >= 7
+                        && numberField(evidence, "maximumUploadResponseBytes") <= 65_536
+                        && numberField(evidence, "maximumPartResponseBytes") <= 65_536
+                        && numberField(evidence, "maximumRecords") == 64
+                        && numberField(evidence, "maximumEncodedBytes") == 65_536
+                        && !booleanField(evidence, "responsePayloadsIncluded", true),
+                "real-process control-plane page receipts exceeded or hid their bounded response contract: "
+                        + evidence);
+    }
+
+    @Then("all five current parts of the two expired uploads have exact replicas on A, B and C before retirement")
+    public void verifyFiveMultipartPartsBeforeRetirement() throws Exception {
+        int exactParts = 0;
+        Set<Path> unique = new java.util.HashSet<>();
+        for (String alias : List.of("expired-ledger", "expired-index")) {
+            ExpiryMultipartUpload upload = expiryMultipartUploads.get(alias);
+            int expected = "expired-ledger".equals(alias) ? 3 : 2;
+            require(upload != null && upload.etags.size() == expected
+                            && upload.artifactReplicas.size() == expected,
+                    "expired upload lacks all current part artifacts before retirement: " + alias);
+            for (Map<String, Path> replicas : upload.artifactReplicas.values()) {
+                require(replicas.keySet().equals(Set.of(NAMES)),
+                        "an expired PLAIN part does not have A/B/C replica paths");
+                for (String node : NAMES) {
+                    Path artifact = replicas.get(node);
+                    require(artifact != null && Files.isRegularFile(artifact)
+                                    && Files.size(artifact) == fixture.length
+                                    && Arrays.equals(Files.readAllBytes(artifact), fixture)
+                                    && unique.add(artifact),
+                            "one of the five current PLAIN parts lacks an exact replica on " + node);
+                }
+                exactParts++;
+            }
+        }
+        require(exactParts == 5 && unique.size() == 15,
+                "the two expired uploads do not have fifteen distinct pre-retirement artifacts");
+        prepareMultipartDeletionFailure();
+    }
+
+    @When("only the two expired uploads become eligible and the leader commits their abort and logical part-reference retirements")
+    public void waitForExpiredMultipartRetirement() throws Exception {
+        ExpiryMultipartUpload young = expiryMultipartUploads.get("young-ledger");
+        require(young != null && youngMultipartActivityFailure.get() == null,
+                "the non-expiring upload stopped receiving S3 activity");
+        waitFor(() -> {
+            try {
+                for (String alias : List.of("expired-ledger", "expired-index")) {
+                    ExpiryMultipartUpload upload = expiryMultipartUploads.get(alias);
+                    for (String node : NAMES) {
+                        MultipartResponse response = listMultipartPartsFor(upload, node);
+                        if (response.status() == 200
+                                || !response.body().contains("NoSuchUpload")) return false;
+                    }
+                }
+                for (String node : NAMES) {
+                    if (listMultipartPartsFor(young, node).status() != 200) return false;
+                }
+                return true;
+            } catch (Exception unavailable) {
+                return false;
+            }
+        }, Duration.ofSeconds(45),
+                "expired uploads did not become terminal while the young upload remained current");
+        require(System.currentTimeMillis()
+                        - expiryMultipartUploads.get("expired-ledger")
+                                .lastCommittedActivityMillis > 10_000
+                        && youngMultipartActivityFailure.get() == null,
+                "expiry occurred before the refreshed activity exceeded ten seconds or young activity failed");
+        String leader = leaderReadyNodes(processes.keySet()).stream()
+                .findFirst().orElseThrow(() -> new AssertionError(
+                        "multipart expiry retirement lost its Ratis leader"));
+        physicalExpiryLeader = leader;
+        physicalExpiryOriginalLeader = leader;
+        physicalExpiryLeaderTerm = numberField(discoveryAuthority(leader), "term");
+        waitFor(() -> {
+            try {
+                String policy = expiryPolicyStatus(leader);
+                String task = adminObject(policy, "task");
+                String cleanup = adminObject(policy, "artifactCleanup");
+                return numberField(task, "reclaimed") >= 5
+                        && numberField(cleanup, "totalTombstones") > 0;
+            } catch (Exception notYetRetired) {
+                return false;
+            }
+        }, Duration.ofSeconds(30),
+                "Admin task evidence did not report logical part-reference retirements");
+    }
+
+    @Then("a fresh coherent B-and-C proof supplies authoritative time without accepting A's ten-minute-fast observation")
+    public void freshMultipartExpiryProofExcludesFastA() throws Exception {
+        String observed = null;
+        for (String node : NAMES) {
+            String status = expiryPolicyStatus(node);
+            String result = adminObject(status, "lastExpiryResult");
+            if (booleanField(result, "present", false)
+                    && booleanField(result, "accepted", false)
+                    && "APPLIED".equals(stringField(result, "code"))) {
+                observed = result;
+                physicalExpiryLeader = node;
+                break;
+            }
+        }
+        require(observed != null,
+                "no committed multipart expiry result carries fresh signed-voter evidence");
+        physicalExpiryOriginalLeader = physicalExpiryLeader;
+        require("SIGNED_FIXED_VOTER_QUORUM".equals(stringField(observed, "timeAuthority"))
+                        && numberField(observed, "timeSignerCount") == 2
+                        && numberField(observed, "timePresentedAttestations") == 3
+                        && numberField(observed, "timeSkewMillis") <= 1_000
+                        && observed.contains(IDS[1]) && observed.contains(IDS[2])
+                        && !observed.contains(IDS[0]),
+                "expiry did not select fresh coherent B/C time while excluding fast A: " + observed);
+        physicalExpiryProofTime = Instant.parse(stringField(observed,
+                "timeAuthoritativeAt"));
+        physicalExpiryLeaderTerm = numberField(
+                discoveryAuthority(physicalExpiryLeader), "term");
+        for (String forbidden : List.of("certificate", "signature", "processSession",
+                "commandId", "uploadId", "objectKey", "payload")) {
+            require(!observed.contains(forbidden),
+                    "sanitized expiry evidence exposed " + forbidden + ": " + observed);
+        }
+        require(signedTimeFastAConfigured,
+                "node A was not configured with the deliberate ten-minute-fast signer clock");
+    }
+
+    @Then("Admin evidence distinguishes committed aborts and logical retirements from physical artifact deletions and reports persisted continuation")
+    public void sanitizedMultipartRetirementAndContinuationEvidence() throws Exception {
+        require(physicalExpiryTarget != null && physicalExpiryLeader != null
+                        && !physicalExpiryTarget.equals(physicalExpiryLeader),
+                "multipart cleanup failure was not isolated on a non-leader target node");
+        waitFor(() -> {
+            try {
+                String status = expiryPolicyStatus(physicalExpiryTarget);
+                String cleanup = adminObject(status, "artifactCleanup");
+                return numberField(cleanup, "totalFailed") > 0
+                        && booleanField(cleanup, "continuationPresent", false)
+                        && "RECLAIM_FAILURE".equals(stringField(cleanup, "stopReason"));
+            } catch (Exception notYetFailed) {
+                return false;
+            }
+        }, Duration.ofSeconds(35),
+                "target did not persist cleanup continuation at the injected exact-unlink failure");
+        for (String node : NAMES) {
+            String status = expiryPolicyStatus(node);
+            String task = adminObject(status, "task");
+            String cleanup = adminObject(status, "artifactCleanup");
+            require(numberField(cleanup, "maximumPageDeletedArtifacts") <= 2
+                            && !status.contains("uploadId")
+                            && !status.contains("objectKey")
+                            && !status.contains("payload"),
+                    "Admin status disclosed multipart identity or exceeded the deletion page budget: "
+                            + node + " " + cleanup);
+            if (node.equals(physicalExpiryTarget)) {
+                require(numberField(cleanup, "totalFailed") > 0
+                                && booleanField(cleanup, "continuationPresent", false)
+                                && "RECLAIM_FAILURE".equals(
+                                        stringField(cleanup, "stopReason")),
+                        "target Admin status did not separate logical retirement from failed physical deletion");
+            }
+            physicalExpiryDeletesBeforeRestart.put(node,
+                    numberField(cleanup, "totalDeletedArtifacts"));
+            physicalExpiryMissingBeforeRestart.put(node,
+                    numberField(cleanup, "totalAlreadyMissing"));
+            physicalExpiryAdminBeforeRestart.put(node, status);
+        }
+        require(physicalExpiryFailArtifact != null
+                        && Files.exists(physicalExpiryFailArtifact),
+                "the admitted failed local artifact was already absent before restart");
+        pauseEveryHealthCalendar();
+    }
+
+    @When("the expiry leader exits after committed retirement while a target node retains undeleted replica files and one admitted local deletion fails")
+    public void restartMultipartCleanupTargetAndStopExpiryLeader() throws Exception {
+        require(physicalExpiryLeader != null && physicalExpiryOriginalLeader != null
+                        && physicalExpiryTarget != null
+                        && !physicalExpiryLeader.equals(physicalExpiryTarget)
+                        && Files.exists(physicalExpiryFailArtifact),
+                "expiry leader/failed target state is not safe for process restart");
+        physicalExpiryTargetSessionBeforeRestart = stringField(
+                acceptanceStatus(physicalExpiryTarget), "processSession");
+        physicalExpiryLeaderSessionBeforeRestart = stringField(
+                acceptanceStatus(physicalExpiryLeader), "processSession");
+        ExpiryMultipartUpload young = expiryMultipartUploads.get("young-ledger");
+        long lastYoungActivity = young.lastCommittedActivityMillis;
+        require(lastYoungActivity > 0
+                        && System.currentTimeMillis() - lastYoungActivity < 9_000,
+                "young multipart activity is not inside the ten-second recovery window");
+        stopYoungMultipartActivity();
+        stopNodeProcess(physicalExpiryTarget);
+        processes.put(physicalExpiryTarget,
+                startNode(index(physicalExpiryTarget), String.join(",", NAMES)));
+        waitFor(() -> {
+            try {
+                return booleanField(acceptanceStatus(physicalExpiryTarget),
+                        "dataServerRunning", false);
+            } catch (Exception unavailable) {
+                return false;
+            }
+        }, Duration.ofSeconds(30),
+                "restarted multipart cleanup target did not expose its mTLS data process");
+        acceptancePost(physicalExpiryTarget, "/__acceptance/maintenance/pause");
+        String targetStatus = expiryPolicyStatus(physicalExpiryTarget);
+        String cleanup = adminObject(targetStatus, "artifactCleanup");
+        String restartedAcceptance = acceptanceStatus(physicalExpiryTarget);
+        boolean newProcessSession = !physicalExpiryTargetSessionBeforeRestart.equals(
+                stringField(restartedAcceptance, "processSession"));
+        require(booleanField(cleanup, "continuationRestored", false)
+                        && booleanField(cleanup, "continuationPresent", false)
+                        && newProcessSession
+                        && Files.exists(physicalExpiryFailArtifact),
+                "target restart did not restore its node-bound persistent cleanup cursor: "
+                        + "cleanup=" + cleanup + " newProcessSession=" + newProcessSession
+                        + " failedArtifactPresent=" + Files.exists(physicalExpiryFailArtifact));
+        physicalExpiryRestartedNodes.add(physicalExpiryTarget);
+        Files.setPosixFilePermissions(physicalExpiryFailArtifact,
+                physicalExpiryOriginalPermissions);
+        String youngIngress = Arrays.stream(NAMES)
+                .filter(node -> !node.equals(physicalExpiryLeader))
+                .findFirst().orElseThrow();
+        startYoungMultipartActivity(youngIngress);
+        waitFor(() -> young.lastCommittedActivityMillis > lastYoungActivity
+                        && System.currentTimeMillis() - young.lastCommittedActivityMillis < 9_000
+                        && youngMultipartActivityFailure.get() == null,
+                Duration.ofSeconds(12),
+                "young multipart client did not resume within its idle-age allowance");
+        acceptancePost(physicalExpiryLeader, "/__acceptance/voter/transfer/"
+                + physicalExpirySuccessor);
+        waitFor(() -> {
+            try {
+                List<String> leaders = leaderReadyNodes(processes.keySet());
+                return leaders.equals(List.of(physicalExpirySuccessor))
+                        && numberField(discoveryAuthority(physicalExpirySuccessor), "term")
+                                > physicalExpiryLeaderTerm;
+            } catch (Exception handoffPending) {
+                return false;
+            }
+        }, Duration.ofSeconds(30),
+                "control-plane leadership handoff did not select the distinct restart survivor");
+        stopNodeProcess(physicalExpiryLeader);
+        waitFor(() -> {
+            try {
+                List<String> leaders = leaderReadyNodes(processes.keySet());
+                if (leaders.size() != 1 || leaders.contains(physicalExpiryLeader)) return false;
+                String leader = leaders.get(0);
+                return numberField(discoveryAuthority(leader), "term")
+                        > physicalExpiryLeaderTerm;
+            } catch (Exception electionPending) {
+                return false;
+            }
+        }, Duration.ofSeconds(30),
+                "the surviving voters did not elect a later-term cleanup leader");
+        physicalExpiryLaterLeader = leaderReadyNodes(processes.keySet()).get(0);
+        Path restartedTargetRoot = nodeRoot(physicalExpiryTarget)
+                .toAbsolutePath().normalize();
+        Path laterLeaderRoot = nodeRoot(physicalExpiryLaterLeader)
+                .toAbsolutePath().normalize();
+        require(Files.isDirectory(restartedTargetRoot)
+                        && Files.isDirectory(laterLeaderRoot)
+                        && !restartedTargetRoot.equals(laterLeaderRoot),
+                "restarted target and later-term leader do not own distinct persistent roots");
+    }
+
+    @Then("other live nodes remain within their own remaining deletion budgets and report failure separately from absence")
+    public void remainingNodesReportIndependentCleanupBudgets() throws Exception {
+        String failedSnapshot = physicalExpiryAdminBeforeRestart.get(
+                physicalExpiryTarget);
+        require(failedSnapshot != null && physicalExpiryFailArtifact != null
+                        && Files.exists(physicalExpiryFailArtifact),
+                "target failure evidence or its still-present artifact was not retained");
+        String failedCleanup = adminObject(failedSnapshot, "artifactCleanup");
+        require(numberField(failedCleanup, "totalFailed") > 0
+                        && numberField(failedCleanup, "maximumPageDeletedArtifacts") <= 2
+                        && "RECLAIM_FAILURE".equals(
+                                stringField(failedCleanup, "stopReason"))
+                        && booleanField(failedCleanup, "continuationPresent", false),
+                "failed local deletion was conflated with absence or exceeded its node budget");
+        for (String node : processes.keySet()) {
+            String status = expiryPolicyStatus(node);
+            String cleanup = adminObject(status, "artifactCleanup");
+            long observed = cumulativeCleanupCount(node,
+                    "totalDeletedArtifacts", physicalExpiryDeletesBeforeRestart);
+            require(numberField(cleanup, "maximumPageDeletedArtifacts") <= 2
+                            && observed >= physicalExpiryDeletesBeforeRestart
+                                    .getOrDefault(node, 0L),
+                    "live node exceeded its own remaining physical-deletion budget: " + node);
+        }
+    }
+
+    @Then("no cancelled or failed page reports its unconfirmed side effects as successful physical reclamation")
+    public void failedCleanupIsNotReportedAsReclaimed() throws Exception {
+        String failedSnapshot = physicalExpiryAdminBeforeRestart.get(
+                physicalExpiryTarget);
+        String cleanup = adminObject(failedSnapshot, "artifactCleanup");
+        require(numberField(cleanup, "failed") > 0
+                        && numberField(cleanup, "deletedArtifacts") <= 2
+                        && !booleanField(cleanup, "cancelled", true)
+                        && "RECLAIM_FAILURE".equals(stringField(cleanup, "stopReason"))
+                        && Files.exists(physicalExpiryFailArtifact),
+                "failed or unconfirmed artifact work was reported as successful physical reclamation");
+        long reportedDeleted = numberField(cleanup, "deletedArtifacts");
+        require(numberField(cleanup, "totalDeletedArtifacts") >= reportedDeleted,
+                "confirmed page deletion receipt exceeds its cumulative local total");
+    }
+
+    @When("a later-term leader and the restarted target resume from their distinct persistent roots through real mTLS listeners")
+    public void resumeMultipartCleanupAfterTargetAndLeaderRestart() throws Exception {
+        require(physicalExpiryLaterLeader != null
+                        && processes.containsKey(physicalExpiryTarget)
+                        && !processes.containsKey(physicalExpiryOriginalLeader)
+                        && physicalExpiryRestartedNodes.contains(physicalExpiryTarget),
+                "later-term resumption lacks a restarted target and failed-over leader");
+        long laterTerm = numberField(discoveryAuthority(physicalExpiryLaterLeader), "term");
+        require(laterTerm > physicalExpiryLeaderTerm,
+                "cleanup resumption did not advance the Ratis leadership term");
+        long targetPagesBeforeResume = numberField(adminObject(
+                expiryPolicyStatus(physicalExpiryTarget), "artifactCleanup"), "pages");
+        for (String node : processes.keySet()) {
+            acceptancePost(node, "/__acceptance/maintenance/resume");
+        }
+        waitFor(() -> processes.keySet().stream().allMatch(node -> {
+                    try {
+                        return booleanField(adminObject(adminStatus(node), "maintenance"),
+                                "running", false);
+                    } catch (Exception unavailable) {
+                        return false;
+                    }
+                }), Duration.ofSeconds(20),
+                "surviving and restarted node calendars did not resume through real listeners");
+        waitFor(() -> {
+            try {
+                String cleanup = adminObject(expiryPolicyStatus(physicalExpiryTarget),
+                        "artifactCleanup");
+                return booleanField(cleanup, "continuationRestored", false)
+                        && numberField(cleanup, "pages") > targetPagesBeforeResume;
+            } catch (Exception notYetResumed) {
+                return false;
+            }
+        }, Duration.ofSeconds(25),
+                "restarted target did not resume its persisted continuation under the later-term leader");
+        int oldLeaderIndex = index(physicalExpiryOriginalLeader);
+        clients.remove(physicalExpiryOriginalLeader);
+        adminClients.remove(physicalExpiryOriginalLeader);
+        processes.put(physicalExpiryOriginalLeader,
+                startNode(oldLeaderIndex, String.join(",", NAMES)));
+        physicalExpiryRestartedNodes.add(physicalExpiryOriginalLeader);
+        waitFor(() -> {
+            try {
+                return booleanField(acceptanceStatus(physicalExpiryOriginalLeader),
+                        "dataServerRunning", false)
+                        && listBuckets(physicalExpiryOriginalLeader) == 200
+                        && !physicalExpiryLeaderSessionBeforeRestart.equals(
+                                stringField(acceptanceStatus(physicalExpiryOriginalLeader),
+                                        "processSession"));
+            } catch (Exception joining) {
+                return false;
+            }
+        }, Duration.ofSeconds(35),
+                "stopped expiry leader did not rejoin from its persistent root with a new process session and mTLS listeners");
+        waitFor(() -> {
+            try {
+                List<String> leaders = leaderReadyNodes(processes.keySet());
+                return leaders.size() == 1
+                        && numberField(discoveryAuthority(leaders.get(0)), "term")
+                                > physicalExpiryLeaderTerm;
+            } catch (Exception electionPending) {
+                return false;
+            }
+        }, Duration.ofSeconds(30),
+                "rejoined three-node cluster did not retain later-term leadership");
+        for (String node : NAMES) {
+            require(listBuckets(node) == 200,
+                    "real mTLS listener did not rejoin after recovery on " + node);
+            boolean sameRoot = nodeRoot(node).equals(nodeRoot(physicalExpiryTarget));
+            require(sameRoot == node.equals(physicalExpiryTarget),
+                    "persistent roots are not isolated by fixed node identity: " + node);
+        }
+        require(!physicalExpiryTargetSessionBeforeRestart.equals(
+                        stringField(acceptanceStatus(physicalExpiryTarget), "processSession")),
+                "target process restart reused its prior process session");
+    }
+
+    @Then("bounded calendar pages resume the exact committed retirement obligations without skipping the stopped upload or deleting a current generation")
+    public void resumedCleanupPagesRemainBoundedAndExact() throws Exception {
+        waitFor(() -> {
+            try {
+                for (ExpiryMultipartUpload upload : List.of(
+                        expiryMultipartUploads.get("expired-ledger"),
+                        expiryMultipartUploads.get("expired-index"))) {
+                    for (Map<String, Path> replicas : upload.artifactReplicas.values()) {
+                        if (replicas.values().stream().anyMatch(Files::exists)) return false;
+                    }
+                }
+                for (String node : NAMES) {
+                    String cleanup = adminObject(expiryPolicyStatus(node),
+                            "artifactCleanup");
+                    if (booleanField(cleanup, "continuationPresent", false)
+                            || numberField(cleanup, "totalFailed") != 0) return false;
+                }
+                return true;
+            } catch (Exception notYetConverged) {
+                return false;
+            }
+        }, Duration.ofSeconds(45),
+                "resumed bounded cleanup did not drain the exact committed expired-part obligations");
+        for (String node : NAMES) {
+            String status = expiryPolicyStatus(node);
+            String cleanup = adminObject(status, "artifactCleanup");
+            require(!node.equals(physicalExpiryTarget)
+                            || booleanField(cleanup, "continuationRestored", false),
+                    "restarted cleanup target's persisted continuation was not reported as restored");
+            require(numberField(cleanup, "maximumPageDeletedArtifacts") <= 2
+                            && numberField(cleanup, "examinedRecords") <= 64
+                            && numberField(cleanup, "deletedArtifacts") <= 2
+                            && !booleanField(cleanup, "cancelled", true),
+                    "resumed page exceeded record/deletion bounds or reported cancellation: "
+                            + node + " " + cleanup);
+        }
+    }
+
+    @Then("each successfully removed local artifact file consumes one unit on that node, shared across uploads and other health providers, while already-missing files consume zero")
+    public void localDeletionUnitsMatchPageReceipts() throws Exception {
+        for (String node : NAMES) {
+            String cleanup = adminObject(expiryPolicyStatus(node), "artifactCleanup");
+            long cumulativeDeleted = cumulativeCleanupCount(node,
+                    "totalDeletedArtifacts", physicalExpiryDeletesBeforeRestart);
+            long cumulativeMissing = cumulativeCleanupCount(node,
+                    "totalAlreadyMissing", physicalExpiryMissingBeforeRestart);
+            require(cumulativeDeleted >= 5
+                            && cumulativeMissing >= 0
+                            && numberField(cleanup, "maximumPageDeletedArtifacts") <= 2
+                            && cumulativeDeleted <= numberField(cleanup, "totalTombstones")
+                            + physicalExpiryDeletesBeforeRestart.getOrDefault(node, 0L),
+                    "exact unlink receipts did not consume a bounded per-node deletion unit: "
+                            + node + " " + cleanup);
+        }
+    }
+
+    @Then("cumulative successful deletion receipts and filesystem inspection agree on all {int} expired-upload replica artifact files being absent after recovery")
+    public void allExpiredMultipartArtifactsAbsent(int expectedArtifacts) throws Exception {
+        require(expectedArtifacts == 15,
+                "full multipart physical convergence requires exactly fifteen replica artifacts");
+        int absent = 0;
+        for (String alias : List.of("expired-ledger", "expired-index")) {
+            ExpiryMultipartUpload upload = expiryMultipartUploads.get(alias);
+            for (Map<String, Path> replicas : upload.artifactReplicas.values()) {
+                for (String node : NAMES) {
+                    Path artifact = replicas.get(node);
+                    require(artifact != null && !Files.exists(artifact),
+                            "expired part replica remains after recovery: " + alias + " on " + node);
+                    absent++;
+                }
+            }
+        }
+        long localReceipts = 0;
+        for (String node : NAMES) {
+            long count = cumulativeCleanupCount(node, "totalDeletedArtifacts",
+                    physicalExpiryDeletesBeforeRestart);
+            require(count >= 5,
+                    "node-local successful-deletion receipts do not cover five expired parts on "
+                            + node + ": " + count);
+            localReceipts += count;
+        }
+        require(absent == expectedArtifacts && localReceipts >= expectedArtifacts,
+                "filesystem absence and cumulative successful cleanup receipts disagree: absent="
+                        + absent + " receipts=" + localReceipts);
+    }
+
+    @Then("S3 ListParts for the expired uploads returns NoSuchUpload through every ingress node while {string} remains usable and GetObject for the completed object remains byte-exact")
+    public void finalMultipartS3Visibility(String youngAlias) throws Exception {
+        require("young-ledger".equals(youngAlias),
+                "final S3 visibility must protect the young multipart upload");
+        for (String alias : List.of("expired-ledger", "expired-index")) {
+            ExpiryMultipartUpload upload = expiryMultipartUploads.get(alias);
+            for (String node : NAMES) {
+                MultipartResponse response = listMultipartPartsFor(upload, node);
+                require(response.status() != 200
+                                && response.body().contains("NoSuchUpload")
+                                && !response.body().contains("<ETag>")
+                                && !response.body().contains("\"ETag\""),
+                        "expired ListParts remains visible through " + node + ": " + response);
+            }
+        }
+        ExpiryMultipartUpload young = expiryMultipartUploads.get(youngAlias);
+        require(youngMultipartActivityFailure.get() == null
+                        && System.currentTimeMillis() - young.lastCommittedActivityMillis < 9_000,
+                "young S3 upload is not usable within its committed idle-age window");
+        for (String node : NAMES) {
+            MultipartResponse response = listMultipartPartsFor(young, node);
+            require(response.status() == 200 && multipartPartListed(response.body(), 1),
+                    "young ListParts is not usable through " + node);
+        }
+        ExpiryMultipartUpload completed = expiryMultipartUploads.get("completed");
+        for (String node : NAMES) {
+            GetResult result = getObjectThroughSelectedClient(node,
+                    completed.bucket, completed.key);
+            require(result.status() == 200 && Arrays.equals(result.body(), fixture)
+                            && sha256(result.body()).equals(MULTIPART_EXPIRY_FIXTURE_SHA)
+                            && unquote(result.etag()).equals(completed.completedObjectEtag),
+                    "completed object GetObject changed after multipart cleanup through " + node);
+        }
+    }
+
+    @Then("sanitized Admin results expose records, bytes, logical retirements, actual deletions, absence, failures, stop reason and continuation without certificate, signature, process session or command payload")
+    public void finalAdminEvidenceIsSanitizedAndComplete() throws Exception {
+        for (String node : NAMES) {
+            String status = expiryPolicyStatus(node);
+            String task = adminObject(status, "task");
+            String cleanup = adminObject(status, "artifactCleanup");
+            require(task.contains("recordsExamined") && task.contains("reclaimed")
+                            && cleanup.contains("examinedRecords")
+                            && cleanup.contains("tombstones")
+                            && cleanup.contains("deletedArtifacts")
+                            && cleanup.contains("alreadyMissing")
+                            && cleanup.contains("failed")
+                            && cleanup.contains("stopReason")
+                            && cleanup.contains("continuationPresent")
+                            && !status.contains("certificate")
+                            && !status.contains("signature")
+                            && !status.contains("processSession")
+                            && !status.contains("commandId")
+                            && !status.contains("uploadId")
+                            && !status.contains("objectKey")
+                            && !status.contains("payload")
+                            && !status.contains(physicalExpiryFailArtifact.getFileName().toString()),
+                    "sanitized Admin response omitted required cleanup evidence or disclosed secrets on "
+                            + node + ": " + status);
+        }
+    }
+
+    @Then("no S3 or Admin request signaled time attestation, expiry, physical reclaim or continuation dispatch")
+    public void apiRequestsDoNotDispatchMaintenance() throws Exception {
+        pauseEveryHealthCalendar();
+        Map<String, Map<String, Long>> before = new LinkedHashMap<>();
+        for (String node : NAMES) before.put(node, maintenanceCounters(node));
+        ExpiryMultipartUpload young = expiryMultipartUploads.get("young-ledger");
+        ExpiryMultipartUpload completed = expiryMultipartUploads.get("completed");
+        for (String node : NAMES) {
+            require(listMultipartPartsFor(young, node).status() == 200,
+                    "S3 ListParts on a live upload failed through " + node);
+            GetResult read = getObjectThroughSelectedClient(node,
+                    completed.bucket, completed.key);
+            require(read.status() == 200 && Arrays.equals(read.body(), fixture),
+                    "S3 GetObject changed after calendar pause through " + node);
+            expiryPolicyStatus(node); // status reads must remain observational
+        }
+        for (String node : NAMES) {
+            require(before.get(node).equals(maintenanceCounters(node)),
+                    "S3 or Admin request dispatched attestation, expiry, deletion, or continuation on "
+                            + node);
+        }
+    }
+
+    private Map<String, Long> maintenanceCounters(String node) throws Exception {
+        String status = expiryPolicyStatus(node);
+        String task = adminObject(status, "task");
+        String cleanup = adminObject(status, "artifactCleanup");
+        return Map.of(
+                "scans", numberField(task, "scans"),
+                "recordsExamined", numberField(task, "recordsExamined"),
+                "reclaimed", numberField(task, "reclaimed"),
+                "pages", numberField(cleanup, "pages"),
+                "deleted", numberField(cleanup, "totalDeletedArtifacts"),
+                "failed", numberField(cleanup, "totalFailed"));
+    }
+
+    private long cumulativeCleanupCount(
+            String node, String field, Map<String, Long> beforeRestart) throws Exception {
+        String cleanup = adminObject(expiryPolicyStatus(node), "artifactCleanup");
+        long current = numberField(cleanup, field);
+        return physicalExpiryRestartedNodes.contains(node)
+                ? beforeRestart.getOrDefault(node, 0L) + current : current;
+    }
+
+    private void stopNodeProcess(String node) throws Exception {
+        Process process = processes.remove(node);
+        require(process != null, "node process was not running: " + node);
+        process.destroy();
+        if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly();
+        clients.remove(node);
+        adminClients.remove(node);
+        require(!process.isAlive(), "node process did not stop: " + node);
+    }
+
+    @Then("each node has durably removed {int} exact tombstoned part artifact and reports {int} local successful deletion across pages capped at two per cycle")
+    @Then("each node has durably removed {int} exact tombstoned part artifacts and reports {int} local successful deletions across pages capped at two per cycle")
+    public void multipartPartArtifactsPhysicallyReclaimed(
+            int expectedArtifacts, int expectedDeletes) throws Exception {
+        require(expectedArtifacts > 0 && expectedDeletes == expectedArtifacts
+                        && multipartPartArtifacts.size() == expectedArtifacts
+                        && multipartPartEtags.size() == expectedArtifacts,
+                "physical reclamation was checked before exact replicated part artifacts were recorded");
+        waitFor(() -> {
+            try {
+                for (String node : NAMES) {
+                    for (Path artifact : multipartPartArtifacts.values().stream()
+                            .map(byNode -> byNode.get(node)).toList()) {
+                        if (artifact == null || Files.exists(artifact)) return false;
+                    }
+                    String cleanup = adminObject(expiryPolicyStatus(node), "artifactCleanup");
+                    if (numberField(cleanup, "totalDeletedArtifacts") < expectedArtifacts
+                            || numberField(cleanup, "totalFailed") != 0) return false;
+                }
+                return true;
+            } catch (Exception notYetConverged) {
+                return false;
+            }
+        }, Duration.ofSeconds(35),
+                "all node-local tombstoned part artifacts were not durably removed");
+        for (String node : NAMES) {
+            String status = expiryPolicyStatus(node);
+            String cleanup = adminObject(status, "artifactCleanup");
+            long maximumPageDeletes = numberField(
+                    cleanup, "maximumPageDeletedArtifacts");
+            require(numberField(cleanup, "totalDeletedArtifacts") == expectedDeletes
+                            && numberField(cleanup, "totalTombstones") >= expectedArtifacts
+                            && maximumPageDeletes <= 2
+                            && (expectedDeletes < 3 || maximumPageDeletes == 2)
+                            && numberField(cleanup, "totalFailed") == 0
+                            && !status.contains(multipartUploadId)
+                            && multipartPartArtifacts.values().stream()
+                                    .map(byNode -> byNode.get(node))
+                                    .noneMatch(path -> status.contains(path.getFileName().toString())),
+                    "sanitized per-node cleanup receipt differs or discloses upload/artifact identity on "
+                            + node + ": " + cleanup);
+        }
+        System.out.println("REQ_CLUSTER_057_PHYSICAL_RECLAMATION mode=" + validationMode
+                + " localArtifactFilesPerNode=" + expectedArtifacts
+                + " nodes=A,B,C failures=0");
+    }
+
+    private String uploadExpiryPart(
+            ExpiryMultipartUpload upload, int partNumber, String node,
+            boolean captureArtifactReplicas) throws Exception {
+        require(partNumber >= 1 && partNumber <= 10_000
+                        && fixture != null && fixturePath != null
+                        && fixture.length == 5_242_880,
+                "multipart expiry UploadPart lacks the exact five-MiB fixture");
+        String etag;
+        if (awsMode()) {
+            AwsResult result = runAws(node, "upload-part", "--bucket", upload.bucket,
+                    "--key", upload.key, "--part-number", Integer.toString(partNumber),
+                    "--upload-id", upload.uploadId, "--body", fixturePath.toString());
+            require(result.exitCode() == 0,
+                    "real AWS CLI UploadPart failed for " + upload.alias + " part "
+                            + partNumber + ": " + result.output());
+            etag = extractEtag(result.output());
+        } else {
+            EntityExchangeResult<byte[]> response = client(node).put()
+                    .uri("/" + upload.bucket + "/" + upload.key
+                            + "?uploadId=" + upload.uploadId
+                            + "&partNumber=" + partNumber)
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .contentLength(fixture.length)
+                    .bodyValue(fixture)
+                    .exchange().expectBody().returnResult();
+            require(response.getStatus().value() == 200,
+                    "real WebTestClient UploadPart failed for " + upload.alias + " part "
+                            + partNumber + ": " + response.getStatus());
+            etag = unquote(response.getResponseHeaders().getETag());
+        }
+        require(md5(fixture).equals(etag),
+                "real UploadPart ETag differs from the exact fixture for " + upload.alias);
+        upload.etags.put(partNumber, etag);
+        upload.lastCommittedActivityMillis = System.currentTimeMillis();
+        if (captureArtifactReplicas) {
+            upload.artifactReplicas.put(partNumber,
+                    captureMultipartArtifactReplicas(upload, partNumber));
+        }
+        return etag;
+    }
+
+    private void completeExpiryMultipartUpload(
+            ExpiryMultipartUpload upload, String node) throws Exception {
+        require(upload.etags.size() == 1 && upload.etags.containsKey(1),
+                "completed fixture upload must contain exactly its committed part 1");
+        String etag = upload.etags.get(1);
+        if (awsMode()) {
+            Path request = ROOT.resolve("complete-" + upload.alias + ".json");
+            Files.writeString(request, "{\"Parts\":[{\"ETag\":\"\\\""
+                    + etag + "\\\"\",\"PartNumber\":1}]}");
+            AwsResult result;
+            try {
+                result = runAws(node, "complete-multipart-upload", "--bucket",
+                        upload.bucket, "--key", upload.key, "--upload-id",
+                        upload.uploadId, "--multipart-upload",
+                        "file://" + request.toAbsolutePath());
+            } finally {
+                Files.deleteIfExists(request);
+            }
+            require(result.exitCode() == 0,
+                    "real AWS CLI CompleteMultipartUpload failed: " + result.output());
+            upload.completedObjectEtag = extractEtag(result.output());
+        } else {
+            String body = "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber>"
+                    + "<ETag>\"" + etag + "\"</ETag></Part></CompleteMultipartUpload>";
+            EntityExchangeResult<byte[]> response = client(node).post()
+                    .uri("/" + upload.bucket + "/" + upload.key
+                            + "?uploadId=" + upload.uploadId)
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(body)
+                    .exchange().expectBody().returnResult();
+            String result = new String(response.getResponseBody(), StandardCharsets.UTF_8);
+            require(response.getStatus().value() == 200,
+                    "real WebTestClient CompleteMultipartUpload failed: " + result);
+            Matcher match = Pattern.compile("<ETag>([^<]+)</ETag>").matcher(result);
+            require(match.find(), "CompleteMultipartUpload omitted the final ETag: " + result);
+            upload.completedObjectEtag = unquote(match.group(1));
+        }
+        require(upload.completedObjectEtag != null && !upload.completedObjectEtag.isBlank(),
+                "CompleteMultipartUpload returned a blank final ETag");
+        upload.completed = true;
+    }
+
+    private Map<String, Path> captureMultipartArtifactReplicas(
+            ExpiryMultipartUpload upload, int partNumber) throws Exception {
+        String reference = acceptanceGet("A", "/__acceptance/multipart-expiry/artifact/"
+                + upload.uploadId + "/" + partNumber);
+        String artifactId = stringField(reference, "artifactId");
+        require(artifactId.matches("[A-Za-z0-9._-]+")
+                        && numberField(reference, "length") == fixture.length
+                        && sha256(fixture).equals(stringField(reference, "sha256")),
+                "committed multipart reference differs from the exact fixture for "
+                        + upload.alias + " part " + partNumber + ": " + reference);
+        for (String identity : List.of(
+                "11111111-1111-4111-8111-111111111111",
+                "22222222-2222-4222-8222-222222222222",
+                "33333333-3333-4333-8333-333333333333")) {
+            require(reference.contains(identity),
+                    "committed multipart artifact is not replicated to every fixed node: "
+                            + reference);
+        }
+        Map<String, Path> replicas = new LinkedHashMap<>();
+        for (String node : NAMES) {
+            Path artifact = nodeRoot(node).resolve("objects")
+                    .resolve(artifactId + ".artifact").toAbsolutePath().normalize();
+            waitFor(() -> Files.isRegularFile(artifact)
+                            && Files.size(artifact) == fixture.length,
+                    Duration.ofSeconds(30),
+                    "committed multipart artifact did not arrive on " + node + " for "
+                            + upload.alias + " part " + partNumber);
+            require(Arrays.equals(Files.readAllBytes(artifact), fixture),
+                    "committed multipart artifact bytes differ on " + node + " for "
+                            + upload.alias + " part " + partNumber);
+            replicas.put(node, artifact);
+        }
+        return Map.copyOf(replicas);
+    }
+
+    private void startYoungMultipartActivity(String ingress) throws Exception {
+        ExpiryMultipartUpload upload = expiryMultipartUploads.get("young-ledger");
+        require(upload != null && !upload.completed,
+                "cannot start young-upload S3 activity without active multipart state");
+        client(ingress);
+        youngMultipartIngress.set(ingress);
+        keepYoungMultipartActive.set(true);
+        youngMultipartActivityThread = new Thread(() -> {
+            while (keepYoungMultipartActive.get()) {
+                try {
+                    Thread.sleep(2_000);
+                    if (!keepYoungMultipartActive.get()) return;
+                    uploadExpiryPart(upload,
+                            nextYoungMultipartPartNumber.getAndIncrement(),
+                            youngMultipartIngress.get(), false);
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (Throwable failure) {
+                    youngMultipartActivityFailure.compareAndSet(null, failure);
+                    keepYoungMultipartActive.set(false);
+                    return;
+                }
+            }
+        }, "req-cluster-057-young-upload-client");
+        youngMultipartActivityThread.setDaemon(true);
+        youngMultipartActivityThread.start();
+    }
+
+    private void stopYoungMultipartActivity() throws Exception {
+        keepYoungMultipartActive.set(false);
+        Thread writer = youngMultipartActivityThread;
+        youngMultipartActivityThread = null;
+        if (writer != null) {
+            writer.interrupt();
+            writer.join(25_000);
+            require(!writer.isAlive(),
+                    "young multipart activity client did not stop before cluster teardown");
+        }
+    }
+
+    private boolean multipartPartListed(String body, int partNumber) {
+        return awsMode()
+                ? body.contains("\"PartNumber\": " + partNumber)
+                : body.contains("<PartNumber>" + partNumber + "</PartNumber>");
+    }
+
+    private MultipartResponse listMultipartPartsFor(
+            ExpiryMultipartUpload upload, String node) throws Exception {
+        String priorBucket = multipartBucket;
+        String priorKey = multipartKey;
+        String priorUploadId = multipartUploadId;
+        try {
+            multipartBucket = upload.bucket;
+            multipartKey = upload.key;
+            multipartUploadId = upload.uploadId;
+            return listMultipartParts(node);
+        } finally {
+            multipartBucket = priorBucket;
+            multipartKey = priorKey;
+            multipartUploadId = priorUploadId;
+        }
+    }
+
+    private Instant latestMultipartPartActivity(String body) {
+        Matcher matches = MULTIPART_LAST_MODIFIED.matcher(body);
+        Instant latest = null;
+        while (matches.find()) {
+            Instant candidate = Instant.parse(matches.group(1).trim());
+            if (latest == null || candidate.isAfter(latest)) latest = candidate;
+        }
+        if (latest == null) {
+            throw new AssertionError("S3 ListParts omitted LastModified for every part: " + body);
+        }
+        return latest;
+    }
+
+    private void validateFreshBAndCProof(String proof) {
+        require("SIGNED_FIXED_VOTER_QUORUM".equals(
+                        stringField(proof, "timeAuthority"))
+                        && numberField(proof, "signerCount") == 2
+                        && numberField(proof, "presentedAttestations") == 3
+                        && numberField(proof, "skewMillis") <= 1_000
+                        && proof.contains(IDS[1]) && proof.contains(IDS[2])
+                        && !proof.contains(IDS[0]),
+                "test-only verifier did not select coherent B/C signed time: " + proof);
+    }
+
+    private void prepareMultipartDeletionFailure() throws Exception {
+        physicalExpiryLeader = leaderReadyNodes(processes.keySet()).stream()
+                .findFirst().orElseThrow(() -> new AssertionError(
+                        "cannot isolate multipart deletion failure without a current leader"));
+        physicalExpiryLeaderTerm = numberField(
+                discoveryAuthority(physicalExpiryLeader), "term");
+        physicalExpiryOriginalLeader = physicalExpiryLeader;
+        physicalExpiryTarget = Arrays.stream(NAMES)
+                .filter(node -> !node.equals(physicalExpiryLeader))
+                .findFirst().orElseThrow();
+        physicalExpirySuccessor = Arrays.stream(NAMES)
+                .filter(node -> !node.equals(physicalExpiryLeader)
+                        && !node.equals(physicalExpiryTarget))
+                .findFirst().orElseThrow();
+        ExpiryMultipartUpload first = List.of(
+                        expiryMultipartUploads.get("expired-ledger"),
+                        expiryMultipartUploads.get("expired-index"))
+                .stream().sorted(Comparator.comparing(upload -> upload.uploadId))
+                .findFirst().orElseThrow();
+        physicalExpiryFailArtifact = first.artifactReplicas.get(1)
+                .get(physicalExpiryTarget);
+        require(physicalExpiryFailArtifact != null
+                        && Files.isRegularFile(physicalExpiryFailArtifact),
+                "selected exact expired-part artifact is absent before fault injection");
+        physicalExpiryOriginalPermissions = Files.getPosixFilePermissions(
+                physicalExpiryFailArtifact);
+        Files.setPosixFilePermissions(physicalExpiryFailArtifact,
+                Set.of(java.nio.file.attribute.PosixFilePermission.OWNER_WRITE));
+        try {
+            Files.readAllBytes(physicalExpiryFailArtifact);
+            throw new AssertionError(
+                    "the acceptance process can still read the injected cleanup artifact");
+        } catch (java.nio.file.AccessDeniedException expected) {
+            // The local checksum-before-unlink path must stop before physical deletion.
+        }
+    }
+
+    private MultipartResponse listMultipartParts(String node) throws Exception {
+        if (awsMode()) {
+            AwsResult result = runAws(node, "list-parts", "--bucket", multipartBucket,
+                    "--key", multipartKey, "--upload-id", multipartUploadId);
+            lastAwsOutput = result.output();
+            return new MultipartResponse(result.exitCode() == 0 ? 200 : 404, result.output());
+        }
+        EntityExchangeResult<byte[]> result = client(node).get()
+                .uri("/" + multipartBucket + "/" + multipartKey
+                        + "?uploadId=" + multipartUploadId)
+                .exchange().expectBody().returnResult();
+        return new MultipartResponse(result.getStatus().value(),
+                new String(result.getResponseBody(), StandardCharsets.UTF_8));
     }
 
     @When("the S3 client sends an unconditional CreateBucket request for bucket {string} to node A")
@@ -708,6 +2225,45 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         }
     }
 
+    @Given("each node offers at most {int} actual artifact deletions per shared health cycle across every upload and provider")
+    public void verifySharedMultipartDeletionBudget(int maximumDeletions) {
+        require(maximumDeletions == 2 && processes.size() == NAMES.length,
+                "multipart deletion budget must be two on each live node");
+        for (String node : NAMES) {
+            List<String> arguments = processArguments.get(node);
+            require(arguments != null
+                            && arguments.contains("--storage.health.maximum-deletions=2"),
+                    "node " + node + " did not launch with the declared shared deletion budget");
+        }
+    }
+
+    @Given("the expiry query admits at most {int} examined records and {int} encoded bytes per response while the complete page, decoded records, queued work and copies retain at most {int} bytes")
+    public void verifyMultipartExpiryPageBounds(
+            int maximumRecords, int maximumEncodedBytes, int maximumRetainedBytes) {
+        require(maximumRecords == 64
+                        && maximumEncodedBytes == 65_536
+                        && maximumRetainedBytes == 4_194_304,
+                "multipart expiry acceptance bounds differ from the agreed contract");
+        require(com.example.magrathea.storageengine.cluster.application.MultipartUploadPageQuery
+                        .MAXIMUM_LIMIT == maximumRecords
+                        && com.example.magrathea.storageengine.cluster.application.MultipartPartPageQuery
+                        .MAXIMUM_LIMIT == maximumRecords
+                        && com.example.magrathea.storageengine.cluster.application.MultipartUploadPageQuery
+                        .MAXIMUM_ENCODED_BYTES == maximumEncodedBytes
+                        && com.example.magrathea.storageengine.cluster.application.MultipartPartPageQuery
+                        .MAXIMUM_ENCODED_BYTES == maximumEncodedBytes,
+                "control-plane multipart page types do not enforce the declared ceilings");
+        for (String node : NAMES) {
+            List<String> arguments = processArguments.get(node);
+            require(arguments != null
+                            && arguments.contains("--storage.health.maximum-records="
+                                    + maximumRecords)
+                            && arguments.contains("--storage.health.maximum-inspected-bytes="
+                                    + maximumRetainedBytes),
+                    "node " + node + " did not launch with the declared maintenance bounds");
+        }
+    }
+
     @Given("every system-health calendar is paused before the repair obligation exists")
     public void pauseEveryHealthCalendar() throws Exception {
         for (String node : NAMES) {
@@ -718,6 +2274,11 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                             "running", true),
                     "system-health calendar remained running on " + node);
         }
+    }
+
+    @Given("every system-health calendar is paused before the multipart obligation exists")
+    public void pauseEveryHealthCalendarBeforeMultipart() throws Exception {
+        pauseEveryHealthCalendar();
     }
 
     @Given("each node has a distinct mounted control-plane certificate whose URI SAN binds its fixed voter UUID to the common cluster trust")
@@ -751,7 +2312,8 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     @Given("node A's maintenance-time signer is ten minutes fast while B and C remain coherent within one second")
     public void configureOneFastMaintenanceTimeSigner() {
         require(validationMode != null
-                        && validationMode.endsWith("-signed-time")
+                        && (validationMode.endsWith("-signed-time")
+                                || validationMode.endsWith("-multipart-expiry"))
                         && signedTimeFastAConfigured,
                 "the focused signed-time fixture did not configure only A fast");
     }
@@ -2315,10 +3877,14 @@ public class PhaseEp10CreateBucketRealProcessSteps {
     public void generatedEcFixture(
             String path, int length, String formula, int algorithmBits,
             String sha, String etag) throws Exception {
-        require(length == 4_194_304 && algorithmBits == 256
-                        && formula.equals("(absoluteOffset * 31 + 17) & 0xff")
-                        && sha.equals(EC_FIXTURE_SHA) && etag.equals(EC_FIXTURE_ETAG),
-                "unexpected fixed EC fixture declaration");
+        boolean ecFixture = length == 4_194_304 && algorithmBits == 256
+                && sha.equals(EC_FIXTURE_SHA) && etag.equals(EC_FIXTURE_ETAG);
+        boolean multipartExpiryFixture = length == 5_242_880 && algorithmBits == 256
+                && sha.equals(MULTIPART_EXPIRY_FIXTURE_SHA)
+                && etag.equals(MULTIPART_EXPIRY_FIXTURE_ETAG);
+        require(formula.equals("(absoluteOffset * 31 + 17) & 0xff")
+                        && (ecFixture || multipartExpiryFixture),
+                "unexpected fixed EP-10 generated fixture declaration");
         fixture = new byte[length];
         for (int offset = 0; offset < fixture.length; offset++) {
             fixture[offset] = (byte) ((offset * 31L + 17L) & 0xff);
@@ -2327,7 +3893,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         Files.createDirectories(fixturePath.getParent());
         Files.write(fixturePath, fixture);
         require(sha256(fixture).equals(sha) && md5(fixture).equals(etag),
-                "generated fixed EC fixture facts differ");
+                "generated fixed EP-10 fixture facts differ");
     }
 
     @Given("bucket {string} contains key {string} as current generation {int} with one {int} MiB logical stripe and six {int} MiB schema-{int} shards produced from that fixture")
@@ -2540,13 +4106,15 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         command.add("--magrathea.acceptance.enabled=true");
         command.add("--magrathea.acceptance.seed-order=" + seedOrder);
         if (validationMode != null
-                && validationMode.endsWith("-signed-time")
+                && (validationMode.endsWith("-signed-time")
+                        || validationMode.endsWith("-multipart-expiry"))
                 && "A".equals(name)) {
             command.add("--magrathea.acceptance.maintenance-time-offset=PT10M");
             signedTimeFastAConfigured = true;
         }
         command.add("--magrathea.cluster.deadlines.transfer=750ms");
-        if (Set.of("REQ-CLUSTER-019", "REQ-CLUSTER-020", "REQ-HEALTH-005")
+        if (Set.of("REQ-CLUSTER-019", "REQ-CLUSTER-020", "REQ-HEALTH-005",
+                        "REQ-CLUSTER-057")
                 .contains(requirement)) {
             command.add("--storage.health.cron=*/1 * * * * *");
             command.add("--storage.health.jitter=0s");
@@ -2554,6 +4122,11 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                     && (validationMode.endsWith("-expiry")
                             || validationMode.endsWith("-signed-time"))) {
                 command.add("--storage.health.maximum-cycle-duration=2s");
+            }
+            if ("REQ-CLUSTER-057".equals(requirement)) {
+                command.add("--storage.health.maximum-deletions=2");
+                command.add("--storage.health.maximum-records=64");
+                command.add("--storage.health.maximum-inspected-bytes=4194304");
             }
         } else {
             command.add("--storage.health.enabled=false");
@@ -2585,10 +4158,12 @@ public class PhaseEp10CreateBucketRealProcessSteps {
                 + catalogRoot.resolve("storage-devices"));
         command.add("--storage.engine.disksets.dir="
                 + catalogRoot.resolve("disk-sets"));
-        return new ProcessBuilder(command)
+        Process process = new ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(ROOT.resolve(name + ".log").toFile()))
                 .start();
+        processArguments.put(name, List.copyOf(command));
+        return process;
     }
 
     private int listBuckets(String node) throws Exception {
@@ -2676,6 +4251,7 @@ public class PhaseEp10CreateBucketRealProcessSteps {
             if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly();
         }
         processes.clear();
+        processArguments.clear();
         clients.clear();
         adminClients.clear();
     }
@@ -2714,7 +4290,9 @@ public class PhaseEp10CreateBucketRealProcessSteps {
             Files.deleteIfExists(output);
             return new GetResult(result.exitCode() == 0 ? 200 : 404, body, extractEtag(result.output()));
         }
-        if ("REQ-CLUSTER-030".equals(requirement)) {
+        if ("REQ-CLUSTER-030".equals(requirement)
+                || ("REQ-CLUSTER-057".equals(requirement) && fixture != null
+                        && fixture.length >= 5_242_880)) {
             FluxExchangeResult<DataBuffer> result = client(node).get()
                     .uri("/" + bucket + "/" + key)
                     .exchange()
@@ -2794,6 +4372,19 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         return body == null ? "" : new String(body, StandardCharsets.UTF_8);
     }
 
+    private String expiryPolicyStatus(String node) throws Exception {
+        EntityExchangeResult<byte[]> response = adminClient(node).get()
+                .uri("/admin/expiry-policy")
+                .exchange().expectBody().returnResult();
+        require(response.getStatus().value() == 200,
+                "real Admin expiry-policy status failed on " + node + ": "
+                        + response.getStatus());
+        byte[] body = response.getResponseBody();
+        require(body != null && body.length > 0,
+                "real Admin expiry-policy response is empty on " + node);
+        return new String(body, StandardCharsets.UTF_8);
+    }
+
     private String adminStatus(String node) throws Exception {
         EntityExchangeResult<byte[]> response = adminClient(node).get()
                 .uri("/admin/backend-status")
@@ -2866,6 +4457,53 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         fixturePath = ROOT.resolve("acceptance-large-object.bin");
         Files.createDirectories(fixturePath.getParent());
         Files.write(fixturePath, fixture);
+    }
+
+    private void captureMultipartPartArtifacts(int partNumber) throws Exception {
+        waitFor(() -> {
+            try {
+                for (String node : NAMES) {
+                    if (findUncapturedMultipartArtifact(node) == null) return false;
+                }
+                return true;
+            } catch (IOException unavailable) {
+                return false;
+            }
+        }, Duration.ofSeconds(30),
+                "the exact committed multipart part artifact did not reach every node root");
+        Map<String, Path> byNode = new LinkedHashMap<>();
+        for (String node : NAMES) {
+            Path artifact = findUncapturedMultipartArtifact(node);
+            require(artifact != null && Files.size(artifact) == fixture.length
+                            && Arrays.equals(Files.readAllBytes(artifact), fixture),
+                    "node-local multipart artifact differs from the exact fixture on " + node);
+            byNode.put(node, artifact);
+        }
+        multipartPartArtifacts.put(partNumber, Map.copyOf(byNode));
+    }
+
+    private Path findUncapturedMultipartArtifact(String node) throws IOException {
+        Path objects = nodeRoot(node).resolve("objects");
+        if (!Files.isDirectory(objects)) return null;
+        Set<Path> captured = multipartPartArtifacts.values().stream()
+                .map(byNode -> byNode.get(node))
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        try (Stream<Path> files = Files.list(objects)) {
+            List<Path> matches = files
+                    .filter(path -> path.getFileName().toString().endsWith(".artifact"))
+                    .filter(path -> !captured.contains(path))
+                    .filter(path -> {
+                        try {
+                            return Files.size(path) == fixture.length
+                                    && Arrays.equals(Files.readAllBytes(path), fixture);
+                        } catch (IOException ignored) {
+                            return false;
+                        }
+                    })
+                    .toList();
+            return matches.size() == 1 ? matches.get(0) : null;
+        }
     }
 
     private Map<String, Long> artifactInventory() throws IOException {
@@ -3046,7 +4684,32 @@ public class PhaseEp10CreateBucketRealProcessSteps {
         if (!condition) throw new AssertionError(message);
     }
 
+    private static final class ExpiryMultipartUpload {
+        private final String alias;
+        private final String bucket;
+        private final String key;
+        private final String uploadId;
+        private final String initialCondition;
+        private final Map<Integer, String> etags = new LinkedHashMap<>();
+        private final Map<Integer, Map<String, Path>> artifactReplicas =
+                new LinkedHashMap<>();
+        private volatile long lastCommittedActivityMillis;
+        private volatile boolean completed;
+        private String completedObjectEtag;
+
+        private ExpiryMultipartUpload(
+                String alias, String bucket, String key,
+                String uploadId, String initialCondition) {
+            this.alias = alias;
+            this.bucket = bucket;
+            this.key = key;
+            this.uploadId = uploadId;
+            this.initialCondition = initialCondition;
+        }
+    }
+
     private record AwsResult(int exitCode, String output) { }
+    private record MultipartResponse(int status, String body) { }
     private record PutResult(int status, String etag) { }
     private record GetResult(int status, byte[] body, String etag) { }
 

@@ -16,7 +16,7 @@ public final class ReqCluster038ParameterizedEcRetirementSteps {
             "\\Qconsensus atomically creates exactly one immutable\\E.+|" +
             "\\Qeach record retains generation 22\\E.+|" +
             "\\Qexactly two permanent global publication fences\\E.+|" +
-            "\\Qobject and shard payload bytes are absent\\E.+|" +
+            "\\Qafter every voter’s Ratis log and snapshot inventory stabilizes, object and shard payload bytes are absent\\E.+|" +
             "\\Qthe old shard-0/A and shard-1/B files remain present\\E.+|" +
             "\\Qneither accepted retirement creates a claim\\E.+|" +
             "\\Qcurrent generation 22 is the exact one-stripe\\E.+|" +

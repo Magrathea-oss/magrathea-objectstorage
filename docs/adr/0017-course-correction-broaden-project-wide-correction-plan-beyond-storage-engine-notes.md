@@ -36,7 +36,7 @@ Broader findings from the complete audit were not sufficiently promoted into the
 
 ## Status
 
-Accepted
+Accepted as a historical audit/course-correction decision. Its instruction to revise `PLAN.md` is superseded by current repository documentation authority: `PLAN.md` is a legacy artifact and must not be updated. Shared Gherkin owns executable scope/status, ADRs own architecture, and the current roadmap, test report, and standby backlog retain project-wide planning/evidence. The audit categories recorded here remain valid review areas; this ADR alone does not establish their completion.
 
 ## Date
 

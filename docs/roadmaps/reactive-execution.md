@@ -116,17 +116,14 @@ multipart-store injection with both the observer and plain `java -jar`. The sepa
 [wiring correction](../reports/cluster-multipart-bean-wiring-fix.md) replaces that duplicate factory
 with an alias on the same concrete store. Shared REQ-RX-011..013 now check unique type selection,
 identical S3/expiry ownership, three real cluster JVMs, S3 bytes and Admin liveness, including an
-ordinary packaged launcher without an observer. Current packaged HA requirements 050/051/052/055
-remain `@partial`: this startup correction does not validate their complete recovery/load workflows.
-It introduces no scheduler, expiry behavior, numerical contract or RX-01 implementation.
+ordinary packaged launcher without an observer. The fixed-HA3 requirement `055` remains `@partial` pending its fresh 900-second acceptance; `050/051/052` are closed, and the separately delivered `057` expiry workflow is recorded below. This startup correction does not validate the HA soak or introduce a scheduler, expiry behavior, numerical contract or RX-01 implementation.
 
 Explicit [RXA-001](reactive-execution-design-approval.json) accepts ADRs 0105/0106 and exact PROP-EXPIRY as
 design, settling RXD-001/003/004. The [lifecycle continuation](reactive-execution-lifecycle-review.md) adds
 Ratis/voter/TLS/signed-time and full calendar-composition source reviews. **39 numeric observations** and
 two input-allowance products are checked, not measured heap. RXD-002/005/006 remain open: complete relevant
 caller/profile/terminal review, concrete library/runtime lifecycle and justified per-boundary budgets.
-Downstream limits still cannot bound an already aggregated Ratis reply. RX-01 is not authorized or started;
-no new pool, individual native residual, runtime change or EP-10 promotion follows from design acceptance.
+Downstream limits still cannot bound an already aggregated Ratis reply. The narrowly scoped RX-01 expiry slice was subsequently implemented and validated as recorded below. RX-00 remains partial; this acceptance does not authorize new pools, individual native residuals, unrelated runtime changes, or next-wave readiness.
 See [initial evidence](../reports/rx00-inventory-baseline.md), [cluster evidence](../reports/rx00-boundary-review.md),
 [request evidence](../reports/rx00-request-budget-review.md) and [approval/lifecycle evidence](../reports/rx00-design-approval-review.md).
 The [finite remaining-obligations review](../reports/rx00-remaining-obligations.md) follows the shared
@@ -161,47 +158,24 @@ explicit numeric acceptance envelopes and no unresolved scope decisions for the 
 
 ### RX-01 — Correct expiry results before changing execution topology
 
-**Progress — partial, not closed:** the narrow page-emission, scan-guard terminal-ordering and eager
-wrapper-status defects are corrected. The existing complete component scenario passed on `.157`
-with 22/22 steps and Maven exit 0, then passed again after debug removal. Five previously undefined
-step expressions were aligned using quoted strings and a numeric integer; assertions were preserved.
-See [validation scope and source identity](../reports/expiry-three-reactor-fixes.md).
-The wrapper timing change compiled but was not semantically exercised by this provider-level runner.
-Typed outcomes, common deletion accounting, failure/absence distinction and continuation remain open.
-Truthful examined-record accounting also requires the offered record cap and a resumable sweep;
-a cap without cursor progress must not strand later uploads. Paged/durable enumeration remains an
-RX-09 concern in the original plan, but source review proves authoritative upload/part pages are a
-prerequisite of bounded expiry. Accepted ADR 0105 includes those pages and whole-object physical
-retirement in future RX-01; unrelated history compaction stays later. RXA-001 settles that scope decision,
-not implementation authorization or runtime acceptance.
-The component's three removals are logical in-memory part removals, not physical replica convergence.
-Committed-activity recomputation, consensus-bound idle age and completed-state rejection are missing
-from the current expiry apply branch. The actions below describe future work, not completion.
+**Outcome — implemented and validated for the fixed-topology `REQ-CLUSTER-057` scope (2026-10-21).** The
+shared Business Need passed real-process WebTestClient and AWS CLI examples with three isolated A/B/C
+JVMs, distinct persistent roots, Ratis, UUID-bound mTLS and real S3/Admin listeners. The full five-MiB
+workflow verifies committed-activity/idle-age eligibility, bounded 64-record/65,536-byte pages, strict
+signed B/C time with a fast A excluded, foreground revision refresh, and rejection of unsafe expiry
+proposals. It then injects local deletion failure, stops the leader and target, restarts both from their
+persistent roots, resumes the node-bound durable continuation, and verifies exact tombstone-authorized
+removal of all 15 replica files. Per-node filesystem and deletion receipts agree; the young upload remains
+usable, the completed object remains byte-exact, and Admin evidence is sanitized. Terminal visibility and
+signed-expiry outlines pass through both clients; five focused bounded-page/retry Ability examples also
+pass. Exact Surefire, Cucumber JSON and command evidence are in the [test report](../test-report.md) and
+`/tmp/magrathea-reqcluster057-realprocess-all-r1.log`.
 
-- Preserve the corrected lazy page-result emission in `ClusterMultipartPartReclaimStore`; replace the
-  remaining task-level result loss and Boolean inference with truthful typed physical/logical outcomes.
-- Replace eager `thenReturn(provider.status())` and before/after counter inference with a typed
-  per-cycle outcome; publish telemetry from that same outcome. Keep active execution distinct
-  from incomplete work. Do not derive continuation from `scanActive`.
-- Release the scan guard deterministically before success/error notification, preserving overlap
-  suppression and cancellation ownership. A delayed filesystem cancellation must not release a
-  fence while the protected operation can still mutate data.
-- Charge actual local replica-file removals against each node's remaining shared deletion budget across
-  uploads and other providers. Keep logical retirement units separate, propagate page stop reasons,
-  stop traversal on exhaustion, and distinguish absence, failure and uncertain termination.
-- Establish authoritative bounded upload/part query pages before encoding/decoding; bind signed expiry
-  to committed activity and agreed idle age, reject completed state, and retain exact physical retirement
-  authority/continuation through leader loss and target restart as proposed in ADR 0105.
-- Preserve abort-before-delete consensus authority, signed fixed-voter time, follower behavior and
-  non-waiting foreground fences; establish durable cluster continuation rather than claiming it from
-  current scan order. Keep the already removed temporary debug logging out of production.
-
-**Proposed gate:** the complete `REQ-CLUSTER-057` Business Need is GREEN through real isolated A/B/C
-processes, distinct roots, mTLS and shared WebTestClient/AWS CLI failure/recovery validation, including
-committed eligibility, bounded queries, fifteen exact retired replica files, young/completed-data safety
-and per-node physical accounting. Component, wrapper and codec checks are supplementary. Historical
-`09a65927` passes are not proof of this gate. The new 22-step GREEN resolves the existing component
-failure only; it does not supply the still-missing wrapper, failure and shared-budget coverage.
+This closes the declared fixed-topology expiry outcome, not the broader RX-00 runtime-resource review.
+The reviewed-boundaries catalog remains a source review, not a general runtime certification. RX-00,
+other signed-time consumers, dynamic trust/membership, EC cleanup, wider distributed budgets, history
+compaction, and the independent HA soak remain open; no next-wave readiness or universal execution-bound
+claim follows.
 
 ### RX-02 — First vertical asynchronous boundary: ACL and terminal cleanup
 

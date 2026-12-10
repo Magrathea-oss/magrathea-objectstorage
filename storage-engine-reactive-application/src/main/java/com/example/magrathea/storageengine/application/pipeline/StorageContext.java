@@ -88,6 +88,22 @@ public record StorageContext(
                 .withManifestId(manifestId);
     }
 
+    public static StorageContext read(ManifestId manifestId, String bucketName, String objectKey) {
+        Objects.requireNonNull(manifestId, "manifestId must not be null");
+        Objects.requireNonNull(bucketName, "bucketName must not be null");
+        Objects.requireNonNull(objectKey, "objectKey must not be null");
+        if (bucketName.isBlank()) {
+            throw new IllegalArgumentException("bucketName must not be blank");
+        }
+        if (objectKey.isBlank()) {
+            throw new IllegalArgumentException("objectKey must not be blank");
+        }
+        return empty(StorageOperation.READ)
+                .withRequestedManifestId(manifestId)
+                .withManifestId(manifestId)
+                .withObjectId(ObjectId.of(bucketName + "/" + objectKey));
+    }
+
     private static StorageContext empty(StorageOperation operation) {
         return new StorageContext(
                 operation,
@@ -210,6 +226,13 @@ public record StorageContext(
                 chunkSizeBytes, chunkTraces, chunkDescriptors, Optional.of(newManifestId),
                 Optional.of(newObjectId), Optional.of(newVersionId), manifest, storedObject, responseContent,
                 compressionDescriptor, encryptionDescriptor, policyIdentity, stageDecisions, cleanupHandles);
+    }
+
+    public StorageContext withObjectId(ObjectId value) {
+        return copy(command, uploadData, requestedManifestId, uploadTrace, effectivePolicy, device, plan,
+                chunkSizeBytes, chunkTraces, chunkDescriptors, manifestId, Optional.of(value), versionId,
+                manifest, storedObject, responseContent, compressionDescriptor, encryptionDescriptor,
+                policyIdentity, stageDecisions, cleanupHandles);
     }
 
     public StorageContext withManifest(ObjectManifest value) {

@@ -34,8 +34,43 @@ public record BucketConfig(
     BucketMetadataTableConfiguration metadataTableConfiguration,
     BucketObjectLockConfiguration objectLockConfiguration,
     BucketInventoryTableConfiguration inventoryTableConfiguration,
-    BucketJournalTableConfiguration journalTableConfiguration
+    BucketJournalTableConfiguration journalTableConfiguration,
+    BucketTaggingConfiguration bucketTaggingConfiguration
 ) {
+    /** Source-compatible constructor for stored/config callers predating bucket tagging. */
+    public BucketConfig(
+        BucketLoggingConfiguration loggingConfiguration,
+        BucketWebsiteConfiguration websiteConfiguration,
+        BucketNotificationConfiguration notificationConfiguration,
+        BucketAccelerateConfiguration accelerateConfiguration,
+        BucketAnalyticsConfiguration analyticsConfiguration,
+        BucketInventoryConfiguration inventoryConfiguration,
+        BucketMetricsConfiguration metricsConfiguration,
+        BucketIntelligentTieringConfiguration intelligentTieringConfiguration,
+        BucketEncryptionConfiguration encryptionConfiguration,
+        BucketLifecycleConfiguration lifecycleConfiguration,
+        BucketReplicationConfiguration replicationConfiguration,
+        BucketRequestPaymentConfiguration requestPaymentConfiguration,
+        BucketOwnershipControls ownershipControls,
+        PublicAccessBlockConfiguration publicAccessBlockConfiguration,
+        CorsConfiguration corsConfiguration,
+        String bucketPolicy,
+        AbacConfiguration abacConfiguration,
+        BucketMetadataConfiguration metadataConfiguration,
+        BucketMetadataTableConfiguration metadataTableConfiguration,
+        BucketObjectLockConfiguration objectLockConfiguration,
+        BucketInventoryTableConfiguration inventoryTableConfiguration,
+        BucketJournalTableConfiguration journalTableConfiguration
+    ) {
+        this(loggingConfiguration, websiteConfiguration, notificationConfiguration, accelerateConfiguration,
+            analyticsConfiguration, inventoryConfiguration, metricsConfiguration,
+            intelligentTieringConfiguration, encryptionConfiguration, lifecycleConfiguration,
+            replicationConfiguration, requestPaymentConfiguration, ownershipControls,
+            publicAccessBlockConfiguration, corsConfiguration, bucketPolicy, abacConfiguration,
+            metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, null);
+    }
+
     /**
      * EMPTY constant — all fields null.
      */
@@ -133,6 +168,10 @@ public record BucketConfig(
         return Optional.ofNullable(journalTableConfiguration);
     }
 
+    public Optional<BucketTaggingConfiguration> getBucketTaggingConfiguration() {
+        return Optional.ofNullable(bucketTaggingConfiguration);
+    }
+
     // ── with* methods ──
 
     public BucketConfig withLoggingConfiguration(BucketLoggingConfiguration logging) {
@@ -141,7 +180,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withWebsiteConfiguration(BucketWebsiteConfiguration website) {
@@ -150,7 +190,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withNotificationConfiguration(BucketNotificationConfiguration notification) {
@@ -159,7 +200,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withAccelerateConfiguration(BucketAccelerateConfiguration accelerate) {
@@ -168,7 +210,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withAnalyticsConfiguration(BucketAnalyticsConfiguration analytics) {
@@ -177,7 +220,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withInventoryConfiguration(BucketInventoryConfiguration inventory) {
@@ -186,7 +230,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withMetricsConfiguration(BucketMetricsConfiguration metrics) {
@@ -195,7 +240,8 @@ public record BucketConfig(
             metrics, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withIntelligentTieringConfiguration(BucketIntelligentTieringConfiguration tiering) {
@@ -204,7 +250,8 @@ public record BucketConfig(
             metricsConfiguration, tiering, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withEncryptionConfiguration(BucketEncryptionConfiguration encryption) {
@@ -213,7 +260,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryption,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withLifecycleConfiguration(BucketLifecycleConfiguration lifecycle) {
@@ -222,7 +270,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycle, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withReplicationConfiguration(BucketReplicationConfiguration replication) {
@@ -231,7 +280,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replication, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withRequestPaymentConfiguration(BucketRequestPaymentConfiguration payment) {
@@ -240,7 +290,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, payment,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withOwnershipControls(BucketOwnershipControls ownership) {
@@ -249,7 +300,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownership, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withPublicAccessBlock(PublicAccessBlockConfiguration publicAccessBlock) {
@@ -258,7 +310,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlock, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withCorsConfiguration(CorsConfiguration cors) {
@@ -268,7 +321,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, cors, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withBucketPolicy(String policy) {
@@ -278,7 +332,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, policy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withAbacConfiguration(AbacConfiguration abac) {
@@ -288,7 +343,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abac, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abac, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withMetadataConfiguration(BucketMetadataConfiguration metadata) {
@@ -298,7 +354,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadata, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadata, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withMetadataTableConfiguration(BucketMetadataTableConfiguration metadataTable) {
@@ -308,7 +365,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTable, objectLockConfiguration, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTable, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withObjectLockConfiguration(BucketObjectLockConfiguration objectLock) {
@@ -318,7 +376,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLock, inventoryTableConfiguration, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLock,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withInventoryTableConfiguration(BucketInventoryTableConfiguration inventoryTable) {
@@ -328,7 +387,8 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTable, journalTableConfiguration);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTable, journalTableConfiguration, bucketTaggingConfiguration);
     }
 
     public BucketConfig withJournalTableConfiguration(BucketJournalTableConfiguration journalTable) {
@@ -338,7 +398,19 @@ public record BucketConfig(
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
-            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration, inventoryTableConfiguration, journalTable);
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTable, bucketTaggingConfiguration);
+    }
+
+    public BucketConfig withBucketTaggingConfiguration(BucketTaggingConfiguration tagging) {
+        Objects.requireNonNull(tagging);
+        return new BucketConfig(loggingConfiguration, websiteConfiguration, notificationConfiguration,
+            accelerateConfiguration, analyticsConfiguration, inventoryConfiguration,
+            metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
+            lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
+            ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, tagging);
     }
 
     /**

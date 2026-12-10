@@ -28,6 +28,8 @@ public class RequirementsCucumberConfig {
 
     @DynamicPropertySource
     static void catalogProperties(DynamicPropertyRegistry registry) {
+        registry.add("storage.engine.filesystem.root", () -> System.getenv().getOrDefault(
+            "MAGRATHEA_REQUIREMENTS_STORAGE_ROOT", "target/storage-engine-it/current"));
         try {
             Path catalogRoot = Files.createTempDirectory("magrathea-requirements-catalog-");
             registry.add("storage.engine.policies.dir",

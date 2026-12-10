@@ -19,7 +19,9 @@ import java.util.Set;
  *
  * <p>Cluster composition wires the reclaim and expiry behaviour in the bootstrap module; this
  * adapter-side subclass keeps only the replica-path payload operations so the S3 adapter never
- * depends on the cluster application module.</p>
+ * depends on the cluster application module. Multipart parts are transient raw payloads, so they
+ * use the PLAIN policy; the completed S3 object is persisted separately through the selected
+ * object-storage policy after the part bytes are assembled.</p>
  */
 public class ClusterS3MultipartPartStore extends S3MultipartPartStore {
 
@@ -34,7 +36,7 @@ public class ClusterS3MultipartPartStore extends S3MultipartPartStore {
     public Mono<StoredPart> savePart(MultipartUpload upload, PartNumber partNumber,
                                      Flux<DataBuffer> content) {
         ObjectKey key = S3InternalObjectKeys.multipartPart(upload, partNumber);
-        return objectService.saveObjectWithContent(key, "STANDARD",
+        return objectService.saveObjectWithContent(key, "PLAIN",
                         ObjectChecksum.of(Set.of()), null,
                         "application/octet-stream", 0L, Map.of(), content)
                 .map(result -> stored(result.aggregate()));

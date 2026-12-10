@@ -203,6 +203,10 @@ public final class ClusterEcCleanupWorker {
                         job.claimGeneration(), job.deletionToken(),
                         representationVersion));
         if (result.alreadyMissing()) metrics.missing(); else metrics.delete();
+        if (!result.parentDirectorySyncConfirmed()) {
+            throw new IOException(
+                    "retired artifact unlink succeeded but parent-directory sync was not confirmed");
+        }
         return result;
     }
 

@@ -28,19 +28,25 @@ class Ha3ResourceProfileTest {
               "profileVersion": "1.0.0",
               "workload": {"seed": "ha3-soak-0.1.x", "workers": 8, "durationSeconds": 900,
                            "restartAfterSeconds": 300},
-              "hostCapacity": {"minimumFreeHostMemoryBytes": 42949672960,
-                               "hostMemoryReservationPercent": 25},
-              "nodeAllocation": {"mode": "host-unrestricted",
-                                 "cpuQuota": {"timeQuotaMicrosPerPeriod": 0, "periodMicros": 100000},
-                                 "memoryLimitBytes": 0, "memorySwapLimitBytes": 0, "pidLimit": 0},
+              "hostCapacity": {"minimumFreeHostMemoryBytes": 42949672960},
+              "deployment": {"composeFile": "deploy/ha3/docker-compose.host-validation.yml",
+                             "volumeNamePrefix": "magrathea-ha3-soak"},
+              "nodeAllocation": {"cpuQuota": {"mode": "host-unrestricted",
+                                                  "timeQuotaMicrosPerPeriod": 0,
+                                                  "periodMicros": 100000},
+                                 "cpuSet": "", "memoryLimitBytes": 0,
+                                 "memorySwapLimitBytes": 0, "pidLimit": 0},
               "jvmPolicy": {"heapOption": "host-default", "collectorOption": "default",
                             "activeProcessorCountOption": "unset", "expectedJavaToolOptions": ""},
-              "observationPolicy": {"samplingIntervalSeconds": 5, "windows": [
-                  {"windowId": "startup", "startSeconds": 0, "endSeconds": 15},
-                  {"windowId": "post-recovery", "startSeconds": 330, "endSeconds": 900}]},
+              "observationPolicy": {"cgroupVersion": 2, "samplingIntervalSeconds": 5, "windows": [
+                  {"windowId": "startup", "startSeconds": 0, "endSeconds": 10},
+                  {"windowId": "steady-state-before-restart", "startSeconds": 10, "endSeconds": 300},
+                  {"windowId": "node-b-restart", "startSeconds": 300, "endSeconds": 360},
+                  {"windowId": "post-recovery", "startSeconds": 360, "endSeconds": 900}]},
               "acceptanceBounds": {"maximumWindowMemoryGrowthRatio": 1.5,
                                    "minimumHeadroomRatio": 0.25, "maximumRetainedTaskGrowth": 0,
                                    "maximumConvergenceSeconds": 60,
+                                   "memoryGrowthAppliesTo": "cgroup memory usage; JVM heap/native tracked under SB-27",
                                    "throughputComparisonPublished": false}
             }""";
 
@@ -66,16 +72,25 @@ class Ha3ResourceProfileTest {
         Ha3ResourceProfile profile = Ha3ResourceProfile.load(projectRoot(directory));
 
         assertTrue(profile.limitsAbsent(), "a host-unrestricted profile must declare no ceiling");
+        assertEquals("host-unrestricted", profile.allocationMode());
+        assertEquals("", profile.cpuSet());
         assertTrue(profile.jvmDefaultsUnrestricted(),
                 "a host-unrestricted profile must leave heap selection to the runtime");
         assertTrue(profile.missingDeclarations().isEmpty(),
                 () -> "complete profile reported missing: " + profile.missingDeclarations());
+        assertEquals(64, profile.sourceSha256().length());
+        assertEquals("deploy/ha3/docker-compose.host-validation.yml", profile.composeFile());
+        assertEquals("magrathea-ha3-soak", profile.volumeNamePrefix());
         assertFalse(profile.crossProductRatioPublishable(),
                 "a single-product capacity run must not publish a cross-product ratio");
         assertEquals("host-unrestricted capacity characterization; not a comparison condition",
                 profile.declaredAs());
+        assertEquals("node-b-restart", profile.windowAt(330));
+        assertEquals("post-recovery", profile.windowAt(360));
         assertEquals("post-recovery", profile.windowAt(400));
-        assertEquals("outside-declared-window", profile.windowAt(200));
+        assertEquals("steady-state-before-restart", profile.windowAt(200));
+        assertEquals("steady-state-before-restart", profile.windowAt(10));
+        assertEquals("outside-declared-window", profile.windowAt(901));
     }
 
     @Test
@@ -90,23 +105,22 @@ class Ha3ResourceProfileTest {
         assertFalse(profile.limitsAbsent(), "a declared budget must not be recorded as unrestricted");
         assertFalse(profile.jvmDefaultsUnrestricted(),
                 "a declared ceiling is not the default runtime policy");
-        assertTrue(profile.insufficientHeadroom(125 * GIB, 118 * GIB, 32 * GIB).isEmpty(),
+        assertTrue(profile.insufficientHeadroom(125 * GIB, 118 * GIB).isEmpty(),
                 "a feasible declared budget must not be refused for feasibility alone");
-        assertTrue(profile.insufficientHeadroom(4 * GIB, 1 * GIB, 32 * GIB).size() >= 1,
+        assertTrue(profile.insufficientHeadroom(4 * GIB, 1 * GIB).size() >= 1,
                 "three budgets larger than the available memory must refuse the run");
     }
 
     @Test
-    void unrestrictedRunIsRefusedWhenTheDefaultHeapCannotFitInAvailableMemory(
+    void unrestrictedRunIsRefusedWhenTheDeclaredHostHeadroomIsUnavailable(
             @TempDir Path directory) throws Exception {
         Ha3ResourceProfile profile = Ha3ResourceProfile.load(projectRoot(directory));
 
-        // A quiet host is not the problem; three multi-gibibyte default heaps on a small host are.
-        assertTrue(profile.insufficientHeadroom(125 * GIB, 118 * GIB, 8 * GIB).isEmpty(),
-                "a resolvable default heap that fits beside the reservation must be accepted");
-        assertTrue(profile.insufficientHeadroom(125 * GIB, 118 * GIB, 32 * GIB).size() >= 1,
-                "three host-default heaps of 32 GiB cannot fit in 118 GiB available");
-        assertTrue(profile.insufficientHeadroom(125 * GIB, 0, 8 * GIB)
+        assertTrue(profile.insufficientHeadroom(125 * GIB, 118 * GIB).isEmpty(),
+                "the designated host exceeds both predeclared headroom bounds");
+        assertTrue(profile.insufficientHeadroom(125 * GIB, 30 * GIB).size() >= 1,
+                "host memory below the declared 40 GiB minimum must refuse the run");
+        assertTrue(profile.insufficientHeadroom(125 * GIB, 0)
                         .contains("host memory facts unavailable"),
                 "an unmeasurable host must be refused instead of trusted");
     }
@@ -120,21 +134,25 @@ class Ha3ResourceProfileTest {
                   "profileId": "",
                   "profileVersion": "",
                   "workload": {"seed": "", "workers": 8, "durationSeconds": 900},
-                  "hostCapacity": {"minimumFreeHostMemoryBytes": 42949672960,
-                                   "hostMemoryReservationPercent": 25},
+                  "hostCapacity": {"minimumFreeHostMemoryBytes": 42949672960},
+                  "deployment": {"composeFile": "", "volumeNamePrefix": ""},
                   "nodeAllocation": {"mode": "", "memoryLimitBytes": 0, "pidLimit": 0},
                   "jvmPolicy": {"heapOption": "host-default", "collectorOption": "default",
                                 "activeProcessorCountOption": "unset", "expectedJavaToolOptions": ""},
-                  "observationPolicy": {"samplingIntervalSeconds": 0, "windows": []},
+                  "observationPolicy": {"cgroupVersion": 0, "samplingIntervalSeconds": 0, "windows": []},
                   "acceptanceBounds": {}
                 }""";
         Files.writeString(root.resolve(Ha3ResourceProfile.SOURCE_RESOURCE), stripped);
         Ha3ResourceProfile incomplete = Ha3ResourceProfile.load(root);
 
         assertTrue(incomplete.missingDeclarations().containsAll(
-                        java.util.List.of("profile identity", "intended workload",
+                        java.util.List.of("supported versioned profile identity",
+                                "the declared eight-worker 900-second workflow and node restart point",
                                 "node allocation limits or their explicit absence",
-                                "observation windows", "numerical acceptance bounds")),
+                                "isolated deployment and valid disposable volume namespace",
+                                "observation windows",
+                                "supported cgroup v2 observation mode",
+                                "complete numerical cgroup-memory, headroom, task and convergence bounds")),
                 () -> "undeclared profile accepted: " + incomplete.missingDeclarations());
         assertThrows(IOException.class, () -> Ha3ResourceProfile.load(directory.resolve("absent")),
                 "a run without any profile file must be refused, not run on assumptions");

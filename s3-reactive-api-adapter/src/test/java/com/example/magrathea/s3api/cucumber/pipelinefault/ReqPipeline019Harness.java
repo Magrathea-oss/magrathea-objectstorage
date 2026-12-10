@@ -40,6 +40,7 @@ import com.example.magrathea.storageengine.infrastructure.pipeline.LocalFaultOpe
 import com.example.magrathea.storageengine.infrastructure.pipeline.LocalPipelineFaultAdapter;
 import io.cucumber.datatable.DataTable;
 import io.netty.buffer.PooledByteBufAllocator;
+import io.netty.util.ResourceLeakDetector;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.NettyDataBufferFactory;
 import org.springframework.core.io.buffer.PooledDataBuffer;
@@ -67,8 +68,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /** Scenario-owned semantic harness for the 26 expanded REQ-PIPELINE-019 examples. */
 final class ReqPipeline019Harness implements AutoCloseable {
@@ -82,6 +88,8 @@ final class ReqPipeline019Harness implements AutoCloseable {
             new NettyDataBufferFactory(new PooledByteBufAllocator(true));
     private final List<DataBuffer> allocated = Collections.synchronizedList(new ArrayList<>());
     private final AtomicInteger subscriptions = new AtomicInteger();
+    private final AtomicInteger readinessProbePolls = new AtomicInteger();
+    private final AtomicBoolean cancellationSourceTerminated = new AtomicBoolean();
     private final AtomicInteger copiedFrameCreations = new AtomicInteger();
     private final AtomicInteger copiedFrameReleases = new AtomicInteger();
     private final Map<String, StorageFaultInjectionPort> activationPorts = new HashMap<>();
@@ -91,6 +99,7 @@ final class ReqPipeline019Harness implements AutoCloseable {
     private boolean storageProfileSelected;
     private boolean filesystemBoundarySelected;
     private boolean eventCaptureEnabled;
+    private ResourceLeakDetector.Level previousLeakLevel;
     private LocalFaultPlanV1 plan;
     private DeterministicLocalFaultInjectionPortV1 port;
     private LocalFaultDecisionV1 decision;
@@ -108,6 +117,8 @@ final class ReqPipeline019Harness implements AutoCloseable {
     private String terminalPath;
     private String cleanupDisposition;
     private boolean terminalVerified;
+    private boolean queuedWriteSelected;
+    private boolean racingFrameSelected;
     private BoundedLocalFaultExecutor saturationExecutor;
     private CountDownLatch saturationRelease;
     private List<CompletableFuture<Void>> queued = List.of();
@@ -121,6 +132,8 @@ final class ReqPipeline019Harness implements AutoCloseable {
         ensureFixture();
         allocated.clear();
         subscriptions.set(0);
+        readinessProbePolls.set(0);
+        cancellationSourceTerminated.set(false);
         copiedFrameCreations.set(0);
         copiedFrameReleases.set(0);
         activationPorts.clear();
@@ -145,6 +158,8 @@ final class ReqPipeline019Harness implements AutoCloseable {
         terminalPath = null;
         cleanupDisposition = null;
         terminalVerified = false;
+        queuedWriteSelected = false;
+        racingFrameSelected = false;
         saturationExecutor = null;
         saturationRelease = null;
         queued = List.of();
@@ -191,6 +206,12 @@ final class ReqPipeline019Harness implements AutoCloseable {
                 "production Storage Engine pipeline with pooled DataBuffer factory, paranoid leak tracking, cancellation probes, and real filesystem inspection",
                 "production Storage Engine event-loop probe with finite executor and queue inspection");
         require(allowed.contains(selected), "undeclared validation mode");
+        if (selected.contains("paranoid leak tracking")) {
+            previousLeakLevel = ResourceLeakDetector.getLevel();
+            ResourceLeakDetector.setLevel(ResourceLeakDetector.Level.PARANOID);
+            require(ResourceLeakDetector.getLevel() == ResourceLeakDetector.Level.PARANOID,
+                    "paranoid pooled-buffer leak tracking was not enabled");
+        }
         mode = selected;
     }
 
@@ -821,7 +842,9 @@ final class ReqPipeline019Harness implements AutoCloseable {
         cleanupDisposition = disposition;
     }
 
-    void runTerminalPath() throws Exception {
+    void runTerminalPath() throws Exception { runTerminalPath(1); }
+
+    private void runTerminalPath(int minimumFrames) throws Exception {
         root = Path.of("target/storage-engine-it/REQ-PIPELINE-019-terminal-" + terminalPath);
         deleteRecursively(root);
         boolean sourceFault = terminalPath.equals("error") || terminalPath.equals("discard");
@@ -833,12 +856,25 @@ final class ReqPipeline019Harness implements AutoCloseable {
         store = activeStore("terminal-op", "terminal-source-event", 1,
                 "terminal-temp-event", 1, "terminal-target");
         if (terminalPath.equals("cancellation")) {
-            Flux<DataBuffer> neverEnding = fixtureFlux(false).concatWith(Mono.never());
+            AtomicInteger emittedFrames = new AtomicInteger();
+            Flux<DataBuffer> neverEnding = fixtureFlux(false).concatWith(Mono.never())
+                    .doOnNext(buffer -> emittedFrames.incrementAndGet())
+                    .doFinally(signal -> cancellationSourceTerminated.set(true));
             Disposable disposable = store.write(fileUnit(neverEnding)).subscribe(
                     ignored -> { }, ignored -> { });
-            waitUntil(() -> subscriptions.get() == 1 && !allocated.isEmpty());
+            waitUntil(() -> subscriptions.get() == 1 && emittedFrames.get() >= minimumFrames);
             disposable.dispose();
             waitUntil(() -> countRegularFiles(root) == 0);
+            AtomicLong releasedSince = new AtomicLong();
+            waitUntil(() -> {
+                if (!cancellationSourceTerminated.get() || !allBuffersReleased()) {
+                    releasedSince.set(0);
+                    return false;
+                }
+                long now = System.nanoTime();
+                long first = releasedSince.updateAndGet(previous -> previous == 0 ? now : previous);
+                return now - first >= TimeUnit.MILLISECONDS.toNanos(20);
+            }, () -> cancellationTimeoutDetails() + ", sourceOnNextSignals=" + emittedFrames.get());
         } else {
             try {
                 store.write(fileUnit(fixtureFlux(false))).block(Duration.ofSeconds(20));
@@ -860,6 +896,138 @@ final class ReqPipeline019Harness implements AutoCloseable {
     }
 
     void assertTerminal() { require(terminalVerified, "terminal ownership checks not executed"); }
+
+    void selectTransientReadinessProbe() {
+        readinessProbePolls.set(0);
+    }
+
+    void awaitTransientReadinessProbe() throws Exception {
+        waitUntil(() -> readinessProbePolls.incrementAndGet() == 2);
+    }
+
+    void assertReadinessWaitReturnedOnSuccess() {
+        require(readinessProbePolls.get() == 2, "readiness waiter sampled after success");
+    }
+
+    void repeatCancellations(int iterations) throws Exception {
+        repeatCancellations(iterations, 2);
+    }
+
+    void repeatFirstFrameCancellations(int iterations) throws Exception {
+        repeatCancellations(iterations, 1);
+    }
+
+    private void repeatCancellations(int iterations, int minimumFrames) throws Exception {
+        require(iterations == 256, "unexpected cancellation iteration count");
+        for (int iteration = 1; iteration <= iterations; iteration++) {
+            allocated.clear();
+            subscriptions.set(0);
+            cancellationSourceTerminated.set(false);
+            copiedFrameCreations.set(0);
+            copiedFrameReleases.set(0);
+            copiedFrame = new WeakReference<>(null);
+            bindTerminal("cancellation", "DELETE_UNPUBLISHED_TEMP");
+            try {
+                runTerminalPath(minimumFrames);
+            } catch (AssertionError failure) {
+                throw new AssertionError("cancellation iteration " + iteration + ": "
+                        + failure.getMessage(), failure);
+            } finally {
+                if (store != null) store.close();
+                store = null;
+            }
+        }
+        terminalVerified = true;
+    }
+
+    void selectQueuedWrite() { queuedWriteSelected = true; }
+
+    void cancelQueuedWrite() throws Exception {
+        require(queuedWriteSelected, "queued asynchronous write was not selected");
+        root = Path.of("target/storage-engine-it/REQ-PIPELINE-019-queued-cancel");
+        deleteRecursively(root);
+        ThreadPoolExecutor executor = (ThreadPoolExecutor) Executors.newFixedThreadPool(1);
+        CountDownLatch workerOccupied = new CountDownLatch(1);
+        CountDownLatch releaseWorker = new CountDownLatch(1);
+        var blocker = executor.submit(() -> {
+            workerOccupied.countDown();
+            releaseWorker.await();
+            return null;
+        });
+        try {
+            require(workerOccupied.await(5, TimeUnit.SECONDS), "file worker did not start");
+            store = new FileSystemStorePort(root.resolve("objects"), root.resolve("chunks"),
+                    FileSystemWriteFaultInjector.disabled(), NodeId.of("node-req019"), executor);
+            Flux<DataBuffer> source = fixtureFlux(false).take(1).concatWith(Mono.never())
+                    .doFinally(signal -> cancellationSourceTerminated.set(true));
+            Disposable write = store.write(fileUnit(source)).subscribe(ignored -> { }, ignored -> { });
+            waitUntil(() -> allocated.size() == 1 && !executor.getQueue().isEmpty());
+            CompletableFuture<Void> cancellation = CompletableFuture.runAsync(write::dispose);
+            try {
+                waitUntil(cancellationSourceTerminated::get);
+            } finally {
+                releaseWorker.countDown();
+            }
+            cancellation.get(10, TimeUnit.SECONDS);
+            blocker.get(10, TimeUnit.SECONDS);
+            waitUntil(() -> allBuffersReleased() && countRegularFiles(root) == 0,
+                    this::cancellationTimeoutDetails);
+            terminalVerified = true;
+        } finally {
+            releaseWorker.countDown();
+            executor.shutdownNow();
+            require(executor.awaitTermination(10, TimeUnit.SECONDS), "file worker did not stop");
+        }
+    }
+
+    void selectRacingFrame() { racingFrameSelected = true; }
+
+    void cancelDuringFrameEmission() throws Exception {
+        require(racingFrameSelected, "racing source frame was not selected");
+        root = Path.of("target/storage-engine-it/REQ-PIPELINE-019-frame-cancel");
+        deleteRecursively(root);
+        CountDownLatch secondAllocated = new CountDownLatch(1);
+        CountDownLatch releaseSecond = new CountDownLatch(1);
+        LocalFaultRuleV1 rule = LocalFaultRuleV1.sourceBit("terminal-rule", "terminal-op",
+                "terminal-target", 1, LENGTH, 3, 4);
+        plan = LocalFaultPlanV1.create("terminal-plan", 1, 4, 8, List.of(rule));
+        port = new DeterministicLocalFaultInjectionPortV1(plan);
+        store = activeStore("terminal-op", "terminal-source-event", 1,
+                "terminal-temp-event", 1, "terminal-target");
+        Flux<DataBuffer> source = Flux.range(0, 2).map(index -> {
+            DataBuffer frame = buffers.allocateBuffer(FRAME);
+            frame.write(new byte[FRAME]);
+            allocated.add(frame);
+            if (index == 1) {
+                secondAllocated.countDown();
+                try {
+                    if (!releaseSecond.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("second frame release timed out");
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                }
+            }
+            return frame;
+        }).concatWith(Mono.never()).doFinally(signal -> cancellationSourceTerminated.set(true));
+        Disposable write = store.write(fileUnit(source)).subscribe(ignored -> { }, ignored -> { });
+        try {
+            require(secondAllocated.await(10, TimeUnit.SECONDS), "second frame was not allocated");
+            CompletableFuture<Void> cancellation = CompletableFuture.runAsync(write::dispose);
+            try {
+                waitUntil(cancellationSourceTerminated::get);
+            } finally {
+                releaseSecond.countDown();
+            }
+            cancellation.get(10, TimeUnit.SECONDS);
+            waitUntil(() -> allBuffersReleased() && countRegularFiles(root) == 0,
+                    this::cancellationTimeoutDetails);
+            terminalVerified = true;
+        } finally {
+            releaseSecond.countDown();
+        }
+    }
 
     void createSaturationWorker() {
         saturationExecutor = new BoundedLocalFaultExecutor();
@@ -1059,10 +1227,44 @@ final class ReqPipeline019Harness implements AutoCloseable {
         return String.valueOf(current.getMessage());
     }
 
+    private String cancellationTimeoutDetails() {
+        int allocatedCount;
+        long retained;
+        List<String> bufferStates = new ArrayList<>();
+        synchronized (allocated) {
+            allocatedCount = allocated.size();
+            retained = allocated.stream().filter(buffer ->
+                    buffer instanceof PooledDataBuffer pooled && pooled.isAllocated()).count();
+            for (int index = 0; index < allocated.size(); index++) {
+                DataBuffer buffer = allocated.get(index);
+                if (buffer instanceof org.springframework.core.io.buffer.NettyDataBuffer netty) {
+                    bufferStates.add(index + ":refCnt=" + netty.getNativeBuffer().refCnt());
+                }
+            }
+        }
+        PooledDataBuffer copied = copiedFrame.get();
+        return "cancellation terminal condition timed out: sourceTerminated="
+                + cancellationSourceTerminated.get() + ", allocatedBuffers=" + allocatedCount
+                + ", retainedBuffers=" + retained + ", bufferStates=" + bufferStates + ", copiedFrameCreations="
+                + copiedFrameCreations.get() + ", copiedFrameReleases="
+                + copiedFrameReleases.get() + ", copiedFrameAllocated="
+                + (copied != null && copied.isAllocated());
+    }
+
     private static void waitUntil(CheckedBoolean condition) throws Exception {
+        waitUntil(condition, () -> "bounded asynchronous condition timed out");
+    }
+
+    private static void waitUntil(CheckedBoolean condition, Supplier<String> timeoutMessage)
+            throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (!condition.value() && System.nanoTime() < deadline) Thread.sleep(10);
-        require(condition.value(), "bounded asynchronous condition timed out");
+        while (true) {
+            if (condition.value()) return;
+            if (System.nanoTime() - deadline >= 0) {
+                throw new AssertionError(timeoutMessage.get());
+            }
+            Thread.sleep(10);
+        }
     }
 
     private static void expect(FaultInjectionException.Code code, Runnable action) {
@@ -1081,11 +1283,18 @@ final class ReqPipeline019Harness implements AutoCloseable {
     @Override
     public void close() {
         if (saturationRelease != null) saturationRelease.countDown();
-        if (saturationExecutor != null && !saturationExecutor.closed()) {
-            saturationExecutor.close();
+        try {
+            if (saturationExecutor != null && !saturationExecutor.closed()) {
+                saturationExecutor.close();
+            }
+            if (store != null) store.close();
+        } finally {
+            store = null;
+            if (previousLeakLevel != null) {
+                ResourceLeakDetector.setLevel(previousLeakLevel);
+                previousLeakLevel = null;
+            }
         }
-        if (store != null) store.close();
-        store = null;
     }
 
     @FunctionalInterface private interface CheckedBoolean { boolean value() throws Exception; }

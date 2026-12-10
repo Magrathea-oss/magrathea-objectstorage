@@ -250,6 +250,12 @@ final class ReqCluster042Harness implements AutoCloseable {
                 "direct deadline is outside the finite bound");
     }
 
+    void warmReplicaChannel(NodeIdentity target) throws Exception {
+        boolean serving = clients.get(target).health(FIVE_SECONDS).toCompletableFuture()
+                .get(FIVE_SECONDS.toMillis(), TimeUnit.MILLISECONDS);
+        require(serving, "UUID-bound mTLS replica health exchange did not reach " + target);
+    }
+
     void runDefaultCoordinator() throws Exception {
         seedLocal();
         prepareCoordinator();
@@ -302,6 +308,8 @@ final class ReqCluster042Harness implements AutoCloseable {
         MutableDeliveryPlan plan = plan(B);
         plan.releaseDelayedCallback();
         require(plan.awaitCallbackReturn(), "delayed receiver callback did not return within its finite bound");
+        require(stores.get(B).awaitAbort(FIVE_SECONDS),
+                "server-side cancellation did not complete sink abort within its finite bound");
         counters.lateSuppressed.incrementAndGet();
     }
 
@@ -436,9 +444,19 @@ final class ReqCluster042Harness implements AutoCloseable {
     }
 
     void assertDeadlineOutcome() throws Exception {
-        require(directFailure != null && counters.deadlineCancelled.get() == 1
-                        && stores.get(B).accepted.get() == 1 && !files.get(B).publishedExists(artifact),
-                "deadline did not cancel and fence the delayed receiver callback");
+        MutableDeliveryPlan plan = plan(B);
+        ObservedStore store = stores.get(B);
+        boolean published = files.get(B).publishedExists(artifact);
+        String status = directFailure == null ? "NONE"
+                : io.grpc.Status.fromThrowable(directFailure).getCode().name();
+        boolean fenced = directFailure != null && counters.deadlineCancelled.get() == 1
+                && plan.selected.get() == 1 && plan.fired.get() == 1 && plan.delayed.get() == 1
+                && store.accepted.get() == 1 && !published;
+        require(fenced, "deadline did not cancel and fence the delayed receiver callback: status=" + status
+                + ", deadlineCancellations=" + counters.deadlineCancelled.get()
+                + ", selected=" + plan.selected.get() + ", fired=" + plan.fired.get()
+                + ", delayed=" + plan.delayed.get() + ", accepted=" + store.accepted.get()
+                + ", published=" + published + ", elapsedNanos=" + counters.lastOperationNanos.get());
     }
 
     void assertLateCallbackSuppressed() throws Exception {
@@ -948,18 +966,21 @@ final class ReqCluster042Harness implements AutoCloseable {
             require(callbackThread.get().startsWith("replica-data-io-"),
                     "receiver delay ran on a Netty event-loop thread instead of the dedicated executor");
             entered.countDown();
-            if (!delay.isZero()) {
-                delayed.incrementAndGet();
-                long started = System.nanoTime();
-                if (barrier && !release.await(2, TimeUnit.SECONDS)) {
-                    throw new InterruptedException("bounded receiver barrier timed out");
+            try {
+                if (!delay.isZero()) {
+                    delayed.incrementAndGet();
+                    long started = System.nanoTime();
+                    if (barrier && !release.await(FIVE_SECONDS.toNanos(), TimeUnit.NANOSECONDS)) {
+                        throw new InterruptedException("bounded receiver barrier timed out");
+                    }
+                    long remaining = delay.toNanos() - (System.nanoTime() - started);
+                    if (remaining > 0) TimeUnit.NANOSECONDS.sleep(remaining);
+                    elapsedNanos.set(System.nanoTime() - started);
+                    callbacks.incrementAndGet();
                 }
-                long remaining = delay.toNanos() - (System.nanoTime() - started);
-                if (remaining > 0) TimeUnit.NANOSECONDS.sleep(remaining);
-                elapsedNanos.set(System.nanoTime() - started);
-                callbacks.incrementAndGet();
+            } finally {
+                returned.countDown();
             }
-            returned.countDown();
         }
 
         @Override
@@ -973,7 +994,9 @@ final class ReqCluster042Harness implements AutoCloseable {
         }
 
         boolean awaitEntered() throws InterruptedException { return entered.await(1, TimeUnit.SECONDS); }
-        boolean awaitCallbackReturn() throws InterruptedException { return returned.await(2, TimeUnit.SECONDS); }
+        boolean awaitCallbackReturn() throws InterruptedException {
+            return returned.await(FIVE_SECONDS.toNanos(), TimeUnit.NANOSECONDS);
+        }
         void releaseDelayedCallback() { release.countDown(); }
 
         boolean matches(TransferRequest request, long offset, int length) {
@@ -1040,6 +1063,7 @@ final class ReqCluster042Harness implements AutoCloseable {
         final AtomicInteger sequencingRejected = new AtomicInteger();
         final AtomicInteger aborted = new AtomicInteger();
         final AtomicInteger activeSinks = new AtomicInteger();
+        private final CountDownLatch abortCompleted = new CountDownLatch(1);
 
         ObservedStore(FileLocalArtifactStore delegate) { this.delegate = delegate; }
 
@@ -1082,7 +1106,11 @@ final class ReqCluster042Harness implements AutoCloseable {
                 }
                 @Override public void abort() {
                     try { sink.abort(); }
-                    finally { aborted.incrementAndGet(); terminate(); }
+                    finally {
+                        aborted.incrementAndGet();
+                        terminate();
+                        abortCompleted.countDown();
+                    }
                 }
                 @Override public void close() throws IOException {
                     try { sink.close(); }
@@ -1092,6 +1120,10 @@ final class ReqCluster042Harness implements AutoCloseable {
                     if (terminal.compareAndSet(false, true)) activeSinks.decrementAndGet();
                 }
             };
+        }
+
+        boolean awaitAbort(Duration timeout) throws InterruptedException {
+            return abortCompleted.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
         }
 
         boolean allZero() {

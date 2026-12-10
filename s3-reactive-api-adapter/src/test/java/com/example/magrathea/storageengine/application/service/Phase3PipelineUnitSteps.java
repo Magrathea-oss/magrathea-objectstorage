@@ -125,6 +125,11 @@ public class Phase3PipelineUnitSteps {
     private StageObserver independentObserver;
     private DemandProbe baselineDemand;
     private DemandProbe instrumentedDemand;
+    private int demandFrameCount = 1;
+    private int completedFiveFrameComparisons;
+    private int completedDemandComparisons;
+    private DemandProbe completedSourceProbe;
+    private final AtomicInteger completedSourceFrames = new AtomicInteger();
     private byte[] instrumentedReadBytes;
     private boolean instrumentationObserversEnabled = true;
     private boolean corruptTemporaryArtifact;
@@ -773,7 +778,7 @@ public class Phase3PipelineUnitSteps {
 
         instrumentationObserversEnabled = false;
         configureOrchestrator(policy);
-        baselineDemand = new DemandProbe();
+        baselineDemand = new DemandProbe(demandFrameCount);
         new StoragePipelineExecutor(eventPublisher)
                 .execute(StorageContext.write(command(bucket, objectKey, fixtureBytes.length),
                         baselineDemand.flux(fixtureBytes)), orchestrator.writePipelineStages())
@@ -783,7 +788,7 @@ public class Phase3PipelineUnitSteps {
         Files.createDirectories(storageRoot);
         instrumentationObserversEnabled = true;
         configureOrchestrator(policy);
-        instrumentedDemand = new DemandProbe();
+        instrumentedDemand = new DemandProbe(demandFrameCount);
         completedContext = new StoragePipelineExecutor(eventPublisher)
                 .execute(StorageContext.write(command(bucket, objectKey, fixtureBytes.length),
                         instrumentedDemand.flux(fixtureBytes)), orchestrator.writePipelineStages())
@@ -792,6 +797,113 @@ public class Phase3PipelineUnitSteps {
         instrumentedReadBytes = orchestrator.read(completedContext.manifestId().orElseThrow())
                 .reduce(new byte[0], Phase3PipelineUnitSteps::concat)
                 .block();
+    }
+
+    @When("the pipeline unit runner repeats the five-frame upload comparison {int} times")
+    public void repeatFiveFrameComparisons(int iterations) throws IOException {
+        assertThat(iterations).isEqualTo(128);
+        demandFrameCount = 5;
+        assertThat(fixtureBytes.length).isEqualTo(25);
+        for (int iteration = 1; iteration <= iterations; iteration++) {
+            try {
+                observerSubscribesToStage(observedStage);
+                writeAndReadWithInstrumentation(bucket, objectKey);
+                assertThat(baselineDemand.emitted.get()).isEqualTo(5);
+                assertThat(instrumentedDemand.emitted.get()).isEqualTo(5);
+                observerDoesNotChangePayloadDemand();
+                assertThat(instrumentedReadBytes).isEqualTo(fixtureBytes);
+                completedFiveFrameComparisons++;
+            } catch (AssertionError failure) {
+                throw new AssertionError("five-frame demand comparison " + iteration + " failed", failure);
+            }
+        }
+    }
+
+    @Then("every observed and unobserved upload consumes all five frames through one subscription")
+    public void everyFiveFrameUploadCompleted() {
+        assertThat(completedFiveFrameComparisons).isEqualTo(128);
+    }
+
+    @Then("every pair requests the same upstream demand while payload remains")
+    public void everyFiveFrameComparisonHasSameDemand() {
+        assertThat(completedFiveFrameComparisons).isEqualTo(128);
+    }
+
+    @Then("the instrumented read returns the exact fixture bytes")
+    public void instrumentedReadMatchesFixtureBytes() {
+        assertThat(instrumentedReadBytes).isEqualTo(fixtureBytes);
+    }
+
+    @When("the pipeline unit runner repeats the observed and unobserved write comparison {int} times")
+    public void repeatDemandComparisons(int iterations) throws IOException {
+        assertThat(iterations).isEqualTo(256);
+        for (int iteration = 1; iteration <= iterations; iteration++) {
+            try {
+                writeAndReadWithInstrumentation(bucket, objectKey);
+                observerDoesNotChangePayloadDemand();
+                completedDemandComparisons++;
+            } catch (AssertionError failure) {
+                throw new AssertionError("demand comparison " + iteration + " failed", failure);
+            }
+        }
+    }
+
+    @Then("every comparison uses one subscription and an identical request sequence while payload remains")
+    public void everyDemandComparisonPassed() {
+        assertThat(completedDemandComparisons).isEqualTo(256);
+    }
+
+    @Then("the final instrumented read returns the exact fixture bytes")
+    public void finalInstrumentedReadMatchesFixture() {
+        assertThat(instrumentedReadBytes).isEqualTo(fixtureBytes);
+    }
+
+    @Given("a demand probe supplies one payload frame")
+    public void singleFrameDemandProbe() {
+        completedSourceProbe = new DemandProbe();
+    }
+
+    @When("a subscriber requests that frame and requests again during delivery and after completion")
+    public void requestAfterSourceCompletion() {
+        completedSourceProbe.flux(new byte[] {42}).subscribe(new org.reactivestreams.Subscriber<>() {
+            private org.reactivestreams.Subscription subscription;
+
+            @Override
+            public void onSubscribe(org.reactivestreams.Subscription subscription) {
+                this.subscription = subscription;
+                subscription.request(1);
+            }
+
+            @Override
+            public void onNext(DataBuffer frame) {
+                completedSourceFrames.incrementAndGet();
+                DataBufferUtils.release(frame);
+                subscription.request(1);
+            }
+
+            @Override
+            public void onError(Throwable failure) {
+                throw new AssertionError("single-frame source failed", failure);
+            }
+
+            @Override
+            public void onComplete() {
+                subscription.request(1);
+            }
+        });
+    }
+
+    @Then("the probe records only the request made while payload remains")
+    public void onlyActiveDemandIsCompared() {
+        assertThat(completedSourceProbe.requests()).containsExactly(1L);
+    }
+
+    @Then("the completed source emits exactly one frame and records both later requests separately")
+    public void lateDemandIsDiagnostic() {
+        assertThat(completedSourceFrames.get()).isOne();
+        assertThat(completedSourceProbe.diagnostics()).hasSize(3)
+                .anyMatch(event -> event.contains("request=1,emitted=1,completed=false"))
+                .anyMatch(event -> event.contains("request=1,emitted=1,completed=true"));
     }
 
     @Then("the observer receives StorageEvent records only for stage {string} and the matching StorageContext correlation identifier")
@@ -849,7 +961,11 @@ public class Phase3PipelineUnitSteps {
     public void observerDoesNotChangePayloadDemand() {
         assertThat(baselineDemand.subscriptions()).isOne();
         assertThat(instrumentedDemand.subscriptions()).isOne();
-        assertThat(instrumentedDemand.requests()).containsExactlyElementsOf(baselineDemand.requests());
+        assertThat(baselineDemand.requests()).isNotEmpty().allMatch(request -> request > 0);
+        assertThat(instrumentedDemand.requests())
+                .as("baseline demand=%s, instrumented demand=%s",
+                        baselineDemand.diagnostics(), instrumentedDemand.diagnostics())
+                .containsExactlyElementsOf(baselineDemand.requests());
     }
 
     @Then("other stages can be observed by adding their own observers without changing the stage implementation or the S3 API behavior")
@@ -1411,14 +1527,44 @@ public class Phase3PipelineUnitSteps {
     }
 
     private static final class DemandProbe {
+        private final int frameCount;
         private final AtomicInteger subscriptions = new AtomicInteger();
         private final List<Long> requests = new CopyOnWriteArrayList<>();
+        private final List<String> observations = new CopyOnWriteArrayList<>();
+        private final AtomicInteger emitted = new AtomicInteger();
+        private final java.util.concurrent.atomic.AtomicBoolean completed = new java.util.concurrent.atomic.AtomicBoolean();
+
+        private DemandProbe() {
+            this(1);
+        }
+
+        private DemandProbe(int frameCount) {
+            this.frameCount = frameCount;
+        }
 
         private Flux<DataBuffer> flux(byte[] bytes) {
             return Flux.defer(() -> {
                 subscriptions.incrementAndGet();
-                return Flux.<DataBuffer>just(BUFFER_FACTORY.wrap(Arrays.copyOf(bytes, bytes.length)))
-                        .doOnRequest(requests::add);
+                if (bytes.length == 0 || bytes.length % frameCount != 0) {
+                    return Flux.error(new IllegalArgumentException("fixture must split into equal nonempty frames"));
+                }
+                int frameSize = bytes.length / frameCount;
+                Flux<DataBuffer> source = frameCount == 1
+                        ? Flux.just(BUFFER_FACTORY.wrap(Arrays.copyOf(bytes, bytes.length)))
+                        : Flux.range(0, frameCount).map(index -> BUFFER_FACTORY.wrap(
+                                Arrays.copyOfRange(bytes, index * frameSize, (index + 1) * frameSize)));
+                return source.doOnNext(buffer -> emitted.incrementAndGet())
+                        .doOnComplete(() -> completed.set(true))
+                        .doOnRequest(request -> {
+                            int emittedFrames = emitted.get();
+                            boolean sourceCompleted = completed.get();
+                            if (emittedFrames < frameCount && !sourceCompleted) {
+                                requests.add(request);
+                            }
+                            observations.add("request=" + request + ",emitted=" + emittedFrames
+                                    + ",completed=" + sourceCompleted
+                                    + ",thread=" + Thread.currentThread().getName());
+                        });
             });
         }
 
@@ -1428,6 +1574,10 @@ public class Phase3PipelineUnitSteps {
 
         private List<Long> requests() {
             return List.copyOf(requests);
+        }
+
+        private List<String> diagnostics() {
+            return List.copyOf(observations);
         }
     }
 

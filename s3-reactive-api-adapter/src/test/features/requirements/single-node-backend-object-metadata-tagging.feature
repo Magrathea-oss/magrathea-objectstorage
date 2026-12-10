@@ -2,11 +2,12 @@
 Business Need: Bucket and object ACL, tagging, and attributes against the single-node in-memory backend
   As an S3-compatible client using WebTestClient or the AWS CLI against a single-node
   Magrathea deployment,
-  I want PutBucketAcl/GetBucketAcl, PutObjectAcl/GetObjectAcl, bucket and object
-  tagging, and GetObjectAttributes to be reachable and return well-formed responses
-  against the single-node in-memory backend,
-  So that ACL and tagging tooling does not fail outright, even where full ACL/tagging
-  enforcement is not yet implemented.
+  I want ACL, bucket-tagging, object-tagging, and GetObjectAttributes operations
+  to return well-formed responses against the single-node in-memory backend, with one
+  exact bucket-tag and object-tag value round trip plus deletion outcome validated through
+  both clients,
+  So that tagging clients can verify a stored tag and its removal without implying full
+  ACL or S3 tagging compatibility.
 
   This feature shares the single-node-backend validation scope described in
   single-node-backend-bucket-operations.feature: per ADR-0014, "single-node" is the
@@ -14,21 +15,22 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
   not durable production storage; no "storage-engine" profile is active here, so the
   in-memory reactive repositories are used.
 
-  Several AWS CLI scenarios in this feature are intentionally tagged @placeholder:
-  they confirm the AWS CLI round-trip succeeds (exit code 0) but do not yet assert
-  that the applied ACL or tag value is actually persisted and returned unchanged.
-  That deeper persistence assertion is tracked as a follow-up scope expansion.
+  Bucket ACL scenarios remain @placeholder where they check command success or response
+  status without proving policy persistence. Bucket tagging now has a narrow shared-client
+  requirement: PutBucketTagging must persist exactly one key/value, GetBucketTagging must
+  return it unchanged, and GetBucketTagging after DeleteBucketTagging must return S3's
+  NoSuchTagSet error. Object tagging
+  has the corresponding exact single-tag round trip. These scoped requirements do not
+  validate tag-count/character constraints, process-restart persistence, versioned-object
+  tagging, or complete S3 tagging compatibility.
 
-  Known validation-mode gap: bucket and object tagging currently have a successful
-  round-trip scenario only in the AWS CLI runner (REQ-SINGLENODE-TAGGING-001/002).
-  No WebTestClient success-path scenario for tagging exists yet; only the tagging
-  404-for-nonexistent-resource error paths are covered by WebTestClient
-  (REQ-SINGLENODE-TAGGING-003..007). Adding a WebTestClient tagging success scenario
-  is tracked as a follow-up scope expansion, not implied by current coverage.
+  Both bucket-tagging and object-tagging requirements (REQ-SINGLENODE-TAGGING-001/002)
+  exercise WebTestClient and AWS CLI against the in-memory backend. Nonexistent-resource
+  error paths remain covered by WebTestClient (REQ-SINGLENODE-TAGGING-003..008).
 
   Rule: Bucket and object ACL round-trip without error
 
-    @REQ-SINGLENODE-ACL-001 @placeholder @awscli-required
+    @REQ-SINGLENODE-ACL-001 @functional-requirement @placeholder @awscli-required
     Scenario: Bucket ACL can be set and retrieved via AWS CLI
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-acl-bucket" exists
@@ -46,7 +48,7 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
       Then the response status is 200
       And the metadata response contains "READ"
 
-    @REQ-SINGLENODE-ACL-002 @placeholder @awscli-required
+    @REQ-SINGLENODE-ACL-002 @functional-requirement @placeholder @awscli-required
     Scenario: Object ACL can be set and retrieved via AWS CLI
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-obj-acl-bucket" exists
@@ -88,30 +90,75 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
       When object ACL "private" is applied to "ghost.txt"
       Then the response status is 404
 
-  Rule: Bucket and object tagging round-trip without error
+  Rule: Bucket tagging round-trips one exact value and deletion clears the tag set
 
-    @REQ-SINGLENODE-TAGGING-001 @placeholder @awscli-required
-    Scenario: Bucket tagging operations via AWS CLI
+    @REQ-SINGLENODE-TAGGING-001 @functional-requirement @partial @awscli-required
+    Scenario: PutBucketTagging, GetBucketTagging, and DeleteBucketTagging preserve the declared one-tag outcome through AWS CLI
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-tag-bucket" exists
+      When bucket tags are requested via AWS CLI for "awscli-tag-bucket"
+      Then the AWS CLI exit code is non-zero
+      And the S3 error code is "NoSuchTagSet"
       When bucket tag "env" = "test" is applied via AWS CLI to "awscli-tag-bucket"
       Then the AWS CLI exit code is 0
       When bucket tags are requested via AWS CLI for "awscli-tag-bucket"
       Then the AWS CLI exit code is 0
+      And the AWS CLI bucket tag set contains exactly "env" = "test"
       When bucket tags are deleted via AWS CLI for "awscli-tag-bucket"
       Then the AWS CLI exit code is 0
+      When bucket tags are requested via AWS CLI for "awscli-tag-bucket"
+      Then the AWS CLI exit code is non-zero
+      And the S3 error code is "NoSuchTagSet"
 
-    @REQ-SINGLENODE-TAGGING-002 @placeholder @awscli-required
-    Scenario: Object tagging operations via AWS CLI
+    @REQ-SINGLENODE-TAGGING-001 @functional-requirement @partial @webclient-required
+    Scenario: PutBucketTagging, GetBucketTagging, and DeleteBucketTagging preserve the declared one-tag outcome through WebTestClient
+      Given bucket "test-bucket" exists
+      When bucket tags are requested for "test-bucket"
+      Then the response status is 404
+      And the S3 error code is "NoSuchTagSet"
+      When bucket tag "env" = "test" is applied to "test-bucket"
+      Then the response status is 200
+      When bucket tags are requested for "test-bucket"
+      Then the response status is 200
+      And the bucket tagging response contains exactly "env" = "test"
+      When bucket tags are deleted for "test-bucket"
+      Then the response status is 204
+      When bucket tags are requested for "test-bucket"
+      Then the response status is 404
+      And the S3 error code is "NoSuchTagSet"
+
+  Rule: Object tagging persists an exact value and deletion clears the tag set
+
+    @REQ-SINGLENODE-TAGGING-002 @functional-requirement @implemented-and-validated @awscli-required
+    Scenario: Object tagging round trip and deletion preserve the declared tag outcome through AWS CLI
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-obj-tag-bucket" exists
-      And object "awscli-tag-object.txt" exists with content "tag test body"
-      When object tag "env" = "test" is applied via AWS CLI to "awscli-tag-object.txt"
+      And object "reports/awscli-tag-object.txt" exists with content "tag test body"
+      When object tag "env" = "test" is applied via AWS CLI to "reports/awscli-tag-object.txt"
       Then the AWS CLI exit code is 0
-      When object tags are requested via AWS CLI for "awscli-tag-object.txt"
+      When object tags are requested via AWS CLI for "reports/awscli-tag-object.txt"
       Then the AWS CLI exit code is 0
-      When object tags are deleted via AWS CLI for "awscli-tag-object.txt"
+      And the AWS CLI object tag set contains exactly "env" = "test"
+      When object tags are deleted via AWS CLI for "reports/awscli-tag-object.txt"
       Then the AWS CLI exit code is 0
+      When object tags are requested via AWS CLI for "reports/awscli-tag-object.txt"
+      Then the AWS CLI exit code is 0
+      And the AWS CLI object tag set is empty
+
+    @REQ-SINGLENODE-TAGGING-002 @functional-requirement @implemented-and-validated @webclient-required
+    Scenario: Object tagging round trip and deletion preserve the declared tag outcome through WebTestClient
+      Given bucket "test-bucket" exists
+      And object "reports/tag-object.txt" exists with content "tag test body"
+      When object tag "env" = "test" is applied to "reports/tag-object.txt" in bucket "test-bucket"
+      Then the response status is 200
+      When object tags are requested for "reports/tag-object.txt" in bucket "test-bucket"
+      Then the response status is 200
+      And the object tagging response contains exactly "env" = "test"
+      When object tags are deleted for "reports/tag-object.txt" in bucket "test-bucket"
+      Then the response status is 204
+      When object tags are requested for "reports/tag-object.txt" in bucket "test-bucket"
+      Then the response status is 200
+      And the object tagging response is empty
 
     @REQ-SINGLENODE-TAGGING-003 @protocol-smoke @webclient-required
     Scenario: Get bucket tagging for nonexistent bucket
@@ -146,22 +193,21 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
       When object tags are deleted for "ghost.txt"
       Then the response status is 404
 
-  Rule: GetObjectAttributes must include ETag and ObjectSize fields
+  Rule: GetObjectAttributes reports the object's actual ETag and byte size
 
-    @REQ-SINGLENODE-ATTRS-001 @protocol-smoke @awscli-required
-    Scenario: Object attributes include ETag and ObjectSize via AWS CLI
+    @REQ-SINGLENODE-ATTRS-001 @functional-requirement @partial @awscli-required
+    Scenario: GetObjectAttributes reports the actual ETag and byte size through AWS CLI
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-attrs-bucket" exists
-      And object "awscli-attrs-object.txt" exists with content "attributes test body"
-      When object attributes are requested via AWS CLI for "awscli-attrs-object.txt" including ETag and ObjectSize
-      Then the AWS CLI exit code is 0
-      And the AWS CLI output contains "ETag"
-      And the AWS CLI output contains "ObjectSize"
-
-    @REQ-SINGLENODE-ATTRS-001 @functional-requirement @webclient-required
-    Scenario: Object attributes can be read
-      Given bucket "test-bucket" exists
-      And object "hello.txt" exists with content "Hello Magrathea!"
-      When object attributes are requested for "hello.txt"
+      And object "reports/attributes.txt" exists with content "attributes test body"
+      When object attributes are requested via AWS CLI for "reports/attributes.txt" including ETag and ObjectSize
       Then the response status is 200
-      And the object metadata response contains "ObjectSize"
+      And the AWS CLI object attributes report ETag "393ec468970cae6bff4ffd011f697682" and ObjectSize 20
+
+    @REQ-SINGLENODE-ATTRS-001 @functional-requirement @partial @webclient-required
+    Scenario: GetObjectAttributes reports the actual ETag and byte size through WebTestClient
+      Given bucket "test-bucket" exists
+      And object "reports/attributes.txt" exists with content "attributes test body"
+      When object attributes are requested for "reports/attributes.txt" in bucket "test-bucket"
+      Then the response status is 200
+      And the object attribute response reports ETag "393ec468970cae6bff4ffd011f697682" and ObjectSize 20

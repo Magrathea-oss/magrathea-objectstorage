@@ -37,13 +37,34 @@ public final class StorageObservabilityFields {
                 && failed.reason().startsWith("Storage capacity exhausted:")) {
             addCapacityFields(fields, failed.reason());
         }
-        if (event instanceof StorageEvent.RecoveryArtifactQuarantined quarantined) {
-            fields.put("artifact.type", quarantined.artifactType());
-            fields.put("artifact.hash", quarantined.artifactHash());
+        if (event instanceof StorageEvent.RecoveryFindingDetected finding) {
+            addRecoveryArtifactFields(fields, finding.storageRootHash(), finding.artifactType(),
+                    finding.action(), finding.artifactHash());
+        } else if (event instanceof StorageEvent.RecoveryArtifactQuarantined quarantined) {
+            addRecoveryArtifactFields(fields, quarantined.storageRootHash(), quarantined.artifactType(),
+                    quarantined.action(), quarantined.artifactHash());
+        } else if (event instanceof StorageEvent.RecoveryScanCompleted scan
+                && !scan.storageRootHash().isBlank()) {
+            fields.put("storage.root.hash", scan.storageRootHash());
+            fields.put("action", "scan");
         }
         event.duration().map(Duration::toMillis).ifPresent(value -> fields.put("duration.ms", Long.toString(value)));
         putMeasurements(fields, event.measurements());
         return Map.copyOf(fields);
+    }
+
+    private static void addRecoveryArtifactFields(
+            Map<String, String> fields,
+            String storageRootHash,
+            String artifactType,
+            String action,
+            String artifactHash) {
+        if (storageRootHash != null && !storageRootHash.isBlank()) {
+            fields.put("storage.root.hash", storageRootHash);
+        }
+        fields.put("artifact.type", artifactType);
+        fields.put("action", action);
+        fields.put("artifact.hash", artifactHash);
     }
 
     public static String sha256Hex(String value) {
@@ -93,7 +114,8 @@ public final class StorageObservabilityFields {
         return switch (event.type()) {
             case STAGE_FAILED -> "failure";
             case STAGE_CANCELLED -> "cancelled";
-            case RECOVERY_ARTIFACT_QUARANTINED -> "quarantined";
+            case RECOVERY_FINDING_DETECTED -> event.outcome().orElse("detected");
+            case RECOVERY_ARTIFACT_QUARANTINED -> event.outcome().orElse("quarantined");
             case RECOVERY_SCAN_COMPLETED -> event.outcome().orElse("completed");
             default -> "success";
         };
@@ -128,6 +150,7 @@ public final class StorageObservabilityFields {
         putPositive(fields, "recovery.quarantines", measurements.recoveryQuarantines());
         putPositive(fields, "dedup.hits", measurements.dedupHits());
         putPositive(fields, "dedup.misses", measurements.dedupMisses());
+        putPositive(fields, "request.duration.ns", measurements.requestDurationNanos());
     }
 
     private static void putPositive(Map<String, String> fields, String key, long value) {

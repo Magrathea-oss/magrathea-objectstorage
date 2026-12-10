@@ -11,7 +11,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @Suite
 @SelectClasspathResource("requirements/phase-5-s3-semantic-compatibility.feature")
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "com.example.magrathea.s3api.phaseep2process")
-@ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME, value = "@phase5-full-process-restart")
+@ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME, value = "@application-context-restart-required")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME, value = "pretty,json:target/cucumber-json/phase-5-multipart-full-restart.json")
 public class Phase5MultipartFullRestartCucumberTest {
 }

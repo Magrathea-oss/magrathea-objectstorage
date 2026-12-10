@@ -501,6 +501,71 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     .toList();
             return "OK\tV\t" + ControlPlaneCodec.encodeMultiparts(values);
         }
+        if (command instanceof ControlPlaneCodec.QueryMultipartUploadPage query) {
+            MultipartUploadPageQuery pageQuery = query.query();
+            java.util.stream.Stream<ClusterMultipartUploadState> candidates =
+                    pageQuery.exclusiveAfter() == null
+                            ? multipartUploads.values().stream()
+                            : multipartUploads.tailMap(pageQuery.exclusiveAfter(), false)
+                                    .values().stream();
+            List<ClusterMultipartUploadState> bounded = candidates
+                    .limit((long) pageQuery.limit() + 1).toList();
+            boolean terminal = bounded.size() <= pageQuery.limit();
+            List<ClusterMultipartUploadSummary> uploads = bounded.stream()
+                    .limit(pageQuery.limit())
+                    .map(ClusterMultipartUploadSummary::from)
+                    .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            String encoded;
+            while (true) {
+                String cursor = uploads.isEmpty() ? null
+                        : uploads.get(uploads.size() - 1).uploadId();
+                MultipartUploadPage page = new MultipartUploadPage(
+                        uploads, cursor, terminal);
+                encoded = ControlPlaneCodec.encodeMultipartUploadPage(page);
+                if (encoded.length() + 5
+                        <= MultipartUploadPageQuery.MAXIMUM_ENCODED_BYTES) break;
+                if (uploads.isEmpty()) {
+                    return error(ControlPlaneException.Code.INTERNAL_FAILURE,
+                            "multipart summary exceeds the bounded response size");
+                }
+                uploads.remove(uploads.size() - 1);
+                terminal = false;
+            }
+            return "OK\tW\t" + encoded;
+        }
+        if (command instanceof ControlPlaneCodec.QueryMultipartSummary query) {
+            ClusterMultipartUploadState upload = multipartUploads.get(query.uploadId());
+            return upload == null
+                    ? error(ControlPlaneException.Code.NOT_FOUND,
+                            "multipart upload not found")
+                    : "OK\tZ\t" + ControlPlaneCodec.encodeMultipartSummary(
+                            ClusterMultipartUploadSummary.from(upload));
+        }
+        if (command instanceof ControlPlaneCodec.QueryMultipartPartPage query) {
+            MultipartPartPageQuery pageQuery = query.query();
+            ClusterMultipartUploadState upload = multipartUploads.get(pageQuery.uploadId());
+            if (upload == null) {
+                return error(ControlPlaneException.Code.NOT_FOUND,
+                        "multipart upload not found");
+            }
+            java.util.stream.Stream<ClusterMultipartPart> candidates = upload.parts().stream()
+                    .filter(part -> pageQuery.exclusiveAfterPartNumber() == null
+                            || part.partNumber() > pageQuery.exclusiveAfterPartNumber());
+            List<ClusterMultipartPart> bounded = candidates
+                    .limit((long) pageQuery.limit() + 1).toList();
+            boolean terminal = bounded.size() <= pageQuery.limit();
+            List<ClusterMultipartPart> parts = terminal ? bounded
+                    : bounded.subList(0, pageQuery.limit());
+            Integer cursor = parts.isEmpty() ? null
+                    : parts.get(parts.size() - 1).partNumber();
+            String encoded = ControlPlaneCodec.encodeMultipartPartPage(
+                    new MultipartPartPage(upload.uploadId(), parts, cursor, terminal));
+            if (encoded.length() + 5 > MultipartPartPageQuery.MAXIMUM_ENCODED_BYTES) {
+                return error(ControlPlaneException.Code.INTERNAL_FAILURE,
+                        "multipart part page exceeds the bounded response size");
+            }
+            return "OK\tY\t" + encoded;
+        }
         if (command instanceof ControlPlaneCodec.QueryMultipartExpiry query) {
             MultipartExpiryCommandResult value = multipartExpiryResults.values().stream()
                     .filter(replay -> replay.command().uploadId().equals(query.uploadId()))

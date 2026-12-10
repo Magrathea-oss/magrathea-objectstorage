@@ -821,6 +821,9 @@ public class ReqCluster036RealProcessSteps {
         command.add("--magrathea.cluster.tls.data.private-key=" + key);
         command.add("--magrathea.cluster.tls.data.trust-certificate=" + ca);
         command.add("--storage.engine.filesystem.root=" + nodeRoot.resolve("storage-engine"));
+        Path productionPolicies = Path.of("..", "storage-engine-reactive-infrastructure", "src", "main",
+                "resources", "storage-policies").toAbsolutePath().normalize();
+        command.add("--storage.engine.policies.dir=" + productionPolicies);
         return new ProcessBuilder(command).redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(
                         ROOT.resolve(name + ".log").toFile())).start();

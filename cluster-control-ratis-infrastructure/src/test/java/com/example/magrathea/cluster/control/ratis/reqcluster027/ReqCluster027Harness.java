@@ -443,11 +443,10 @@ final class ReqCluster027Harness implements AutoCloseable {
             @Override public Mono<ObjectReferenceGeneration> compareAndPublish(PublicationProposal proposal) { return baseControl.compareAndPublish(proposal); }
             @Override public Mono<ObjectReferenceGeneration> objectReference(String bucket, String key) { return baseControl.objectReference(bucket, key); }
             @Override public Mono<ReferencePage> currentReferences(ReferencePageQuery query) {
-                return baseControl.currentReferences(query).flatMap(page -> Mono.defer(() -> {
-                    delayed.set(true);
-                    return Mono.<ReferencePage>never()
-                            .doOnCancel(() -> cancelled.set(true));
-                }));
+                return baseControl.currentReferences(query).flatMap(page ->
+                        Mono.<ReferencePage>never()
+                                .doOnSubscribe(ignored -> delayed.set(true))
+                                .doOnCancel(() -> cancelled.set(true)));
             }
         };
         ClusterAntiEntropyTask closing = new ClusterAntiEntropyTask(

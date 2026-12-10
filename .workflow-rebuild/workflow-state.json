@@ -1,0 +1,535 @@
+{
+  "kind": "workflow-state-reconstruction",
+  "schemaVersion": "magrathea-workflow-rebuild-v1",
+  "generatedAt": "2026-09-27T23:32:42",
+  "purpose": "Durable reconstruction of the lost bdd-java session workflow state. Operational notes only: Gherkin feature files and ADRs remain the sources of truth. Do not commit without explicit authorization.",
+  "repository": {
+    "path": "/home/paperboy/workspace/projects/magrathea/objectstorage",
+    "branch": "main",
+    "head": "586d94dcc958aa159f7f5bf05904ac3a94b493f3",
+    "trackedChanges": [
+      {
+        "path": "bootstrap-application/pom.xml",
+        "delta": "+20 lines, opt-in profile ep10-expiry-isolated-fixtures (built-in millisecond Maven timestamp, Surefire 3.5.4 workingDirectory/reportsDirectory)",
+        "baseFileSha256": "711aa2c6bd685ba34fa12c6f2d5cbc89bb33719b545912e206dcf5856e7c2cd4",
+        "currentFileSha256": "cbe59680de9ac3677e915a5f82b08f9670dee05abe08ca3a6f4a34117388b191",
+        "patchSha256": "2c1f0d1dc849e99be03630b839b4c2e2ca18e27e14ac600acff77e44e95f27d5",
+        "patchCommand": "git diff --no-ext-diff --binary 586d94dcc958aa159f7f5bf05904ac3a94b493f3 -- bootstrap-application/pom.xml"
+      },
+      {
+        "path": "docs/arc42/src/02_architecture_constraints.adoc",
+        "delta": "+1 line, Testing Constraints note for the isolated-fixture profile (configuration-verified component-test scope only)",
+        "currentFileSha256": "fd31559cd3495ad78ba6bb2342fc65d2b2b7f829cda7eb2c985dd39d2dc6c647"
+      }
+    ],
+    "untrackedPreserved": [
+      ".workflow-rebuild/",
+      "docs/adr/0107-cluster-multipart-expiry-policy-and-protocol-activation.md",
+      ".telemetry/",
+      "magrathea-ui/probe-orientation.mjs",
+      "magrathea-ui/probe2.mjs",
+      "magrathea-ui/probe3.mjs",
+      "magrathea-ui/probe4.mjs",
+      "magrathea-ui/probe5.mjs",
+      "magrathea-ui/probe6.mjs",
+      "scripts/__pycache__/"
+    ]
+  },
+  "workflow": {
+    "name": "bdd-java",
+    "runtime": "workflow-runtime-v3",
+    "receiptSchema": "bdd-jvm-phase-receipt-v1",
+    "activationCommand": "/multi-agent activate bdd-java",
+    "observedModelRoutes": {
+      "bdd-java-domain-expert": "requirements-quality-v1 fail-closed, mode=inherit, observed openai-codex/gpt-6-astra:max",
+      "arc42": "user assignment xcom2-llama/qwen3.8-27b-mtp-ud-q4-k-xl:high, parent fallback openai-codex/gpt-6-astra:max",
+      "bdd-java-scaffolder": "user assignment xcom2-llama/gemma-4-12b-it-mtp-ud-q5-k-xl:high; TRANSPORT FAILURE observed 3/3 retries (Stream ended without finish_reason) before any tool call; recommend /multi-agent model inherit bdd-java-scaffolder",
+      "requirements-quality-reviewer": "requirements-quality-v1 fail-closed, observed openai-codex/gpt-5.6-sol:max"
+    },
+    "observedWorkerBudget": {
+      "contextPercent": 35,
+      "maxRequests": 24,
+      "maxToolCalls": 40
+    }
+  },
+  "baselines": [
+    {
+      "baselineId": "CLUSTER-051-IDLE-SAFETY-001",
+      "baselineSha256": "d88f064ba0a1f9f5c5b703adab4323867ab79086458aa366e6439eb9e49a5567",
+      "kind": "production-correction",
+      "requirementIds": [
+        "REQ-CLUSTER-051",
+        "REQ-CLUSTER-057"
+      ],
+      "userIntent": "Bounded young-upload expiry-safety correction: authoritative idle-age eligibility, non-disruptive foreground admission for young uploads, replay/activation compatibility, shared real-listener recovery acceptance.",
+      "acceptanceCriteria": [
+        "AC-1: committed-activity recomputation; strict signed-time-minus-consensus-age cutoff; production default 604800s, explicit test policy 10s; reject forged activity, wrong policy, completed state without mutation",
+        "AC-2: no young-upload cleanup-admission disruption; cross-ingress multipart survives one backend loss while calendar maintenance runs; exact bytes/ETag preserved after restart",
+        "AC-3: preserve revision/term/owner/proof fencing and historical log/snapshot/exact-result replay; activation, policy mismatch and unsupported mixed versions fail closed",
+        "AC-4: shared Gherkin drives real-listener WebTestClient/AWS CLI fixed-A/B/C recovery acceptance; focused authority Cucumber scenarios are supplementary; no status promotion before declared acceptance passes"
+      ],
+      "phaseStatus": {
+        "DOMAIN": "ADMITTED (bdd-java-domain-expert; read ADR0105 only; no edits)",
+        "EARLY": "BLOCKED (exact versioned policy/command/proof encoding, activation and mixed-version admission undecided; ADR0105 section 2 explicitly defers them)"
+      },
+      "implementationStatus": "not started; no production code changed for this correction"
+    },
+    {
+      "baselineId": "CLUSTER-057-BASELINE-ISOLATION-001",
+      "baselineSha256": "a271fca25bc571ef948e7c5ef125b5a44187077e235c7a676ff70d5fc6b165ee",
+      "kind": "configuration-prerequisite",
+      "requirementIds": [
+        "REQ-CLUSTER-057"
+      ],
+      "userIntent": "Resolve the contaminated generated-fixture baseline by running the unchanged page scenario in a fresh per-invocation working directory, preserving historical roots and HA evidence.",
+      "acceptanceCriteria": [
+        "AC-ISOL-1: opt-in Maven profile gives each invocation a fresh actual test-JVM working directory under bootstrap-application/target/ep10/expiry-baseline-runs; OpenSSL/PKI/identity/Ratis paths resolve together inside it",
+        "AC-ISOL-2: two consecutive focused invocations pass the existing semantic page scenario in distinct directories with unchanged scenario, assertions, topology, mTLS and production code",
+        "AC-ISOL-3: historical generated roots and HA evidence remain intact; documented as supplementary component-test configuration, not a production expiry fix or REQ-CLUSTER-057/HA completion"
+      ],
+      "phaseStatus": {
+        "DOMAIN": "ADMITTED",
+        "EARLY": "ADMITTED (planned single ARC42 Testing Constraints note)",
+        "PRODUCER": "CONFIGURED (two focused runs pass in distinct directories; runtime-authenticated)",
+        "LATE": "ADMITTED (ARC42 chapter 2 note, hash fd31559cd3495ad78ba6bb2342fc65d2b2b7f829cda7eb2c985dd39d2dc6c647)",
+        "REVIEW": "REVIEW_REQUIRED (findings: producer filesChanged[] not bound to aggregate POM delta; baseline-bound before/after preservation evidence needed in the handoff; the data exists, see evidenceRegistry; the accepting receipt was never delivered because of handoff-format and model-transport failures)"
+      },
+      "implementationStatus": "functionally complete and verified; formal independent review outstanding"
+    },
+    {
+      "baselineId": "CLUSTER-051-PROTOCOL-DECISION-001",
+      "baselineSha256": "e9b4686c17d1c4fa152c836bae3679a4fb524705d9f8ceb677430b4f33b592ff",
+      "kind": "documentation-prerequisite",
+      "requirementIds": [
+        "REQ-CLUSTER-051",
+        "REQ-CLUSTER-057"
+      ],
+      "userIntent": "Prepare a focused reviewable ADR0107 protocol decision for the young-upload expiry correction without implementing or activating it.",
+      "acceptanceCriteria": [
+        "AC-PROT-1: exact versioned consensus idle-policy, expiry-command and signed-proof documents; 604800s production default, explicit 10s test policy; committed activity, strict cutoff, completed-state and fencing rules remain authoritative",
+        "AC-PROT-2: deterministic historical log/snapshot/exact-result replay compatibility and a live-command activation boundary excluding unsupported old producers and voters",
+        "AC-PROT-3: preserve ADR0105/RXA-001, existing Ratis current-state/WAL, internal ports/ACL, fixed A/B/C mTLS, separate payload durability, nonblocking chains; maintained serialization, no handwritten byte layouts",
+        "AC-PROT-4: any coordinated stop/credential-fencing or material deployment requirement is surfaced as a USER APPROVAL choice; no rolling-upgrade promise"
+      ],
+      "phaseStatus": {
+        "DOMAIN": "ADMITTED",
+        "EARLY": "ACCEPTED. ADR 0107 written directly (workflow-free) and the coordinated-upgrade operational choice (section 6) was approved by explicit user decision on 2026-09-13. Final ADR hash 1cbf32c66ab81499b348b01b3608900bdf135b63781752b5545e5dd423957d1f; ARC42 index row updated (chapter hash ac7ce0793ce09e5aacf0fad7bcc6c87900f59ac29663c8a690370ef4d7863223)"
+      },
+      "implementationStatus": "documentation-only; ADR accepted, no implementation, activation or status promotion"
+    }
+  ],
+  "evidenceRegistry": {
+    "adr0105": {
+      "path": "docs/adr/0105-bounded-cluster-multipart-expiry-and-physical-convergence.md",
+      "sha256": "187766d2b12918fed1c45e66d7ff4ca7a28a69324c9d96ab051537e33fab0a96",
+      "note": "unchanged; accepted design contract via RXA-001; section 2 defers exact encoding/activation"
+    },
+    "historicalRoots": {
+      "algorithm": "SHA256 over sorted files: relative-path UTF8 + NUL + SHA256(file bytes) for each file",
+      "bootstrap-application/target/ep10/multipart-expiry-page": {
+        "files": 64,
+        "sha256": "b7ce67db849067027af577ff7a47dbdc13940be3ce0c19ac685664bcc4db546c",
+        "status": "observed before POM edit and rechecked unchanged after"
+      },
+      "target/ep10/production-ha/evidence": {
+        "files": 23,
+        "sha256": "97ef3d74915ded631c5386cd066c6d0c81b8f46153b3ced19aec998967ee852c",
+        "status": "observed before POM edit and rechecked unchanged after"
+      }
+    },
+    "isolatedRuns": [
+      {
+        "dir": "bootstrap-application/target/ep10/expiry-baseline-runs/20260912-192044-972",
+        "report": "reports/TEST-com.example.magrathea.bootstrap.ep10.ClusterMultipartExpiryPageCucumberTest.xml",
+        "reportSha256": "f44d2cf9f4b179fef410b12d630f8f6832ede2e470f4ec83f6de5fc9e7210844",
+        "result": "217 reported, 216 skipped, 1 executed passing scenario, 0 failures/errors; user.dir equals run directory; PKI and node-a/b/c identity+Ratis present"
+      },
+      {
+        "dir": "bootstrap-application/target/ep10/expiry-baseline-runs/20260912-192224-252",
+        "report": "reports/TEST-com.example.magrathea.bootstrap.ep10.ClusterMultipartExpiryPageCucumberTest.xml",
+        "reportSha256": "3e45f016c646781872584edb0926f19fa212b509e2ca3536c81033a92adaf3b1",
+        "result": "217 reported, 216 skipped, 1 executed passing scenario, 0 failures/errors; user.dir equals run directory; PKI and node-a/b/c identity+Ratis present"
+      }
+    ],
+    "historicalPositiveReceipts": [
+      {
+        "baselineId": "CLUSTER-051-EXPIRY-DIAGNOSIS-001",
+        "phase": "DOMAIN",
+        "verdict": "ADMITTED",
+        "receiptSha256": "dd2ea941c3884e8bcef5e62b054fa1b68ccb10ee28b70f32812521cdd522637b",
+        "note": "diagnosis only; code-level violations of ADR0105/REQ-CLUSTER-057; historical HTTP causality unproven"
+      },
+      {
+        "baselineId": "MINIO-MULTIPART-COMPARISON-001",
+        "phase": "DOMAIN",
+        "verdict": "ADMITTED",
+        "receiptSha256": "ddf144b19abaa882ca0fb4318b2a9e27e4e0d18b9c875d69674148fdf8059dd0",
+        "note": "pinned public MinIO RELEASE.2025-04-22T22-12-26Z; multipart metadata replicated per set, parts erasure-coded"
+      }
+    ],
+    "focusedCommand": "env JAVA_HOME=/usr/lib/jvm/java-21-openjdk PATH=/usr/lib/jvm/java-21-openjdk/bin:$PATH mvn -q -B -ntp -P ep10-cluster-tests,ep10-expiry-isolated-fixtures -pl bootstrap-application -am -Dtest=ClusterMultipartExpiryPageCucumberTest -Dsurefire.failIfNoSpecifiedTests=false -Dcucumber.report.skip=true test"
+  },
+  "pendingTasks": [
+    {
+      "id": "T1",
+      "agent": "bdd-java-scaffolder",
+      "goal": "Read-only provenance attestation of the POM delta (1 tool call); binds baseFileSha256/currentFileSha256/patchSha256 plus historicalRoots and isolatedRuns into the slice record",
+      "size": "1 tool, no build",
+      "prerequisite": "switch scaffolder model off the broken gemma transport first"
+    },
+    {
+      "id": "T2",
+      "agent": "requirements-quality-reviewer",
+      "goal": "Single independent review call for CLUSTER-057-BASELINE-ISOLATION-001 using the T1-bound evidence; expect PASS only if findings are empty, otherwise honest REVIEW_REQUIRED",
+      "size": "1 call, <=4 read-only tools"
+    },
+    {
+      "id": "T3",
+      "agent": "planner (workflow-free, user-authorized)",
+      "goal": "DONE: PROPOSED ADR0107 drafted at docs/adr/0107-cluster-multipart-expiry-policy-and-protocol-activation.md (135 lines) plus one ARC42 index row. Next user decision: approve or modify the coordinated stop + homogeneous restart activation (ADR0107 section 6)",
+      "size": "completed"
+    },
+    {
+      "id": "T4",
+      "agent": "planner (workflow-free, user-authorized direct work)",
+      "goal": "Bounded implementation of ADR 0107 young-upload expiry safety, one small slice at a time",
+      "status": "IN_PROGRESS",
+      "slices": [
+        {
+          "id": "T4b",
+          "status": "DONE",
+          "note": "Genuine semantic RED: new REQ-CLUSTER-057 scenario wired to real fixed A/B/C Ratis fixture via IdleSafetyExpirySteps (ports 20901-20903, root target/ep10/idle-safety-expiry). Fails at first assertion: young upload V1 claim ACCEPTED (APPLIED) where ADR 0107 demands POLICY_ABSENT. Existing fence/signed-time scenario still green.",
+          "evidence": {
+            "glue": "cluster-control-ratis-infrastructure/src/test/java/com/example/magrathea/cluster/control/ratis/ep10/IdleSafetyExpirySteps.java",
+            "run": "/tmp suite: Tests run 218, Failures 1 (RED), Errors 0"
+          }
+        },
+        {
+          "id": "T4c-1",
+          "status": "DONE",
+          "note": "Application-module transport-neutral records: MultipartExpiryPolicy (version>=1, 1s..10y idle age, SHA-256 32B digest, defensive copy), MaintenanceTimeChallengeV2 (v1 fields + uploadId, fencingToken==0, policy identity), MaintenanceTimeProofV2 (<=3 attestations, reuses frozen MaintenanceTimeAttestation), MultipartExpiryPolicyCommit (admin-only consensus command), ExpireV2 (V1 fields minus latestActivity + policy identity, proof binds command facts), Command interface extended with owner/processSession/leaderTerm, new result codes POLICY_ABSENT/POLICY_MISMATCH/STALE_ACTIVITY/UNSUPPORTED_VERSION.",
+          "sha256": {
+            "MultipartExpiryPolicy": "f25ce7a4517c30e9d63ef3b0a6ab2ac4ab66e57677d83ccee08de9a40913bfa6",
+            "MaintenanceTimeChallengeV2": "1db0d3d2f26992e8bc0de59ad73495ad63f1f5cab24fd7365d42aa3de3dd7141",
+            "MaintenanceTimeProofV2": "649a09a3cf168040d9058cd21be4ba9421307d04797358662850afd899edac68",
+            "MultipartExpiryPolicyCommit": "e75e22212067c048d84763fae9ffadbf8d7c181a1a11bc891159964f5fd26e2e",
+            "MultipartExpiryCommands": "7fcdc2842aa893d4d482a97dd62acdb355a0be5f36d035670588d891c81c32ea",
+            "MultipartExpiryCommandResult": "92773a8a9c3165872a4ec15153f910e8f3201dc5f871aa4123e12251537c422a"
+          },
+          "postNotes": "Slice-1 files touched again during slice 4: MultipartExpiryPolicy and MaintenanceTimeChallengeV2 gained explicit equals/hashCode (toolchain record byte[] reference-equality pitfall, see toolchainFindings); MultipartExpiryCommands.ExpireV2 compact constructor now builds the expected challenge from constructor parameters instead of calling the instance timeChallenge() (record compact body runs before field initialization); MultipartExpiryCommandResult: STALE_ACTIVITY renamed NOT_IDLE, COMPLETED added."
+        },
+        {
+          "id": "T4c-2",
+          "status": "DONE",
+          "note": "cluster-protocol protobuf: new magrathea/cluster/v2/multipart_expiry.proto (MultipartExpiryPolicy, MultipartExpiryChallengeV2 with signer/observation fields) + MultipartExpiryProtocolV2 helper (deterministic policyMessage/policyDigest SHA-256 with digest cleared, canonical challengePayload = proto bytes). Module installed to local repo.",
+          "sha256": {
+            "multipart_expiry.proto": "db9c35f5661f",
+            "MultipartExpiryProtocolV2.java": "1759136e5317"
+          }
+        },
+        {
+          "id": "T4c-3",
+          "status": "DONE",
+          "note": "Codec + snapshot v10: ControlPlaneCodec tags 69 (ExpireV2, version 2) and 70 (MultipartExpiryPolicyCommit) with write/read round-trip, policy read/write helpers, V2 proof read/write (1..3 attestations), wrappers MultipartExpiryWriteV2/CommitMultipartExpiryPolicy in sealed Command permits. ClusterControlStateMachine: SNAPSHOT_VERSION_10, committed policy state field + committedMultipartExpiryPolicy() getter, version selection (policy or V2 replays => v10), v9 block filters V1 replays only, v10 block writes policy presence + full policy + V2 replay entries, loadSnapshot accepts v10 and restores policy + V2 replays, MultipartExpiryReplay generalized to sealed Command.",
+          "sha256": {
+            "ControlPlaneCodec": "76444a0232d72f2d7b67804cc2bf9a01c9af35a046a6477ce1493e73ce29c235",
+            "ClusterControlStateMachine": "db16ad76a1a1fceea023e5dfdd21298422bc5f64ef84046902b2ec9eed9a9a87"
+          },
+          "verification": "JDK21 test-compile exit 0 + layering guard; full MultipartExpiryCucumberTest: 218 run, 1 RED failure (expected), 0 errors, 216 skipped, 12.28s - old snapshot-v9 restart scenario green. (Hashes updated after slice-4 wiring; verification evidence is from the final GREEN run recorded under T4c-4.)"
+        },
+        {
+          "id": "T4c-4",
+          "status": "DONE",
+          "note": "State machine apply semantics complete and GREEN: dispatch MultipartExpiryWriteV2 -> applyMultipartExpiryV2 (ordered fail-closed: replay equality -> term -> owner -> V2 signed-time proof over canonical proto payload -> deadline window -> upload present -> fenced/ownership -> aborted -> revision -> completed -> policy absent -> policy mismatch -> strict NOT_IDLE cutoff on RECOMPUTED committed activity -> abort mutation + exact result recording); CommitMultipartExpiryPolicy -> committed policy store (stale term = rejected result, same version different policy = conflict); live V1 after committed policy -> UNSUPPORTED_VERSION without mutation (frozen V1 replay preserved); MultipartExpiryReplayV2 exact-result recording; port default expireMultipartV2/commitMultipartExpiryPolicy + RatisControlPlaneAdapter overrides; SingleNodeRatisVoter wires timeVerifier::verifyV2; X509MaintenanceTimeProofVerifier.verifyV2 over the deterministic protobuf canonical payload; X509MaintenanceTimeAttestationSigner V2 attest overload building the same proto payload; commit-result codec encode/decode; ClusterMultipartUploadState.latestCommittedActivity(); MultipartExpiryPolicyCommitResult record; direct cluster-protocol dependency in the control pom + layering guard updated per ADR 0107 section 3.",
+          "evidence": {
+            "run": "2026-09-20 JDK21 surefire MultipartExpiryCucumberTest: Tests run 218, Failures 0, Errors 0, Skipped 216; both bound scenarios pass: 'A committed idle-age policy protects young and boundary uploads while stale claims fail closed' (new REQ-CLUSTER-057) and the pre-existing fence/signed-time scenario.",
+            "scenarioSemanticsVerified": [
+              "pre-policy V2 intended-policy claim rejected POLICY_ABSENT without mutation",
+              "pre-activation historical V1 entry (60s old) accepted under frozen V1 semantics",
+              "policy commit v1/10s applied",
+              "young 1s V2 claim rejected NOT_IDLE without mutation",
+              "different policy digest V2 claim rejected POLICY_MISMATCH without mutation",
+              "boundary exactly-10s claim rejected NOT_IDLE (strict cutoff)",
+              "old 11s claim APPLIED, upload aborted at revision 3",
+              "completed upload V2 claim rejected COMPLETED without mutation",
+              "historical V1 replay returns the exact frozen result after restore",
+              "live V1 after activation rejected UNSUPPORTED_VERSION without mutation",
+              "snapshot v10 persisted on all three nodes (first int read 10), exact results and aborted state survive restore"
+            ],
+            "glue": "cluster-control-ratis-infrastructure/src/test/java/com/example/magrathea/cluster/control/ratis/ep10/IdleSafetyExpirySteps.java",
+            "featureHashes": {
+              "specs/phase-ep10-three-node-cluster-mechanisms.feature": "e7b87b1e95a036b4180d60d200dfcb20eb813faa249994624bf41d1a7a92d915",
+              "requirements/phase-ep10-s3-production-ha.feature": "fadfe8faa83a09f4d8a884a717dc5c9143ba5679c4fd3de1788f7f7def7cfc90 (unchanged since T4a)"
+            },
+            "sha256": {
+              "X509MaintenanceTimeProofVerifier": "06854c50a906719939e1f87e18bb90a38aae3cd325e9a697c57d7952d44e19a3",
+              "RatisControlPlaneAdapter": "71c351e9be7608fb5dbf1f39dbe898ca1061c5c9e22e3e28ffb200e73d2da400",
+              "SingleNodeRatisVoter": "f4fde8bcc1fb558c7e939aa8e3fadb312b80db44ded086ace8ccad1ad55b89ce",
+              "X509MaintenanceTimeAttestationSigner": "e6a2243948f2e273eb2e28d74b1d608e7c05305329639a6dd90bd7e3abacafc2",
+              "MultipartExpiryPolicyCommitResult": "228af6a9feb5ab0c98826ef6efee6dbfbb685c5d5e8435a8523645d7b90b3586",
+              "ClusterMultipartUploadState": "41d821e1bac583e2425284efe41f78c259d92c2002fbba4ca5feb9dc6d11a8eb",
+              "ClusterControlPlanePort": "217775fd30f7f778ee521151c4bafcab7bdadc7f6e5dd26a145bf969e2a739b6"
+            },
+            "layeringGuard": "scripts/check-module-layering.sh passed (control module may depend on cluster-protocol per ADR 0107 section 3; forbidden data-grpc dependency still blocked)",
+            "installNote": "storage-engine-cluster-application, cluster-protocol, cluster-data-grpc-infrastructure, cluster-control-ratis-infrastructure installed to ~/.m2 after final edits (stale-jar rule)."
+          }
+        },
+        {
+          "id": "T4c-5",
+          "status": "DONE",
+          "note": "Bootstrap proposer GREEN. 5b: committedMultipartExpiryPolicy() port read + RatisControlPlaneAdapter override + ControlPlaneCodec tag 71 (QueryMultipartExpiryPolicy, base64 policy payload) + ClusterControlStateMachine query branch. 5c: MaintenanceTimeProofSource.proveV2 default. 5d: gRPC AttestTimeV2 RPC (replica_service.proto MaintenanceTimeAttestationV2Request fields 1-15, GrpcReplicaClient.attestTimeV2 with shared observeAttestation helper, GrpcReplicaServer handler signing with local V2 signer, signer attest(MaintenanceTimeChallengeV2) convenience overload). 5e: ClusterMultipartExpiryTask rewritten per ADR 0107 - cycle reads committed policy first (absent => no proposals, no fence touch); per-upload young filter (latest committed activity strictly older than idle age) runs BEFORE the cleanup fence; only ExpireV2 claims with committed policy version+digest via expireMultipartV2; reclaim path preserved; V1 proposing removed. Page-slice glue updated to committed-policy V2 (live V1 is rejected after policy activation by design); page fixture now deletes its Ratis root in @Before (preexisting re-run hygiene bug: stale log replay caused revision-3 conflict). 5f admin read-only policy report DEFERRED: no shared Gherkin requirement exists for it yet; adding production admin surface would violate requirement-first policy. 5g: scenario tag promoted @not-implemented -> @implemented-and-validated; ARC42 appendix regenerated (807 scenarios, --check passes).",
+          "subSlices": [
+            {
+              "id": "T4c-5a",
+              "status": "DONE",
+              "note": "Requirement-first RED: new Ability Rule + scenario in specs/phase-ep10-three-node-cluster-mechanisms.feature ('The leader-side expiry proposer follows the committed idle-age policy before cleanup admission') + new bootstrap glue ClusterMultipartExpiryPolicySteps (ports 20911-20913, root target/ep10/expiry-policy-proposer, real fixed A/B/C quorum, B+C local signer proof source, real task/fence/part-store) + focused ClusterMultipartExpiryPolicyCucumberTest (@REQ-CLUSTER-057 and @proposer-safety, needs -Pep10-cluster-tests gate). Genuine semantic RED verified: scenario fails at first assertion 'expirypolicyyoung must remain active at revision 2' because the current task proposes V1 without any committed policy and the state machine applies it (V1 has no policy gating) - both uploads aborted.",
+              "sha256": {
+                "specs/phase-ep10-three-node-cluster-mechanisms.feature": "4ee7bc71efa97818",
+                "ClusterMultipartExpiryPolicySteps.java": "1bb8a56e98c7402a",
+                "ClusterMultipartExpiryPolicyCucumberTest.java": "742cc212987ca95f"
+              }
+            }
+          ],
+          "evidence": {
+            "policyProposer": "ClusterMultipartExpiryPolicyCucumberTest: Tests run 219, Failures 0, Errors 0, Skipped 218 (real A/B/C Ratis, ports 20911-20913, root target/ep10/expiry-policy-proposer)",
+            "pageSlice": "ClusterMultipartExpiryPageCucumberTest: Tests run 219, Failures 0, Errors 0, Skipped 218",
+            "controlPlane": "MultipartExpiryCucumberTest (cluster-control-ratis-infrastructure): Tests run 219, Failures 0, Errors 0, Skipped 217, BUILD SUCCESS",
+            "appendix": "docs/arc42/generated/gherkin-requirements.adoc regenerated, 807 scenarios from 41 feature files, --check fresh",
+            "deferred": "admin read-only policy report (5f): needs its own Gherkin requirement first; packaged HA acceptance of the full REQ-CLUSTER-057 Business Need remains open"
+          }
+        }
+      ],
+      "environmentFix": "2026-09-20: 17h CPU infinite NoClassDefFoundError loop diagnosed and fixed - stale storage-engine-cluster-application jar (17-set) in ~/.m2 used by the restarted-node child JVM while cluster-control-ratis-infrastructure target/classes was newer. Fixed by installing storage-engine-cluster-application, cluster-protocol, cluster-control-ratis-infrastructure to ~/.m2 (20-set 05:09). ALSO: one transient 'No space left on device' during install (disk showed 126G free, write test OK, retry succeeded) - no persistent issue observed."
+    },
+    {
+      "id": "T11",
+      "agent": "planner (workflow-free, user-authorized)",
+      "goal": "DONE: ADR 0108 HA capacity/competitive separation + REQ-CLUSTER-055 documentation realignment (Gherkin rewrite, ADR 0057 scoped supersession, ARC42 index+risk, runbook, canonical Docker regeneration). 055 stays @partial pending profile selection and runner adaptation",
+      "size": "bounded, 1-2 files",
+      "prerequisite": "none"
+    },
+    {
+      "id": "T12",
+      "agent": "planner (workflow-free, user-authorized)",
+      "goal": "DONE: ADR 0109 product-ratio methodology correction. REQ-PERF-022 rescoped to non-comparative constrained characterization and downgraded to @partial; new REQ-PERF-044 (@partial) requires effective runtime-policy recording plus foreign-CPU-process veto; REQ-PERF-042 designated comparison of record and stays @implemented-and-validated. ADR 0074 clauses 2-3 partially superseded for ratio publication. Appendix/api-coverage regenerated through the canonical Docker path; roadmap percentages recounted (470/688 = 68.3%, requirements 160/311, specs 310/377) with the counting correction recorded",
+      "size": "bounded, 1-2 files",
+      "prerequisite": "none"
+    },
+    {
+      "id": "T13",
+      "agent": "planner (workflow-free, user-authorized)",
+      "goal": "DONE as code (T13a+T13b-1+T13b-2+T13c). ADR 0109 runner adaptation complete: matched runner publishes no cross-product ratio and records runtimePolicy/declaredAs/crossProductRatioPublishable=false via RuntimePolicyCapture (live probe containers on the measured image digest and cgroup limits); cgroup phase observer records epoch-millisecond windows; host-interference sampler requires a foreignProcesses column naming every CPU-active foreign process as name=pid=cpuPercent with malformed/non-positive entries rejected; ABBA verdict vetoes paired observations overlapping a named process, computes wins/geometric mean/exact sign probability only over surviving observations, and cannot pass the predeclared criterion with any veto; evidence carries interferenceVetoPolicy(thresholdFixedBeforeObservation=true) and verdictValidity; packet schemaVersion 4 (matched) and 2 (ABBA). Bindings: REQ-PERF-022 12/12, REQ-PERF-044 8/8, REQ-PERF-026 7/7, REQ-PERF-042 12/12, REQ-PERF-040 8/8. REQ-PERF-044 retagged to @implemented-not-e2e-validated; appendix regenerated through the canonical Docker docgen path (810 scenarios / 42 files, api-coverage and RXB inventory byte-identical), roadmap and ADR 0109 synced, sampler contract documented in docs/runbooks/performance-capacity.md. REMAINING (blocked, needs user authorization): execute ka6-matched-minio-comparison and the host-unrestricted ABBA profiles on a designated test host (192.168.5.157 or 192.168.5.161), never the development machine, then promote REQ-PERF-022/042/044 on observed evidence.",
+      "size": "closed; runtime execution is a separate authorized increment",
+      "prerequisite": "clean-tree gate satisfied: runner requires blank git status --porcelain, verified 0 at a clean clone of 67a88f89... (67a83f89); remaining prerequisite is an interference-free window on designated host 192.168.5.161 (llama-router user service plus ds4-prometheus, ds4-grafana, magrathea-git-reqweb020-final, magrathea-spa-visual must be stopped or provably CPU-idle for the whole measured window), user authorization pending"
+    },
+    {
+      "id": "T14",
+      "agent": "planner (workflow-free, user-authorized)",
+      "goal": "BLOCKED-ON-DECISION REQ-CLUSTER-055 soak measurement clause: the revised Then names JVM heap and native memory, which the packaged deployment cannot observe (/admin/reports/metrics and /traces are validated not-configured providers under REQ-ADMIN-024/037). Choose scope-to-cgroup-observable with the gap tracked, or add a JVM resource observation surface. Then select the numeric HA profile and adapt Ha3ResourceProfile/preflight",
+      "size": "bounded, 1-2 files",
+      "prerequisite": "none"
+    }
+  ],
+  "blockers": [
+    "bdd-java-scaffolder specialized model transport failure (3/3, pre-tool); needs model switch",
+    "arc42 worker budget checkpoint on a previously oversized task; keep ADR task bounded",
+    "reviewer handoff schema expectations: promptVersion requirements-quality-reviewer-v2, reviewedScope exact requirement IDs, PASS forbidden with nonempty findings",
+    "session workflow state lost (this reconstruction); re-activation is a user command",
+    "REQ-CLUSTER-055 soak runner blocked on the JVM resource-observability scope decision (T14)",
+    "REQ-PERF-022/042/044 runtime validation: code and sampler contract ready at 67a83f89; blocked on an authorized interference-free window on 192.168.5.161 (never the development machine)"
+  ],
+  "constraints": [
+    "No commits, publication, live-cluster lifecycle actions or secret disclosure without explicit authorization",
+    "Preserve untracked files, tool-owned telemetry, historical HA evidence and deployment data",
+    "No rolling-upgrade or outage assumption; material operational choices go to the user",
+    "Historical committed replay must not re-evaluate decisions with today's clock or policy",
+    "Full REQ-CLUSTER-057 physical convergence, paging/accounting, REQ-CLUSTER-052 repair and soak remain separate",
+    "REQ-CLUSTER-050/051/052/055/057 packaged HA status remains @partial; no promotion"
+  ],
+  "taskSizePolicy": {
+    "rule": "One deliverable per delegation",
+    "files": "1-2 files max",
+    "tools": "3-5 tool calls max, stated in the task",
+    "evidence": "reuse already-verified hashes; never re-run builds to re-prove unchanged evidence",
+    "failure": "stop and checkpoint on the first gate/model failure; never relaunch the whole task",
+    "separation": "no build + ADR + tests in one task; provenance is its own task"
+  },
+  "toolchainFindings": [
+    {
+      "id": "JDK-RECORD-BYTE-ARRAY-REFERENCE-EQUALITY",
+      "discovered": "2026-09-20 during T4c-4 GREEN",
+      "finding": "The local javac/java 21.0.11 build (/usr/lib/jvm/java-21-openjdk) generates record equals/hashCode through java.lang.runtime.ObjectMethods that compares byte[] components by REFERENCE, not the JLS-mandated deep equality. Two value-identical records with distinct equal-content array instances compare unequal (verified with a minimal standalone record).",
+      "impact": "Repository-wide for any record with a byte[] component relying on generated equals (e.g. MaintenanceTimeAttestation signature, cluster application records). Broken equality silently defeats replay-map lookups, proof binding checks, and value-based assertions.",
+      "mitigationApplied": "Explicit JLS-consistent equals/hashCode overrides added to MaintenanceTimeChallengeV2 and MultipartExpiryPolicy (the only V2 records in this correction carrying byte[] components).",
+      "recommendation": "Audit existing byte[]-component records that are compared by value; document the toolchain trap in the build/ADR notes before relying on generated value semantics elsewhere."
+    },
+    {
+      "id": "RECORD-COMPACT-CTOR-RUNS-BEFORE-FIELD-INIT",
+      "discovered": "2026-09-20 during T4c-4 GREEN",
+      "finding": "A record compact constructor body executes BEFORE the canonical constructor copies parameters into fields (confirmed by bytecode: instance-method calls read null fields). Calling an instance method that reads record fields from the compact constructor body validates nulls, not the provided values.",
+      "impact": "Any record that cross-validates via an instance method (e.g. ExpireV2 binding the proof challenge) fails at runtime with confusing 'required field' errors even though every argument is valid.",
+      "mitigationApplied": "MultipartExpiryCommands.ExpireV2 compact constructor now builds the expected MaintenanceTimeChallengeV2 directly from constructor parameters, mirroring the pre-existing V1 Expire pattern; the public timeChallenge() instance method remains for post-construction use."
+    },
+    {
+      "id": "CUCUMBER-EXPRESSION-SLASH-ALTERNATION",
+      "discovered": "2026-09-20 during T4c-5a RED wiring",
+      "finding": "In Cucumber Expressions the '/' character inside a step pattern is the ALTERNATION operator: a pattern containing 'A/B/C' compiles to '(?:A|B|C)' and never matches the literal text 'A/B/C' (verified with a standalone cucumber-expressions 18.1.0 harness: pattern compiles, match=false). Step definitions whose patterns do not parse/compile silently fail to bind and surface later as UndefinedStepException on the affected step only.",
+      "impact": "Any new glue step that copies 'A/B/C Ratis quorum' text from a .feature file into an annotation without escaping becomes silently undefined.",
+      "mitigationApplied": "Project convention confirmed: existing glue escapes the slashes as A\\/B\\/C in annotations. New ClusterMultipartExpiryPolicySteps follows the same convention."
+    }
+  ],
+  "environment": {
+    "mavenJdk": "/usr/lib/jvm/java-21-openjdk (ambient Java is GraalVM 25; always prefix env)",
+    "haNetworking": "host-network fallback (bridge DNAT unsupported: missing kernel module)",
+    "haPorts": "admin A/B/C 19101/19102/19103, backend S3 19001/19002/19003, S3 entry 19443, image tag ha3-local",
+    "shellAuthoring": "redirection to arbitrary project paths is blocked; build outputs stay tool-owned"
+  },
+  "T5-recovery-acceptance": {
+    "status": "IN_PROGRESS",
+    "note": "T5a install GREEN; T5b/T6e docker image ha3-local 7318f9f3d91a (post-T6). T6e acceptance run 4: REQ-CLUSTER-050 PASS, REQ-CLUSTER-051 PASS (young-upload safety validated end-to-end), REQ-CLUSTER-056 admin surface PASS. REQ-CLUSTER-052 STILL FAILS (rebuilt B anti-entropy reports zero inspected references - separate defect, not part of T4c/T5/T6). T5 is complete for the 051/050/056 scope; 052 + AWS CLI + 055 soak + full 057 remain outstanding.",
+    "evidence": {
+      "rxbCatalog": "docs/roadmaps/reactive-execution-reviewed-boundaries.json re-attested; scope rebind: 823 text-matched, 28 position-matched; dropped: task expireIfStale/proposeExpiry (removed in V2)",
+      "rxbCheck": "scripts/generate-reactive-method-inventory.py --check: OK (after copying generated summary to docs/roadmaps/)",
+      "buildArg": "SOURCE_DATE_EPOCH=1789050252 (git show -s --format=%ct HEAD per runbook)",
+      "dockerImage": "magrathea/objectstorage:ha3-local = 16647781da10 (pre-T6)",
+      "acceptanceRun2": "PhaseEp7PackagedBoundaryCucumberIT 64 tests 2F (pre-existing S3MultipartPartStore admin-only boundary); PhaseEp10ProductionHaWebTestClientCucumberIT 7 tests 1F(052) 1E(051 undefined step) 4S; log /tmp/ha3-acceptance2.log; 052 evidence: B+C referencesInspected=0 repairObligationsEnsured=0 completedCycles=0, A referencesInspected=22 ensured=6 cycles=2"
+    }
+  },
+  "T6-admin-policy-surface": {
+    "status": "COMPLETE",
+    "purpose": "Admin-only consensus policy commit + report surface (ADR 0107 section 7), prerequisite for meaningful REQ-CLUSTER-051 packaged acceptance (the 051 Given commits the 10s test policy through the admin API before the young-upload workflow).",
+    "slices": [
+      {
+        "id": "T6a",
+        "status": "DONE",
+        "note": "Gherkin: requirements/phase-ep10-admin-expiry-policy.feature (REQ-CLUSTER-056, 2 scenarios: admin commit+report; no-cluster 503)."
+      },
+      {
+        "id": "T6b",
+        "status": "DONE",
+        "note": "AdminMultipartExpiryPolicyProvider port (admin-api-adapter); AdminRouter GET/POST /admin/expiry-policy + routeInventory(23) + 9-arg @Autowired constructor. Jackson 2->3 fix (tools.jackson.ObjectMapper, catch RuntimeException)."
+      },
+      {
+        "id": "T6c",
+        "status": "DONE",
+        "note": "ClusterMultipartExpiryAdminProvider (@Component @Profile(cluster), bootstrap-application); bootstrap pom +cluster-protocol dep; Map.of->Map.ofEntries for the 11-entry task body."
+      },
+      {
+        "id": "T6d",
+        "status": "DONE",
+        "note": "d1 EP7 steps +hasSize(23); d2 EP7 feature 2 route rows; d3 scenario2 retagged @admin-api-contract-required + PhaseEp10AdminExpiryPolicyContractCucumberTest; d4a Ha3PackagedEnvironment AdminResponse+adminRequest; d4b ha3webclient glue (051 Given/Then + 056, 7 helpers); d4c IT selects phase-ep10-admin-expiry-policy.feature; d5 051 feature step reorder (cycle-ran moved before restart)."
+      },
+      {
+        "id": "T6f",
+        "status": "DONE",
+        "note": "Jackson 2->3 in AdminRouter (compile fix) + Map.ofEntries in provider. Full -pl admin-api-adapter,s3-reactive-api-adapter,bootstrap-application -am test-compile BUILD SUCCESS; full reactor install -DskipTests GREEN."
+      },
+      {
+        "id": "T6e",
+        "status": "DONE",
+        "note": "Docker image rebuilt to ha3-local 7318f9f3d91a (T6 code; 4 build-args). Packaged WebTestClient acceptance run 3 FAILED at 051 step 9 (ListMultipartUploads returned 404 NoSuchKey): glue assertUploadStillActiveWhileYoung passed the object key, making GET /{bucket}/{key}?uploads a GET-object. FIX (test-only, no docker rebuild needed): key=null so the request is the bucket-level ListMultipartUploads subresource. Run 4: 051 PASS, 056 PASS, only 052 (pre-existing anti-entropy) fails. Log /tmp/ha3-acceptance4.log; failsafe PhaseEp10 9 tests 1F 5S."
+      }
+    ],
+    "contractVerification": "PhaseEp10AdminExpiryPolicyContractCucumberTest: scenario 2 (no-cluster 503) PASS; Tests run 2, Failures 0, Errors 0, Skipped 1. Confirms /admin/expiry-policy route present (routeInventory 23) and no-cluster 503 body.",
+    "files": [
+      "admin-api-adapter/src/main/java/com/example/magrathea/admin/application/port/AdminMultipartExpiryPolicyProvider.java (NEW)",
+      "admin-api-adapter/src/main/java/com/example/magrathea/admin/web/AdminRouter.java (EDITED)",
+      "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/ClusterMultipartExpiryAdminProvider.java (NEW)",
+      "bootstrap-application/pom.xml (EDITED: cluster-protocol dep)",
+      "s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-admin-expiry-policy.feature (NEW)",
+      "s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature (EDITED: 2 rows)",
+      "s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature (EDITED: 051 step reorder)",
+      "s3-reactive-api-adapter/src/test/java/com/example/magrathea/s3api/cucumber/ep7/PhaseEp7AdminApiSteps.java (EDITED: 2 steps + hasSize(23) + noClusterControlPlaneConfigured client fix)",
+      "s3-reactive-api-adapter/src/test/java/com/example/magrathea/s3api/cucumber/ep7/PhaseEp10AdminExpiryPolicyContractCucumberTest.java (NEW)",
+      "bootstrap-application/src/test/java/com/example/magrathea/bootstrap/ha3webclient/Ha3PackagedEnvironment.java (EDITED: AdminResponse+adminRequest)",
+      "bootstrap-application/src/test/java/com/example/magrathea/bootstrap/ha3webclient/PhaseEp10ProductionHaWebTestClientSteps.java (EDITED: 051+056 glue)",
+      "bootstrap-application/src/test/java/com/example/magrathea/bootstrap/ha3webclient/PhaseEp10ProductionHaWebTestClientCucumberIT.java (EDITED: second @SelectClasspathResource)"
+    ],
+    "completionNote": "T6 admin policy surface is wired and validated in packaged HA. Acceptance run 4 (/tmp/ha3-acceptance4.log) with image ha3-local 7318f9f3d91a: REQ-CLUSTER-051 (young-upload expiry safety + multipart continuation + cycle-ran report + restart) PASSES; REQ-CLUSTER-056 (admin GET/POST /admin/expiry-policy, convergence on all 3 nodes, 400 on invalid, prior policy unchanged) PASSES; 0 errors/undefined steps. Remaining failures are pre-existing and separate: REQ-CLUSTER-052 anti-entropy (rebuilt B reports zero inspected references) and PhaseEp7PackagedBoundaryCucumberIT 2F (S3MultipartPartStore missing in admin-only mode). 051 stays @partial (AWS CLI mode still pending).",
+    "tagPromotion": {
+      "id": "T6g",
+      "status": "DONE",
+      "note": "REQ-CLUSTER-056 promoted @not-implemented -> @implemented-and-validated on both scenarios (scenario 1 validated in packaged HA run 4; scenario 2 validated in contract 503 test). Feature phase-ep10-admin-expiry-policy.feature updated; gherkin-requirements.adoc regenerated (809 scenarios, --check OK). No other doc references 056; test/doc-only change, no docker rebuild or RXB re-attestation."
+    }
+  },
+  "T7-reqcluster052-anti-entropy": {
+    "status": "DONE",
+    "purpose": "REQ-CLUSTER-052 packaged HA recovery: rebuilt B must have its replica obligations restored by anti-entropy.",
+    "diagnosis": {
+      "status": "DONE",
+      "classification": "verification (glue) defect, NOT a production defect",
+      "findings": [
+        "1) cluster-whole-replica-discovery (ClusterAntiEntropyTask) is leader-gated (non-leaders return SKIPPED_NOT_LEADER) and paged (1 reference page/cycle, cursor-advancing, pageSize=16, 5s cron in packaged HA). It inspects ALL targets (discoveryMembership=membership).",
+        "2) Admin report convergence.* (referencesInspected, repairObligationsEnsured, completedCycles) is populated from the LOCAL anti-entropy status -> always 0 on non-leaders (B, C).",
+        "3) waitConverged(B) returns as soon as B is quorum-ready: placementScanComplete = !discoveryLeaderReady is trivially true on a non-leader, so it does NOT wait for the leader's anti-entropy to restore B's replicas.",
+        "4) The glue (step 113) read B's local repairObligationsEnsured (0) and asserted >=3 -> FAIL."
+      ],
+      "observedEvidence": "run4 (/tmp/ha3-acceptance4.log): leader A completedCycles=1 referencesInspected=2 ensured=0 missingTargets=0; B,C all 0. A had not yet run a post-rejoin cycle to restore B's replicas."
+    },
+    "fix": {
+      "id": "T7a",
+      "status": "DONE",
+      "note": "Glue-only. Step 113 now (1) polls max(repairObligationsEnsured across A/B/C)>=3 (leader-gated discovery ensures accumulate on the leader), then (2) polls until B.degraded==false so B's own repair worker (order 30, not leader-gated, claims jobs with target==B) drives the created repair jobs to SUCCEEDED and clears the cluster repair backlog. Removed stale recoveredBEnsures field; added maxRecoveryEnsureAcrossNodes()."
+    },
+    "verification": {
+      "id": "T7b",
+      "status": "DONE",
+      "note": "Acceptance run 6 (/tmp/ha3-acceptance6.log): PhaseEp10ProductionHaWebTestClientCucumberIT Tests run 9, Failures 0, Errors 0, Skipped 5 -> REQ-CLUSTER-050/051/052/056 all PASS in packaged HA WebTestClient. Evidence run6: B backlog=0 after restore; end-of-scenario degraded=True only because step 114 stops A (servingMembers=2<3, expected). Remaining BUILD FAILURE is solely the pre-existing PhaseEp7PackagedBoundaryCucumberIT 2F (S3MultipartPartStore admin-only boundary), unrelated to EP-10. 052 stays @partial (AWS CLI mode still pending)."
+    }
+  },
+  "T8-awscli-validation": {
+    "status": "DONE",
+    "purpose": "Second agreed validation mode (AWS CLI) for shared S3 HA3 scenarios 050/051/052 (AGENTS.md B.4).",
+    "delivered": {
+      "T8a": "AwsCliS3Client adapter (aws s3api over TLS+SigV4, normalizes CLI JSON into SignedS3WebTestClient.Response: XML bodies for list/multipart subresources, synthesized ETag/Content-Length headers, error->status mapping).",
+      "T8b": "Glue single-funnel dispatch by mode (webtestclient/soak -> SignedS3WebTestClient; awscli -> AwsCliS3Client) + @Before(@awscli) hook + allow packaged-ha-aws-cli mode + @After broadened.",
+      "T8c": "PhaseEp10ProductionHaAwsCliCucumberIT (filter @awscli) + ha3-packaged-awscli Maven profile.",
+      "fixes": [
+        "errorResponse: replaced a broken between() extraction with regex 'error occurred (CODE)' so NoSuchKey/404 map correctly (050 deletion was 400).",
+        "complete-multipart-upload: removed the double MultipartUpload wrapper (the --multipart-upload param already maps the MultipartUpload shape; payload is {Parts:[...]}) - fixes 051 ParamValidation."
+      ]
+    },
+    "verification": {
+      "status": "DONE",
+      "note": "Acceptance /tmp/ha3-awscli3.log: PhaseEp10ProductionHaAwsCliCucumberIT Tests run 7, Failures 0, Errors 0, Skipped 4 -> REQ-CLUSTER-050/051/052 all PASS via real aws CLI binary. Combined with the WebTestClient run (/tmp/ha3-acceptance6.log, same three scenarios PASS), both agreed validation modes are now green for 050/051/052. Residual BUILD FAILURE is solely the pre-existing PhaseEp7 packaged-boundary-contract 2F (S3MultipartPartStore admin-only), unrelated."
+    },
+    "pending": {
+      "note": "DONE: 050/051/052 promoted @partial->@implemented-and-validated in the feature + gherkin appendix regenerated (809 scenarios, --check OK). RXB pom digest re-attested (e86a62ae->1cb9f253) for the new ha3-packaged-awscli profile; inventory regenerated + copied, --check OK. No production change, no docker rebuild. Remaining: living status docs (docs/roadmap.md, docs/test-report.md) still phrase 050/051/052 as @partial pending complete HA and should be synced; historical reports (rx00 baseline, bean-wiring-fix) are time-scoped evidence and stay as-is."
+    }
+  },
+  "T9-doc-status-sync": {
+    "status": "DONE",
+    "purpose": "Sync living status docs to the promoted Gherkin requirement status (AGENTS.md B.10: Gherkin tags are authoritative; reports are point-in-time evidence that must not override them).",
+    "actions": {
+      "updated_living": "docs/roadmap.md EP-10 row: status column + 'remain partial' sentence now reflect REQ-CLUSTER-050/051/052/056 @implemented-and-validated across packaged HA (both modes), with 055 soak and 057 physical expiry remaining; cites the 2026-09-26 reconciliation and the ADR 0107 / anti-entropy / AWS-CLI-runner work.",
+      "already_consistent": "docs/arc42/src/02_architecture_constraints.adoc and 07_deployment_view.adoc already state 050..052 validated in both AWS CLI and WebTestClient modes; the runbook already states both modes pass. No change needed; they are now truthful rather than over-claiming.",
+      "left_historical": "docs/test-report.md (explicit EVIDENCE-ONLY / point-in-time, dated entries), docs/reports/rx00-runtime-resource-baseline.md, docs/reports/cluster-multipart-bean-wiring-fix.md, docs/adr/0107 - dated evidence/decisions, not rewritten.",
+      "advisory": "docs/roadmaps/standby-backlog.md 'preserve completed work' guidance is not a status assertion; unchanged."
+    },
+    "consistency": {
+      "appendix": "generate-gherkin-requirements-appendix.py --check OK (809 scenarios)",
+      "rxb": "generate-reactive-method-inventory.py --check OK after pom digest re-attestation (e86a62ae->1cb9f253) and inventory regeneration",
+      "note": "No .adoc changed and roadmap.md is not JSON-converted, so no UI/ARC42 JSON regeneration is required this turn; the canonical Docker-driven regeneration (AGENTS.md B.6) will pick up any doc changes on the next image build."
+    }
+  },
+  "T10-REQ-CLUSTER-055-soak": {
+    "status": "BLOCKED-ON-DECISION",
+    "diagnosis": {
+      "substantive_pass": "Ha3SoakValidation ran the FULL 900s deterministic mixed-load window twice (log Time elapsed 923s / 921s) with zero workload abort: PutObject/GetObject/HeadObject/ranged Get/multipart/Delete across 8 workers through the single TLS endpoint, graceful node-B stop+restart at 300s, checksummed acknowledged writes byte-for-byte readable, zero corruptions. The core availability/durability/integrity/restart-safety behaviour is healthy.",
+      "real_gap": "REQ-CLUSTER-055 declares a bounded-memory envelope (768 MiB memory, 2 CPUs, 512 PIDs, -Xmx512m). deploy/ha3/docker-compose.host-validation.yml x-node applies security hardening (read_only, cap_drop:ALL, tmpfs, restart unless-stopped) but sets NO mem_limit/cpus/pids_limit and NO JAVA_TOOL_OPTIONS. There is no other compose (only host-validation.yml exists). So the packaged-HA deployment does not enforce the envelope the requirement asserts; the container-limits assertions (glue lines 433-436: memoryLimitBytes==768MiB, pidLimit==512, nanoCpus==2e9, expectedJavaToolOptions) cannot pass.",
+      "secondary_bug": "inspectContainerStates() (Ha3SoakValidation:413) parses docker inspect --format ... {{.HostConfig.PidsLimit}} ... with Long.parseLong. On Docker 29.7.2 / API 1.55 an unset PidsLimit renders as '<no value>' (verified: container without pids-limit -> '<no value>'; with -> 512). Long.parseLong('<no value>') -> NumberFormatException, recorded as terminalFailure('container-inspection') -> the 'every workload failure is classified with zero corruptions' assertion fails expected 0 but was 3 (one per node)."
+    },
+    "change_applied": {
+      "file": "bootstrap-application/src/test/java/com/example/magrathea/bootstrap/ha3webclient/Ha3SoakValidation.java",
+      "what": "command() now injects MAGRATHEA_S3_ACCESS_KEY/SECRET_KEY (same defaults as Ha3PackagedEnvironment) into the ProcessBuilder so `docker compose ps` re-interpolation no longer fails; the soak is self-sufficient and does not depend on a shell export. Test-only; no production, no Docker rebuild, no RXB re-attestation.",
+      "effect": "Moved the failure from 'required variable MAGRATHEA_S3_ACCESS_KEY is missing' to the deeper '<no value>' PidsLimit / envelope-not-configured finding."
+    },
+    "decision_needed": "Closing 055 requires a DEPLOYMENT-envelope change (add mem_limit:768m, cpus:2, pids_limit:512, JAVA_TOOL_OPTIONS=-Xms128m -Xmx512m -XX:+ExitOnOutOfMemoryError to x-node) plus a <no value> parse guard. That envelope would apply to ALL packaged-HA tests (050/051/052/056/055) and carries OOM-fit risk (512m heap + native under 768m with ExitOnOutOfMemoryError could restart nodes and destabilise currently-green tests). Cross-cutting; needs user authorisation.",
+    "options": {
+      "A_add_envelope": "Add the bounded envelope to the compose x-node + parse guard + re-run soak (~20 min) and re-verify 050/051/052/056 under the envelope. Honest validation if nodes fit; may expose a real bounded-memory fit defect.",
+      "B_keep_partial": "Leave 055 @partial with an explicit 'bounded-memory envelope not enforced in packaged HA deployment' note; move to 057 or checkpoint.",
+      "C_separate_soak_compose": "Add a dedicated soak-only compose carrying the envelope so the change is isolated from 050/051/052/056."
+    }
+  },
+  "sessionCommit": "67a83f891e318fc318a89e3d3626bf5a49f1f48a"
+}

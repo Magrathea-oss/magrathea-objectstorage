@@ -129,6 +129,15 @@ UploadPartCopy
 WriteGetObjectResponse""".splitlines()
 
 NEGATIVE_TAGS = ("@placeholder", "@not-implemented", "@config-only", "@partial")
+EXPLICIT_LIMITATION_TAGS = (*NEGATIVE_TAGS, "@absent")
+EXAMPLE_MODE_TAGS = {
+    "@webclient-required",
+    "@awscli-required",
+    "@application-context-restart-required",
+    "@ep2-context-restart",
+    "@ep2-repository-reload",
+    "@ep2-full-process-restart",
+}
 ALIASES = {
     "initiateMultipartUpload": ("CreateMultipartUpload",),
     "listBucketsXml": ("ListBuckets",),
@@ -187,14 +196,26 @@ def scenarios() -> list[tuple[str, str, set[str], str]]:
             if match:
                 title = match.group(1)
                 body = [stripped]
+                example_mode_tags: set[str] = set()
                 cursor = index + 1
                 while cursor < len(lines):
                     candidate = lines[cursor].strip()
-                    if candidate.startswith("@") or re.match(r"Scenario(?: Outline)?:", candidate) or candidate.startswith("Rule:"):
+                    if re.match(r"Scenario(?: Outline)?:", candidate) or candidate.startswith("Rule:"):
+                        break
+                    if candidate.startswith("@"):
+                        next_significant = next((line.strip() for line in lines[cursor + 1:]
+                                                 if line.strip() and not line.strip().startswith(("#", "@"))), "")
+                        if re.match(r"Examples(?:\s|:)", next_significant):
+                            example_mode_tags.update(tag for tag in candidate.split()
+                                                     if tag in EXAMPLE_MODE_TAGS)
+                            body.append(candidate)
+                            cursor += 1
+                            continue
                         break
                     body.append(candidate)
                     cursor += 1
-                result.append((str(path.relative_to(ROOT)), title, set(pending_tags), "\n".join(body)))
+                result.append((str(path.relative_to(ROOT)), title,
+                               set(pending_tags) | example_mode_tags, "\n".join(body)))
                 pending_tags = []
                 index = cursor
                 continue
@@ -204,29 +225,74 @@ def scenarios() -> list[tuple[str, str, set[str], str]]:
     return result
 
 
-def evidence_for(operation: str, all_scenarios):
+def executable_requirement_mentions(operation: str, scenario) -> bool:
+    path, title, _, body = scenario
+    if "/features/requirements/" not in f"/{path}":
+        return False
     pattern = re.compile(rf"\b{re.escape(operation)}\b", re.IGNORECASE)
-    matches = [scenario for scenario in all_scenarios if pattern.search(scenario[3])]
-    validated = [s for s in matches if "@implemented-and-validated" in s[2] and not any(tag in s[2] for tag in NEGATIVE_TAGS)]
-    if validated:
+    if pattern.search(title):
+        return True
+    context = None
+    for line in body.splitlines():
+        step = line.strip()
+        keyword = next((candidate for candidate in ("Given", "When", "Then", "And", "But", "*")
+                        if step.startswith(candidate + " ")), None)
+        if keyword in ("Given", "When", "Then"):
+            context = keyword
+        elif keyword not in ("And", "But", "*") or context is None:
+            continue
+        if context not in ("When", "Then"):
+            continue
+        if not pattern.search(step) or " status " in f" {step.lower()} ":
+            continue
+        return True
+    return False
+
+
+def evidence_for(operation: str, all_scenarios):
+    matches = [scenario for scenario in all_scenarios
+               if executable_requirement_mentions(operation, scenario)]
+    validated = [
+        s for s in matches
+        if "@implemented-and-validated" in s[2]
+        and not any(tag in s[2] for tag in EXPLICIT_LIMITATION_TAGS)
+        and "@protocol-smoke" not in s[2]
+        and any(tag in s[2] for tag in ("@functional-requirement", "@non-functional-requirement"))
+    ]
+    qualified = [
+        s for s in matches
+        if "@protocol-smoke" not in s[2]
+        and any(tag in s[2] for tag in ("@functional-requirement", "@non-functional-requirement"))
+    ]
+    conflicting = [s for s in qualified if any(tag in s[2] for tag in EXPLICIT_LIMITATION_TAGS)]
+    if validated and conflicting:
+        # Keep the operation-level row conservative when separate requirements
+        # validate one scope but leave another matching scope explicitly open.
+        status = "partial"
+        selected = qualified
+    elif validated:
         status = "implemented-and-validated"
         selected = validated
     else:
-        tags = {tag for s in matches for tag in s[2]}
+        tags = {tag for s in qualified for tag in s[2]}
         status = next((tag[1:] for tag in NEGATIVE_TAGS if tag in tags), None)
         if status is None and "@implemented-not-e2e-validated" in tags:
             status = "implemented-not-e2e-validated"
         if status is None:
             status = "pending-evidence"
-        selected = matches
+        selected = qualified
     modes = set()
     for _, _, tags, _ in selected:
         if "@webclient-required" in tags:
             modes.add("WebTestClient")
         if "@awscli-required" in tags:
             modes.add("AWS CLI")
-        if "@full-process-restart-required" in tags or "@ep2-full-process-restart" in tags:
-            modes.add("full-process restart")
+        if "@application-context-restart-required" in tags or "@ep2-context-restart" in tags:
+            modes.add("application-context restart")
+        if "@ep2-repository-reload" in tags:
+            modes.add("WebTestClient repository reload")
+        if "@ep2-full-process-restart" in tags:
+            modes.add("full process restart")
     references = sorted({f"{path}: {title}" for path, title, _, _ in selected})
     return status, ", ".join(sorted(modes)) or "—", references
 
@@ -256,7 +322,7 @@ Generated by `scripts/generate-s3-api-coverage.py`. Do not edit manually.
 
 ## Interpretation
 
-The canonical inventory contains **111 official S3 operations** from the AWS CLI/botocore S3 service-model snapshot used for this baseline. Route presence is inventory evidence only. An operation is counted as **implemented-and-validated** only when an executable scenario names that operation and carries `@implemented-and-validated` without `@partial`, `@config-only`, `@placeholder`, or `@not-implemented`.
+The canonical inventory contains **111 official S3 operations** from the AWS CLI/botocore S3 service-model snapshot used for this baseline. Route presence is inventory evidence only. An operation is counted as **implemented-and-validated** only when a Business Need scenario under `requirements/` names the operation in its title or executable `When`/`Then` action or outcome, carries a functional/non-functional classification and `@implemented-and-validated`, and no matching classified Business Need carries a conflicting partial/configuration/placeholder/not-implemented/absent status. A separately validated narrow outcome cannot erase another matching requirement's explicit limitation. Setup-only mentions, non-executable data tables, status-only secondary probes, and `@protocol-smoke` scenarios do not qualify.
 
 This is deliberately conservative: `pending-evidence` can mean absent, placeholder, partial, config-only, implemented without operation-linked semantic evidence, or simply not yet classified. It must not be reported as implemented.
 
@@ -280,8 +346,10 @@ This is deliberately conservative: `pending-evidence` can mean absent, placehold
 ## Guardrails
 
 - A route or handler never upgrades semantic status.
-- Status-only protocol smoke tests never upgrade semantic status.
+- Status-only protocol smoke tests never upgrade semantic status; status-only secondary API mentions do not qualify as operation evidence either.
+- Only executable Business Need scenarios under `requirements/` can provide S3 operation evidence; setup mentions, non-executable tables, and internal Ability specs do not.
 - Configuration persistence does not imply enforcement or background processing.
+- A narrow validated scenario cannot erase a separate matching partial/config-only/placeholder/not-implemented/absent requirement; when positive evidence coexists with such an explicit gap, the operation remains partial.
 - Missing exact operation-linked evidence remains pending until reviewed or covered by a semantic requirement.
 - The matrix reports repository evidence, not complete parity with every AWS edge case.
 """

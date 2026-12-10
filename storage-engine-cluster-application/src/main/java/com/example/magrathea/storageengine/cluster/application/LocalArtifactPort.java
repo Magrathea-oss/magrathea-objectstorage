@@ -13,6 +13,17 @@ public interface LocalArtifactPort {
     RepairSink beginRepair(TransferRequest request, RepairToken token) throws IOException;
     IncomingSink beginIncoming(String operationId, String artifactId) throws IOException;
 
+    /**
+     * Deletes only the exact immutable artifact named by a consensus-committed object
+     * tombstone. Callers must obtain the tombstone from the control-plane port and must
+     * recheck that it still names the retired generation before invoking local deletion.
+     */
+    default CleanupDeleteResult deleteRetiredObject(
+            ObjectDeletionTombstone tombstone) throws IOException {
+        throw new UnsupportedOperationException(
+                "consensus-authorized object artifact deletion is not implemented");
+    }
+
     /** Deletes only an exact artifact under a consensus-issued permanent-retirement token. */
     default CleanupDeleteResult deleteRetired(
             String artifactId, long expectedLength, String expectedSha256,
@@ -48,10 +59,23 @@ public interface LocalArtifactPort {
         }
     }
 
-    record CleanupDeleteResult(boolean alreadyMissing, long deletedLength, String deletedSha256) {
+    record CleanupDeleteResult(
+            boolean alreadyMissing,
+            long deletedLength,
+            String deletedSha256,
+            boolean parentDirectorySyncConfirmed) {
         public CleanupDeleteResult {
             if (deletedLength < 0 || deletedSha256 == null) {
                 throw new IllegalArgumentException("cleanup deletion evidence is invalid");
+            }
+            if (alreadyMissing && (deletedLength != 0 || !deletedSha256.isEmpty()
+                    || !parentDirectorySyncConfirmed)) {
+                throw new IllegalArgumentException(
+                        "confirmed absence requires zero deletion facts and a synced parent directory");
+            }
+            if (!alreadyMissing && !deletedSha256.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException(
+                        "confirmed unlink requires a lowercase SHA-256 digest");
             }
         }
     }

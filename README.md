@@ -25,7 +25,7 @@
 ## Features
 
 - **S3 data plane + Admin control plane** — the S3 REST API is the exclusive object interface; `admin-api-adapter` provides separate `/admin/**` health, status, configuration-as-code catalog, validation, capacity/quota, route-inventory, and truthful report-availability contracts
-- **S3 semantic coverage** — the generated [`docs/api-coverage.md`](docs/api-coverage.md) matrix currently finds 108/111 official operations with router-handler mappings, but only **21/111** with explicit operation-linked `@implemented-and-validated` evidence; **90/111 remain ineligible for a 100% completion claim** pending implementation or stronger classification/evidence. Route presence is not completion evidence.
+- **S3 semantic coverage** — the generated [`docs/api-coverage.md`](docs/api-coverage.md) matrix currently finds 108/111 official operations with router-handler mappings, but only **25/111** with explicit operation-linked `@implemented-and-validated` evidence; **86/111 remain ineligible for a 100% completion claim** pending implementation or stronger classification/evidence. Route presence is not completion evidence.
 - **Fixed-HA3 production candidate — currently partial** — the intended single TLS endpoint, distinct A/B/C roots, Ratis authority, W=2/N=3 durability, UUID-bound mTLS and recovery workflows retain historical evidence; the bootstrap ambiguity is corrected, but complete HA acceptance in both client modes must still be repeated
 - **Spring Boot 4 WebFlux** — functional RouterFunction endpoints; Exact clean revision `cbec6351` validates `REQ-PERF-043`, which keeps sustained same-key latest-reference serialization finite and stack-safe through one turn node per registration plus iterative FIFO handoff, including cancellation and saturation evidence
 - **Single-pass PLAIN client integrity** — exact clean revision `25bfb3f5` validates `REQ-FS-003` and the three `REQ-UPLOAD-006` integrity-header profiles through the same shared features in WebTestClient and real AWS CLI modes. One non-transformed/non-EC `WHOLE_OBJECT` is streamed without complete server preflight; WebTestClient observes HTTP 200 plus committed ETag/body mismatch, while AWS CLI rejects corrupt bytes with expected-versus-calculated checksum evidence. EC survivor and transformed authenticated-decoding behavior remain separate contracts.
@@ -185,7 +185,16 @@ s3.api.enabled=true
 
 # disable S3 routes even with s3-reactive-api-adapter present
 s3.api.enabled=false
+
+# Set a randomly generated secret of at least 32 UTF-8 bytes in multi-process deployments.
+# The environment variable is S3_LIST_OBJECTS_V2_TOKEN_SIGNING_KEY.
+s3.api.list-objects-v2.token-signing-key=${S3_LIST_OBJECTS_V2_TOKEN_SIGNING_KEY:}
 ```
+
+ListObjectsV2 continuation tokens are HMAC-SHA256 authenticated. When the key is blank, each
+process generates a private random key; those tokens cannot be resumed after process restart or
+on another listener. Multi-process deployments must configure the same strong secret on every
+S3 listener. The key is separate from S3 request authentication and must not be exposed to clients.
 
 `S3ApiConfig` and `JacksonXmlCodecConfig` are loaded through:
 
@@ -307,8 +316,8 @@ The generated semantic coverage inventory tracks all Amazon S3 actions from:
 
 > ⚠️ **Coverage reporting has been reclassified.** The `111/111` figure reflects a route/surface inventory only — it means 111 S3 API action routes are mapped. It does **not** mean 111 operations are semantically implemented, stateful, or AWS CLI compatible.
 >
-> API coverage is generated in [`docs/api-coverage.md`](docs/api-coverage.md) from the canonical 111-operation inventory, router mappings, and executable requirement tags. The current conservative baseline is **108 mapped**, **21 implemented-and-validated with explicit operation-linked evidence**, and **90 not yet eligible for a 100% completion claim**.
-> AWS CLI parity has improved for the canonical object CRUD subset (put default headers, get content, head, list v1/v2, delete/idempotent delete, `STANDARD` storage class via object attributes, and slash-containing object keys through catch-all routes/key normalization), but it is **not complete** for all S3 scenarios.
+> API coverage is generated in [`docs/api-coverage.md`](docs/api-coverage.md) from the canonical 111-operation inventory, router mappings, and executable requirement tags. The current conservative baseline is **108 mapped**, **25 implemented-and-validated with explicit operation-linked evidence**, and **86 not yet eligible for a 100% completion claim**.
+> AWS CLI parity has improved for the canonical object CRUD subset (put default headers, get content, head, list v1/v2, delete/idempotent delete, versionless DeleteObjects with Quiet true/false, `STANDARD` storage class via object attributes, and slash-containing object keys through catch-all routes/key normalization), but it is **not complete** for all S3 scenarios. DeleteObjects remains `@partial`: object-version selection and per-key error results are not supported.
 > See [`docs/test-report.md`](docs/test-report.md) for observed evidence and the [executable Gherkin appendix](docs/arc42/generated/gherkin-requirements.adoc) for requirement status.
 
 Phases A–F route mapping is recorded in [ADR 0012](docs/adr/0012-phase-f-advanced-s3-operations.md). Semantic completion is governed by shared Gherkin requirements and their validated runner evidence.

@@ -269,7 +269,7 @@ Business Need: EP-7 Object Storage administration through the Magrathea Product 
       And the reserved Admin port refuses TCP connections
       And startup completes without a boundary initialization failure
 
-    @REQ-ADMIN-044 @functional-requirement @security @admin-api @s3-api @oauth2 @jwt @configuration @port-isolation @admin-server-contract-required @implemented-and-validated
+    @REQ-ADMIN-044 @functional-requirement @security @admin-api @s3-api @oauth2 @jwt @configuration @port-isolation @admin-server-contract-required @partial
     Scenario: The standalone Admin application keeps its OAuth2 boundary without an S3 listener
       Given the standalone Admin application is enabled with Spring Security Reactive JWT authentication
       When the standalone application starts with an ephemeral Admin port and a reserved S3 port

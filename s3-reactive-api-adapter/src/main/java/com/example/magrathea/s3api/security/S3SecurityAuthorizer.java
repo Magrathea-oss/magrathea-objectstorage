@@ -35,11 +35,15 @@ public final class S3SecurityAuthorizer {
                                          S3RouteAuthorization.Resource resource,
                                          String expectedOwner) {
         S3SecurityProperties.BucketRule bucketRule = properties.bucketRule(resource.bucket());
-        if (expectedOwner != null && !expectedOwner.isBlank()
-            && bucketRule != null && bucketRule.getOwner() != null
-            && !expectedOwner.equals(bucketRule.getOwner())) {
-            return AuthorizationResult.denied(resource.action(), resource.bucket(), resource.key(),
-                "expected-owner-mismatch");
+        if (expectedOwner != null && !expectedOwner.isBlank()) {
+            if (bucketRule == null || bucketRule.getOwner() == null || bucketRule.getOwner().isBlank()) {
+                return AuthorizationResult.denied(resource.action(), resource.bucket(), resource.key(),
+                    "expected-owner-unavailable");
+            }
+            if (!expectedOwner.equals(bucketRule.getOwner())) {
+                return AuthorizationResult.denied(resource.action(), resource.bucket(), resource.key(),
+                    "expected-owner-mismatch");
+            }
         }
         return authorize(principal, resource.action(), resource.bucket(), resource.key());
     }

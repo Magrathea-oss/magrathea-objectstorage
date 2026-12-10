@@ -1,10 +1,10 @@
 # ADR 0105: Bounded cluster multipart expiry through physical convergence
 
-- Status: Accepted as a design contract by explicit user approval RXA-001; not implementation or residual acceptance
+- Status: Accepted as a design contract by explicit user approval RXA-001. The fixed-topology `REQ-CLUSTER-057` Business Need passed its shared WebTestClient/AWS CLI real-process acceptance on 2026-10-21; this is not residual approval or general cluster readiness.
 - Date: 2026-09-07
 - Requirements: shared REQ-CLUSTER-057 Business Need; supplementary expiry Ability; REQ-RX-005/006/009/010 evidence contracts
 - Approval record: [RXA-001](../roadmaps/reactive-execution-design-approval.json), including the exact PROP-EXPIRY envelope
-- Defines the future RX-01 delivery scope; does not authorize starting it. Preserves the narrowly accepted ADR 0104 mechanism and ADR 0098 request-isolated calendar
+- Defines the fixed-topology `REQ-CLUSTER-057` delivery boundary, now implemented and validated for its declared scope. Preserves the narrowly accepted ADR 0104 mechanism and ADR 0098 request-isolated calendar.
 
 ## Context and source findings
 
@@ -104,16 +104,20 @@ Native residual admission remains subject to ADR 0106 and exact provider evidenc
 
 ## Acceptance and current status
 
-The refreshed shared REQ-CLUSTER-057 remains `@partial`. It requires separately isolated A/B/C JVMs,
-distinct persistent roots, real listeners/Ratis/mTLS, WebTestClient and AWS CLI using the same feature,
-leader loss after retirement, a target restart, a failed deletion, exact persisted continuation and final
-filesystem/S3/Admin outcomes. Focused source, codec, Cucumber component and JUnit tests supplement this gate.
+The refreshed shared REQ-CLUSTER-057 Business Need now carries `@implemented-and-validated` for its
+declared fixed-topology scope. On 2026-10-21, separately isolated A/B/C JVMs, distinct persistent roots,
+real listeners/Ratis/mTLS, and both WebTestClient and AWS CLI passed the same feature's full five-MiB
+failure/recovery workflow, including leader loss after retirement, target restart, failed deletion, exact
+persisted continuation, all 15 final replicas and S3/Admin/filesystem outcomes. Focused source, codec,
+Cucumber component and JUnit tests remain supplementary. See `docs/test-report.md` for the fresh command
+and Surefire/Cucumber receipts.
 
 The user explicitly approved this scope and PROP-EXPIRY after the RX-00 decision request, responding `ok`.
 RXD-003 and RXD-004 are therefore settled as design decisions, not as implemented runtime capabilities.
 The exact decision/envelope and this ADR are guarded in RXA-001 to prevent stale reuse of that approval.
 
-This acceptance does not authorize starting RX-01, approve individual native residuals, choose an
-unreviewed protocol encoding or validate physical retirement. RXD-002/005/006 and the full RX-00 closure
-gate remain independent obligations. All new runtime behavior still requires production implementation
-and the shared real-process recovery acceptance above.
+The RXA-001 design approval alone did not authorize implementation; the fixed-topology requirement was
+subsequently delivered and passed the acceptance above. This does not approve individual native residuals
+or close RXD-002/005/006 and the full RX-00 gate, which remain independent obligations. Additional runtime
+behavior outside the declared REQ-CLUSTER-057 scope still requires its own implementation and semantic
+acceptance.

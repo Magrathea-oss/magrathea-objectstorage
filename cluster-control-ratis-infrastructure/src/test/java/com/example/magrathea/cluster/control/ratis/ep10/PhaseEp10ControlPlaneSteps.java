@@ -52,6 +52,8 @@ public class PhaseEp10ControlPlaneSteps {
     private Throwable multipartLoserFailure;
     private final List<Throwable> multipartTerminalFailures = new ArrayList<>();
     private byte[] multipartPayloadMarker;
+    private MultipartUploadPage multipartPage;
+    private MultipartPartPage multipartPartPage;
 
     @Before public void reset() throws Exception {
         deleteRecursively(ROOT); membership = new MembershipSnapshot(members, "topology-1", "policy-1");
@@ -250,7 +252,7 @@ public class PhaseEp10ControlPlaneSteps {
                 "Ratis control port overlaps the replica-data range");
     }
 
-    @Then("neither listener exposes a public S3 object protocol while Ratis may own transport-neutral bucket, reference, deletion, and multipart session metadata without payloads")
+    @Then("neither listener exposes a public S3 object protocol while Ratis may own transport-neutral bucket, reference, deletion, and multipart-expiry control metadata without payloads")
     public void noExternalObjectProtocol() throws Exception {
         String stateMachine = Files.readString(Path.of("src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/ClusterControlStateMachine.java"));
         require(!stateMachine.contains("PutObject") && !stateMachine.contains("GetObject")
@@ -278,6 +280,148 @@ public class PhaseEp10ControlPlaneSteps {
                 "active multipart session was not committed");
         multipartPayloadMarker = ("payload-bytes-must-remain-outside-ratis-" + uploadId)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @Given("a fixed A\\/B\\/C Ratis quorum commits active multipart uploads {string}, {string}, and {string}")
+    public void committedMultipartPageFixture(
+            String firstId, String secondId, String thirdId) {
+        start(List.of(A, B, C));
+        List.of(firstId, secondId, thirdId).forEach(uploadId -> {
+            List<ClusterMultipartPart> parts = uploadId.equals(firstId)
+                    ? List.of(
+                            new ClusterMultipartPart(1, "\"page-etag-1\"", 134,
+                                    java.time.Instant.parse("2026-08-08T18:00:01Z")),
+                            new ClusterMultipartPart(2, "\"page-etag-2\"", 134,
+                                    java.time.Instant.parse("2026-08-08T18:00:02Z")),
+                            new ClusterMultipartPart(3, "\"page-etag-3\"", 134,
+                                    java.time.Instant.parse("2026-08-08T18:00:03Z")))
+                    : List.of();
+            ClusterMultipartUploadState initial = multipartState(
+                    uploadId, List.of(), false, false, 1);
+            ClusterMultipartUploadState committed = port.saveMultipart(
+                    new MultipartStateProposal(0, "multipart-page-init-" + uploadId, initial))
+                    .block(Duration.ofSeconds(8));
+            require(committed != null && committed.active() && committed.revision() == 1,
+                    "active page fixture upload was not initiated: " + uploadId);
+            if (!parts.isEmpty()) {
+                ClusterMultipartUploadState withParts = multipartState(
+                        uploadId, parts, false, false, 2);
+                committed = port.saveMultipart(new MultipartStateProposal(
+                        1, "multipart-page-parts-" + uploadId, withParts))
+                        .block(Duration.ofSeconds(8));
+                require(committed != null && committed.active()
+                                && committed.revision() == 2
+                                && committed.parts().size() == parts.size(),
+                        "multipart page fixture parts were not committed: " + uploadId);
+            }
+        });
+    }
+
+    @When("the maintenance reader requests multipart page one with limit {int} and no cursor")
+    public void requestFirstMultipartPage(int limit) {
+        multipartPage = port.multipartUploadPage(
+                new MultipartUploadPageQuery(null, limit)).block(Duration.ofSeconds(8));
+    }
+
+    @Then("page one contains {string} and {string} in ascending ID order, continues after {string}, is not terminal, and stays within {int} encoded response bytes")
+    public void firstMultipartPageContents(
+            String firstId, String secondId, String cursor, int maximumBytes) {
+        require(multipartPage != null
+                        && maximumBytes == MultipartUploadPageQuery.MAXIMUM_ENCODED_BYTES
+                        && multipartPage.uploads().stream()
+                                .map(ClusterMultipartUploadSummary::uploadId).toList()
+                                .equals(List.of(firstId, secondId))
+                        && secondId.equals(cursor)
+                        && secondId.equals(multipartPage.nextExclusiveCursor())
+                        && !multipartPage.terminal()
+                        && multipartPage.encodedResponseBytes() > 0
+                        && multipartPage.encodedResponseBytes() <= maximumBytes,
+                "multipart page one was not bounded, ordered, and resumable");
+    }
+
+    @When("it requests multipart page two with limit {int} exclusively after {string}")
+    public void requestSecondMultipartPage(int limit, String cursor) {
+        multipartPage = port.multipartUploadPage(
+                new MultipartUploadPageQuery(cursor, limit)).block(Duration.ofSeconds(8));
+    }
+
+    @Then("page two contains only {string}, identifies {string} as its cursor, is terminal, and stays within {int} encoded response bytes")
+    public void secondMultipartPageContents(
+            String uploadId, String cursor, int maximumBytes) {
+        require(multipartPage != null
+                        && maximumBytes == MultipartUploadPageQuery.MAXIMUM_ENCODED_BYTES
+                        && multipartPage.uploads().size() == 1
+                        && multipartPage.uploads().get(0).uploadId().equals(uploadId)
+                        && uploadId.equals(cursor)
+                        && uploadId.equals(multipartPage.nextExclusiveCursor())
+                        && multipartPage.terminal()
+                        && multipartPage.encodedResponseBytes() > 0
+                        && multipartPage.encodedResponseBytes() <= maximumBytes,
+                "multipart page two did not return its terminal final upload");
+    }
+
+    @When("the maintenance reader requests part page one for {string} with limit {int} and no part cursor")
+    public void requestFirstMultipartPartPage(String uploadId, int limit) {
+        multipartPartPage = port.multipartPartPage(
+                new MultipartPartPageQuery(uploadId, null, limit))
+                .block(Duration.ofSeconds(8));
+    }
+
+    @Then("part page one contains parts {int} and {int}, continues after part {int}, is not terminal, and stays within {int} encoded response bytes")
+    public void firstMultipartPartPageContents(
+            int first, int second, int cursor, int maximumBytes) {
+        require(multipartPartPage != null
+                        && maximumBytes == MultipartPartPageQuery.MAXIMUM_ENCODED_BYTES
+                        && multipartPartPage.parts().stream()
+                                .map(ClusterMultipartPart::partNumber).toList()
+                                .equals(List.of(first, second))
+                        && Integer.valueOf(cursor).equals(
+                                multipartPartPage.nextExclusiveCursor())
+                        && !multipartPartPage.terminal()
+                        && multipartPartPage.encodedResponseBytes() > 0
+                        && multipartPartPage.encodedResponseBytes() <= maximumBytes,
+                "multipart part page one was not bounded, ordered, and resumable");
+    }
+
+    @When("it requests part page two for {string} with limit {int} exclusively after part {int}")
+    public void requestSecondMultipartPartPage(String uploadId, int limit, int cursor) {
+        multipartPartPage = port.multipartPartPage(
+                new MultipartPartPageQuery(uploadId, cursor, limit))
+                .block(Duration.ofSeconds(8));
+    }
+
+    @Then("part page two contains only part {int}, is terminal, and stays within {int} encoded response bytes")
+    public void secondMultipartPartPageContents(int partNumber, int maximumBytes) {
+        require(multipartPartPage != null
+                        && maximumBytes == MultipartPartPageQuery.MAXIMUM_ENCODED_BYTES
+                        && multipartPartPage.parts().size() == 1
+                        && multipartPartPage.parts().get(0).partNumber() == partNumber
+                        && Integer.valueOf(partNumber).equals(
+                                multipartPartPage.nextExclusiveCursor())
+                        && multipartPartPage.terminal()
+                        && multipartPartPage.encodedResponseBytes() > 0
+                        && multipartPartPage.encodedResponseBytes() <= maximumBytes,
+                "multipart part page two did not return its terminal final part");
+    }
+
+    @Then("requests above the multipart upload or part-page hard limit are rejected before control-plane enumeration")
+    public void oversizedMultipartPagesRejected() {
+        try {
+            new MultipartUploadPageQuery(null,
+                    MultipartUploadPageQuery.MAXIMUM_LIMIT + 1);
+            throw new AssertionError("oversized multipart upload page query was accepted");
+        } catch (IllegalArgumentException expected) {
+            require(expected.getMessage().contains("between 1 and"),
+                    "multipart upload page limit failed for an unrelated reason");
+        }
+        try {
+            new MultipartPartPageQuery("upload-page-057-a", null,
+                    MultipartPartPageQuery.MAXIMUM_LIMIT + 1);
+            throw new AssertionError("oversized multipart part page query was accepted");
+        } catch (IllegalArgumentException expected) {
+            require(expected.getMessage().contains("between 1 and"),
+                    "multipart part page limit failed for an unrelated reason");
+        }
     }
 
     @When("two distinct revision-{int} proposals concurrently add different part {int} ETags")

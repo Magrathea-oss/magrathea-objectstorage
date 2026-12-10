@@ -265,9 +265,10 @@ public final class ReqCluster041SplitRoleLifecycleSteps {
         require(length == 134 && bits == 256, "control-loss copied artifact declaration differs");
         harness.assertExactArtifacts(ReqCluster041Harness.A, ReqCluster041Harness.B,
                 ReqCluster041Harness.C);
+        harness.assertNoReferenceCommandBeforeControlLoss();
     }
 
-    @When("the barrier closes only the B and C control-voter handles and waits at most {int} seconds while their replica-data servers remain alive at {string} and {string}")
+    @When("the barrier closes only the B and C control-voter handles and waits at most {int} seconds for A to report loss of leader readiness while their replica-data servers remain alive at {string} and {string}")
     public void closeControlsAtBarrier(int seconds, String bAddress, String cAddress) {
         require(seconds == 5 && bAddress.equals("127.0.0.1:19902")
                         && cAddress.equals("127.0.0.1:19903"),
@@ -275,13 +276,14 @@ public final class ReqCluster041SplitRoleLifecycleSteps {
         harness.publishThroughControlLossBarrier();
     }
 
-    @Then("A has only one active Ratis voter and loses control quorum before reference proposal or commit")
+    @Then("A is the only active Ratis voter, no voter is leader-ready, and control quorum is lost before reference proposal or commit")
     public void oneControlVoter() {
         harness.assertControlQuorumLostBeforeProposal();
     }
 
     @When("the barrier releases and coordinator A evaluates publication")
     public void evaluateAfterControlLoss() {
+        harness.releaseControlLossBarrierAndAwaitPublication();
         harness.assertControlLossFailure();
     }
 

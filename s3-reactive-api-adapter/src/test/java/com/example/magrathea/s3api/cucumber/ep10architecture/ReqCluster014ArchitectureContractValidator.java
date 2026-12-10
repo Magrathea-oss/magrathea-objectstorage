@@ -80,6 +80,8 @@ final class ReqCluster014ArchitectureContractValidator {
     private static final String PROTOBUF_PACKAGE = "com.google.protobuf";
     private static final String GENERATED_REPLICA_PACKAGE =
             "com.example.magrathea.cluster.protocol.v1";
+    private static final String GENERATED_MULTIPART_EXPIRY_PACKAGE =
+            "com.example.magrathea.cluster.protocol.v2";
     private static final String RATIS_MODULE = "cluster-control-ratis-infrastructure";
     private static final String GRPC_MODULE = "cluster-data-grpc-infrastructure";
     private static final String ACL_MODULE =
@@ -256,6 +258,15 @@ final class ReqCluster014ArchitectureContractValidator {
             String sourcePath = evidence.sourcePath();
             if (sourcePath.endsWith(".proto")) {
                 validateRegularInput(sourcePath);
+            } else if (sourcePath.startsWith(PROTOCOL_MODULE + "/src/main/proto/")) {
+                validateSourceRoot(sourcePath);
+                try (Stream<Path> paths = Files.walk(resolve(sourcePath))) {
+                    require(paths.anyMatch(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+                                    && path.getFileName().toString().endsWith(".proto")),
+                            "boundary protocol root has no regular proto contract: " + sourcePath);
+                } catch (IOException failure) {
+                    throw violation(resolve(sourcePath), "cannot enumerate boundary protocol root", failure);
+                }
             } else {
                 validateSourceRoot(sourcePath);
                 List<String> tracked = reactor.javaSources().keySet().stream()
@@ -287,7 +298,7 @@ final class ReqCluster014ArchitectureContractValidator {
             require(source.packageName().startsWith(CLUSTER_APPLICATION),
                     source.path() + " is outside the cluster application package");
             assertNoReference(source, RATIS_PACKAGE, GRPC_PACKAGE, PROTOBUF_PACKAGE,
-                    GENERATED_REPLICA_PACKAGE,
+                    GENERATED_REPLICA_PACKAGE, GENERATED_MULTIPART_EXPIRY_PACKAGE,
                     "com.example.magrathea.cluster.control",
                     "com.example.magrathea.cluster.data");
             for (String type : source.topLevelTypes().keySet()) {
@@ -320,6 +331,7 @@ final class ReqCluster014ArchitectureContractValidator {
             assertNoReference(source, "java.io", "java.nio.file", "java.nio.channels",
                     "reactor.", "org.springframework", RATIS_PACKAGE, GRPC_PACKAGE,
                     PROTOBUF_PACKAGE, GENERATED_REPLICA_PACKAGE,
+                    GENERATED_MULTIPART_EXPIRY_PACKAGE,
                     "com.example.magrathea.cluster.control",
                     "com.example.magrathea.cluster.data");
         }
@@ -345,37 +357,63 @@ final class ReqCluster014ArchitectureContractValidator {
                     protocolProject.path() + " couples protocol generation to Ratis");
         }
 
+        String replicaPath = PROTOCOL_MODULE
+                + "/src/main/proto/magrathea/cluster/v1/replica_service.proto";
+        String expiryPath = PROTOCOL_MODULE
+                + "/src/main/proto/magrathea/cluster/v2/multipart_expiry.proto";
+        require(protocols.files().keySet().equals(Set.of(replicaPath, expiryPath)),
+                "versioned cluster protocol files differ from the reviewed v1/v2 boundary: "
+                        + protocols.files().keySet());
+
         Set<String> allServices = new LinkedHashSet<>();
         Set<String> allRpcs = new LinkedHashSet<>();
         Set<String> allMessages = new LinkedHashSet<>();
         Set<String> allIdentifiers = new LinkedHashSet<>();
         for (ProtoFileFacts file : protocols.files().values()) {
             require(file.syntax().equals("proto3"), file.path() + " is not proto3");
-            require(file.packageName().equals("magrathea.cluster.v1"),
-                    file.path() + " has unexpected protobuf package " + file.packageName());
-            require(file.javaPackage().equals(GENERATED_REPLICA_PACKAGE),
-                    file.path() + " has unexpected Java package " + file.javaPackage());
             Path relative = Path.of(protocols.rootPath()).relativize(Path.of(file.path()));
-            require(StreamSupport.pathSegments(relative).contains("v1"),
-                    file.path() + " is not beneath a versioned v1 protocol path");
+            Set<String> pathSegments = StreamSupport.pathSegments(relative);
+            String version = pathSegments.stream().filter(segment -> segment.matches("v[0-9]+"))
+                    .findFirst().orElse("");
+            require(!version.isEmpty(), file.path() + " is not beneath a versioned protocol path");
+            require(file.packageName().equals("magrathea.cluster." + version),
+                    file.path() + " protobuf package does not match path version " + version);
+            require(file.javaPackage().equals("com.example.magrathea.cluster.protocol." + version),
+                    file.path() + " Java package does not match path version " + version);
             allServices.addAll(file.serviceRpcs().keySet());
             file.serviceRpcs().values().forEach(allRpcs::addAll);
             allMessages.addAll(file.messages());
             allIdentifiers.addAll(file.identifiers());
         }
+
+        ProtoFileFacts replica = protocols.files().get(replicaPath);
+        require(replica.serviceRpcs().equals(Map.of(
+                        "ClusterHealthService", Set.of(
+                                "Check", "ProbeArtifact", "AttestTime", "AttestTimeV2"),
+                        "ReplicaTransferService", Set.of("Stage", "Read"))),
+                "version-1 internal cluster RPCs changed without a requirement update: "
+                        + replica.serviceRpcs());
+        ProtoFileFacts expiry = protocols.files().get(expiryPath);
+        require(expiry.messages().equals(Set.of("MultipartExpiryPolicy", "MultipartExpiryChallengeV2"))
+                        && expiry.serviceRpcs().isEmpty() && expiry.enums().isEmpty(),
+                "version-2 expiry protocol is not limited to its two control-metadata messages");
         require(allServices.equals(Set.of("ClusterHealthService", "ReplicaTransferService")),
                 "cluster protocol services are not the bounded internal health/replica transports: " + allServices);
-        require(allRpcs.equals(Set.of("Check", "Stage", "Read")),
-                "cluster protocol RPCs exceed the bounded node-to-node contract: " + allRpcs);
+        require(allRpcs.equals(Set.of(
+                        "Check", "ProbeArtifact", "AttestTime", "AttestTimeV2", "Stage", "Read")),
+                "cluster protocol RPCs exceed the versioned internal node-to-node contract: " + allRpcs);
         require(allMessages.containsAll(Set.of(
-                        "HealthCheckRequest", "HealthCheckResponse", "ReplicaStageMetadata",
-                        "StageReplicaRequest", "ReplicaPayloadFrame", "StageReplicaResponse",
-                        "ReadReplicaRequest")),
-                "cluster protocol declarations omit required node/artifact transport messages");
+                        "HealthCheckRequest", "HealthCheckResponse", "ArtifactProbeRequest",
+                        "ArtifactProbeResponse", "MaintenanceTimeAttestationRequest",
+                        "MaintenanceTimeAttestationResponse", "MaintenanceTimeAttestationV2Request",
+                        "ReplicaStageMetadata", "StageReplicaRequest", "ReplicaPayloadFrame",
+                        "StageReplicaResponse", "ReadReplicaRequest", "MultipartExpiryPolicy",
+                        "MultipartExpiryChallengeV2")),
+                "cluster protocol declarations omit required transport or expiry control metadata");
 
         Set<String> forbiddenIdentifiers = Set.of(
                 "s3", "s3api", "spring", "springapi", "http", "rest", "controller",
-                "bucket", "objectkey", "multipart", "tagging", "acl", "storagepolicy",
+                "bucket", "objectkey", "tagging", "acl", "storagepolicy",
                 "placement", "quorum", "antientropy", "rebalance", "orphancleanup",
                 "erasurecoding", "domainpolicy", "decisionengine");
         for (String identifier : allIdentifiers) {
@@ -385,13 +423,28 @@ final class ReqCluster014ArchitectureContractValidator {
         }
     }
 
+    void assertMultipartExpiryProtocolReferences(ReactorSnapshot reactor) {
+        Set<String> expectedSources = Set.of(
+                PROTOCOL_MODULE + "/src/main/java/com/example/magrathea/cluster/protocol/v2/MultipartExpiryProtocolV2.java",
+                RATIS_MODULE + "/src/main/java/com/example/magrathea/storageengine/cluster/infrastructure/control/ratis/X509MaintenanceTimeProofVerifier.java",
+                GRPC_MODULE + "/src/main/java/com/example/magrathea/cluster/data/grpc/X509MaintenanceTimeAttestationSigner.java",
+                BOOTSTRAP_MODULE + "/src/main/java/com/example/magrathea/bootstrap/ClusterMultipartExpiryAdminProvider.java");
+        Set<String> actualSources = reactor.referenceHits(GENERATED_MULTIPART_EXPIRY_PACKAGE).stream()
+                .map(ReferenceHit::path)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        require(actualSources.equals(expectedSources),
+                "version-2 multipart-expiry metadata references escaped the four reviewed boundaries: "
+                        + actualSources);
+    }
+
     void assertRatisBoundary(ReactorSnapshot reactor) {
         ProjectModel ratis = reactor.project(RATIS_MODULE);
         requireProductionDependency(ratis, APPLICATION_MODULE);
         require(ratis.productionDependencies().stream()
                         .anyMatch(dependency -> dependency.groupId().equals("org.apache.ratis")),
                 ratis.path() + " has no Apache Ratis production dependency");
-        assertNoProductionDependency(ratis, PROTOCOL_MODULE, GRPC_MODULE);
+        requireProductionDependency(ratis, PROTOCOL_MODULE);
+        assertNoProductionDependency(ratis, GRPC_MODULE);
 
         List<ReferenceHit> hits = reactor.referenceHits(RATIS_PACKAGE);
         require(!hits.isEmpty(), "no Apache Ratis source reference was inspected");
@@ -418,12 +471,10 @@ final class ReqCluster014ArchitectureContractValidator {
         assertNoProductionDependency(grpc, RATIS_MODULE);
 
         List<ReferenceHit> grpcHits = reactor.referenceHits(GRPC_PACKAGE);
-        List<ReferenceHit> protobufHits = reactor.referenceHits(PROTOBUF_PACKAGE);
         List<ReferenceHit> generatedHits = reactor.referenceHits(GENERATED_REPLICA_PACKAGE);
-        require(!grpcHits.isEmpty() && !protobufHits.isEmpty() && !generatedHits.isEmpty(),
-                "gRPC/protobuf/generated-stub source evidence is incomplete");
+        require(!grpcHits.isEmpty() && !generatedHits.isEmpty(),
+                "gRPC/generated-stub source evidence is incomplete");
         assertHitsOnlyUnder(grpcHits, GRPC_MODULE + "/src/main/java");
-        assertHitsOnlyUnder(protobufHits, GRPC_MODULE + "/src/main/java");
         assertHitsOnlyUnder(generatedHits, GRPC_MODULE + "/src/main/java");
 
         for (ProjectModel project : reactor.moduleProjects()) {
@@ -435,15 +486,23 @@ final class ReqCluster014ArchitectureContractValidator {
                                     + dependency.coordinate());
                 }
                 if (dependency.artifactId().equals(PROTOCOL_MODULE)) {
-                    boolean grpcConsumer = project.module().equals(GRPC_MODULE);
+                    boolean reviewedConsumer = Set.of(GRPC_MODULE, RATIS_MODULE, BOOTSTRAP_MODULE)
+                            .contains(project.module());
                     boolean reportingAggregator = project.packaging().equals("pom")
                             && reactor.sources(project.module()).isEmpty();
-                    require(grpcConsumer || reportingAggregator,
-                            project.path() + " consumes generated cluster protocol outside gRPC infrastructure "
-                                    + "or a source-free reporting aggregator");
+                    require(reviewedConsumer || reportingAggregator,
+                            project.path() + " consumes generated cluster protocol outside the data adapter, "
+                                    + "bounded signed-time control adapter, bootstrap composition, or a source-free aggregator");
                 }
             }
         }
+    }
+
+    void assertProtobufBoundary(ReactorSnapshot reactor) {
+        List<ReferenceHit> protobufHits = reactor.referenceHits(PROTOBUF_PACKAGE);
+        require(!protobufHits.isEmpty(), "no protobuf runtime source references were inspected");
+        assertHitsOnlyUnder(protobufHits,
+                PROTOCOL_MODULE + "/src/main/java", GRPC_MODULE + "/src/main/java");
     }
 
     void assertPureDomainBoundary(ReactorSnapshot reactor) {
@@ -452,8 +511,9 @@ final class ReqCluster014ArchitectureContractValidator {
                 domain.path() + " must have zero non-test dependencies but has "
                         + domain.productionDependencies().stream().map(Dependency::coordinate).toList());
         List<String> forbidden = List.of(
-                RATIS_PACKAGE, GRPC_PACKAGE, PROTOBUF_PACKAGE, "org.testcontainers",
-                "org.springframework", "reactor.", "java.io", "java.nio.file",
+                RATIS_PACKAGE, GRPC_PACKAGE, PROTOBUF_PACKAGE,
+                GENERATED_REPLICA_PACKAGE, GENERATED_MULTIPART_EXPIRY_PACKAGE,
+                "org.testcontainers", "org.springframework", "reactor.", "java.io", "java.nio.file",
                 "java.nio.channels", "java.net", "java.net.http", "java.time.Clock",
                 "java.security.cert", "java.security.KeyStore", "javax.net.ssl",
                 "org.springframework.retry", "reactor.util.retry", "io.github.resilience4j.retry");
@@ -470,12 +530,22 @@ final class ReqCluster014ArchitectureContractValidator {
         requireProductionDependency(acl, APPLICATION_MODULE);
         assertNoProductionDependency(acl, PROTOCOL_MODULE, RATIS_MODULE, GRPC_MODULE);
 
+        String bootstrapCompositionPath = BOOTSTRAP_MODULE
+                + "/src/main/java/com/example/magrathea/bootstrap/SystemHealthMaintenanceConfig.java";
         List<JavaSourceFacts> bridges = reactor.javaSources().values().stream()
                 .filter(source -> source.references(OBJECT_STORE_REPOSITORY_PORTS))
                 .filter(source -> source.references(CLUSTER_APPLICATION))
                 .toList();
         require(!bridges.isEmpty(), "no real Object Store repository-to-cluster application bridge was found");
         for (JavaSourceFacts bridge : bridges) {
+            if (bridge.path().equals(bootstrapCompositionPath)) {
+                require(bridge.topLevelTypes().keySet().stream()
+                                .anyMatch(type -> type.equals("SystemHealthMaintenanceConfig"))
+                                && bridge.topLevelTypes().keySet().stream()
+                                .noneMatch(type -> type.contains("Repository")),
+                        bridge.path() + " is no longer only a bootstrap composition root");
+                continue;
+            }
             require(bridge.path().startsWith(ACL_MODULE + "/src/main/java/"),
                     bridge.path() + " creates an Object Store-to-cluster bridge outside the ACL adapter");
             require(bridge.topLevelTypes().keySet().stream().anyMatch(type -> type.contains("Repository")),
@@ -492,8 +562,17 @@ final class ReqCluster014ArchitectureContractValidator {
                         source.references("com.example.magrathea.storageengine.cluster.infrastructure.control.ratis")
                                 && source.references("com.example.magrathea.cluster.data.grpc")),
                 "bootstrap does not compose both cluster infrastructure adapters");
+        List<JavaSourceFacts> bootstrapPortComposers = bootstrapSources.stream()
+                .filter(source -> source.references(OBJECT_STORE_REPOSITORY_PORTS))
+                .toList();
+        require(bootstrapPortComposers.size() == 1
+                        && bootstrapPortComposers.get(0).path().equals(bootstrapCompositionPath),
+                "bootstrap Object Store repository-port references escaped the reviewed system-health composition: "
+                        + bootstrapPortComposers.stream().map(JavaSourceFacts::path).toList());
         for (JavaSourceFacts source : bootstrapSources) {
-            assertNoReference(source, OBJECT_STORE_REPOSITORY_PORTS);
+            if (!source.path().equals(bootstrapCompositionPath)) {
+                assertNoReference(source, OBJECT_STORE_REPOSITORY_PORTS);
+            }
         }
     }
 
@@ -511,6 +590,7 @@ final class ReqCluster014ArchitectureContractValidator {
             require(clusterImports.isEmpty(),
                     source.path() + " imports cluster packages directly: " + clusterImports);
             assertNoReference(source, CLUSTER_APPLICATION, GENERATED_REPLICA_PACKAGE,
+                    GENERATED_MULTIPART_EXPIRY_PACKAGE,
                     "com.example.magrathea.cluster.control", "com.example.magrathea.cluster.data");
         }
     }
@@ -1019,11 +1099,13 @@ final class ReqCluster014ArchitectureContractValidator {
         }
     }
 
-    private static void assertHitsOnlyUnder(List<ReferenceHit> hits, String allowedRoot) {
+    private static void assertHitsOnlyUnder(List<ReferenceHit> hits, String... allowedRoots) {
+        Set<String> allowed = Set.of(allowedRoots);
         List<ReferenceHit> outside = hits.stream()
-                .filter(hit -> !hit.path().startsWith(allowedRoot + "/") && !hit.path().equals(allowedRoot))
+                .filter(hit -> allowed.stream().noneMatch(root ->
+                        hit.path().startsWith(root + "/") || hit.path().equals(root)))
                 .toList();
-        require(outside.isEmpty(), "references escaped " + allowedRoot + ": " + outside);
+        require(outside.isEmpty(), "references escaped " + allowed + ": " + outside);
     }
 
     private static void assertRecordDeclares(

@@ -2,6 +2,7 @@ package com.example.magrathea.s3api.adapter.web;
 
 import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
+import com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
@@ -11,6 +12,10 @@ import com.example.magrathea.s3api.capacity.S3EntityTooLargeException;
 import com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor;
 import com.example.magrathea.s3api.adapter.web.headers.S3ResponseBuilder;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
+import com.example.magrathea.objectstore.reactive.repository.application.InvalidObjectChecksumException;
+import com.example.magrathea.objectstore.reactive.repository.application.ObjectChecksumMismatchException;
+import com.example.magrathea.objectstore.reactive.repository.application.ConditionalWriteNotSupportedException;
+import com.example.magrathea.objectstore.reactive.repository.application.ObjectWritePreconditionFailedException;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectUnavailableException;
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectStorageCapacityException;
@@ -36,7 +41,9 @@ import reactor.core.publisher.Mono;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -44,8 +51,9 @@ import java.util.regex.Pattern;
 /**
  * Object-context S3 operations.
  * Minimal handler -- all extraction via {@link S3RequestExtractor},
- * all response building via {@link S3ResponseBuilder}.
- * No queries before commands -- bucket validation is handled by the repository layer.
+ * all response building via {@link S3ResponseBuilder}. Repository commands enforce
+ * write-time bucket validity; CopyObject also verifies its destination bucket before
+ * reading or copying the source so an unknown destination cannot gain an object entry.
  */
 public class S3ObjectOperationsHandler {
 
@@ -70,7 +78,12 @@ public class S3ObjectOperationsHandler {
     /** PUT /{bucket}/{key} -- PutObject */
     public Mono<ServerResponse> putObject(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
-        var inlineTags = S3RequestExtractor.extractObjectTagging(request);
+        Map<String, String> inlineTags;
+        try {
+            inlineTags = S3RequestExtractor.extractObjectTagging(request);
+        } catch (IllegalArgumentException invalidTags) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidTag", "Invalid object tags");
+        }
         var storageClass = S3RequestExtractor.extractStorageClass(request);
         var effectiveStorageClass = storageClass == null || storageClass.isBlank() ? "STANDARD" : storageClass;
         var userMetadata = S3RequestExtractor.extractUserMetadata(request);
@@ -83,14 +96,27 @@ public class S3ObjectOperationsHandler {
         var initialLength = plaintextMeasurements != null
             ? plaintextMeasurements.length()
             : request.headers().contentLength().orElse(0L);
-        var active = ActiveS3Object.create(
+        var encryption = S3RequestExtractor.extractEncryption(request);
+        var checksum = S3RequestExtractor.extractChecksum(request);
+        ConditionalWritePrecondition writePrecondition;
+        try {
+            writePrecondition = new ConditionalWritePrecondition(
+                request.headers().firstHeader("If-Match"),
+                request.headers().firstHeader("If-None-Match"));
+        } catch (IllegalArgumentException invalidCondition) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                invalidCondition.getMessage());
+        }
+        return objectService.saveObjectWithContent(
                 objectKey,
                 effectiveStorageClass,
+                checksum,
+                encryption,
+                null,
+                initialLength,
                 userMetadata != null ? userMetadata.entries() : Map.of(),
-                S3RequestExtractor.extractEncryption(request),
-                S3RequestExtractor.extractChecksum(request),
-                initialLength);
-        return objectService.saveObjectWithContent(active, content, effectiveStorageClass)
+                content,
+                writePrecondition)
             .flatMap(result -> persistComputedUploadMeasurements(
                 result.aggregate(), plaintextMeasurements))
             .flatMap(saved -> {
@@ -101,6 +127,12 @@ public class S3ObjectOperationsHandler {
                 }
                 return S3ResponseBuilder.ok(saved);
             })
+            .onErrorResume(ObjectWritePreconditionFailedException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.PRECONDITION_FAILED,
+                    "PreconditionFailed", e.getMessage()))
+            .onErrorResume(ConditionalWriteNotSupportedException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.NOT_IMPLEMENTED,
+                    "NotImplemented", e.getMessage()))
             .onErrorResume(BucketNotFoundException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
             .onErrorResume(ObjectStorageCapacityException.class,
@@ -109,6 +141,12 @@ public class S3ObjectOperationsHandler {
                         "Bucket logical-byte quota exceeded")
                     : S3WebSupport.xmlError(HttpStatus.INSUFFICIENT_STORAGE, "InsufficientStorage",
                         "Storage backend has insufficient capacity"))
+            .onErrorResume(ObjectChecksumMismatchException.class,
+                error -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST,
+                    "BadDigest", error.getMessage()))
+            .onErrorResume(InvalidObjectChecksumException.class,
+                error -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST,
+                    "InvalidDigest", error.getMessage()))
             .onErrorResume(S3StreamingPayloadException.class,
                 error -> S3WebSupport.xmlError(
                     "XAmzContentSHA256Mismatch".equals(error.errorCode())
@@ -157,23 +195,47 @@ public class S3ObjectOperationsHandler {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                 "Invalid copy source");
         }
+        if (S3WebSupport.hasUnsupportedCopySourceConditions(request)) {
+            return S3WebSupport.xmlError(HttpStatus.NOT_IMPLEMENTED, "NotImplemented",
+                "Conditional CopyObject is not implemented");
+        }
+        var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
+        if (directive != null && !"COPY".equals(directive) && !"REPLACE".equals(directive)) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                "The metadata directive must be COPY or REPLACE");
+        }
+        var taggingDirective = request.headers().firstHeader(S3Header.X_AMZ_TAGGING_DIRECTIVE.headerName());
+        if (taggingDirective != null && !"COPY".equals(taggingDirective) && !"REPLACE".equals(taggingDirective)) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                "The tagging directive must be COPY or REPLACE");
+        }
+        Optional<Map<String, String>> replacementTags;
+        try {
+            replacementTags = "REPLACE".equals(taggingDirective)
+                ? Optional.of(S3RequestExtractor.extractObjectTagging(request))
+                : Optional.empty();
+        } catch (IllegalArgumentException invalidTags) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidTag", "Invalid object tags");
+        }
         var sourceObjectKey = ObjectKey.of(source.get()[0], source.get()[1]);
         var targetKey = S3RequestExtractor.extractObjectKey(request);
 
-        return objectService.getObject(sourceObjectKey)
+        return objectService.verifyBucketExists(targetKey.bucket())
+            .then(objectService.getObject(sourceObjectKey))
             .flatMap(sourceObject -> copyObjectWithContent(
-                sourceObject, targetKey, request))
+                sourceObject, targetKey, request, replacementTags))
             .switchIfEmpty(S3WebSupport.xmlError(
                 HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
+            .onErrorResume(BucketNotFoundException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
             .onErrorResume(UnsupportedTransformCompositionException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
-                    "SSE request combined with storage-policy CRYPT is unsupported"))
-            .onErrorResume(Throwable.class,
-                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+                    "SSE request combined with storage-policy CRYPT is unsupported"));
     }
 
     private Mono<ServerResponse> copyObjectWithContent(
-            S3Object sourceObject, ObjectKey targetKey, ServerRequest request) {
+            S3Object sourceObject, ObjectKey targetKey, ServerRequest request,
+            Optional<Map<String, String>> replacementTags) {
         var size = sourceObject.size();
         if (capacityProperties.isEnabled() && size > capacityProperties.getMaxSinglePutBytes()) {
             return S3WebSupport.xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
@@ -181,7 +243,10 @@ public class S3ObjectOperationsHandler {
         }
         var checksum = sourceObject.checksum();
         var encryption = sourceObject.encryption();
-        var metadata = sourceObject.userMetadata();
+        var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
+        var metadata = "REPLACE".equals(directive)
+            ? S3RequestExtractor.extractUserMetadata(request).entries()
+            : sourceObject.userMetadata();
         var storageClass = sourceObject.storageClass();
 
         var effectiveStorageClass = storageClass == null || storageClass.isBlank() ? "STANDARD" : storageClass;
@@ -192,7 +257,8 @@ public class S3ObjectOperationsHandler {
                 encryption,
                 checksum != null ? checksum : ObjectChecksum.of(java.util.Set.of()),
                 size)
-            .withEtag(sourceObject.etag() != null ? sourceObject.etag() : "\"\"");
+            .withEtag(sourceObject.etag() != null ? sourceObject.etag() : "\"\"")
+            .withObjectTags(replacementTags.orElseGet(sourceObject::objectTags));
 
         return objectService.saveObjectWithContent(
                 copiedObject,
@@ -215,18 +281,33 @@ public class S3ObjectOperationsHandler {
     /** POST /{bucket}?delete -- DeleteObjects */
     public Mono<ServerResponse> deleteObjects(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
-        return request.bodyToMono(DeleteObjectsCommand.class)
+        var xmlRequest = S3WebSupport.xmlCommandRequest(request);
+        return xmlRequest.bodyToMono(DeleteObjectsCommand.class)
             .flatMap(cmd -> {
-                Flux<String> keys = Flux.fromIterable(cmd.objects()).map(obj -> obj.key());
-                Mono<DeleteResultQuery> xmlMono = DeleteResultQuery.from(keys);
-                Mono<Void> deleteAll = Flux.fromIterable(cmd.objects())
+                var versionlessObjects = cmd.objects().stream()
+                    .filter(obj -> obj.versionId() == null)
+                    .toList();
+                var selectedVersions = cmd.objects().stream()
+                    .filter(obj -> obj.versionId() != null)
+                    .toList();
+                var deleted = cmd.quiet()
+                    ? List.<DeleteResultQuery.DeletedEntry>of()
+                    : versionlessObjects.stream()
+                        .map(obj -> new DeleteResultQuery.DeletedEntry(obj.key()))
+                        .toList();
+                var errors = selectedVersions.stream()
+                    .map(obj -> new DeleteResultQuery.ErrorEntry(
+                        obj.key(), obj.versionId(), "NoSuchVersion",
+                        "The specified version does not exist."))
+                    .toList();
+                Mono<Void> deleteAll = Flux.fromIterable(versionlessObjects)
                     .flatMap(obj -> objectService.deleteObject(
                         ObjectKey.of(bucket, obj.key())))
                     .then();
-                return deleteAll.then(xmlMono)
-                    .flatMap(result -> ServerResponse.ok()
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(result));
+                var result = new DeleteResultQuery(deleted, errors);
+                return deleteAll.then(Mono.defer(() -> ServerResponse.ok()
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(result)));
             })
             .onErrorResume(Throwable.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));

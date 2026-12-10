@@ -4,6 +4,7 @@ import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
+import com.example.magrathea.objectstore.domain.valueobject.S3ObjectKeyOrder;
 import com.example.magrathea.storageengine.domain.valueobject.ManifestId;
 import com.example.magrathea.storageengine.domain.valueobject.VersionId;
 import reactor.core.publisher.Flux;
@@ -66,6 +67,8 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     private static final int LEGACY_SCHEMA_VERSION = 0;
     private static final String LATEST_MARKER = "true";
     private static final String TEMP_MARKER = ".tmp.";
+    private static final Comparator<String> INDEX_KEY_ORDER =
+        S3ObjectManifestReferenceStore::compareIndexKeys;
 
     private final Path referencesRoot;
     private final ConcurrentSkipListMap<String, Reference> currentReferences;
@@ -112,7 +115,7 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             channelFactory, "channelFactory must not be null");
         this.mutationLeases = java.util.Objects.requireNonNull(
             mutationLeases, "mutationLeases must not be null");
-        this.currentReferences = new ConcurrentSkipListMap<>();
+        this.currentReferences = new ConcurrentSkipListMap<>(INDEX_KEY_ORDER);
         this.liveManifestReferenceCounts = new ConcurrentHashMap<>();
         this.committedSizesByKey = new ConcurrentHashMap<>();
         this.committedBucketReferenceCounts = new ConcurrentHashMap<>();
@@ -171,10 +174,89 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     }
 
     Flux<Reference> findByBucket(String bucket) {
-        return Flux.defer(() -> Flux.fromIterable(currentReferences.values().stream()
-            .filter(reference -> reference.bucket().equals(bucket))
-            .sorted(Comparator.comparing(Reference::key))
-            .toList()));
+        return Flux.defer(() -> Flux.fromIterable(currentReferences
+                .tailMap(indexKey(bucket, ""), true)
+                .values())
+            .takeWhile(reference -> reference.bucket().equals(bucket)));
+    }
+
+    /** Returns one bounded page and the number of index entries inspected to produce it. */
+    BucketListingPage findByBucketPage(
+            String bucket,
+            String prefix,
+            String afterExclusive,
+            int limit,
+            List<String> excludedKeyPrefixes) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("object reference page limit must be positive");
+        }
+        java.util.Objects.requireNonNull(bucket, "bucket must not be null");
+        java.util.Objects.requireNonNull(prefix, "prefix must not be null");
+        java.util.Objects.requireNonNull(afterExclusive, "afterExclusive must not be null");
+        List<String> excluded = List.copyOf(excludedKeyPrefixes);
+        if (excluded.contains("") || excluded.stream().anyMatch(prefix::startsWith)) {
+            return new BucketListingPage(List.of(), 0);
+        }
+
+        int cursorToPrefix = S3ObjectKeyOrder.compare(afterExclusive, prefix);
+        if (cursorToPrefix >= 0 && !afterExclusive.startsWith(prefix)) {
+            return new BucketListingPage(List.of(), 0);
+        }
+        boolean prefixIsLowerBound = cursorToPrefix < 0;
+        String lowerBound = prefixIsLowerBound ? prefix : afterExclusive;
+        var range = currentReferences.tailMap(
+            indexKey(bucket, lowerBound), prefixIsLowerBound);
+        var iterator = range.values().iterator();
+        var page = new java.util.ArrayList<Reference>(Math.min(limit, 256));
+        int examined = 0;
+        while (iterator.hasNext() && page.size() < limit) {
+            Reference reference = iterator.next();
+            examined++;
+            if (!reference.bucket().equals(bucket)) {
+                break;
+            }
+            String key = reference.key();
+            if (!key.startsWith(prefix)) {
+                break;
+            }
+            if (S3ObjectKeyOrder.compare(key, afterExclusive) <= 0) {
+                continue;
+            }
+            String excludedPrefix = excluded.stream()
+                .filter(key::startsWith)
+                .findFirst()
+                .orElse(null);
+            if (excludedPrefix != null) {
+                String successor = S3ObjectKeyOrder.prefixSuccessor(excludedPrefix);
+                if (successor != null) {
+                    iterator = currentReferences
+                        .tailMap(indexKey(bucket, successor), true)
+                        .values()
+                        .iterator();
+                }
+                continue;
+            }
+            page.add(reference);
+        }
+        return new BucketListingPage(page, examined);
+    }
+
+    LifecyclePage findLifecyclePageAfter(
+            Optional<CapacityAuditCoordinate> afterExclusive, int limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("lifecycle reference page limit must be positive");
+        }
+        var ordered = afterExclusive
+            .<java.util.NavigableMap<String, Reference>>map(coordinate ->
+                currentReferences.tailMap(
+                    indexKey(coordinate.bucket(), coordinate.objectKey()), false))
+            .orElse(currentReferences);
+        var iterator = ordered.values().iterator();
+        var candidates = new java.util.ArrayList<Reference>(limit);
+        while (iterator.hasNext() && candidates.size() < limit) {
+            candidates.add(iterator.next());
+        }
+        return new LifecyclePage(candidates, iterator.hasNext());
     }
 
     boolean isManifestLive(UUID manifestId) {
@@ -655,6 +737,21 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
             .encodeToString(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
+    private static int compareIndexKeys(String left, String right) {
+        int leftSeparator = left.indexOf('\u0000');
+        int rightSeparator = right.indexOf('\u0000');
+        if (leftSeparator < 0 || rightSeparator < 0) {
+            return S3ObjectKeyOrder.compare(left, right);
+        }
+        int bucketOrder = S3ObjectKeyOrder.compare(
+            left.substring(0, leftSeparator), right.substring(0, rightSeparator));
+        if (bucketOrder != 0) {
+            return bucketOrder;
+        }
+        return S3ObjectKeyOrder.compare(
+            left.substring(leftSeparator + 1), right.substring(rightSeparator + 1));
+    }
+
     private static String indexKey(String bucket, String key) {
         return bucket + "\u0000" + key;
     }
@@ -702,6 +799,12 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
                 throw new IllegalArgumentException(
                     "capacity audit identity is invalid");
             }
+        }
+    }
+
+    record LifecyclePage(List<Reference> candidates, boolean hasMore) {
+        LifecyclePage {
+            candidates = List.copyOf(candidates);
         }
     }
 
@@ -866,6 +969,16 @@ final class S3ObjectManifestReferenceStore implements AutoCloseable {
     @Override
     public void close() {
         // The reactive chain owns each channel; there is no application executor lifecycle.
+    }
+
+    record BucketListingPage(List<Reference> candidates, int indexEntriesExamined) {
+        BucketListingPage {
+            candidates = List.copyOf(candidates);
+            if (indexEntriesExamined < 0) {
+                throw new IllegalArgumentException(
+                    "indexEntriesExamined must not be negative");
+            }
+        }
     }
 
     record Reference(

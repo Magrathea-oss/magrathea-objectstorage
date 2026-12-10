@@ -4,18 +4,31 @@ import tools.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 
 /**
- * Command DTO for PutBucketWebsite XML body.
+ * Command DTO for the S3 PutBucketWebsite XML body.
  */
 @JacksonXmlRootElement(localName = "WebsiteConfiguration")
 public record WebsiteConfigurationCommand(
     @JacksonXmlProperty(localName = "IndexDocument")
-    String indexDocument,
+    IndexDocument indexDocument,
     @JacksonXmlProperty(localName = "ErrorDocument")
-    String errorDocument,
+    ErrorDocument errorDocument,
     @JacksonXmlProperty(localName = "RedirectAllRequestsTo")
-    String redirectAllRequestsTo,
-    @JacksonXmlProperty(localName = "HostName")
-    String hostName,
-    @JacksonXmlProperty(localName = "Protocol")
-    String protocol
-) {}
+    RedirectAllRequestsTo redirectAllRequestsTo
+) {
+    public record IndexDocument(
+        @JacksonXmlProperty(localName = "Suffix")
+        String suffix
+    ) {}
+
+    public record ErrorDocument(
+        @JacksonXmlProperty(localName = "Key")
+        String key
+    ) {}
+
+    public record RedirectAllRequestsTo(
+        @JacksonXmlProperty(localName = "HostName")
+        String hostName,
+        @JacksonXmlProperty(localName = "Protocol")
+        String protocol
+    ) {}
+}

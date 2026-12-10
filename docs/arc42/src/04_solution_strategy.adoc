@@ -160,7 +160,7 @@ Focused `REQ-CLUSTER-041`, `042`, `043`, data, architecture, and coordination re
 
 [NOTE]
 ====
-Status: *implementation-informed / implemented-and-validated*. All five `REQ-PIPELINE-017` scenarios pass in the focused 5-scenario / 46-step gate, including all 15 four-of-six EC 4+2 survivor combinations.
+Status: *implementation-informed / implemented-and-validated*. All five `REQ-PIPELINE-017` scenarios are `@implemented-and-validated`; the focused gate passes 5 scenarios / 46 steps and all 15 four-of-six EC 4+2 survivor combinations.
 ====
 
 New reconstructable EC writes use manifest schema 3. Each typed data/parity shard binds explicit stripe index, shard index, `k`, `m`, parity role, logical stripe length, original/stored length, lowercase SHA-256, and ordered transport-neutral location identity. Schemas 0/1/2 retain their read compatibility paths, but schema-2 EC metadata without explicit layout is not reconstructed by inference.

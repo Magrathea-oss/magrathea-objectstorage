@@ -52,7 +52,7 @@ class StorageEngineIntegrityDetectionTest {
             Path catalogRoot = Files.createTempDirectory("magrathea-req-upload-006-catalog-");
             registry.add("storage.engine.policies.dir",
                 () -> extractCatalogDir(catalogRoot, "storage-policies",
-                    List.of("minio-standard.yaml")).toString());
+                    List.of("minio-standard.yaml", "plain-streaming.yaml")).toString());
             registry.add("storage.engine.devices.dir",
                 () -> extractCatalogDir(catalogRoot, "storage-devices",
                     List.of("local-disk-0.yaml")).toString());
@@ -77,13 +77,14 @@ class StorageEngineIntegrityDetectionTest {
         client.put()
             .uri("/" + BUCKET)
             .exchange()
-            .expectStatus().isOk();
+            .expectStatus().isOk()
+            .expectBody().isEmpty();
 
         // 2. Upload the object successfully
         var putResult = client.put()
             .uri("/" + BUCKET + "/" + OBJECT_KEY)
             .contentType(MediaType.TEXT_PLAIN)
-            .header("x-amz-storage-class", "STANDARD")
+            .header("x-amz-storage-class", "PLAIN")
             .bodyValue(FIXTURE_CONTENT)
             .exchange()
             .expectStatus().isOk()

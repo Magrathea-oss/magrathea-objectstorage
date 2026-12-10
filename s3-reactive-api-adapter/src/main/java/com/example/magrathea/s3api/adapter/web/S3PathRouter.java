@@ -29,6 +29,7 @@ public class S3PathRouter {
     private final S3ObjectOperationsHandler objectOperations;
     private final S3ObjectMetadataHandler objectMetadata;
     private final S3BucketConfigHandler bucketConfig;
+    private final S3CorsHandler corsHandler;
     private final S3MultipartHandler multipartHandler;
     private final S3SessionHandler sessionHandler;
 
@@ -37,6 +38,7 @@ public class S3PathRouter {
                          S3ObjectOperationsHandler objectOperations,
                          S3ObjectMetadataHandler objectMetadata,
                          S3BucketConfigHandler bucketConfig,
+                         S3CorsHandler corsHandler,
                          S3MultipartHandler multipartHandler,
                          S3SessionHandler sessionHandler) {
         this.bucketOperations = bucketOperations;
@@ -44,6 +46,7 @@ public class S3PathRouter {
         this.objectOperations = objectOperations;
         this.objectMetadata = objectMetadata;
         this.bucketConfig = bucketConfig;
+        this.corsHandler = corsHandler;
         this.multipartHandler = multipartHandler;
         this.sessionHandler = sessionHandler;
     }
@@ -51,6 +54,7 @@ public class S3PathRouter {
     public RouterFunction<ServerResponse> s3Routes() {
         return RouterFunctions
             .route()
+            .route(S3CorsHandler::isPreflight, corsHandler::preflight)
             .GET("/", accept(APPLICATION_XML),
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsXml))
             .GET("/", accept(APPLICATION_JSON),
@@ -59,17 +63,21 @@ public class S3PathRouter {
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listDirectoryBuckets))
 
             .GET("/{bucket}", queryParam("acl",v -> true), bucketMetadata::getBucketAcl)
-            .GET("/{bucket}", queryParam("tagging", v -> true), bucketMetadata::getBucketTagging)
+            .GET("/{bucket}", queryParam("tagging", v -> true),
+                iam("s3:GetBucketTagging", BUCKET, bucketMetadata::getBucketTagging))
             .GET("/{bucket}", queryParam("location", v -> true),
                 iam("s3:GetBucketLocation", BUCKET, bucketOperations::getBucketLocation))
-            .GET("/{bucket}", queryParam("versioning", v -> true), bucketOperations::getBucketVersioning)
+            .GET("/{bucket}", queryParam("versioning", v -> true),
+                iam("s3:GetBucketVersioning", BUCKET, bucketOperations::getBucketVersioning))
             .GET("/{bucket}", queryParam("versions", v -> true),
                 iam("s3:ListBucketVersions", BUCKET, bucketOperations::listObjectVersions))
             .GET("/{bucket}", queryParam("list-type","2"),
                 iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsV2Xml))
-            .GET("/{bucket}", queryParam("cors", v -> true), bucketConfig::getBucketCors)
+            .GET("/{bucket}", queryParam("cors", v -> true),
+                iam("s3:GetBucketCORS", BUCKET, bucketConfig::getBucketCors))
             .GET("/{bucket}", queryParam("lifecycle", v -> true), bucketConfig::getBucketLifecycle)
-            .GET("/{bucket}", queryParam("policy", v -> true), bucketConfig::getBucketPolicy)
+            .GET("/{bucket}", queryParam("policy", v -> true),
+                iam("s3:GetBucketPolicy", BUCKET, bucketConfig::getBucketPolicy))
             .GET("/{bucket}", queryParam("encryption", v -> true), bucketConfig::getBucketEncryption)
             .GET("/{bucket}", queryParam("logging", v -> true), bucketConfig::getBucketLogging)
             .GET("/{bucket}", queryParam("website", v -> true), bucketConfig::getBucketWebsite)
@@ -104,11 +112,15 @@ public class S3PathRouter {
             .GET("/{bucket}", accept(APPLICATION_XML),
                 iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsXml))
             .PUT("/{bucket}", queryParam("acl", v -> true), bucketMetadata::putBucketAcl)
-            .PUT("/{bucket}", queryParam("tagging", v -> true), bucketMetadata::putBucketTagging)
-            .PUT("/{bucket}", queryParam("versioning", v -> true), bucketOperations::putBucketVersioning)
-            .PUT("/{bucket}", queryParam("cors", v -> true), bucketConfig::putBucketCors)
+            .PUT("/{bucket}", queryParam("tagging", v -> true),
+                iam("s3:PutBucketTagging", BUCKET, bucketMetadata::putBucketTagging))
+            .PUT("/{bucket}", queryParam("versioning", v -> true),
+                iam("s3:PutBucketVersioning", BUCKET, bucketOperations::putBucketVersioning))
+            .PUT("/{bucket}", queryParam("cors", v -> true),
+                iam("s3:PutBucketCORS", BUCKET, bucketConfig::putBucketCors))
             .PUT("/{bucket}", queryParam("lifecycle", v -> true), bucketConfig::putBucketLifecycle)
-            .PUT("/{bucket}", queryParam("policy", v -> true), bucketConfig::putBucketPolicy)
+            .PUT("/{bucket}", queryParam("policy", v -> true),
+                iam("s3:PutBucketPolicy", BUCKET, bucketConfig::putBucketPolicy))
             .PUT("/{bucket}", queryParam("encryption", v -> true), bucketConfig::putBucketEncryption)
             .PUT("/{bucket}", queryParam("logging", v -> true), bucketConfig::putBucketLogging)
             .PUT("/{bucket}", queryParam("website", v -> true), bucketConfig::putBucketWebsite)
@@ -124,10 +136,15 @@ public class S3PathRouter {
             .PUT("/{bucket}", queryParam("intelligent-tiering", v -> true), bucketConfig::putBucketIntelligentTiering)
             .PUT("/{bucket}", iam("s3:CreateBucket", BUCKET, bucketOperations::createBucket))
             .HEAD("/{bucket}", iam("s3:ListBucket", BUCKET, bucketOperations::headBucket))
-            .DELETE("/{bucket}", queryParam("tagging", v -> true), bucketMetadata::deleteBucketTagging)
-            .DELETE("/{bucket}", queryParam("cors", v -> true), bucketConfig::deleteBucketCors)
+            // S3 uses the PutBucketTagging permission for DeleteBucketTagging too.
+            .DELETE("/{bucket}", queryParam("tagging", v -> true),
+                iam("s3:PutBucketTagging", BUCKET, bucketMetadata::deleteBucketTagging))
+            // S3 uses the PutBucketCORS permission for DeleteBucketCors too.
+            .DELETE("/{bucket}", queryParam("cors", v -> true),
+                iam("s3:PutBucketCORS", BUCKET, bucketConfig::deleteBucketCors))
             .DELETE("/{bucket}", queryParam("lifecycle", v -> true), bucketConfig::deleteBucketLifecycle)
-            .DELETE("/{bucket}", queryParam("policy", v -> true), bucketConfig::deleteBucketPolicy)
+            .DELETE("/{bucket}", queryParam("policy", v -> true),
+                iam("s3:DeleteBucketPolicy", BUCKET, bucketConfig::deleteBucketPolicy))
             .DELETE("/{bucket}", queryParam("encryption", v -> true), bucketConfig::deleteBucketEncryption)
             .DELETE("/{bucket}", queryParam("logging", v -> true), bucketConfig::deleteBucketLogging)
             .DELETE("/{bucket}", queryParam("website", v -> true), bucketConfig::deleteBucketWebsite)
@@ -168,6 +185,10 @@ public class S3PathRouter {
                 iam("s3:PutObjectTagging", OBJECT, objectMetadata::putObjectTagging))
             .PUT(OBJECT_PATH, queryParam("legal-hold", v -> true), objectMetadata::putObjectLegalHold)
             .PUT(OBJECT_PATH, queryParam("retention", v -> true), objectMetadata::putObjectRetention)
+            .PUT(OBJECT_PATH, queryParam("lock", v -> true),
+                iam("s3:PutObject", OBJECT, S3PathRouter::unsupportedObjectLevelSubresource))
+            .PUT(OBJECT_PATH, queryParam("archive", v -> true),
+                iam("s3:PutObject", OBJECT, S3PathRouter::unsupportedObjectLevelSubresource))
             .PUT(OBJECT_PATH, queryParam("uploadId", v -> true).and(headers(h -> h.firstHeader("x-amz-copy-source") != null)),
                 iam("s3:PutObject", OBJECT, multipartHandler::uploadPartCopy))
             .PUT(OBJECT_PATH, queryParam("uploadId", v -> true),
@@ -189,6 +210,13 @@ public class S3PathRouter {
             .POST(OBJECT_PATH, queryParam("restore", v -> true), objectOperations::restoreObject)
             .POST(OBJECT_PATH, queryParam("select", v -> true), objectOperations::selectObjectContent)
             .build();
+    }
+
+    private static reactor.core.publisher.Mono<ServerResponse> unsupportedObjectLevelSubresource(
+            org.springframework.web.reactive.function.server.ServerRequest request) {
+        return ServerResponse.status(HttpStatus.NOT_IMPLEMENTED)
+            .contentType(APPLICATION_XML)
+            .bodyValue(ErrorQuery.from("NotImplemented", "The requested object subresource is not supported"));
     }
 
     private static reactor.core.publisher.Mono<ServerResponse> bucketRequestNotFound(

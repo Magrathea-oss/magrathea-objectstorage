@@ -8,14 +8,20 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemS
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteInterruptedException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.env.Environment;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,9 +38,31 @@ import java.util.concurrent.atomic.AtomicBoolean;
 })
 public class Phase2StorageEngineAwsCliTestApp {
 
+    public static void main(String[] args) {
+        SpringApplication.run(Phase2StorageEngineAwsCliTestApp.class, args);
+    }
+
     @Bean
     public AwsCliSharedContext awsCliSharedContext() {
         return new AwsCliSharedContext();
+    }
+
+    @Bean
+    public ApplicationRunner testProcessPortFileWriter(
+            @Value("${magrathea.test.port-file:}") String portFile, Environment environment) {
+        return (ApplicationArguments arguments) -> {
+            if (portFile.isBlank()) {
+                return;
+            }
+            Path readyFile = Path.of(portFile);
+            try {
+                Files.createDirectories(readyFile.getParent());
+                int port = environment.getRequiredProperty("local.server.port", Integer.class);
+                Files.writeString(readyFile, Integer.toString(port), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Unable to publish the child process HTTP port", e);
+            }
+        };
     }
 
     @Bean

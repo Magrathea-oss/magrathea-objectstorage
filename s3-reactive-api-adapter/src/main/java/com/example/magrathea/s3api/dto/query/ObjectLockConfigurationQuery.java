@@ -1,5 +1,6 @@
 package com.example.magrathea.s3api.dto.query;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 
@@ -18,6 +19,7 @@ public record ObjectLockConfigurationQuery(
         DefaultRetention defaultRetention
     ) {}
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DefaultRetention(
         @JacksonXmlProperty(localName = "Mode")
         String mode,
@@ -27,21 +29,9 @@ public record ObjectLockConfigurationQuery(
         Integer years
     ) {}
 
-    public static ObjectLockConfigurationQuery fromEnabled(boolean enabled) {
-        if (!enabled) {
-            return new ObjectLockConfigurationQuery("false", null);
-        }
-        return new ObjectLockConfigurationQuery("true",
-            new Rule(new DefaultRetention("GOVERNANCE", 5, null)));
-    }
-
     public static ObjectLockConfigurationQuery from(String mode, int days) {
-        return new ObjectLockConfigurationQuery("true",
+        return new ObjectLockConfigurationQuery("Enabled",
             new Rule(new DefaultRetention(mode, days, null)));
     }
 
-    public static ObjectLockConfigurationQuery from(String mode, int days, int years) {
-        return new ObjectLockConfigurationQuery("true",
-            new Rule(new DefaultRetention(mode, days, years)));
-    }
 }

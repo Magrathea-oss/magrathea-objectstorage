@@ -1,6 +1,5 @@
 package com.example.magrathea.s3api.dto.command;
 
-import tools.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
@@ -21,6 +20,8 @@ public record LifecycleConfigurationCommand(
         String id,
         @JacksonXmlProperty(localName = "Status")
         String status,
+        @JacksonXmlProperty(localName = "Filter")
+        Filter filter,
         @JacksonXmlProperty(localName = "Prefix")
         String prefix,
         @JacksonXmlProperty(localName = "Expiration")
@@ -31,16 +32,25 @@ public record LifecycleConfigurationCommand(
         AbortIncompleteMultipartUpload abortIncompleteMultipartUpload
     ) {}
 
+    public record Filter(
+        @JacksonXmlProperty(localName = "Prefix")
+        String prefix
+    ) {}
+
     public record Expiration(
+        @JacksonXmlProperty(localName = "Days")
         String days,
+        @JacksonXmlProperty(localName = "Date")
         String date
     ) {}
 
     public record NoncurrentVersionExpiration(
+        @JacksonXmlProperty(localName = "NoncurrentDays")
         String noncurrentDays
     ) {}
 
     public record AbortIncompleteMultipartUpload(
+        @JacksonXmlProperty(localName = "DaysAfterInitiation")
         String daysAfterInitiation
     ) {}
 }

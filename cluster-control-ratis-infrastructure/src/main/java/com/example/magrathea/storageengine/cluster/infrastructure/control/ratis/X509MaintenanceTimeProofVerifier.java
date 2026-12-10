@@ -8,9 +8,7 @@ import com.example.magrathea.storageengine.cluster.application.MaintenanceTimePr
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProofV2;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
-import com.example.magrathea.cluster.protocol.v2.MultipartExpiryChallengeV2;
 import com.example.magrathea.cluster.protocol.v2.MultipartExpiryProtocolV2;
-import com.google.protobuf.ByteString;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -161,26 +159,24 @@ public final class X509MaintenanceTimeProofVerifier {
             MaintenanceTimeChallengeV2 challenge,
             MaintenanceTimeAttestation attestation) {
         return MultipartExpiryProtocolV2.challengePayload(
-                MultipartExpiryChallengeV2.newBuilder()
-                        .setVersion(MultipartExpiryProtocolV2.CHALLENGE_VERSION)
-                        .setCommandId(challenge.commandId())
-                        .setTaskId(challenge.taskId())
-                        .setUploadId(challenge.uploadId())
-                        .setOwnerNodeId(challenge.owner().toString())
-                        .setProcessSession(challenge.processSession())
-                        .setLeaderTerm(challenge.leaderTerm())
-                        .setFencingToken(challenge.fencingToken())
-                        .setCycleDueEpochSecond(challenge.cycleDue().getEpochSecond())
-                        .setCycleDueNano(challenge.cycleDue().getNano())
-                        .setDeadlineEpochSecond(challenge.deadline().getEpochSecond())
-                        .setDeadlineNano(challenge.deadline().getNano())
-                        .setExpectedRevision(challenge.expectedRevision())
-                        .setPolicyVersion(challenge.policyVersion())
-                        .setPolicyDigest(ByteString.copyFrom(challenge.policyDigest()))
-                        .setSignerNodeId(attestation.signer().toString())
-                        .setObservedAtEpochSecond(attestation.observedAt().getEpochSecond())
-                        .setObservedAtNano(attestation.observedAt().getNano())
-                        .build());
+                MultipartExpiryProtocolV2.CHALLENGE_VERSION,
+                challenge.commandId(),
+                challenge.taskId(),
+                challenge.uploadId(),
+                challenge.owner().toString(),
+                challenge.processSession(),
+                challenge.leaderTerm(),
+                challenge.fencingToken(),
+                challenge.cycleDue().getEpochSecond(),
+                challenge.cycleDue().getNano(),
+                challenge.deadline().getEpochSecond(),
+                challenge.deadline().getNano(),
+                challenge.expectedRevision(),
+                challenge.policyVersion(),
+                challenge.policyDigest(),
+                attestation.signer().toString(),
+                attestation.observedAt().getEpochSecond(),
+                attestation.observedAt().getNano());
     }
 
     /** Supplementary test probe; production decisions use {@link #verify(MaintenanceTimeProof)}. */

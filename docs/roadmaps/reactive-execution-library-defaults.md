@@ -141,7 +141,7 @@ Accepted [ADR 0105](../adr/0105-bounded-cluster-multipart-expiry-and-physical-co
 paging, trusted idle-age eligibility and physical convergence in future RX-01. Accepted
 [ADR 0106](../adr/0106-explicit-linux-jdk-native-execution-residuals.md) defines the platform residual policy
 without approving any individual site. [RXA-001](reactive-execution-design-approval.json) records explicit
-user design approval, including PROP-EXPIRY; it authorizes no RX-01 start or runtime claim.
+user design approval, including PROP-EXPIRY. Implementation was separately undertaken; the fixed-topology `REQ-CLUSTER-057` workflow has since passed its shared WebTestClient/AWS CLI recovery acceptance (2026-10-21). This does not close RX-00 or certify unrelated RX-01 runtime boundaries.
 
 Still open: remaining scopes/profile combinations, concrete shaded transport/DNS/logging and optional
 exporter resources, complete active/queued/retained-byte/terminal budgets and selected-profile lifecycle evidence. No historical S3/cluster support status is promoted by this source review.

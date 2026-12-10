@@ -9,6 +9,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -19,11 +20,27 @@ public final class FileLocalArtifactStore implements LocalArtifactPort {
     private final Path publishedRoot;
     private final Path temporaryRoot;
     private final NodeIdentity node;
+    private final DirectoryForcer directoryForcer;
     private final ConcurrentHashMap<String, AtomicLong> publishedOpens = new ConcurrentHashMap<>();
 
     public FileLocalArtifactStore(Path publishedRoot, Path temporaryRoot, NodeIdentity node) throws IOException {
-        this.publishedRoot = publishedRoot; this.temporaryRoot = temporaryRoot; this.node = node;
-        Files.createDirectories(publishedRoot); Files.createDirectories(temporaryRoot);
+        this(publishedRoot, temporaryRoot, node, FileLocalArtifactStore::forceDirectoryStrict);
+    }
+
+    FileLocalArtifactStore(
+            Path publishedRoot, Path temporaryRoot, NodeIdentity node,
+            DirectoryForcer directoryForcer) throws IOException {
+        this.publishedRoot = publishedRoot;
+        this.temporaryRoot = temporaryRoot;
+        this.node = node;
+        this.directoryForcer = Objects.requireNonNull(directoryForcer, "directoryForcer");
+        Files.createDirectories(publishedRoot);
+        Files.createDirectories(temporaryRoot);
+    }
+
+    @FunctionalInterface
+    interface DirectoryForcer {
+        void force(Path directory) throws IOException;
     }
 
     public Path publishedPath(String artifactId) { return publishedRoot.resolve(safe(artifactId) + ".artifact"); }
@@ -63,13 +80,30 @@ public final class FileLocalArtifactStore implements LocalArtifactPort {
                 length, sha);
     }
 
+    @Override public CleanupDeleteResult deleteRetiredObject(
+            ObjectDeletionTombstone tombstone) throws IOException {
+        if (tombstone == null) {
+            throw new IllegalArgumentException("consensus object tombstone is required");
+        }
+        return deleteExact(tombstone.deletedArtifactId(), tombstone.deletedLength(),
+                tombstone.deletedSha256());
+    }
+
     @Override public CleanupDeleteResult deleteRetired(
             String artifactId, long expectedLength, String expectedSha256,
             CleanupDeletionToken token) throws IOException {
         if (token == null) throw new IllegalArgumentException("cleanup deletion token is required");
+        return deleteExact(artifactId, expectedLength, expectedSha256);
+    }
+
+    private CleanupDeleteResult deleteExact(
+            String artifactId, long expectedLength, String expectedSha256) throws IOException {
         Path path = publishedPath(artifactId);
-        if (!Files.exists(path)) return new CleanupDeleteResult(true, 0, "");
-        if (!Files.isRegularFile(path)) {
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            directoryForcer.force(path.getParent());
+            return new CleanupDeleteResult(true, 0, "", true);
+        }
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
             throw new TransferException(TransferError.ARTIFACT_CONFLICT,
                     "retired artifact path is not a regular file");
         }
@@ -81,8 +115,15 @@ public final class FileLocalArtifactStore implements LocalArtifactPort {
                     "retired artifact differs from committed deletion identity");
         }
         Files.delete(path);
-        forceDirectoryStrict(path.getParent());
-        return new CleanupDeleteResult(false, actualLength, actualSha);
+        boolean parentDirectorySyncConfirmed;
+        try {
+            directoryForcer.force(path.getParent());
+            parentDirectorySyncConfirmed = true;
+        } catch (IOException syncFailure) {
+            parentDirectorySyncConfirmed = false;
+        }
+        return new CleanupDeleteResult(
+                false, actualLength, actualSha, parentDirectorySyncConfirmed);
     }
 
     @Override public IncomingSink beginIncoming(String operationId, String artifactId) throws IOException {

@@ -33,13 +33,19 @@ class FileSystemRecoveryScannerObservabilityTest {
         scanner.quarantine(tempDir, report);
 
         assertThat(report.findings()).hasSize(1);
-        assertThat(meterRegistry.counter(MicrometerStorageEventListener.RECOVERY_FINDINGS,
+        assertThat(report.correlationId()).isNotBlank();
+        assertThat(report.storageRootHash()).matches("[0-9a-f]{64}");
+        assertThat(meterRegistry.counter(MicrometerStorageEventListener.RECOVERY_SCANS,
                 "operation", "recovery", "stage", "recovery-scan", "backend", "filesystem",
-                "outcome", "findings").count())
+                "outcome", "findings", "artifact.type", "all", "action", "scan").count())
+                .isEqualTo(1.0);
+        assertThat(meterRegistry.counter(MicrometerStorageEventListener.RECOVERY_FINDINGS,
+                "operation", "recovery", "stage", "recovery-finding", "backend", "filesystem",
+                "outcome", "detected", "artifact.type", "orphaned-chunk", "action", "operator-review").count())
                 .isEqualTo(1.0);
         assertThat(meterRegistry.counter(MicrometerStorageEventListener.RECOVERY_QUARANTINES,
                 "operation", "recovery", "stage", "recovery-quarantine", "backend", "filesystem",
-                "outcome", "quarantined").count())
+                "outcome", "quarantined", "artifact.type", "orphaned-chunk", "action", "quarantine").count())
                 .isEqualTo(1.0);
         assertThat(Files.exists(chunksDir.resolve("chunk-1.tmp.abandoned"))).isFalse();
         assertThat(Files.exists(tempDir.resolve("quarantine/nodes/node-1/chunks/chunk-1.tmp.abandoned"))).isTrue();

@@ -1,6 +1,6 @@
 # ADR 0107: Cluster multipart expiry policy and protocol activation
 
-- Status: Accepted — the coordinated-upgrade operational choice (section 6) was approved by explicit user decision on 2026-09-13; implementation, verification, and requirement status promotion remain pending
+- Status: Accepted — the coordinated-upgrade operational choice (section 6) was approved by explicit user decision on 2026-09-13. The shared `REQ-CLUSTER-057` Business Need passed its fixed-topology WebTestClient and AWS CLI acceptance on 2026-10-21; separately tagged Ability status and broader cluster claims remain governed by their own evidence.
 - Date: 2026-09-13
 - Requirements: shared REQ-CLUSTER-051/REQ-CLUSTER-057 Business Needs; young-upload expiry-safety correction (baseline CLUSTER-051-IDLE-SAFETY-001)
 - Refines: ADR 0105 section 2, which accepted the design contract but explicitly deferred the precise versioned policy/command/proof encoding and mixed-version activation decision to this ADR
@@ -111,9 +111,10 @@ deterministically rejected without mutation.
 
 Admin reports the committed policy (version, idle age, digest) and sanitized expiry
 results; policy commit is admin-only. The S3 API is unchanged. This ADR closes only the
-encoding/activation prerequisite of ADR 0105. Physical convergence, bounded paging,
-deletion accounting, repair, and soak remain the separate RX-01 delivery per ADR 0105
-sections 1, 3 and 4.
+encoding/activation prerequisite of ADR 0105. Physical convergence, bounded paging, and
+per-node deletion accounting are separately implemented and validated for the fixed
+REQ-CLUSTER-057 workflow; repair and sustained HA soak remain separate capabilities under
+ADR 0105 sections 1, 3 and 4.
 
 ## Alternatives rejected
 
@@ -131,6 +132,8 @@ policy version/digest; absent policy; completed upload; stale revision; V1 histo
 replay determinism; V2 exact-result replay; live V1 rejection after activation;
 activation disabled before policy commit; and cross-ingress multipart continuation while
 calendar maintenance runs with one backend loss (REQ-CLUSTER-051 shared acceptance).
-The coordinated-upgrade choice is approved by the user. Until the implementation slice
-passes the declared acceptance, REQ-CLUSTER-051/057 remain `@partial` and this ADR
-records an accepted protocol decision, not an implemented or validated capability.
+The coordinated-upgrade choice is approved by the user. The shared `REQ-CLUSTER-057`
+Business Need now passes both required real-process client modes for its declared fixed
+A/B/C scope; its source scenarios carry `@implemented-and-validated`. This does not promote
+separately tagged Ability scenarios or imply dynamic membership, other signed-time
+consumers, broad cluster-wide budgets, repair, or sustained-soak completion.

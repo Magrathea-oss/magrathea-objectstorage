@@ -1,9 +1,11 @@
 # RX-00 source-bound boundary review — observed evidence
 
-**Tool validation GREEN; RX-00 remains PARTIAL. RX-01 has not started.** This follow-up adds manually
-traced source evidence and fail-closed review validation, not production behavior or residual approval.
-The [machine-readable receipt](rx00-boundary-review.json) retains identities, commands, results and limits.
+**Historical receipt:** at this review snapshot, tool validation was GREEN, RX-00 remained PARTIAL, and RX-01 had not started. This follow-up adds manually traced source evidence and fail-closed review validation, not production behavior or residual approval. The [machine-readable receipt](rx00-boundary-review.json) retains identities, commands, results and limits.
+
+**Superseding delivery status (2026-10-21):** the shared `REQ-CLUSTER-057` Business Need subsequently passed the full real-process WebTestClient and AWS CLI failure/recovery workflows, including leader/target restart and 15-replica convergence. See the [current test report](../test-report.md). RX-00 remains partial; this delivery does not certify the broader inventory or next-wave readiness.
 The [first inventory receipt](rx00-inventory-baseline.md) remains historical evidence for its own archive.
+
+**Source-review addendum (2026-10-24, dirty working tree):** `RXB-S3-CORS` now binds all 51 AST scopes in `S3CorsHandler` plus the three `S3WebSupport.xmlError` overload/delegation scopes used for CORS error responses, including route/filter wiring, single-node and cluster repository profiles, persistence, Vary merging, and terminal paths. The current syntax inventory has 12,945 scopes, 29 manual groups / 939 source-reviewed scopes; 12,006 scopes still lack attached manual review and all runtime contexts remain pending. The source trace finds no handler-owned scheduler, blocking call or detached subscription. `corsHeaders` builds local response headers; actual responses append those and then `addVaryFields` merges/deduplicates the existing Vary values (including `*`) before adding `Origin`. Preflight success and error responses are independently built with all three request cache-key fields. REQ-S3-009-G now validates those Vary fields through both client runners, but no CORS rule/header cardinality budget, runtime resource bound, or cluster CORS configuration behavior is established. This is source review plus narrowly scoped S3 semantic evidence, not RX runtime validation: RX-00 remains partial, RX-01 is not authorized, and no native residual is approved.
 
 ## Delivered scope and source findings
 

@@ -1,0 +1,27 @@
+policyId: observability-dedup
+version: "1.0"
+storageClassId: OBSERVABILITY_DEDUP
+
+dedup:
+  enabled: true
+  scope: BUCKET
+  chunkSizeBytes: 4096
+  algorithm: SHA256
+  alignment: NONE
+
+compression:
+  enabled: false
+  algorithm: ZSTD
+  level: 0
+
+encryption:
+  enabled: false
+  mode: NONE
+
+replication:
+  factor: 1
+
+erasureCoding:
+  enabled: false
+  dataBlocks: 1
+  parityBlocks: 0

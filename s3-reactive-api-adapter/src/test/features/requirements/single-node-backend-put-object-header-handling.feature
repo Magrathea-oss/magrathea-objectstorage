@@ -1,13 +1,13 @@
 @requirement @single-node-backend @put-object @headers @webclient-required
 Business Need: PutObject header, metadata, and checksum handling against the single-node in-memory backend
-  As an S3-compatible client using WebTestClient against a single-node Magrathea
-  deployment,
-  I want to know precisely which PutObject request headers are persisted and echoed
-  back, which are silently ignored, and which security-relevant headers are not yet
-  validated,
-  So that client integrations do not assume server-side enforcement (encryption,
-  signature validation) that Magrathea does not yet provide, while still relying on
-  the headers that are genuinely persisted (user metadata, checksums, storage class).
+  As an S3-compatible client validating through WebTestClient or AWS CLI against
+  a single-node Magrathea deployment,
+  I want Content-MD5 to be verified against the uploaded bytes before an object
+  replacement is committed, and I want the request checksum to remain distinct from
+  persisted user metadata,
+  So that clients can detect corrupted uploads and a rejected checksum cannot
+  replace previously committed object data. Other header support and security
+  enforcement boundaries remain explicitly scoped by their individual scenarios.
 
   This feature shares the single-node-backend validation scope described in
   single-node-backend-bucket-operations.feature (no "storage-engine" profile active,
@@ -21,27 +21,58 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
 
   Rule: Storage class values are accepted without validation against a fixed AWS enum
 
-    @REQ-SINGLENODE-PUTHDR-001 @functional-requirement @webclient-required
-    Scenario: Put an object with a nonstandard storage class value
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-001 @functional-requirement @webclient-required
+    Scenario: WebTestClient PutObject accepts a nonstandard storage class and preserves its bytes
       Given bucket "test-bucket" exists
-      And an object with key "paranoid.txt" and content "Top secret"
+      And an object with key "storage-class/2026/nonstandard-webclient.txt" and content "Storage class compatibility fixture"
       When the object is stored via S3 API with storage class "PARANOIC_MODE"
       Then the response status is 200
       And the object appears in the object list
+      When the object is retrieved via S3 API
+      Then the response status is 200
+      And the content is "Storage class compatibility fixture"
+
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-001 @functional-requirement @awscli-required @awscli-only
+    Scenario: AWS CLI PutObject accepts a nonstandard storage class and preserves its bytes
+      Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
+      And bucket "test-bucket" exists
+      And an object with key "storage-class/2026/nonstandard-awscli.txt" and content "Storage class compatibility fixture"
+      When the object is stored via AWS CLI with storage class "PARANOIC_MODE"
+      Then the response status is 200
+      And the object appears in the object list
+      When the object is retrieved via S3 API
+      Then the response status is 200
+      And the content is "Storage class compatibility fixture"
       # Documents that the storage class field is not validated against a fixed
       # enum of AWS-defined values (STANDARD, GLACIER, ...); any string is accepted.
 
-  Rule: User metadata and checksum headers are persisted and echoed back by HEAD
+  Rule: PutObject metadata and checksum headers are retained verbatim through HEAD or GET without claiming checksum verification
 
-    @REQ-SINGLENODE-PUTHDR-002 @functional-requirement @webclient-required
+    The checksum strings in these scenarios are opaque fixtures. These scenarios
+    validate request-header retention and the named HEAD/GET response projection;
+    they do not calculate or validate checksum bytes. They do not replace the
+    Content-MD5 integrity contract in REQ-SINGLENODE-PUTHDR-008 or broader S3
+    checksum semantics.
+
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-002 @functional-requirement @webclient-required
     Scenario: Put object stores user metadata headers
       Given bucket "test-bucket" exists
-      And an object with key "meta-test.txt" and content "data"
+      And an object with key "metadata/2026/meta-test.txt" and content "project metadata fixture"
       When the object is stored via S3 API with metadata header "x-amz-meta-project" value "magrathea"
       Then the response status is 200
       And the object metadata returned by HEAD contains header "x-amz-meta-project" with value "magrathea"
 
-    @REQ-SINGLENODE-PUTHDR-003 @functional-requirement @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-002 @functional-requirement @awscli-required @awscli-only
+    Scenario: AWS CLI PutObject stores user metadata returned by HeadObject
+      Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
+      And bucket "test-bucket" exists
+      And an object with key "metadata/2026/awscli-meta-test.txt" and content "AWS CLI project metadata fixture"
+      When the object is stored via AWS CLI with user metadata
+        | project | magrathea |
+      Then the response status is 200
+      Then AWS CLI HeadObject contains user metadata "project" with value "magrathea"
+
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-003 @functional-requirement @webclient-required
     Scenario: Put object stores checksum SHA256 header
       Given bucket "test-bucket" exists
       And an object with key "checksum-test.txt" and content "data"
@@ -49,7 +80,7 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
       Then the response status is 200
       And the object metadata returned by HEAD contains header "x-amz-checksum-sha256" with value "deadbeef1234567890abcdef1234567890"
 
-    @REQ-SINGLENODE-PUTHDR-004 @functional-requirement @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-004 @functional-requirement @webclient-required
     Scenario: Put object ignores x-amz-checksum-crc64nvme (AWS CLI v2 default)
       Given bucket "test-bucket" exists
       And an object with key "crc64-test.txt" and content "data"
@@ -57,7 +88,7 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
       Then the response status is 200
       And the object metadata returned by HEAD contains header "x-amz-checksum-crc64nvme" with value "crc64value"
 
-    @REQ-SINGLENODE-PUTHDR-005 @functional-requirement @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-005 @functional-requirement @webclient-required
     Scenario: Put object ignores x-amz-sdk-checksum-algorithm (AWS CLI v2 default)
       Given bucket "test-bucket" exists
       And an object with key "sdk-checksum-test.txt" and content "data"
@@ -65,7 +96,7 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
       Then the response status is 200
       And the object metadata returned by HEAD contains header "x-amz-sdk-checksum-algorithm" with value "crc64nvme"
 
-    @REQ-SINGLENODE-PUTHDR-006 @functional-requirement @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-006 @functional-requirement @webclient-required
     Scenario: Put object with direct x-amz-checksum header (no SDK hint) succeeds and echoes in HEAD
       Given bucket "test-bucket" exists
       And an object with key "direct-checksum-test.txt" and content "data"
@@ -73,7 +104,7 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
       Then the response status is 200
       And the object metadata returned by HEAD contains header "x-amz-checksum-crc32c" with value "AAAAAA=="
 
-    @REQ-SINGLENODE-PUTHDR-007 @functional-requirement @webclient-required
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-007 @functional-requirement @webclient-required
     Scenario: PutObject with checksum echo in GET
       Given bucket "test-bucket" exists
       And an object with key "checksum-get-test.txt" and content "data"
@@ -81,44 +112,62 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
       Then the response status is 200
       And GET response contains checksum header "x-amz-checksum-sha256" with value "deadbeef"
 
-  Rule: ETag is always the MD5 hex digest of the stored bytes; a client-supplied Content-MD5 is retained as metadata, not echoed as ETag
+  Rule: Content-MD5 must match the uploaded bytes before PutObject can replace an object
 
-    @REQ-SINGLENODE-PUTHDR-008 @functional-requirement @webclient-required
-    Scenario: Put object with Content-MD5 header stores it as metadata while ETag is the MD5 hex of the stored bytes
-      # Since the single-pass streaming upload refactor, the ETag is always the MD5 hex
-      # digest computed from the actual stored body bytes (S3-compatible semantics,
-      # see REQ-UPLOAD-006 in phase-1-upload-storage-engine.feature). The client-supplied
-      # Content-MD5 header is retained as object metadata and echoed by HEAD, but it is
-      # never echoed back as the ETag. MD5("data") = 8d777f385d3dfec8815d20f7496026dc.
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-008 @functional-requirement @non-functional-requirement @integrity @webclient-required
+    Scenario: WebTestClient verifies Content-MD5 and preserves committed bytes after a mismatched replacement
       Given bucket "test-bucket" exists
-      And an object with key "content-md5-test.txt" and content "data"
-      When the object is stored via S3 API with Content-MD5 header "dGVzdA=="
+      And an object with key "integrity/2026-10-28/content-md5-webclient.txt" and content "data"
+      When the object is stored via S3 API with Content-MD5 header "jXd/OF09/siBXSD3SWAm3A=="
       Then the response status is 200
       And the response ETag header is "\"8d777f385d3dfec8815d20f7496026dc\""
-      And the object metadata returned by HEAD contains header "Content-MD5" with value "dGVzdA=="
+      When the object is overwritten via S3 API with content "replacement body" and Content-MD5 header "jXd/OF09/siBXSD3SWAm3A=="
+      Then the response status is 400
+      And the S3 error code is "BadDigest"
+      When the object is retrieved via S3 API
+      Then the response status is 200
+      And the content is "data"
+      And the object metadata does not contain header "Content-MD5"
 
-  Rule: SSE headers are retained as metadata but encryption-at-rest is not enforced
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-008 @functional-requirement @non-functional-requirement @integrity @awscli-required @awscli-only
+    Scenario: AWS CLI verifies Content-MD5 and preserves committed bytes after a mismatched replacement
+      Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
+      And bucket "test-bucket" exists
+      And an object with key "integrity/2026-10-28/content-md5-awscli.txt" and content "data"
+      When the object is stored via AWS CLI with content-md5 "jXd/OF09/siBXSD3SWAm3A=="
+      Then the response status is 200
+      When the object is overwritten via AWS CLI with content "replacement body" and content-md5 "jXd/OF09/siBXSD3SWAm3A=="
+      Then the response status is 400
+      And the S3 error code is "BadDigest"
+      When the object is retrieved via S3 API
+      Then the response status is 200
+      And the content is "data"
+      Then AWS CLI HeadObject reports ContentLength 4 and ETag "\"8d777f385d3dfec8815d20f7496026dc\""
 
-    @REQ-SINGLENODE-PUTHDR-009 @placeholder @webclient-required
-    Scenario: Put object stores SSE encryption header
+  Rule: SSE request headers are retained only as metadata in the unsecured single-node backend
+
+    These scenarios require the default in-memory backend to retain the named encryption-related request headers in object metadata and echo them from HEAD. They validate metadata retention only; they do not validate whether stored bytes are encrypted, verify server-side encryption, validate SSE-C customer keys, or contact a KMS. In particular, the SSE-C and SSE-KMS examples below do not claim those encryption modes are supported. REQ-SEC-009 separately requires SSE-S3 encryption at rest; inspection-copy tests do not establish that the selected backend persists ciphertext.
+
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-009 @functional-requirement @webclient-required
+    Scenario: PutObject retains the SSE-S3 algorithm header as opaque metadata
       Given bucket "test-bucket" exists
       And an object with key "sse-test.txt" and content "data"
       When the object is stored via S3 API with header "x-amz-server-side-encryption" value "AES256"
       Then the response status is 200
       And the object metadata returned by HEAD contains header "x-amz-server-side-encryption" with value "AES256"
       # This unsecured single-node header scenario stores and echoes metadata only.
-      # REQ-SEC-009 separately validates real SSE-S3 encryption at rest in secured mode.
+      # REQ-SEC-009 separately requires encryption at rest; inspection-copy tests do not establish backend persistence.
 
-    @REQ-SINGLENODE-PUTHDR-010 @placeholder @webclient-required
-    Scenario: Put object stores SSE-C customer algorithm
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-010 @functional-requirement @webclient-required
+    Scenario: PutObject retains the SSE-C algorithm header as opaque metadata
       Given bucket "test-bucket" exists
       And an object with key "ssec-test.txt" and content "data"
       When the object is stored via S3 API with header "x-amz-server-side-encryption-customer-algorithm" value "AES256"
       Then the response status is 200
       And the object metadata returned by HEAD contains header "x-amz-server-side-encryption-customer-algorithm" with value "AES256"
 
-    @REQ-SINGLENODE-PUTHDR-011 @functional-requirement @webclient-required
-    Scenario: PutObject with SSE-KMS
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-011 @functional-requirement @webclient-required
+    Scenario: PutObject retains SSE-KMS headers as opaque metadata
       Given bucket "test-bucket" exists
       And an object with key "sse-kms-test.txt" and content "data"
       When the object is stored via S3 API with SSE header "x-amz-server-side-encryption" value "aws:kms" and KMS key "test-key"
@@ -163,15 +212,24 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
         | ua-test.txt     | User-Agent  | aws-sdk-v2       |
         | expect-test.txt | Expect      | 100-continue     |
 
-  Rule: PutObject does not return a version ID header when bucket versioning is disabled
+  Rule: PutObject must not expose a version ID when bucket versioning is disabled
 
-    @REQ-SINGLENODE-PUTHDR-014 @functional-requirement @webclient-required
-    Scenario: Put object does not return version-id when versioning disabled
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-014 @functional-requirement @webclient-required
+    Scenario: PutObject response omits version ID when versioning is disabled
       Given bucket "test-bucket" exists
-      And an object with key "version-test.txt" and content "data"
+      And an object with key "objects/2026/unversioned-webclient.txt" and content "Unversioned report fixture"
       When the object is stored via S3 API
       Then the response status is 200
       And the response header "x-amz-version-id" is absent
+
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-014 @functional-requirement @awscli-required @awscli-only
+    Scenario: AWS CLI PutObject response omits VersionId when versioning is disabled
+      Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
+      And bucket "test-bucket" exists
+      And an object with key "objects/2026/unversioned-awscli.txt" and content "AWS CLI unversioned report fixture"
+      When the object is stored via AWS CLI with default headers
+      Then the response status is 200
+      And AWS CLI PutObject response has no VersionId
 
   Rule: x-amz-expected-bucket-owner is accepted without cross-account validation
 
@@ -191,40 +249,36 @@ Business Need: PutObject header, metadata, and checksum handling against the sin
       When the object with key "copy-source.txt" is copied to "copy-target.txt" with metadata "REPLACE"
       Then the response status is 200
 
-  Rule: Object-level Lock and Archive query parameters are not routed to any dedicated handler
+  Rule: Unsupported object-level lock and archive query requests fail closed without replacing data
 
-    Planner-verified finding (2026-07-07): `S3PathRouter` registers no route
-    predicate for the `?lock` or `?archive` query parameters at the object level.
-    Both fall through to the final catch-all `.PUT(OBJECT_PATH, objectOperations::putObject)`.
-    A request such as `PUT /{bucket}/{key}?lock` is therefore executed as a plain
-    PutObject: the request body (here, the ObjectLockConfiguration XML, or an empty
-    body for archive) silently **overwrites the object's stored content**. The 200
-    response does not indicate that any lock or archive semantics ran; it indicates
-    only that an unrelated PutObject succeeded. This is a correctness hazard, not
-    merely a missing feature: a client intending to lock or archive an object would
-    silently corrupt its content instead of receiving a clear error or the intended
-    effect. These scenarios are tagged `@absent` (no dedicated capability exists) and
-    document the observed side effect explicitly rather than only checking the
-    misleading 200 status.
+    Magrathea does not implement object-level `?lock` or `?archive` operations.
+    Until those operations have defined S3 behavior, a PUT carrying either query
+    must return HTTP 501 with the S3 XML error `NotImplemented`; it must not fall
+    through to ordinary PutObject handling. The existing object bytes remain
+    readable after rejection. This fail-closed boundary does not claim object-lock
+    enforcement, archive transitions, bucket-level lock configuration, or the
+    separate object legal-hold and retention operations. WebTestClient exercises
+    these raw query forms because the AWS CLI PutObject interface does not expose
+    an arbitrary `lock` or `archive` subresource query.
 
-    @REQ-SINGLENODE-PUTHDR-017 @absent @webclient-required
-    Scenario: PUT with a lock query parameter silently overwrites object content instead of applying an Object Lock configuration
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-017 @functional-requirement @non-functional-requirement @integrity @webclient-required
+    Scenario: PUT with an unsupported lock query is rejected without overwriting the object
       Given bucket "test-bucket" exists
       And object "lock-me.txt" exists with content "Lockable data"
-      When object "lock-me.txt" is locked via S3 API with mode "COMPLIANCE" and duration 30 days
+      When object "lock-me.txt" receives a PUT with the unsupported lock query and COMPLIANCE duration 30 days
+      Then the response status is 501
+      And the S3 error code is "NotImplemented"
+      When the object is retrieved via S3 API
       Then the response status is 200
-      # No dedicated ?lock route exists; the request falls through to the generic
-      # PutObject handler and the ObjectLockConfiguration XML body becomes the new
-      # object content, replacing "Lockable data". See REQ-S3-007-C in
-      # phase-5-s3-semantic-compatibility.feature for the bucket-level
-      # GetObjectLockConfiguration route, which is a separate, real capability.
+      And the content is "Lockable data"
 
-    @REQ-SINGLENODE-PUTHDR-018 @absent @webclient-required
-    Scenario: PUT with an archive query parameter silently overwrites object content instead of transitioning storage class
+    @implemented-and-validated @REQ-SINGLENODE-PUTHDR-018 @functional-requirement @non-functional-requirement @integrity @webclient-required
+    Scenario: PUT with an unsupported archive query is rejected without overwriting the object
       Given bucket "test-bucket" exists
       And object "archive-me.txt" exists with content "Archivable data"
-      When object "archive-me.txt" is archived via S3 API
+      When object "archive-me.txt" receives a PUT with the unsupported archive query and an empty body
+      Then the response status is 501
+      And the S3 error code is "NotImplemented"
+      When the object is retrieved via S3 API
       Then the response status is 200
-      # No dedicated ?archive route exists; the request falls through to the generic
-      # PutObject handler with an empty body, replacing "Archivable data" with an
-      # empty object.
+      And the content is "Archivable data"

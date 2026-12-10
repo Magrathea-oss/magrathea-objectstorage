@@ -4,6 +4,7 @@ import com.example.magrathea.storageengine.application.observability.StorageObse
 import com.example.magrathea.storageengine.application.observability.StorageObservabilityRegistrySource;
 import com.example.magrathea.storageengine.application.pipeline.StorageEvent;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventListener;
+import com.example.magrathea.storageengine.application.pipeline.StorageEventType;
 import com.example.magrathea.storageengine.application.pipeline.StorageEventMeasurements;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -28,8 +29,11 @@ public final class MicrometerStorageEventListener
     public static final String MANIFESTS = "magrathea.storage.pipeline.manifests";
     public static final String DEDUP_HITS = "magrathea.storage.pipeline.dedup.hits";
     public static final String DEDUP_MISSES = "magrathea.storage.pipeline.dedup.misses";
+    public static final String RECOVERY_SCANS = "magrathea.storage.recovery.scans";
     public static final String RECOVERY_FINDINGS = "magrathea.storage.recovery.findings";
     public static final String RECOVERY_QUARANTINES = "magrathea.storage.recovery.quarantines";
+    public static final String RECOVERY_CORRUPTIONS = "magrathea.storage.recovery.corruptions";
+    public static final String REQUEST_DURATION = "magrathea.storage.pipeline.request.duration";
     public static final String IDENTITY_OVERFLOW =
             "magrathea.storage.observability.identity.overflow";
     public static final String IDENTITY_OVERFLOW_DURATION =
@@ -64,6 +68,21 @@ public final class MicrometerStorageEventListener
 
     private void record(StorageEvent event) {
         recordDuration(event);
+        recordRequestDuration(event);
+        if (event.type() == StorageEventType.RECOVERY_SCAN_COMPLETED) {
+            incrementRecovery(RECOVERY_SCANS, 1, event, "all", "scan");
+        }
+        if (event instanceof StorageEvent.RecoveryFindingDetected finding) {
+            incrementRecovery(RECOVERY_FINDINGS, 1, event, finding.artifactType(), finding.action());
+            if ("checksum-mismatch".equals(finding.artifactType())) {
+                incrementRecovery(RECOVERY_CORRUPTIONS, 1, event,
+                        finding.artifactType(), finding.action());
+            }
+        }
+        if (event instanceof StorageEvent.RecoveryArtifactQuarantined quarantine) {
+            incrementRecovery(RECOVERY_QUARANTINES, 1, event,
+                    quarantine.artifactType(), quarantine.action());
+        }
         StorageEventMeasurements measurements = event.measurements();
         if (measurements.failures() > 0) {
             increment(FAILURES, measurements.failures(), event,
@@ -75,8 +94,7 @@ public final class MicrometerStorageEventListener
         increment(MANIFESTS, measurements.manifests(), event, null, null);
         increment(DEDUP_HITS, measurements.dedupHits(), event, null, null);
         increment(DEDUP_MISSES, measurements.dedupMisses(), event, null, null);
-        increment(RECOVERY_FINDINGS, measurements.recoveryFindings(), event, null, null);
-        increment(RECOVERY_QUARANTINES, measurements.recoveryQuarantines(), event, null, null);
+
     }
 
     private void recordDuration(StorageEvent event) {
@@ -84,9 +102,19 @@ public final class MicrometerStorageEventListener
             String operation = operation(event);
             String outcome = outcome(event);
             String failure = isFailure(event) ? classification(event) : null;
-            TimerKey key = new TimerKey(operation, event.stageName(), outcome, failure);
+            TimerKey key = new TimerKey(STAGE_DURATION, operation, event.stageName(), outcome, failure);
             cachedTimer(key).record(duration.toNanos(), TimeUnit.NANOSECONDS);
         });
+    }
+
+    private void recordRequestDuration(StorageEvent event) {
+        long durationNanos = event.measurements().requestDurationNanos();
+        if (durationNanos <= 0) {
+            return;
+        }
+        String failure = isFailure(event) ? classification(event) : null;
+        TimerKey key = new TimerKey(REQUEST_DURATION, operation(event), "request", outcome(event), failure);
+        cachedTimer(key).record(durationNanos, TimeUnit.NANOSECONDS);
     }
 
     private Timer cachedTimer(TimerKey key) {
@@ -105,7 +133,7 @@ public final class MicrometerStorageEventListener
                 publishObservation(true);
                 return overflow;
             }
-            Timer.Builder builder = Timer.builder(STAGE_DURATION)
+            Timer.Builder builder = Timer.builder(key.name())
                 .tag("operation", key.operation())
                 .tag("stage", key.stage())
                 .tag("backend", "filesystem")
@@ -121,6 +149,20 @@ public final class MicrometerStorageEventListener
         }
     }
 
+    private void incrementRecovery(
+            String name,
+            long amount,
+            StorageEvent event,
+            String artifactType,
+            String action) {
+        if (amount <= 0) {
+            return;
+        }
+        CounterKey key = new CounterKey(name, operation(event), event.stageName(),
+                outcome(event), null, null, artifactType, action);
+        cachedCounter(key).increment(amount);
+    }
+
     private void increment(
             String name,
             long amount,
@@ -131,7 +173,7 @@ public final class MicrometerStorageEventListener
             return;
         }
         CounterKey key = new CounterKey(name, operation(event), event.stageName(),
-            outcome(event), extraTag, extraValue);
+            outcome(event), extraTag, extraValue, null, null);
         cachedCounter(key).increment(amount);
     }
 
@@ -158,6 +200,10 @@ public final class MicrometerStorageEventListener
                 .tag("outcome", key.outcome());
             if (key.extraTag() != null) {
                 builder.tag(key.extraTag(), key.extraValue());
+            }
+            if (key.artifactType() != null) {
+                builder.tag("artifact.type", key.artifactType());
+                builder.tag("action", key.action());
             }
             Counter created = builder.register(registry);
             counters.put(key, created);
@@ -249,6 +295,7 @@ public final class MicrometerStorageEventListener
     }
 
     private record TimerKey(
+        String name,
         String operation,
         String stage,
         String outcome,
@@ -261,6 +308,8 @@ public final class MicrometerStorageEventListener
         String stage,
         String outcome,
         String extraTag,
-        String extraValue) {
+        String extraValue,
+        String artifactType,
+        String action) {
     }
 }

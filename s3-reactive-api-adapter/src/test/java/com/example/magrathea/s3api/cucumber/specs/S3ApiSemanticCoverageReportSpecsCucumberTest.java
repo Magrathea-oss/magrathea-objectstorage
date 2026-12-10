@@ -11,7 +11,7 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @Suite
 @SelectClasspathResource("specs/s3-api-semantic-coverage-report.feature")
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "com.example.magrathea.s3api.cucumber.specs")
-@ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME, value = "@REQ-DOC-001")
+@ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME, value = "@documentation")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME,
     value = "pretty,json:target/cucumber-json/s3-api-semantic-coverage-report.json")
 public class S3ApiSemanticCoverageReportSpecsCucumberTest {

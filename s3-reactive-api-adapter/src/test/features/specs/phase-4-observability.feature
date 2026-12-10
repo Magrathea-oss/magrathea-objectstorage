@@ -1,4 +1,4 @@
-@spec @phase-4 @observability @storage-engine @implemented-not-e2e-validated
+@spec @phase-4 @observability @storage-engine
 Ability: Phase 4 storage observability for reactive pipelines and recovery
   As a storage-engine operator, S3-compatible client, and system owner,
   I want storage pipeline activity, failures, recovery findings, and redaction decisions
@@ -12,10 +12,15 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
   events, Micrometer metrics, OpenTelemetry spans, and operational logs without
   coupling core storage logic to a single telemetry backend.
 
-  These scenarios are requirements for future implementation and runner glue. They
-  remain @not-implemented until production observability adapters and executable
-  validation steps exist. Keep every @REQ-OBS-* requirement ID unchanged when the
-  scenarios become executable.
+  Production observability adapters implement the declared Phase 4 mechanisms, and all
+  shared scenarios for REQ-OBS-001 through REQ-OBS-006 pass their semantic probes in the
+  required pipeline-unit, WebTestClient, bootstrap-integration, metrics-inspection,
+  tracing-inspection, and log-inspection modes. These results cover the one-node
+  storage-engine test profile and the outcomes stated by each scenario; they do not
+  establish packaged/release acceptance, HA behavior, or authentication correctness.
+  Synthetic Authorization sentinels in redaction scenarios verify that telemetry does not
+  leak request material; they are not SigV4 or authentication tests. Preserve every Phase 4
+  requirement ID and the individual scenario status declarations.
 
   Validation roles:
     - Pipeline unit runner captures StorageEvent and listener records for successful,
@@ -54,14 +59,15 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
   Reusable fixtures for Phase 4 observability requirements:
     | fixture id         | resource path                          | project path                                                                      | intended content                                  |
     | small-object       | fixtures/upload/small-object.txt       | s3-reactive-api-adapter/src/test/resources/fixtures/upload/small-object.txt       | UTF-8 text: Hello durable Magrathea!              |
-    | corruptible-object | fixtures/upload/corruptible-object.bin | s3-reactive-api-adapter/src/test/resources/fixtures/upload/corruptible-object.bin | deterministic 4 KiB repeating-byte binary payload |
+    | corruptible-object | fixtures/upload/corruptible-object.bin | s3-reactive-api-adapter/src/test/resources/fixtures/upload/corruptible-object.bin | LFS-tracked deterministic 4 KiB repeating-byte binary payload |
+    | observability-dedup-object | fixtures/upload/observability-dedup-object.txt | s3-reactive-api-adapter/src/test/resources/fixtures/upload/observability-dedup-object.txt | 4096-byte deterministic ASCII payload matching the test policy's dedup chunk |
     | secret-object      | fixtures/observability/secret-body.txt | s3-reactive-api-adapter/src/test/resources/fixtures/observability/secret-body.txt | text containing SECRET-PAYLOAD-MUST-NOT-LEAK      |
 
   Requirement buckets, object keys, and observability probes:
     | requirement | bucket                       | key                                              | fixture resource path                    | primary probes                                 |
     | REQ-OBS-001 | obs-pipeline-success-bucket  | observability/2026/events/success-object.txt    | fixtures/upload/small-object.txt         | event listener, pipeline unit, WebTestClient   |
     | REQ-OBS-002 | obs-pipeline-failure-bucket  | observability/2026/events/failed-object.bin     | fixtures/upload/corruptible-object.bin   | event listener, cleanup event, log inspection  |
-    | REQ-OBS-003 | obs-metrics-bucket           | observability/2026/metrics/measured-object.txt  | fixtures/upload/small-object.txt         | Micrometer registry, scrape inspection         |
+    | REQ-OBS-003 | obs-metrics-bucket           | observability/2026/metrics/measured-object.txt  | fixtures/upload/observability-dedup-object.txt | Micrometer registry, scrape inspection         |
     | REQ-OBS-004 | obs-tracing-bucket           | observability/2026/traces/traced-object.txt     | fixtures/upload/small-object.txt         | OpenTelemetry span exporter                    |
     | REQ-OBS-005 | obs-recovery-bucket          | observability/2026/recovery/healthy-object.txt  | fixtures/upload/small-object.txt         | recovery scanner, metrics, logs, events        |
     | REQ-OBS-006 | obs-redaction-bucket         | observability/2026/redaction/secret-object.txt  | fixtures/observability/secret-body.txt   | events, metrics, traces, logs redaction checks |
@@ -69,7 +75,7 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
   Background:
     Given the S3 API is configured with profile "storage-engine-it" and backend "storage-engine"
     And the storage engine stores bytes, manifests, and object references on a real filesystem
-    And each scenario uses a clean storage-engine filesystem root "target/storage-engine-it/<scenario-id>"
+    And each scenario starts with a clean storage-engine filesystem root "target/storage-engine-it/phase4-observability-cucumber"
     And observability listener capture, metrics inspection, tracing inspection, and log inspection can be enabled independently
     And the observability redaction policy is configured with the forbidden observability fields
 
@@ -93,18 +99,18 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
       And write pipeline events include start and success outcomes for validation, policy-resolution, chunking, dedup-lookup, chunk-persistence, manifest-persistence, and object-index-persistence
       And read pipeline events include start and success outcomes for validation, policy-resolution, read-planning, chunk-reading, and response-streaming
       And each success event includes a non-negative duration for its stage and an operation value of "put-object" or "get-object"
-      And manifest-persistence and later write events include the committed manifest identifier "<expected_manifest_identity>"
+      And successful manifest-persistence and subsequent write events include the committed manifest identifier "<expected_manifest_identity>"
       And the event payload contains object identity and numeric byte or chunk totals but does not contain object payload bytes or complete chunk contents
 
       @pipeline-unit
       Examples: Pipeline unit validation
         | requirement_id | validation_mode | bucket                      | object_key                                    | fixture_file                     | storage_root                              | expected_manifest_identity |
-        | REQ-OBS-001    | pipeline-unit   | obs-pipeline-success-bucket | observability/2026/events/success-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-OBS-001-unit | present                    |
+        | REQ-OBS-001    | pipeline-unit   | obs-pipeline-success-bucket | observability/2026/events/success-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/phase4-observability-cucumber | present                    |
 
       @webclient
       Examples: WebTestClient integration validation
         | requirement_id | validation_mode | bucket                      | object_key                                    | fixture_file                     | storage_root                                   | expected_manifest_identity |
-        | REQ-OBS-001    | webclient       | obs-pipeline-success-bucket | observability/2026/events/success-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-OBS-001-webclient | present                    |
+        | REQ-OBS-001    | webclient       | obs-pipeline-success-bucket | observability/2026/events/success-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/phase4-observability-cucumber | present                    |
 
   Rule: Failed pipelines publish classified failures and cleanup observations
     A failed pipeline MUST publish exactly one classified failure for the failed stage,
@@ -120,6 +126,8 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
       And no object exists in bucket "<bucket>" for key "<object_key>"
       And an observability listener and operational log capture are registered
       And an S3 client has object content from fixture file "<fixture_file>" for bucket "<bucket>" and key "<object_key>"
+      And the S3 client applies user metadata "x-amz-meta-secret=top-secret"
+      And the S3 client sends synthetic test-only Authorization material "AWS4-HMAC-SHA256 Credential=AKIA-MUST-NOT-LEAK, Signature=SIGNATURE-MUST-NOT-LEAK"
       And the pipeline failure injector causes stage "<failing_stage>" to fail with classification "<failure_classification>"
       When the selected validation runner uploads fixture file "<fixture_file>" through the staged PutObject pipeline
       Then the listener receives exactly one failure event for stage "<failing_stage>" with classification "<failure_classification>"
@@ -133,17 +141,17 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
       @pipeline-unit
       Examples: Pipeline unit validation
         | requirement_id | validation_mode | failing_stage     | failure_classification | bucket                      | object_key                                   | fixture_file                         | storage_root                              |
-        | REQ-OBS-002    | pipeline-unit   | chunk-persistence | storage-io-failure     | obs-pipeline-failure-bucket | observability/2026/events/failed-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-OBS-002-unit |
+        | REQ-OBS-002    | pipeline-unit   | chunk-persistence | storage-io-failure     | obs-pipeline-failure-bucket | observability/2026/events/failed-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/phase4-observability-cucumber |
 
       @webclient @log-inspection
       Examples: WebTestClient and log inspection validation
         | requirement_id | validation_mode | failing_stage     | failure_classification | bucket                      | object_key                                   | fixture_file                         | storage_root                                   |
-        | REQ-OBS-002    | webclient       | chunk-persistence | storage-io-failure     | obs-pipeline-failure-bucket | observability/2026/events/failed-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/REQ-OBS-002-webclient |
+        | REQ-OBS-002    | webclient       | chunk-persistence | storage-io-failure     | obs-pipeline-failure-bucket | observability/2026/events/failed-object.bin | fixtures/upload/corruptible-object.bin | target/storage-engine-it/phase4-observability-cucumber |
 
     @REQ-OBS-002 @functional-requirement @non-functional-requirement @observability @events @failure-classification @integrity @redaction @bootstrap-integration-required @implemented-and-validated
     Scenario: Single-pass corrupted-object read remains observable without server-side payload preflight
       Given validation mode "bootstrap-integration" is selected for requirement "REQ-OBS-002"
-      And bucket "obs-pipeline-failure-bucket" contains object "observability/2026/events/failed-object.bin" with user metadata "top-secret"
+      And bucket "obs-pipeline-failure-bucket" contains object "observability/2026/events/failed-object.bin" as storage class "PLAIN" with one committed whole-object artifact and user metadata "top-secret"
       And the committed artifact bytes are corrupted outside the running application
       When an S3 client reads the object with an Authorization header that must be redacted
       Then GetObject streams the available bytes once and exposes the committed ETag for client integrity validation
@@ -157,30 +165,31 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
     latency. Metrics MUST be inspectable in integration tests without requiring a specific
     external monitoring system.
 
-    @REQ-OBS-003 @non-functional-requirement @observability @metrics @micrometer @latency @dedup @recovery @webclient-required @metrics-inspection-required @implemented-not-e2e-validated
+    @REQ-OBS-003 @non-functional-requirement @observability @metrics @micrometer @latency @dedup @recovery @webclient-required @metrics-inspection-required @implemented-and-validated
     Scenario Outline: Micrometer metrics report storage bytes, chunks, manifests, failures, recovery, deduplication, and latency
       Given validation mode "<validation_mode>" is selected for requirement "<requirement_id>"
       And the storage engine operator uses filesystem root "<storage_root>"
       And bucket "<bucket>" exists
       And Micrometer metrics inspection is enabled with an empty registry for this scenario
+      And the S3 client selects storage class "<storage_class>" for bucket-scoped deduplication measurements
       And an S3 client has object content from fixture file "<fixture_file>" for bucket "<bucket>" and key "<object_key>"
       When the selected validation runner uploads fixture file "<fixture_file>" to bucket "<bucket>" and key "<object_key>"
       And the selected validation runner reads bucket "<bucket>" and key "<object_key>"
       And the selected validation runner performs a second upload of the same fixture to create a dedup lookup outcome
       And the recovery scanner is triggered for filesystem root "<storage_root>" with no corrupt artifacts
-      Then metrics inspection reports an object byte counter or distribution summary incremented by the uploaded byte count
+      Then metrics inspection reports only one fixture's bytes written because the repeated deduplicated upload reuses its stored chunk
       And metrics inspection reports chunk and manifest counters incremented for persisted or reused storage artifacts
       And metrics inspection reports dedup lookup counters with hit and miss outcomes using low-cardinality tags
       And metrics inspection reports pipeline failure counters with zero or no increment for this successful scenario
-      And metrics inspection reports recovery scan and recovery finding counters for the scanner execution
+      And metrics inspection reports one recovery-scan counter increment and zero recovery findings for the clean scan
       And metrics inspection reports timers for write stages, read stages, and end-to-end put-object and get-object latency
       And metric tags include operation, stage, outcome, backend, and failure classification only where applicable
       And metric tags do not include object payload bytes, raw user metadata values, Authorization headers, or unbounded exception text
 
       @webclient @metrics-inspection
       Examples: WebTestClient metrics inspection validation
-        | requirement_id | validation_mode     | bucket             | object_key                                     | fixture_file                     | storage_root                                       |
-        | REQ-OBS-003    | metrics-inspection  | obs-metrics-bucket | observability/2026/metrics/measured-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-OBS-003-metrics       |
+        | requirement_id | validation_mode     | bucket             | object_key                                     | fixture_file                     | storage_root                                       | storage_class |
+        | REQ-OBS-003    | metrics-inspection  | obs-metrics-bucket | observability/2026/metrics/measured-object.txt | fixtures/upload/observability-dedup-object.txt | target/storage-engine-it/phase4-observability-cucumber | OBSERVABILITY_DEDUP |
 
   Rule: OpenTelemetry spans identify requests and stages using safe attributes
     Traces MUST connect the S3 request span to storage pipeline stage spans. Span names
@@ -196,6 +205,7 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
       And OpenTelemetry tracing inspection is enabled with an in-memory exporter for this scenario
       And an S3 client has object content from fixture file "<fixture_file>" for bucket "<bucket>" and key "<object_key>"
       And the S3 client applies user metadata "x-amz-meta-secret=do-not-trace; x-amz-meta-project=magrathea"
+      And the S3 client sends synthetic test-only Authorization material "AWS4-HMAC-SHA256 Credential=AKIA-MUST-NOT-LEAK/20261025/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-date, Signature=SIGNATURE-MUST-NOT-LEAK"
       When the selected validation runner uploads fixture file "<fixture_file>" to bucket "<bucket>" and key "<object_key>"
       And the selected validation runner reads bucket "<bucket>" and key "<object_key>"
       Then tracing inspection finds a request span for PutObject and child spans for validation, policy-resolution, chunking, dedup-lookup, chunk-persistence, manifest-persistence, and object-index-persistence
@@ -208,7 +218,7 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
       @webclient @tracing-inspection
       Examples: WebTestClient tracing inspection validation
         | requirement_id | validation_mode    | bucket             | object_key                                  | fixture_file                     | storage_root                                     |
-        | REQ-OBS-004    | tracing-inspection | obs-tracing-bucket | observability/2026/traces/traced-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-OBS-004-tracing     |
+        | REQ-OBS-004    | tracing-inspection | obs-tracing-bucket | observability/2026/traces/traced-object.txt | fixtures/upload/small-object.txt | target/storage-engine-it/phase4-observability-cucumber     |
 
   Rule: Recovery and corruption handling produce operational observability signals
     The recovery scanner and corruption detection paths MUST emit operational events,
@@ -225,8 +235,10 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
       And a valid committed object exists in bucket "<bucket>" at key "<object_key>" uploaded from fixture file "<fixture_file>"
       And an orphaned chunk, an incomplete manifest, a broken object reference, and a corrupted chunk checksum exist in filesystem root "<storage_root>"
       When the recovery scanner is triggered for filesystem root "<storage_root>"
+      And the recovery operator quarantines every finding from this scan
       Then the listener receives recovery finding events for artifact types "orphaned-chunk", "incomplete-manifest", "broken-reference", and "checksum-mismatch"
-      And each recovery event includes scan id, backend, storage root identifier, artifact type, action, outcome, and a safe artifact reference
+      And each recovery event includes scan id, backend, hashed storage root identifier, artifact type, action, outcome, and a safe artifact reference
+      And quarantine events report action "quarantine" and outcome "quarantined" for every reported finding
       And operational logs contain structured recovery entries with scan id, finding count, quarantine count, artifact type, action, and outcome
       And Micrometer metrics include recovery scan, recovery finding, quarantine, and corruption counters tagged by backend, artifact type, action, and outcome
       And the valid committed object remains readable through the S3 HTTP GetObject API after the scanner completes
@@ -235,7 +247,7 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
       @webclient @metrics-inspection @log-inspection
       Examples: WebTestClient recovery observability validation
         | requirement_id | validation_mode      | bucket              | object_key                                         | fixture_file                     | storage_root                                      |
-        | REQ-OBS-005    | recovery-inspection  | obs-recovery-bucket | observability/2026/recovery/healthy-object.txt     | fixtures/upload/small-object.txt | target/storage-engine-it/REQ-OBS-005-recovery     |
+        | REQ-OBS-005    | recovery-inspection  | obs-recovery-bucket | observability/2026/recovery/healthy-object.txt     | fixtures/upload/small-object.txt | target/storage-engine-it/phase4-observability-cucumber     |
 
   Rule: Redaction policy is enforced consistently across all observability channels
     The same redaction policy MUST apply to listener events, metric names and tags,
@@ -252,23 +264,23 @@ Ability: Phase 4 storage observability for reactive pipelines and recovery
       And an S3 client has object content from fixture file "<fixture_file>" for bucket "<bucket>" and key "<object_key>"
       And the object content contains the sentinel text "SECRET-PAYLOAD-MUST-NOT-LEAK"
       And the S3 client applies user metadata "x-amz-meta-secret=top-secret; x-amz-meta-token=token-123; x-amz-meta-customer-email=customer@example.test"
-      And the S3 client sends authorization material that contains "AWS4-HMAC-SHA256 Credential=AKIA-MUST-NOT-LEAK"
-      When the selected validation runner uploads fixture file "<fixture_file>" to bucket "<bucket>" and key "<object_key>"
-      And the selected validation runner reads bucket "<bucket>" and key "<object_key>"
+      And the selected validation runner supplies synthetic Authorization material "<authorization_material>" when its boundary includes HTTP request headers
+      When the selected validation runner uploads fixture file "<fixture_file>" through the staged PutObject pipeline
+      And the selected validation runner reads bucket "<bucket>" and key "<object_key>" through the staged GetObject pipeline
       Then listener events include correlation id, request id, operation, stage, outcome, numeric byte count, numeric chunk count, and timing
       And metrics include low-cardinality operation, stage, backend, outcome, and classification tags only
       And tracing spans include safe request, correlation, stage, backend, outcome, manifest, and timing attributes only
       And operational logs include structured safe fields needed to troubleshoot the request and stage outcomes
-      And events, metrics, traces, and logs do not contain "SECRET-PAYLOAD-MUST-NOT-LEAK", "top-secret", "token-123", "customer@example.test", or "AKIA-MUST-NOT-LEAK"
+      And events, metrics, traces, and logs do not contain "SECRET-PAYLOAD-MUST-NOT-LEAK", "top-secret", "token-123", "customer@example.test", or "<authorization_sentinel>"
       And redacted signals consistently replace forbidden metadata values with "<redacted-marker>" or omit the field according to the documented policy
-      And the S3 client still receives the original object body through GetObject, proving redaction affects observability signals and not stored object content
+      And the selected validation runner still receives the original object body through GetObject, proving redaction affects observability signals and not stored object content
 
       @pipeline-unit
       Examples: Pipeline unit redaction validation
-        | requirement_id | validation_mode | bucket                | object_key                                       | fixture_file                            | storage_root                                   | redacted-marker |
-        | REQ-OBS-006    | pipeline-unit   | obs-redaction-bucket | observability/2026/redaction/secret-object.txt   | fixtures/observability/secret-body.txt | target/storage-engine-it/REQ-OBS-006-unit      | [REDACTED]      |
+        | requirement_id | validation_mode | bucket                | object_key                                       | fixture_file                            | storage_root                                   | authorization_material | authorization_sentinel | redacted-marker |
+        | REQ-OBS-006    | pipeline-unit   | obs-redaction-bucket | observability/2026/redaction/secret-object.txt   | fixtures/observability/secret-body.txt | target/storage-engine-it/phase4-observability-cucumber | not-applicable         | not-applicable         | [REDACTED]      |
 
       @webclient @metrics-inspection @tracing-inspection @log-inspection
       Examples: WebTestClient full observability redaction validation
-        | requirement_id | validation_mode          | bucket                | object_key                                       | fixture_file                            | storage_root                                        | redacted-marker |
-        | REQ-OBS-006    | observability-inspection | obs-redaction-bucket | observability/2026/redaction/secret-object.txt   | fixtures/observability/secret-body.txt | target/storage-engine-it/REQ-OBS-006-observability | [REDACTED]      |
+        | requirement_id | validation_mode          | bucket                | object_key                                       | fixture_file                            | storage_root                                        | authorization_material                                                                       | authorization_sentinel | redacted-marker |
+        | REQ-OBS-006    | observability-inspection | obs-redaction-bucket | observability/2026/redaction/secret-object.txt   | fixtures/observability/secret-body.txt | target/storage-engine-it/phase4-observability-cucumber | AWS4-HMAC-SHA256 Credential=AKIA-MUST-NOT-LEAK, Signature=SIGNATURE-MUST-NOT-LEAK           | AKIA-MUST-NOT-LEAK     | [REDACTED]      |

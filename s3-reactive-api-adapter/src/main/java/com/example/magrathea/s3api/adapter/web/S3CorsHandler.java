@@ -1,0 +1,294 @@
+package com.example.magrathea.s3api.adapter.web;
+
+import com.example.magrathea.objectstore.domain.aggregate.Bucket;
+import com.example.magrathea.objectstore.domain.valueobject.CorsConfiguration;
+import com.example.magrathea.reactive.application.service.ReactiveBucketService;
+import com.example.magrathea.s3api.config.JacksonXmlCodecConfig;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.codec.HttpMessageWriter;
+import org.springframework.http.server.PathContainer;
+import org.springframework.web.reactive.function.server.HandlerStrategies;
+import org.springframework.web.reactive.function.server.ServerRequest;
+import org.springframework.web.reactive.function.server.ServerResponse;
+import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.WebFilter;
+import org.springframework.web.server.WebFilterChain;
+import org.springframework.web.reactive.result.view.ViewResolver;
+import reactor.core.publisher.Mono;
+import tools.jackson.dataformat.xml.XmlMapper;
+
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * Applies persisted bucket CORS rules to browser preflights and S3 responses.
+ * Preflight requests are intercepted before security and also have a router
+ * predicate for function-bound WebTestClient validation.
+ */
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public final class S3CorsHandler implements WebFilter {
+
+    private static final String ORIGIN = "Origin";
+    private static final String REQUEST_METHOD = "Access-Control-Request-Method";
+    private static final String REQUEST_HEADERS = "Access-Control-Request-Headers";
+    private static final String PREFLIGHT_VARY = String.join(", ",
+        List.of(ORIGIN, REQUEST_METHOD, REQUEST_HEADERS));
+    private static final HandlerStrategies DEFAULT_STRATEGIES = HandlerStrategies.builder()
+        .codecs(configurer -> configurer.customCodecs().register(
+            new JacksonXmlCodecConfig.JacksonXmlEncoder(XmlMapper.builder())))
+        .build();
+    private static final ServerResponse.Context RESPONSE_CONTEXT = new ServerResponse.Context() {
+        @Override
+        public List<HttpMessageWriter<?>> messageWriters() {
+            return DEFAULT_STRATEGIES.messageWriters();
+        }
+
+        @Override
+        public List<ViewResolver> viewResolvers() {
+            return DEFAULT_STRATEGIES.viewResolvers();
+        }
+    };
+
+    private final ReactiveBucketService bucketService;
+
+    public S3CorsHandler(ReactiveBucketService bucketService) {
+        this.bucketService = bucketService;
+    }
+
+    /** Router predicate that recognizes CORS preflights for bucket or object paths. */
+    public static boolean isPreflight(ServerRequest request) {
+        var exchangeRequest = request.exchange().getRequest();
+        return isPreflightRequest(exchangeRequest.getMethod(), exchangeRequest.getHeaders())
+            && bucketNameFromPath(request.path()) != null;
+    }
+
+    /** Handles a browser CORS preflight for the selected bucket. */
+    public Mono<ServerResponse> preflight(ServerRequest request) {
+        return preflightResponse(
+            bucketNameFromPath(request.path()),
+            request.headers().firstHeader(ORIGIN),
+            request.headers().firstHeader(REQUEST_METHOD),
+            splitHeaderValues(request.headers().firstHeader(REQUEST_HEADERS)));
+    }
+
+    /** Applies CORS headers to allowed S3 responses and terminates preflight requests. */
+    @Override
+    public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+        var request = exchange.getRequest();
+        if (isPreflightRequest(request.getMethod(), request.getHeaders())) {
+            return preflightResponse(
+                bucketNameFromPath(request.getPath().pathWithinApplication()),
+                request.getHeaders().getFirst(ORIGIN),
+                request.getHeaders().getFirst(REQUEST_METHOD),
+                splitHeaderValues(request.getHeaders().getFirst(REQUEST_HEADERS)))
+                .flatMap(response -> response.writeTo(exchange, RESPONSE_CONTEXT));
+        }
+
+        String origin = request.getHeaders().getFirst(ORIGIN);
+        if (origin == null || origin.isBlank() || request.getMethod() == null) {
+            return chain.filter(exchange);
+        }
+        String bucketName = bucketNameFromPath(request.getPath().pathWithinApplication());
+        if (bucketName == null) {
+            return chain.filter(exchange);
+        }
+
+        String method = request.getMethod().name();
+        return bucketService.findByName(bucketName)
+            .doOnNext(bucket -> {
+                Optional<CorsConfiguration.CorsRule> rule =
+                    matchingRule(bucket, origin, method, List.of());
+                exchange.getResponse().beforeCommit(() -> {
+                    rule.ifPresent(matched -> exchange.getResponse().getHeaders()
+                        .addAll(corsHeaders(matched, origin, false, List.of())));
+                    addVaryFields(exchange.getResponse().getHeaders(), List.of(ORIGIN));
+                    return Mono.empty();
+                });
+            })
+            .then(Mono.defer(() -> chain.filter(exchange)));
+    }
+
+    private Mono<ServerResponse> preflightResponse(String bucketName,
+                                                    String origin,
+                                                    String requestedMethod,
+                                                    List<String> requestedHeaders) {
+        if (bucketName == null || bucketName.isBlank()
+                || origin == null || origin.isBlank()
+                || requestedMethod == null || requestedMethod.isBlank()) {
+            return preflightError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+                "CORS preflight requires a bucket, Origin, and Access-Control-Request-Method");
+        }
+
+        return bucketService.findByName(bucketName)
+            .flatMap(bucket -> matchingRule(bucket, origin, requestedMethod, requestedHeaders)
+                .<Mono<ServerResponse>>map(rule -> ServerResponse.ok()
+                    .headers(headers -> headers.addAll(corsHeaders(rule, origin, true, requestedHeaders)))
+                    .build())
+                .orElseGet(() -> preflightError(HttpStatus.FORBIDDEN,
+                    "AccessForbidden", "CORS preflight is not allowed by the bucket configuration")))
+            .switchIfEmpty(preflightError(HttpStatus.NOT_FOUND,
+                "NoSuchBucket", "The specified bucket does not exist"));
+    }
+
+    private static Mono<ServerResponse> preflightError(
+            HttpStatus status, String code, String message) {
+        return S3WebSupport.xmlError(status, code, message,
+            response -> response.header(HttpHeaders.VARY, PREFLIGHT_VARY));
+    }
+
+    private static Optional<CorsConfiguration.CorsRule> matchingRule(Bucket bucket,
+                                                                       String origin,
+                                                                       String method,
+                                                                       List<String> requestedHeaders) {
+        var configuration = bucket.bucketConfig() == null
+            ? null : bucket.bucketConfig().getCorsConfiguration().orElse(null);
+        if (configuration == null || configuration.corsRules() == null) {
+            return Optional.empty();
+        }
+        return configuration.corsRules().stream()
+            .filter(rule -> rule.allowedOrigins().stream().anyMatch(allowed -> originMatches(origin, allowed)))
+            .filter(rule -> rule.allowedMethods().stream().anyMatch(allowed -> allowed.equalsIgnoreCase(method)))
+            .filter(rule -> allowsHeaders(rule.allowedHeaders(), requestedHeaders))
+            .findFirst();
+    }
+
+    private static boolean allowsHeaders(List<String> allowedHeaders, List<String> requestedHeaders) {
+        if (requestedHeaders.isEmpty()) {
+            return true;
+        }
+        if (allowedHeaders == null || allowedHeaders.isEmpty()) {
+            return false;
+        }
+        return requestedHeaders.stream().allMatch(requested -> allowedHeaders.stream()
+            .anyMatch(allowed -> headerMatches(allowed, requested)));
+    }
+
+    private static boolean headerMatches(String allowedPattern, String requestedHeader) {
+        int wildcard = allowedPattern.indexOf('*');
+        if (wildcard < 0) {
+            return allowedPattern.equalsIgnoreCase(requestedHeader);
+        }
+        if (wildcard != allowedPattern.lastIndexOf('*')) {
+            return false;
+        }
+        String prefix = allowedPattern.substring(0, wildcard);
+        String suffix = allowedPattern.substring(wildcard + 1);
+        return requestedHeader.length() >= prefix.length() + suffix.length()
+            && requestedHeader.regionMatches(true, 0, prefix, 0, prefix.length())
+            && requestedHeader.regionMatches(true,
+                requestedHeader.length() - suffix.length(), suffix, 0, suffix.length());
+    }
+
+    private static HttpHeaders corsHeaders(CorsConfiguration.CorsRule rule,
+                                           String origin,
+                                           boolean preflight,
+                                           List<String> requestedHeaders) {
+        HttpHeaders headers = new HttpHeaders();
+        String responseOrigin = allowedOrigin(rule, origin);
+        headers.setAccessControlAllowOrigin(responseOrigin);
+        if (!"*".equals(responseOrigin)) {
+            headers.set("Access-Control-Allow-Credentials", "true");
+        }
+        headers.set(HttpHeaders.VARY, preflight ? PREFLIGHT_VARY : ORIGIN);
+        if (preflight) {
+            if (!rule.allowedMethods().isEmpty()) {
+                headers.set("Access-Control-Allow-Methods", String.join(", ", rule.allowedMethods()));
+            }
+            if (!requestedHeaders.isEmpty()) {
+                headers.set("Access-Control-Allow-Headers", String.join(", ", requestedHeaders));
+            }
+            if (rule.maxAgeSeconds() > 0) {
+                headers.setAccessControlMaxAge(rule.maxAgeSeconds());
+            }
+        }
+        if (rule.exposeHeaders() != null && !rule.exposeHeaders().isEmpty()) {
+            headers.setAccessControlExposeHeaders(rule.exposeHeaders());
+        }
+        return headers;
+    }
+
+    private static void addVaryFields(HttpHeaders headers, List<String> requiredFields) {
+        LinkedHashMap<String, String> fields = new LinkedHashMap<>();
+        List<String> existing = headers.get(HttpHeaders.VARY);
+        if (existing != null) {
+            existing.stream()
+                .flatMap(value -> Arrays.stream(value.split(",")))
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .forEach(value -> fields.putIfAbsent(value.toLowerCase(Locale.ROOT), value));
+        }
+        if (fields.containsKey("*")) {
+            headers.set(HttpHeaders.VARY, "*");
+            return;
+        }
+        requiredFields.forEach(value ->
+            fields.putIfAbsent(value.toLowerCase(Locale.ROOT), value));
+        headers.set(HttpHeaders.VARY, String.join(", ", fields.values()));
+    }
+
+    private static String allowedOrigin(CorsConfiguration.CorsRule rule, String origin) {
+        return rule.allowedOrigins().stream()
+            .filter(allowed -> originMatches(origin, allowed))
+            .filter("*"::equals)
+            .findFirst()
+            .orElse(origin);
+    }
+
+    private static List<String> splitHeaderValues(String values) {
+        if (values == null || values.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(values.split(","))
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .toList();
+    }
+
+    private static boolean originMatches(String origin, String allowedOrigin) {
+        if ("*".equals(allowedOrigin)) {
+            return true;
+        }
+        int wildcard = allowedOrigin.indexOf('*');
+        if (wildcard < 0) {
+            return origin.equals(allowedOrigin);
+        }
+        if (wildcard != allowedOrigin.lastIndexOf('*')) {
+            return false;
+        }
+        return origin.startsWith(allowedOrigin.substring(0, wildcard))
+            && origin.endsWith(allowedOrigin.substring(wildcard + 1));
+    }
+
+    private static boolean isPreflightRequest(HttpMethod method, HttpHeaders headers) {
+        String origin = headers.getFirst(ORIGIN);
+        String requestedMethod = headers.getFirst(REQUEST_METHOD);
+        return HttpMethod.OPTIONS.equals(method)
+            && origin != null && !origin.isBlank()
+            && requestedMethod != null && !requestedMethod.isBlank();
+    }
+
+    private static String bucketNameFromPath(PathContainer path) {
+        return bucketNameFromPath(path.value());
+    }
+
+    private static String bucketNameFromPath(String path) {
+        if (path == null || !path.startsWith("/")) {
+            return null;
+        }
+        String pathWithoutLeadingSlash = path.substring(1);
+        if (pathWithoutLeadingSlash.isBlank()) {
+            return null;
+        }
+        int separator = pathWithoutLeadingSlash.indexOf('/');
+        return separator < 0
+            ? pathWithoutLeadingSlash
+            : pathWithoutLeadingSlash.substring(0, separator);
+    }
+}

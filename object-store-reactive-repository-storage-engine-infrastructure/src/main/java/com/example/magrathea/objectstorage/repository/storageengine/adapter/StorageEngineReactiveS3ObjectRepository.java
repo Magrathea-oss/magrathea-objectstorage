@@ -4,14 +4,18 @@ import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ChecksumValue;
+import com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketCapacityAuditRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.ConditionalS3ObjectWriteRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.ObjectWritePreconditionFailedException;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectStorageCapacityException;
@@ -20,6 +24,7 @@ import com.example.magrathea.storageengine.application.exception.StorageCapacity
 import com.example.magrathea.storageengine.application.exception.ManifestIntegrityException;
 import com.example.magrathea.storageengine.application.port.BucketCapacityPort;
 import com.example.magrathea.storageengine.application.port.BucketQuotaExceededException;
+import com.example.magrathea.storageengine.application.port.S3LifecycleMaintenancePort;
 import com.example.magrathea.objectstorage.repository.storageengine.acl.ChecksumDescriptor;
 import com.example.magrathea.objectstorage.repository.storageengine.acl.EncryptionDescriptor;
 import com.example.magrathea.objectstorage.repository.storageengine.acl.ObjectStoreToStorageEngineTranslator;
@@ -70,8 +75,10 @@ import org.springframework.context.annotation.Profile;
 @Repository
 @Profile("storage-engine & !cluster")
 public class StorageEngineReactiveS3ObjectRepository
-        implements S3ObjectCommandRepository, S3ObjectQueryRepository,
-        BucketCapacityAuditRepository, DisposableBean, AutoCloseable {
+        implements S3ObjectCommandRepository, ConditionalS3ObjectWriteRepository,
+        S3ObjectQueryRepository,
+        BucketCapacityAuditRepository, S3LifecycleMaintenancePort,
+        DisposableBean, AutoCloseable {
 
     private final ObjectStoreToStorageEngineTranslator translator;
     private final ReactiveStorageOrchestrator orchestrator;
@@ -175,6 +182,109 @@ public class StorageEngineReactiveS3ObjectRepository
                     .toList(),
                 page.stable());
         });
+    }
+
+    @Override
+    public Mono<S3LifecycleMaintenancePort.Page> findPageAfter(
+            Optional<S3LifecycleMaintenancePort.Coordinate> afterExclusive,
+            int limit) {
+        return Mono.fromSupplier(() -> {
+            Optional<S3ObjectManifestReferenceStore.CapacityAuditCoordinate> after =
+                afterExclusive.map(coordinate ->
+                    new S3ObjectManifestReferenceStore.CapacityAuditCoordinate(
+                        coordinate.bucket(), coordinate.key()));
+            S3ObjectManifestReferenceStore.LifecyclePage page =
+                referenceStore.findLifecyclePageAfter(after, limit);
+            return new S3LifecycleMaintenancePort.Page(
+                page.candidates().stream()
+                    .map(reference -> new S3LifecycleMaintenancePort.Candidate(
+                        new S3LifecycleMaintenancePort.Coordinate(
+                            reference.bucket(), reference.key()),
+                        reference.createdAt(),
+                        reference.manifestId(),
+                        reference.versionId(),
+                        reference.size()))
+                    .toList(),
+                page.hasMore());
+        });
+    }
+
+    @Override
+    public Mono<S3LifecycleMaintenancePort.DeleteOutcome> deleteIfCurrent(
+            S3LifecycleMaintenancePort.Candidate candidate) {
+        java.util.Objects.requireNonNull(candidate, "candidate must not be null");
+        String bucket = candidate.coordinate().bucket();
+        String key = candidate.coordinate().key();
+        return Mono.fromCallable(() -> objectConfigStore.find(bucket, key)
+                        .orElse(ObjectConfigMetadataStore.StoredObjectConfig.EMPTY))
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+            .flatMap(config -> {
+                if (isLifecycleProtected(config)) {
+                    return Mono.just(S3LifecycleMaintenancePort.DeleteOutcome.RETAINED);
+                }
+                return referenceStore.find(bucket, key).flatMap(current -> {
+                    if (current.isEmpty()
+                            || !matchesGeneration(current.orElseThrow(), candidate)) {
+                        return Mono.just(
+                            S3LifecycleMaintenancePort.DeleteOutcome.STALE_GENERATION);
+                    }
+                    long removedBytes = candidate.size();
+                    var removed = new java.util.concurrent.atomic.AtomicBoolean();
+                    return Mono.usingWhen(
+                        bucketCapacity.reserve(bucket, key, 0, removedBytes),
+                        reservation -> referenceStore.commitLatest(bucket, key, latest -> {
+                                    if (latest.isPresent()
+                                            && matchesGeneration(latest.orElseThrow(), candidate)) {
+                                        removed.set(true);
+                                        return Optional.empty();
+                                    }
+                                    return latest;
+                                })
+                                .onErrorResume(DurableCommitUncertainException.class, uncertainty ->
+                                    uncertainty.replacementVisible()
+                                        ? bucketCapacity.commit(reservation, 0)
+                                            .then(Mono.<Void>error(uncertainty))
+                                        : Mono.error(uncertainty))
+                                .then(Mono.defer(() -> {
+                                    if (!removed.get()) {
+                                        return bucketCapacity.release(reservation)
+                                            .thenReturn(S3LifecycleMaintenancePort.DeleteOutcome
+                                                .STALE_GENERATION);
+                                    }
+                                    return Mono.fromRunnable(() -> {
+                                                if (candidate.manifestId().equals(
+                                                        manifestByKey.get(storeKey(bucket, key)))) {
+                                                    storeByKey.remove(storeKey(bucket, key));
+                                                    manifestByKey.remove(
+                                                        storeKey(bucket, key), candidate.manifestId());
+                                                }
+                                                objectConfigStore.deleteIfUnchanged(
+                                                    bucket, key, config);
+                                            })
+                                            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+                                            .then(bucketCapacity.commit(reservation, 0))
+                                            .thenReturn(
+                                                S3LifecycleMaintenancePort.DeleteOutcome.DELETED);
+                                })),
+                        ignored -> Mono.empty(),
+                        (reservation, error) -> bucketCapacity.release(reservation),
+                        bucketCapacity::release);
+                });
+            });
+    }
+
+    private static boolean isLifecycleProtected(
+            ObjectConfigMetadataStore.StoredObjectConfig config) {
+        return config.legalHold() != null && config.legalHold().status()
+            || config.lockConfiguration() != null
+            || config.retention() != null;
+    }
+
+    private static boolean matchesGeneration(
+            S3ObjectManifestReferenceStore.Reference reference,
+            S3LifecycleMaintenancePort.Candidate candidate) {
+        return reference.manifestId().equals(candidate.manifestId())
+            && reference.versionId().equals(candidate.versionId());
     }
 
     @Override
@@ -326,15 +436,55 @@ public class StorageEngineReactiveS3ObjectRepository
 
     @Override
     public Flux<S3Object> findByBucket(String bucketName) {
-        return Flux.defer(() -> Flux.fromIterable(storeByKey.values())
-                .filter(obj -> obj.key().bucket().equals(bucketName)))
-            .switchIfEmpty(referenceStore.findByBucket(bucketName)
-                .map(this::cacheAndRestore));
+        return referenceStore.findByBucket(bucketName)
+            .map(this::cacheAndRestore);
+    }
+
+    @Override
+    public Flux<S3Object> findByBucketPage(S3ObjectListingPageQuery query) {
+        return Flux.defer(() -> {
+            var page = referenceStore.findByBucketPage(
+                query.bucket(), query.prefix(), query.afterExclusive(),
+                query.candidateLimit(), query.excludedKeyPrefixes());
+            return Flux.fromIterable(page.candidates()).map(this::cacheAndRestore);
+        });
+    }
+
+    @Override
+    public Mono<Boolean> hasObjectsInBucket(String bucketName) {
+        return Mono.fromSupplier(() -> referenceStore
+            .capacityAuditBucketPresence(bucketName).referenced());
     }
 
     @Override
     public Mono<CommandResult<S3Object>> saveWithContent(
             S3Object object, Flux<DataBuffer> content, String storageClass) {
+        return saveWithContentIfCondition(
+            object, content, storageClass, ConditionalWritePrecondition.unconditional());
+    }
+
+    @Override
+    public Mono<CommandResult<S3Object>> saveWithContentIfCondition(
+            S3Object object,
+            Flux<DataBuffer> content,
+            String storageClass,
+            ConditionalWritePrecondition precondition) {
+        java.util.Objects.requireNonNull(precondition, "precondition must not be null");
+        Mono<Void> checkCurrent = precondition.isUnconditional()
+            ? Mono.empty()
+            : referenceStore.find(object.key().bucket(), object.key().key())
+                .flatMap(current -> precondition.allows(currentEtag(current))
+                    ? Mono.<Void>empty()
+                    : Mono.<Void>error(new ObjectWritePreconditionFailedException()));
+        return checkCurrent.then(Mono.defer(() ->
+            saveWithContentAfterPrecondition(object, content, storageClass, precondition)));
+    }
+
+    private Mono<CommandResult<S3Object>> saveWithContentAfterPrecondition(
+            S3Object object,
+            Flux<DataBuffer> content,
+            String storageClass,
+            ConditionalWritePrecondition precondition) {
         // Translate to Storage Engine CompleteUploadCommand
         var checksumOpt = object.checksum() != null
             ? Optional.of(convertChecksum(object.checksum()))
@@ -373,6 +523,9 @@ public class StorageEngineReactiveS3ObjectRepository
                         .flatMap(adjusted -> referenceStore.commitLatest(
                             object.key().bucket(), object.key().key(),
                             current -> {
+                                if (!precondition.allows(currentEtag(current))) {
+                                    throw new ObjectWritePreconditionFailedException();
+                                }
                                 storeByKey.put(storeKey, committed);
                                 manifestByKey.put(storeKey, storedObject.manifestId());
                                 return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
@@ -485,7 +638,7 @@ public class StorageEngineReactiveS3ObjectRepository
                 .flatMapMany(lease -> Flux.using(
                     () -> lease,
                     acquired -> orchestrator.readBuffers(
-                        acquired.manifestId(), responseBufferFactory),
+                        acquired.manifestId(), key.bucket(), key.key(), responseBufferFactory),
                     ManifestAccessFence.ReadLease::close)))
             .onErrorMap(
                 e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
@@ -511,7 +664,7 @@ public class StorageEngineReactiveS3ObjectRepository
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
         return acquireCurrentManifest(key)
             .flatMap(lease -> orchestrator.prepareReadBuffers(
-                    lease.manifestId(), responseBufferFactory)
+                    lease.manifestId(), key.bucket(), key.key(), responseBufferFactory)
                 .map(content -> content
                     .onErrorMap(
                         e -> e instanceof ChunkIntegrityException
@@ -961,6 +1114,11 @@ public class StorageEngineReactiveS3ObjectRepository
         return "STANDARD";
     }
 
+    private static Optional<String> currentEtag(
+            Optional<S3ObjectManifestReferenceStore.Reference> current) {
+        return current.map(reference -> reference.etag() == null ? "" : reference.etag());
+    }
+
     private static S3Object committedObject(
             S3Object object, String effectiveStorageClass, UploadMeasurement measurement) {
         return ActiveS3Object.restoreActive(
@@ -972,7 +1130,8 @@ public class StorageEngineReactiveS3ObjectRepository
                 measurement.size(),
                 object.createdAt(),
                 java.util.List.of())
-            .withEtag(measurement.etag());
+            .withEtag(measurement.etag())
+            .withObjectTags(object.objectTags());
     }
 
     /**

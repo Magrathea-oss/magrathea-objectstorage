@@ -67,8 +67,8 @@ Ability: Review every execution boundary before reactive remediation
       Then each manual boundary review binds exact AST scopes to checked source SHA-256 identities
       And each review records callers, profile selection, trigger, provider, disposition and budget decisions
       And each review covers assembly, subscription, onNext, success, empty, error, cancellation, retry and lifecycle termination
-      And the cluster expiry review distinguishes logical reference removal from physical replica deletion
-      And the signed expiry review retains committed activity and configured age as unresolved implementation obligations
+      And the multipart cluster review separates logical reference retirement from order-66 physical artifact deletion
+      And the signed expiry review records V2 policy and activity revalidation with frozen historical V1 semantics
       And manually reviewed scopes remain separate from runtime-validated or approved native residuals
 
     @REQ-RX-006 @partial

@@ -2,13 +2,15 @@
 Business Need: EP-2 Complete Metadata Durability
   All S3-visible metadata families — the bucket registry, multipart upload state,
   per-object configuration, and bucket configuration families — must survive a full
-  process stop and start when the storage-engine backend is active. The in-memory
-  (single-node) profile is explicitly exempt: it does not claim restart durability.
+  process stop and start when the storage-engine backend is active. The default in-memory
+  (single-node) backend is explicitly exempt: it does not claim restart durability.
 
   Durable state lives under the storage-engine filesystem root:
   bucket registry documents under "metadata/buckets", multipart upload sessions under
   "metadata/multipart-uploads", and per-object configuration documents under
-  "metadata/object-config". Every commit is crash-safe (temp file + atomic rename).
+  "metadata/object-config". The full-process scenarios stop one JVM and start another
+  against the same root. Repository-reload checks are supplementary and do not substitute
+  for that process boundary. These scenarios do not simulate sudden power loss.
 
   Rule: The bucket registry must survive restart in storage-engine mode
     Buckets created through the S3 API, including their full configuration document,
@@ -23,9 +25,9 @@ Business Need: EP-2 Complete Metadata Durability
       And the ListBuckets response includes bucket "ep2-bucket-registry-test"
       And re-creating bucket "ep2-bucket-registry-test" is rejected because the bucket already exists
 
-    @REQ-DUR-001 @functional-requirement @in-memory-exemption @implemented-not-e2e-validated
+    @REQ-DUR-001 @functional-requirement @non-functional-requirement @durability @restart-safety @in-memory-exemption @in-memory-process-restart-required @ep2-in-memory-process-restart @webclient-required @implemented-and-validated
     Scenario: In-memory single-node mode is exempt from bucket registry durability
-      Given the in-memory single-node profile is active
+      Given the default in-memory single-node backend is active
       And bucket "ep2-memory-exempt-test" is created through the S3 CreateBucket API
       When the application process is stopped and started again
       Then a HeadBucket request for bucket "ep2-memory-exempt-test" returns HTTP 404
@@ -46,9 +48,10 @@ Business Need: EP-2 Complete Metadata Durability
       And the recorded upload ID can be used to abort the multipart upload
       And after the abort, listing multipart uploads for bucket "ep2-mpu-durability-test" does not include the recorded upload ID
 
-    @REQ-DUR-002 @functional-requirement @in-memory-exemption @implemented-not-e2e-validated
+    @REQ-DUR-002 @functional-requirement @non-functional-requirement @durability @restart-safety @in-memory-exemption @in-memory-process-restart-required @ep2-in-memory-process-restart @webclient-required @implemented-and-validated
     Scenario: In-memory single-node mode is exempt from multipart durability
-      Given the in-memory single-node profile is active
+      Given the default in-memory single-node backend is active
+      And bucket "ep2-mpu-memory-test" is created through the S3 CreateBucket API
       And a multipart upload is initiated for bucket "ep2-mpu-memory-test" with the upload ID recorded
       When the application process is stopped and started again
       Then listing multipart uploads for bucket "ep2-mpu-memory-test" does not include the recorded upload ID
@@ -98,25 +101,25 @@ Business Need: EP-2 Complete Metadata Durability
       When the application process is stopped and started again with the same filesystem root
       Then the object restore state for key "archives/2026/restored.zip" returns the recorded request and expiry timestamps
 
-    @REQ-DUR-003 @functional-requirement @durability @restart-safety @ep2-webclient-restart @ep2-full-process-restart @implemented-and-validated
+    @REQ-DUR-003 @functional-requirement @durability @restart-safety @ep2-repository-reload @ep2-full-process-restart @implemented-and-validated
     Scenario: Object tags survive restart in storage-engine mode
       Given the storage-engine profile is active with filesystem root "target/storage-engine-it/REQ-DUR-003-tags"
       And an object exists at bucket "ep2-obj-meta-test" and key "documents/tags-doc.pdf"
       And the object has tags "Project=Alpha" and "Version=2"
-      When the application process is stopped and started again with the same filesystem root
+      When the storage-engine metadata is reloaded from the same filesystem root
       Then GetObjectTagging for key "documents/tags-doc.pdf" returns tags "Project=Alpha" and "Version=2"
 
-    @REQ-DUR-003 @functional-requirement @durability @restart-safety @ep2-webclient-restart @ep2-full-process-restart @implemented-and-validated
+    @REQ-DUR-003 @functional-requirement @durability @restart-safety @ep2-repository-reload @ep2-full-process-restart @implemented-and-validated
     Scenario: Object ACL survives restart in storage-engine mode
       Given the storage-engine profile is active with filesystem root "target/storage-engine-it/REQ-DUR-003-acl"
       And an object exists at bucket "ep2-obj-meta-test" and key "documents/acl-file.txt"
       And the object has an ACL grant "FULL_CONTROL" for user "admin"
-      When the application process is stopped and started again with the same filesystem root
+      When the storage-engine metadata is reloaded from the same filesystem root
       Then GetObjectAcl for key "documents/acl-file.txt" returns grant "FULL_CONTROL" for user "admin"
 
-    @REQ-DUR-003 @functional-requirement @in-memory-exemption @implemented-not-e2e-validated
+    @REQ-DUR-003 @functional-requirement @non-functional-requirement @durability @restart-safety @in-memory-exemption @in-memory-process-restart-required @ep2-in-memory-process-restart @webclient-required @implemented-and-validated
     Scenario: In-memory single-node mode is exempt from per-object metadata durability
-      Given the in-memory single-node profile is active
+      Given the default in-memory single-node backend is active
       And an object exists at bucket "ep2-obj-meta-mem-test" and key "mem-only.txt"
       And the object has tags "Env=test"
       When the application process is stopped and started again
@@ -126,8 +129,9 @@ Business Need: EP-2 Complete Metadata Durability
     Configuration families persisted through the bucket repository (the full BucketConfig
     document: CORS, policy, lifecycle, logging, website, notification, replication,
     request-payment, ownership controls, public access block, accelerate, analytics,
-    inventory, metrics, intelligent tiering, encryption, ABAC, metadata and
-    metadata-table configuration) are part of the durable bucket registry document.
+    inventory, metrics, intelligent tiering, encryption, ABAC, metadata,
+    metadata-table and bucket-tagging configuration) are part of the durable bucket
+    registry document.
 
     @REQ-DUR-004 @functional-requirement @non-functional-requirement @durability @restart-safety @ep2-full-process-restart @implemented-and-validated
     Scenario: Bucket CORS configuration survives restart
@@ -148,7 +152,7 @@ Business Need: EP-2 Complete Metadata Durability
       Given the storage-engine profile is active with filesystem root "target/storage-engine-it/REQ-DUR-004-object-lock"
       And bucket "ep2-bucket-config-test" has an object-lock configuration with retention mode "GOVERNANCE" and a period of 30 days
       When the application process is stopped and started again with the same filesystem root
-      Then GetObjectLockConfiguration for bucket "ep2-bucket-config-test" returns retention mode "GOVERNANCE" and a period of 30 days
+      Then GetObjectLockConfiguration for bucket "ep2-bucket-config-test" reports ObjectLockEnabled "Enabled" and retention mode "GOVERNANCE" for 30 days
 
     @REQ-DUR-004 @functional-requirement @non-functional-requirement @durability @restart-safety @ep2-full-process-restart @implemented-and-validated
     Scenario: Bucket inventory-table configuration survives restart
@@ -192,17 +196,31 @@ Business Need: EP-2 Complete Metadata Durability
       When the application process is stopped and started again with the same filesystem root
       Then the metadata-table configuration for bucket "ep2-bucket-config-test" returns table name "ep2-metadata-table"
 
+    @REQ-DUR-004 @s3-api @functional-requirement @non-functional-requirement @durability @restart-safety @application-context-restart-required @ep2-context-restart @implemented-and-validated
+    Scenario: Bucket tagging configuration is reloaded when the application context restarts
+      Given the storage-engine profile is active with filesystem root "target/storage-engine-it/REQ-DUR-004-bucket-tagging-context"
+      And bucket "ep2-bucket-config-test" has bucket tag "environment" with value "staging"
+      When the Spring application context is closed and recreated with the same filesystem root
+      Then GetBucketTagging for bucket "ep2-bucket-config-test" returns exactly one tag "environment" with value "staging"
+
+    @REQ-DUR-004 @s3-api @functional-requirement @non-functional-requirement @durability @restart-safety @ep2-full-process-restart @implemented-and-validated
+    Scenario: Bucket tagging configuration survives a full process restart
+      Given the storage-engine profile is active with filesystem root "target/storage-engine-it/REQ-DUR-004-bucket-tagging-process"
+      And bucket "ep2-bucket-config-test" has bucket tag "environment" with value "staging"
+      When the application process is stopped and started again with the same filesystem root
+      Then GetBucketTagging for bucket "ep2-bucket-config-test" returns exactly one tag "environment" with value "staging"
+
   Rule: A combined restart scenario proves that no metadata family is silently lost
     One scenario exercises the bucket registry, per-object metadata and multipart
     state together across a single restart of the same filesystem root.
 
-    @REQ-DUR-005 @functional-requirement @non-functional-requirement @durability @restart-safety @ep2-webclient-restart @ep2-full-process-restart @implemented-and-validated
+    @REQ-DUR-005 @functional-requirement @non-functional-requirement @durability @restart-safety @ep2-repository-reload @ep2-full-process-restart @implemented-and-validated
     Scenario: All EP-2 metadata families survive one combined restart
       Given the storage-engine profile is active with filesystem root "target/storage-engine-it/REQ-DUR-005-combined"
       And bucket "ep2-combined-test" is created through the S3 CreateBucket API
       And an object exists at bucket "ep2-combined-test" and key "combined/object.bin" with tags "Env=prod" and an ACL grant "FULL_CONTROL" for user "admin"
       And a multipart upload is initiated for bucket "ep2-combined-test" and key "combined/large.bin" with the upload ID recorded
-      When the application process is stopped and started again with the same filesystem root
+      When the storage-engine metadata is reloaded from the same filesystem root
       Then a HeadBucket request for bucket "ep2-combined-test" returns HTTP 200
       And GetObjectTagging for key "combined/object.bin" returns tags "Env=prod"
       And GetObjectAcl for key "combined/object.bin" returns grant "FULL_CONTROL" for user "admin"

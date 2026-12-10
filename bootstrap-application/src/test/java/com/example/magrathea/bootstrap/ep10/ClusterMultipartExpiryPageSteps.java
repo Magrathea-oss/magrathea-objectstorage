@@ -4,9 +4,11 @@ import com.example.magrathea.bootstrap.ClusterMultipartExpiryTask;
 import com.example.magrathea.bootstrap.ClusterMultipartPartReclaimStore;
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.MultipartUpload;
+import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.PartNumber;
 import com.example.magrathea.objectstore.domain.valueobject.UploadId;
+import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveBucketRepository;
 import com.example.magrathea.reactive.infrastructure.adapter.persistence.InMemoryReactiveS3ObjectRepository;
@@ -93,6 +95,8 @@ public final class ClusterMultipartExpiryPageSteps {
     private Instant cycleDue;
     private Instant cycleDeadline;
     private long chargedTotal;
+    private ObjectKey failingDeleteKey;
+    private String failureAuditUploadId;
 
     @Before
     public void reset() {
@@ -101,6 +105,8 @@ public final class ClusterMultipartExpiryPageSteps {
         pages.clear();
         heldForeground = Optional.empty();
         chargedTotal = 0;
+        failingDeleteKey = null;
+        failureAuditUploadId = null;
         cluster = null;
         task = null;
         deleteRoot();
@@ -120,53 +126,35 @@ public final class ClusterMultipartExpiryPageSteps {
 
     @Given("validation mode {string} is selected for the S3-side multipart expiry page slice of requirement {string}")
     public void validationModeSelected(String mode, String requirement) {
+        boolean pageFailureAudit = mode.contains("failure-injected deletion");
         require(mode.contains("real three-voter consensus multipart state")
                         && mode.contains("real cluster part-store key derivation")
                         && mode.contains("real object service over in-memory repositories")
-                        && mode.contains("real process-local CAS cleanup fence")
+                        && (pageFailureAudit
+                                || mode.contains("real process-local CAS cleanup fence"))
                         && mode.contains("bounded page admission")
                         && mode.contains("object inspection"),
                 "validation mode must declare the real consensus, key derivation, object service, "
-                        + "fence, page admission, and inspection");
+                        + "required fence scope, page admission, and inspection");
         require(requirement.equals("REQ-CLUSTER-057"),
                 "S3-side multipart expiry page slice belongs to REQ-CLUSTER-057");
     }
 
     @Given("a fixed A\\/B\\/C Ratis quorum and active multipart uploads whose latest committed activity is one hour before the signed-voter cutoff:")
     public void activeMultipartUploads(DataTable table) throws Exception {
-        List<Map<String, String>> rows = table.asMaps(String.class, String.class);
-        TestCertificateAuthority authority = new TestCertificateAuthority(ROOT.resolve("pki"));
-        TestCertificateAuthority.Material a = authority.create("A", A);
-        TestCertificateAuthority.Material b = authority.create("B", B);
-        TestCertificateAuthority.Material c = authority.create("C", C);
-        Map<NodeIdentity, TestCertificateAuthority.Material> materials = Map.of(A, a, B, b, C, c);
-        Map<NodeIdentity, RatisTlsConfig> tls = Map.of(
-                A, tls(a, A), B, tls(b, B), C, tls(c, C));
-        cluster = new FixedThreeNodeRatisCluster(
-                membership(), roots("identity"), roots("ratis"), tls, tls.get(A));
-        cluster.start(List.of(A, B, C)).block(WAIT);
-        NodeIdentity initialLeader = awaitAnyLeader();
-        if (!initialLeader.equals(A)) {
-            cluster.transferLeadership(initialLeader, A);
-            awaitLeader(A);
-        }
-        leader = A;
-        committedTerm = cluster.currentTerm(A);
-        port = cluster.controlPlane();
-        proofSource = proofSource(materials);
-        InMemoryReactiveS3ObjectRepository objectRepo =
-                new InMemoryReactiveS3ObjectRepository();
-        objectService = new ReactiveObjectService(
-                objectRepo, objectRepo, new InMemoryReactiveBucketRepository());
-        fence = new MultipartUploadAccessFence();
-        partStore = new ClusterMultipartPartReclaimStore(objectService, port);
+        startCluster();
         Instant activity = Instant.now().minusSeconds(3600);
-        for (Map<String, String> row : rows) {
+        for (Map<String, String> row : table.asMaps(String.class, String.class)) {
             String uploadId = required(row.get("upload id"), "upload id");
             int partCount = Integer.parseInt(required(
                     row.get("internal part objects"), "internal part objects"));
             seedUpload(uploadId, partCount, activity);
         }
+    }
+
+    @Given("a fixed A\\/B\\/C Ratis quorum is running for multipart expiry page cleanup")
+    public void multipartExpiryQuorumRunning() throws Exception {
+        startCluster();
     }
 
     @Given("the leader-side expiry task enumerates committed multipart state through the control plane and acquires the shared non-waiting cleanup fence before branching to abort or reclaim")
@@ -209,17 +197,17 @@ public final class ClusterMultipartExpiryPageSteps {
                         + "with exactly 10 seconds");
     }
 
-    @When("the first due cycle runs with per-cycle deletion limit one")
-    public void runFirstCycle() {
-        runCycle(1);
+    @When("the first due cycle runs with per-cycle record limit {int}")
+    public void runFirstCycle(Integer maximumRecords) {
+        runCycle(maximumRecords);
     }
 
-    @When("the next due cycle runs with per-cycle deletion limit two")
-    public void runNextCycle() {
-        runCycle(2);
+    @When("the next due cycle runs with per-cycle record limit {int}")
+    public void runNextCycle(Integer maximumRecords) {
+        runCycle(maximumRecords);
     }
 
-    @Then("consensus durably aborts {string} at revision {int} before any part payload reclaim")
+    @Then("consensus durably aborts {string} at revision {int} before any logical part-reference retirement")
     public void consensusAborts(String uploadId, Integer revision) {
         require(revision != null && revision == 3,
                 "consensus must commit revision-3 aborted state");
@@ -228,13 +216,16 @@ public final class ClusterMultipartExpiryPageSteps {
                         && state.revision() == 3,
                 "consensus did not commit terminal aborted state for " + uploadId);
         require(remainingParts(uploadId) == partCounts.get(uploadId) - 1,
-                "abort must precede payload reclaim with exactly one charged deletion");
+                "abort must precede logical retirement of exactly one part reference");
     }
 
-    @Then("the first page for {string} stops with stop reason {string} and one charged deletion")
+    @Then("the first page for {string} stops with stop reason {string} and one logical reference retirement")
     public void firstPageStops(String uploadId, String stopReason) {
-        require(stopReason.equals("DELETION_LIMIT"),
-                "first page must stop at the per-cycle deletion limit");
+        require(stopReason.equals("RECORD_LIMIT")
+                        && afterStatus != null && afterStatus.lastCycleIncomplete()
+                        && stopReason.equals(afterStatus.lastStopReason())
+                        && afterStatus.reclaimed() - beforeStatus.reclaimed() == 1,
+                "first page must stop at its shared record bound after one logical retirement");
         require(remainingParts(uploadId) == partCounts.get(uploadId) - 1,
                 "first page must leave exactly one remaining part object");
     }
@@ -257,16 +248,18 @@ public final class ClusterMultipartExpiryPageSteps {
         heldForeground = Optional.empty();
     }
 
-    @Then("the next page for {string} reclaims its remaining part with one charged deletion and completes")
+    @Then("the next page for {string} reclaims its remaining part with one charged logical retirement and completes")
     public void nextPageReclaims(String uploadId) {
         require(remainingParts(uploadId) == 0,
                 "next page must reclaim the remaining part object");
         require(afterStatus != null
                         && afterStatus.reclaimed() - beforeStatus.reclaimed() == 2,
-                "next cycle must charge one reclaimed deletion for each processed upload");
+                "next cycle must charge one reclaimed deletion for each processed upload: before="
+                        + beforeStatus.reclaimed() + " after=" + afterStatus.reclaimed()
+                        + " stop=" + afterStatus.lastStopReason());
     }
 
-    @Then("the next cycle durably aborts {string} at revision {int} and reclaims its part object with one charged deletion")
+    @Then("the next cycle durably aborts {string} at revision {int} and reclaims its part object with one charged logical retirement")
     public void nextCycleAborts(String uploadId, Integer revision) {
         require(revision != null && revision == 3,
                 "next cycle must commit revision-3 aborted state");
@@ -322,9 +315,96 @@ public final class ClusterMultipartExpiryPageSteps {
         require(result != null && result.accepted()
                         && result.code() == MultipartExpiryCommandResult.Code.APPLIED,
                 "separate upload was not durably aborted by consensus");
+        failureAuditUploadId = uploadId;
     }
 
-    @When("its first reclaim page is attempted with per-cycle deletion limit one")
+    @When("part {int} payload for {string} is already absent")
+    public void partPayloadAlreadyAbsent(Integer partNumber, String uploadId) {
+        require(partNumber != null && partNumber > 0,
+                "part number must be positive");
+        ObjectKey key = partKey(uploadId, partNumber);
+        S3Object object = objectService.findByBucketAndKey(key).block(WAIT);
+        require(object != null, "part payload must exist before making it absent");
+        objectService.deleteObject(object).block(WAIT);
+        require(objectService.findByBucketAndKey(key).block(WAIT) == null,
+                "the selected part payload was not made absent");
+    }
+
+    @When("deleting part {int} payload for {string} is configured to fail with a storage I\\/O error")
+    public void configurePartDeleteFailure(Integer partNumber, String uploadId) {
+        require(partNumber != null && partNumber > 0,
+                "part number must be positive");
+        ObjectKey key = partKey(uploadId, partNumber);
+        require(objectService.findByBucketAndKey(key).block(WAIT) != null,
+                "the selected part payload must be present before failure injection");
+        failingDeleteKey = key;
+    }
+
+    @When("its reclaim page runs with a per-cycle record limit of {int}")
+    public void runFailureAuditPage(Integer maximumRecords) {
+        require(failureAuditUploadId != null,
+                "the failure audit upload must first be durably aborted");
+        S3MultipartPartStore.CleanupPage page = partStore.cleanupUploadPage(
+                UploadId.of(failureAuditUploadId), maximumRecords,
+                Instant.now().plusSeconds(30), () -> false).block(WAIT);
+        pages.put(failureAuditUploadId + ":failure-audit", page);
+    }
+
+    @Then("the page reports zero deletions, one failure, and stop reason {string}")
+    public void failureAuditPage(String stopReason) {
+        S3MultipartPartStore.CleanupPage page = pages.get(
+                failureAuditUploadId + ":failure-audit");
+        require(page != null && page.deleted() == 0 && page.failed() == 1
+                        && page.incomplete() && stopReason.equals(page.stopReason()),
+                "a failed deletion must be distinct from absence and stop with " + stopReason);
+    }
+
+    @Then("the already-absent part remains absent without increasing the failure count")
+    public void absenceDoesNotCountAsFailure() {
+        S3MultipartPartStore.CleanupPage page = pages.get(
+                failureAuditUploadId + ":failure-audit");
+        require(page != null && page.failed() == 1
+                        && objectService.findByBucketAndKey(
+                                partKey(failureAuditUploadId, 1)).block(WAIT) == null,
+                "an already-absent part must remain absence, not become a cleanup failure");
+    }
+
+    @Then("the failed part remains present, later parts are untouched, and the same aborted authority remains retryable")
+    public void failedPartRemainsRetryable() {
+        ClusterMultipartUploadState state = port.multipart(failureAuditUploadId).block(WAIT);
+        require(state != null && state.aborted() && state.revision() == 3
+                        && objectService.findByBucketAndKey(
+                                partKey(failureAuditUploadId, 2)).block(WAIT) != null
+                        && objectService.findByBucketAndKey(
+                                partKey(failureAuditUploadId, 3)).block(WAIT) != null,
+                "the failed part, later part, and terminal consensus authority must remain retryable");
+    }
+
+    @When("the storage I\\/O failure is removed and the reclaim page is retried with a per-cycle record limit of {int}")
+    public void retryFailureAuditPage(Integer maximumRecords) {
+        failingDeleteKey = null;
+        runFailureAuditPage(maximumRecords);
+        pages.put(failureAuditUploadId + ":retry", pages.remove(
+                failureAuditUploadId + ":failure-audit"));
+    }
+
+    @Then("the page reports two charged deletions, zero failures, and completion")
+    public void failureAuditRetrySucceeded() {
+        S3MultipartPartStore.CleanupPage page = pages.get(failureAuditUploadId + ":retry");
+        require(page != null && page.deleted() == 2 && page.failed() == 0
+                        && !page.incomplete() && "NONE".equals(page.stopReason()),
+                "the retry must charge both confirmed deletions and complete");
+    }
+
+    @Then("both part payloads are absent while consensus retains the terminal aborted state")
+    public void failureAuditTerminalState() {
+        ClusterMultipartUploadState state = port.multipart(failureAuditUploadId).block(WAIT);
+        require(state != null && state.aborted() && state.revision() == 3
+                        && remainingParts(failureAuditUploadId) == 0,
+                "successful retry must remove both payloads without changing aborted authority");
+    }
+
+    @When("its first reclaim page is attempted with per-cycle record limit one")
     public void attemptFirstPage() {
         String uploadId = "uploadexpiry057paged";
         S3MultipartPartStore.CleanupPage page = partStore.cleanupUploadPage(
@@ -333,13 +413,14 @@ public final class ClusterMultipartExpiryPageSteps {
         pages.put(uploadId + ":first", page);
     }
 
-    @Then("the page deletes one charged part object and stops with stop reason {string}")
+    @Then("the page logically retires one part reference and stops with stop reason {string}")
     public void pageDeletesOne(String stopReason) {
         String uploadId = "uploadexpiry057paged";
         S3MultipartPartStore.CleanupPage page = pages.get(uploadId + ":first");
-        require(page != null && page.deleted() == 1 && page.failed() == 0
-                        && page.incomplete() && stopReason.equals(page.stopReason()),
-                "page must delete one charged part object and stop at " + stopReason);
+        require(page != null && page.examined() == 1 && page.deleted() == 1
+                        && page.failed() == 0 && page.incomplete()
+                        && stopReason.equals(page.stopReason()),
+                "page must logically retire one part reference and stop at " + stopReason);
         require(remainingParts(uploadId) == partCounts.get(uploadId) - 1,
                 "page must leave one remaining part object");
     }
@@ -398,12 +479,52 @@ public final class ClusterMultipartExpiryPageSteps {
                 "store must delete nothing from the active upload");
     }
 
-    private void runCycle(int maximumDeletions) {
+    private void startCluster() throws Exception {
+        if (cluster != null) {
+            throw new IllegalStateException("multipart expiry test quorum is already running");
+        }
+        TestCertificateAuthority authority = new TestCertificateAuthority(ROOT.resolve("pki"));
+        TestCertificateAuthority.Material a = authority.create("A", A);
+        TestCertificateAuthority.Material b = authority.create("B", B);
+        TestCertificateAuthority.Material c = authority.create("C", C);
+        Map<NodeIdentity, TestCertificateAuthority.Material> materials = Map.of(A, a, B, b, C, c);
+        Map<NodeIdentity, RatisTlsConfig> tls = Map.of(
+                A, tls(a, A), B, tls(b, B), C, tls(c, C));
+        cluster = new FixedThreeNodeRatisCluster(
+                membership(), roots("identity"), roots("ratis"), tls, tls.get(A));
+        cluster.start(List.of(A, B, C)).block(WAIT);
+        NodeIdentity initialLeader = awaitAnyLeader();
+        if (!initialLeader.equals(A)) {
+            cluster.transferLeadership(initialLeader, A);
+            awaitLeader(A);
+        }
+        leader = A;
+        committedTerm = cluster.currentTerm(A);
+        port = cluster.controlPlane();
+        proofSource = proofSource(materials);
+        InMemoryReactiveS3ObjectRepository objectRepo =
+                new InMemoryReactiveS3ObjectRepository();
+        objectService = new ReactiveObjectService(
+                objectRepo, objectRepo, new InMemoryReactiveBucketRepository()) {
+            @Override
+            public Mono<CommandResult<S3Object>> deleteObject(S3Object object) {
+                if (object.key().equals(ClusterMultipartExpiryPageSteps.this.failingDeleteKey)) {
+                    return Mono.error(new java.io.IOException(
+                            "injected multipart part deletion failure"));
+                }
+                return super.deleteObject(object);
+            }
+        };
+        fence = new MultipartUploadAccessFence();
+        partStore = new ClusterMultipartPartReclaimStore(objectService, port);
+    }
+
+    private void runCycle(Integer maximumRecords) {
         cycleDue = Instant.now();
         cycleDeadline = cycleDue.plusSeconds(30);
         beforeStatus = task.status();
         task.runCycle(committedTerm, cycleDue, cycleDeadline,
-                        maximumDeletions, () -> false)
+                        maximumRecords, () -> false)
                 .block(WAIT);
         afterStatus = task.status();
         require(afterStatus != null && !afterStatus.scanActive(),

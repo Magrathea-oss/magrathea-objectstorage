@@ -41,6 +41,13 @@ public class PhaseEp5DeliverySteps {
         assertThat(gate).doesNotContain("-pl ", "-Dtest=");
     }
 
+    @Then("Ratis control-infrastructure tests use one fresh Surefire JVM per test class with fork count {int}")
+    public void ratisControlInfrastructureTestsAreForkIsolated(int forkCount) throws IOException {
+        assertThat(forkCount).isEqualTo(1);
+        String ratisModule = read("cluster-control-ratis-infrastructure/pom.xml");
+        assertThat(ratisModule).contains("<forkCount>1</forkCount>", "<reuseForks>false</reuseForks>");
+    }
+
     @Then("the workflow checks the Gherkin appendix, S3 API coverage, and source hygiene for freshness")
     public void workflowChecksGeneratedAndSourceFreshness() {
         String gate = job(ciWorkflow, "canonical-quality-gate", "focused-cucumber-supplementary");

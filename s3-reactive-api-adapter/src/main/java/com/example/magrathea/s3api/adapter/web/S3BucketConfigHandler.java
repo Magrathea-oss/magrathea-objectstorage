@@ -69,17 +69,28 @@ import com.example.magrathea.s3api.dto.query.MetadataTableConfigurationQuery;
 import com.example.magrathea.s3api.dto.query.ObjectLockConfigurationQuery;
 import com.example.magrathea.s3api.dto.query.PublicAccessBlockQuery;
 import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.core.json.JsonFactory;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.dataformat.xml.XmlMapper;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -92,6 +103,16 @@ import java.util.function.Predicate;
  * transition, deletion, and query DTO mapping for one configuration type.
  */
 public class S3BucketConfigHandler {
+
+    private static final int MAX_CONFIGURATION_XML_BYTES = 256 * 1024;
+    private static final int MAX_BUCKET_POLICY_BYTES = 20 * 1024;
+    private static final Set<String> S3_CORS_ALLOWED_METHODS =
+        Set.of("GET", "PUT", "HEAD", "POST", "DELETE");
+    private static final Set<String> POLICY_PRINCIPAL_TYPES =
+        Set.of("AWS", "Service", "Federated", "CanonicalUser");
+    private static final XmlMapper XML_MAPPER = XmlMapper.builder().build();
+    private static final JsonMapper JSON_MAPPER = JsonMapper.builder(
+        JsonFactory.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build()).build();
 
     private enum ConfigType {
         CORS,
@@ -153,14 +174,15 @@ public class S3BucketConfigHandler {
     private Map<ConfigType, ConfigStrategy<?>> buildRegistry() {
         return Map.ofEntries(
             Map.entry(ConfigType.CORS, xmlStrategy(
-                "NoSuchCorsConfiguration", "The CORS configuration is not found",
+                "NoSuchCORSConfiguration", "The CORS configuration is not found",
                 CorsConfigurationCommand.class,
                 (request, bucket) -> bucketConfig(bucket, BucketConfig::getCorsConfiguration),
                 this::toCorsConfiguration,
                 Bucket::withCorsConfiguration,
                 Bucket::withCorsConfigurationDeleted,
                 this::toCorsQuery,
-                cors -> cors.corsRules() != null && !cors.corsRules().isEmpty()
+                cors -> cors.corsRules() != null && !cors.corsRules().isEmpty(),
+                this::rejectInvalidCorsConfiguration
             )),
             Map.entry(ConfigType.LIFECYCLE, xmlStrategy(
                 "NoSuchLifecycleConfiguration", "The lifecycle configuration does not exist",
@@ -195,8 +217,12 @@ public class S3BucketConfigHandler {
                 "NoSuchWebsiteConfiguration", "The website configuration does not exist",
                 WebsiteConfigurationCommand.class,
                 (request, bucket) -> bucketConfig(bucket, BucketConfig::getWebsiteConfiguration),
-                (bucket, cmd) -> new BucketWebsiteConfiguration(bucket.name(), cmd.indexDocument(), cmd.errorDocument(),
-                    cmd.redirectAllRequestsTo(), cmd.hostName(), cmd.protocol()),
+                (bucket, cmd) -> new BucketWebsiteConfiguration(bucket.name(),
+                    cmd.indexDocument() == null ? null : cmd.indexDocument().suffix(),
+                    cmd.errorDocument() == null ? null : cmd.errorDocument().key(),
+                    cmd.redirectAllRequestsTo() == null ? null : cmd.redirectAllRequestsTo().hostName(),
+                    null,
+                    cmd.redirectAllRequestsTo() == null ? null : cmd.redirectAllRequestsTo().protocol()),
                 Bucket::withWebsiteConfiguration,
                 Bucket::withWebsiteConfigurationDeleted,
                 wc -> BucketWebsiteQuery.from(Optional.of(wc))
@@ -296,18 +322,50 @@ public class S3BucketConfigHandler {
                                                   Function<Bucket, Bucket> deleter,
                                                   Function<V, Object> responseMapper,
                                                   Predicate<V> present) {
+        return xmlStrategy(errorCode, errorMessage, commandClass, extractor, mapper, applier, deleter,
+            responseMapper, present, this::noConfigRejection);
+    }
+
+    private <C, V> ConfigStrategy<V> xmlStrategy(String errorCode,
+                                                  String errorMessage,
+                                                  Class<C> commandClass,
+                                                  BiFunction<ServerRequest, Bucket, Optional<V>> extractor,
+                                                  BiFunction<Bucket, C, V> mapper,
+                                                  BiFunction<Bucket, V, Bucket> applier,
+                                                  Function<Bucket, Bucket> deleter,
+                                                  Function<V, Object> responseMapper,
+                                                  Predicate<V> present,
+                                                  BiFunction<Bucket, V, Mono<ServerResponse>> rejection) {
         return new ConfigStrategy<>(
             errorCode,
             errorMessage,
             MediaType.APPLICATION_XML,
             extractor,
-            (request, bucket) -> request.bodyToMono(commandClass).map(cmd -> mapper.apply(bucket, cmd)),
+            (request, bucket) -> readXmlBody(request, commandClass).map(cmd -> mapper.apply(bucket, cmd)),
             (bucket, value) -> Mono.just(applier.apply(bucket, value)),
             deleter,
             responseMapper,
             present,
-            this::noConfigRejection
+            rejection
         );
+    }
+
+    private <C> Mono<C> readXmlBody(ServerRequest request, Class<C> commandClass) {
+        var contentType = request.headers().contentType();
+        if (contentType.isPresent()
+            && !MediaType.APPLICATION_OCTET_STREAM.isCompatibleWith(contentType.get())) {
+            return request.bodyToMono(commandClass);
+        }
+        return DataBufferUtils.join(request.bodyToFlux(DataBuffer.class), MAX_CONFIGURATION_XML_BYTES)
+            .flatMap(buffer -> {
+                byte[] body = new byte[buffer.readableByteCount()];
+                try {
+                    buffer.read(body);
+                } finally {
+                    DataBufferUtils.release(buffer);
+                }
+                return Mono.fromCallable(() -> XML_MAPPER.readValue(body, commandClass));
+            });
     }
 
     private ConfigStrategy<String> policyStrategy() {
@@ -432,6 +490,18 @@ public class S3BucketConfigHandler {
         return Mono.empty();
     }
 
+    private Mono<ServerResponse> rejectInvalidCorsConfiguration(
+            Bucket bucket, CorsConfiguration configuration) {
+        boolean hasUnsupportedMethod = configuration.corsRules().stream()
+            .flatMap(rule -> rule.allowedMethods().stream())
+            .anyMatch(method -> !S3_CORS_ALLOWED_METHODS.contains(method));
+        if (!hasUnsupportedMethod) {
+            return Mono.empty();
+        }
+        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+            "The CORS configuration contains an unsupported AllowedMethod");
+    }
+
     // ─────────────────────────────────────────────────────
     //  Command mapping
     // ─────────────────────────────────────────────────────
@@ -461,7 +531,8 @@ public class S3BucketConfigHandler {
     private BucketLifecycleConfiguration toLifecycleConfiguration(Bucket bucket, LifecycleConfigurationCommand command) {
         var rules = list(command.rules()).stream()
             .map(rule -> new BucketLifecycleConfiguration.LifecycleRule(
-                rule.id(), rule.status(), rule.prefix(),
+                rule.id(), rule.status(), rule.filter() != null
+                    ? rule.filter().prefix() : rule.prefix(),
                 rule.expiration() != null
                     ? new BucketLifecycleConfiguration.Expiration(rule.expiration().days(), rule.expiration().date())
                     : null,
@@ -516,26 +587,178 @@ public class S3BucketConfigHandler {
     }
 
     private Mono<String> readPolicyBody(ServerRequest request, Bucket bucket) {
-        return request.bodyToFlux(DataBuffer.class)
-            .map(buffer -> {
+        return DataBufferUtils.join(request.bodyToFlux(DataBuffer.class), MAX_BUCKET_POLICY_BYTES)
+            .flatMap(buffer -> {
+                byte[] bytes = new byte[buffer.readableByteCount()];
                 try {
-                    return buffer.toString(StandardCharsets.UTF_8);
+                    buffer.read(bytes);
                 } finally {
                     DataBufferUtils.release(buffer);
                 }
+                return Mono.fromCallable(() -> StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString());
             })
-            .reduce(new StringBuilder(), StringBuilder::append)
-            .map(StringBuilder::toString)
             .defaultIfEmpty("");
     }
 
     private Mono<ServerResponse> rejectBlockedPublicPolicy(Bucket bucket, String policy) {
+        if (policy == null || policy.isBlank()) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                "The policy document must not be empty");
+        }
+        JsonNode document;
+        try {
+            document = JSON_MAPPER.readTree(policy);
+            if (document == null || !document.isObject()) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                    "The policy document must be a JSON object");
+            }
+            if (document.has("Version")) {
+                var version = document.path("Version");
+                if (!version.isString() || !("2008-10-17".equals(version.asString())
+                    || "2012-10-17".equals(version.asString()))) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                        "The policy Version must be 2008-10-17 or 2012-10-17 when present");
+                }
+            }
+            var statements = document.path("Statement");
+            if (!statements.isObject() && !statements.isArray()) {
+                return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                    "The policy Statement must be an object or a nonempty array of objects");
+            }
+            if (statements.isObject()) {
+                if (statements.isEmpty()) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                        "The policy statement must not be empty");
+                }
+                if (!hasValidPolicyEffect(statements)) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                        "Each policy statement must have Effect Allow or Deny");
+                }
+                if (!hasValidPolicySelector(statements, "Action", "NotAction")) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                        "Each policy statement must have exactly one nonempty Action or NotAction");
+                }
+                if (!hasValidPolicySelector(statements, "Resource", "NotResource")) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                        "Each policy statement must have exactly one nonempty Resource or NotResource");
+                }
+                if (!hasValidPolicyPrincipal(statements)) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                        "Each bucket policy statement must have exactly one nonempty Principal or NotPrincipal");
+                }
+            }
+            if (statements.isArray()) {
+                if (statements.isEmpty()) {
+                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                        "The policy must contain a statement");
+                }
+                for (var statement : statements) {
+                    if (!statement.isObject() || statement.isEmpty()) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                            "Each policy statement must be a nonempty object");
+                    }
+                    if (!hasValidPolicyEffect(statement)) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                            "Each policy statement must have Effect Allow or Deny");
+                    }
+                    if (!hasValidPolicySelector(statement, "Action", "NotAction")) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                            "Each policy statement must have exactly one nonempty Action or NotAction");
+                    }
+                    if (!hasValidPolicySelector(statement, "Resource", "NotResource")) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                            "Each policy statement must have exactly one nonempty Resource or NotResource");
+                    }
+                    if (!hasValidPolicyPrincipal(statement)) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                            "Each bucket policy statement must have exactly one nonempty Principal or NotPrincipal");
+                    }
+                }
+            }
+        } catch (JacksonException e) {
+            return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedPolicy",
+                "The policy is not valid JSON");
+        }
         var publicAccessBlock = bucketConfig(bucket, BucketConfig::getPublicAccessBlockConfiguration).orElse(null);
-        if (publicAccessBlock != null && publicAccessBlock.blockPublicPolicy() && isPublicPolicy(policy)) {
+        if (publicAccessBlock != null && publicAccessBlock.blockPublicPolicy() && isPublicPolicy(document)) {
             return S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
                 "Public bucket policies are blocked by PublicAccessBlock");
         }
         return Mono.empty();
+    }
+
+    private static boolean hasValidPolicyEffect(JsonNode statement) {
+        var effect = statement.path("Effect");
+        return effect.isString() && ("Allow".equals(effect.asString()) || "Deny".equals(effect.asString()));
+    }
+
+    private static boolean hasValidPolicySelector(JsonNode statement, String direct, String inverse) {
+        boolean directPresent = statement.has(direct);
+        boolean inversePresent = statement.has(inverse);
+        if (directPresent == inversePresent) {
+            return false;
+        }
+        return hasNonemptyStringValues(statement.path(directPresent ? direct : inverse));
+    }
+
+    private static boolean hasValidPolicyPrincipal(JsonNode statement) {
+        boolean principalPresent = statement.has("Principal");
+        boolean notPrincipalPresent = statement.has("NotPrincipal");
+        if (principalPresent == notPrincipalPresent) {
+            return false;
+        }
+        var principal = statement.path(principalPresent ? "Principal" : "NotPrincipal");
+        if (principal.isString()) {
+            return isValidPolicyPrincipalValue(principal.asString());
+        }
+        if (!principal.isObject() || principal.isEmpty()) {
+            return false;
+        }
+        for (var property : principal.properties()) {
+            if (!POLICY_PRINCIPAL_TYPES.contains(property.getKey())
+                || !hasValidPolicyPrincipalValues(property.getValue())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasValidPolicyPrincipalValues(JsonNode values) {
+        if (values.isString()) {
+            return isValidPolicyPrincipalValue(values.asString());
+        }
+        if (!values.isArray() || values.isEmpty()) {
+            return false;
+        }
+        for (var value : values) {
+            if (!value.isString() || !isValidPolicyPrincipalValue(value.asString())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isValidPolicyPrincipalValue(String value) {
+        return !value.isBlank() && ("*".equals(value)
+            || (value.indexOf('*') < 0 && value.indexOf('?') < 0));
+    }
+
+    private static boolean hasNonemptyStringValues(JsonNode values) {
+        if (values.isString()) {
+            return !values.asString().isBlank();
+        }
+        if (!values.isArray() || values.isEmpty()) {
+            return false;
+        }
+        for (var value : values) {
+            if (!value.isString() || value.asString().isBlank()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Mono<ServerResponse> rejectOwnershipReversion(Bucket bucket, BucketOwnershipControls next) {
@@ -549,14 +772,56 @@ public class S3BucketConfigHandler {
         return Mono.empty();
     }
 
-    private boolean isPublicPolicy(String policy) {
-        if (policy == null || policy.isBlank()) {
+    private boolean isPublicPolicy(JsonNode document) {
+        var statements = document.path("Statement");
+        if (statements.isObject()) {
+            return isPublicStatement(statements);
+        }
+        if (!statements.isArray() || statements.isEmpty()) {
+            return true;
+        }
+        for (var statement : statements) {
+            if (isPublicStatement(statement)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isPublicStatement(JsonNode statement) {
+        if (!statement.isObject()) {
+            return true;
+        }
+        var effect = statement.path("Effect").asString("");
+        if ("Deny".equals(effect)) {
             return false;
         }
-        var compact = policy.replace(" ", "").replace("\n", "").replace("\r", "").replace("\t", "");
-        return compact.contains("\"Effect\":\"Allow\"")
-            && (compact.contains("\"Principal\":\"*\"")
-                || compact.contains("\"Principal\":{\"AWS\":\"*\"}"));
+        if (!"Allow".equals(effect) || !statement.path("NotPrincipal").isMissingNode()) {
+            return true;
+        }
+        var principal = statement.path("Principal");
+        if (principal.isString()) {
+            return "*".equals(principal.asString());
+        }
+        if (!principal.isObject() || principal.isEmpty()) {
+            return true;
+        }
+        for (var value : principal.values()) {
+            if (value.isString()) {
+                if ("*".equals(value.asString())) {
+                    return true;
+                }
+            } else if (value.isArray() && !value.isEmpty()) {
+                for (var member : value) {
+                    if (!member.isString() || "*".equals(member.asString())) {
+                        return true;
+                    }
+                }
+            } else {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean bool(String value) {
@@ -604,7 +869,11 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketPolicy(ServerRequest request) {
-        return putConfig(request, ConfigType.POLICY);
+        return putConfig(request, ConfigType.POLICY)
+            .onErrorResume(DataBufferLimitException.class, error -> S3WebSupport.xmlError(
+                HttpStatus.BAD_REQUEST, "MalformedPolicy", "Policy exceeds the maximum allowed size of 20480 bytes"))
+            .onErrorResume(CharacterCodingException.class, error -> S3WebSupport.xmlError(
+                HttpStatus.BAD_REQUEST, "MalformedPolicy", "The policy must be encoded as UTF-8"));
     }
 
     public Mono<ServerResponse> deleteBucketPolicy(ServerRequest request) {
@@ -862,9 +1131,9 @@ public class S3BucketConfigHandler {
             .flatMap(bucket -> {
                 var config = bucketConfig(bucket, BucketConfig::getObjectLockConfiguration).orElse(null);
                 if (config == null || !config.enabled()) {
-                    return ServerResponse.ok()
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(ObjectLockConfigurationQuery.fromEnabled(false));
+                    return S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
+                        "ObjectLockConfigurationNotFoundError",
+                        "The specified bucket does not have an Object Lock configuration");
                 }
                 return ServerResponse.ok()
                     .contentType(MediaType.APPLICATION_XML)
@@ -875,8 +1144,9 @@ public class S3BucketConfigHandler {
 
     public Mono<ServerResponse> putObjectLockConfiguration(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
+        var xmlRequest = S3WebSupport.xmlCommandRequest(request);
         return bucketService.findByName(bucketName)
-            .flatMap(bucket -> request.bodyToMono(ObjectLockConfigurationCommand.class)
+            .flatMap(bucket -> xmlRequest.bodyToMono(ObjectLockConfigurationCommand.class)
                 .flatMap(command -> {
                     BucketObjectLockConfiguration lock;
                     if (!command.isEnabled()) {

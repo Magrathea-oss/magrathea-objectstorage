@@ -21,7 +21,6 @@ export default defineConfig({
     environment: 'jsdom',
     projects: [
       {
-        plugins: [vue()],
         resolve: {
           alias: {
             '@magrathea/product-shell': fileURLToPath(
@@ -42,7 +41,6 @@ export default defineConfig({
         },
       },
       {
-        plugins: [vue()],
         resolve: {
           alias: {
             '@magrathea/product-shell': fileURLToPath(

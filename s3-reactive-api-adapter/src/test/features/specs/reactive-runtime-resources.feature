@@ -71,7 +71,7 @@ Ability: Identify execution resources in the selected production composition
     can receive an explicit future-wave disposition without requiring its repair inside RX-00.
     Full HA recovery, physical-expiry implementation and performance acceptance remain separate work.
 
-    @REQ-RX-011 @runtime-baseline
+    @REQ-RX-011 @runtime-baseline @partial
     Scenario Outline: Real profile resources are sampled before and after an S3 workload and context shutdown
       Given RX-00 runtime validation uses the Docker-built bootstrap artifact
       And profile "<profile>" runs in "<nodes>" isolated JVMs beneath "target/rx00-runtime-resources"
@@ -89,7 +89,7 @@ Ability: Identify execution resources in the selected production composition
         | storage-engine         | 1     |
         | storage-engine,cluster | 3     |
 
-    @REQ-RX-013 @runtime-baseline
+    @REQ-RX-013 @runtime-baseline @partial
     Scenario: The ordinary packaged cluster launcher serves the same foreground workflow without an observer
       Given RX-00 runtime validation uses the Docker-built bootstrap artifact
       And profile "storage-engine,cluster" runs in "3" isolated JVMs beneath "target/rx00-runtime-resources"
@@ -99,7 +99,7 @@ Ability: Identify execution resources in the selected production composition
       And the ordinary launchers use no diagnostic main and exit after requested SIGTERM without forced cleanup
       And baseline observations do not approve numerical budgets, native residuals or RX-01
 
-    @REQ-RX-012 @runtime-baseline
+    @REQ-RX-012 @runtime-baseline @partial
     Scenario: Admin bind failure retains evidence of the resources created before startup failed
       Given RX-00 runtime validation uses the Docker-built bootstrap artifact
       And the storage-engine profile has an Admin port occupied by the validation harness
@@ -128,7 +128,7 @@ Ability: Identify execution resources in the selected production composition
     Observation delays are not new production drain deadlines. Java references retained by the observer
     are not SharedResourceHolder borrows; the test does not claim heap/native growth or universal leak proof.
 
-    @REQ-RX-014 @ratis-ownership @diagnostic-characterization
+    @REQ-RX-014 @ratis-ownership @diagnostic-characterization @partial
     Scenario: Disconnected control TLS sessions retain distinct borrows of the actual shared Ratis executor
       Given RX-00 runtime validation uses the Docker-built bootstrap artifact
       And profile "storage-engine,cluster" runs in "3" isolated JVMs beneath "target/rx00-runtime-resources"

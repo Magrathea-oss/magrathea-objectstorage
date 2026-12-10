@@ -1,4 +1,4 @@
-@spec @quality-evidence @non-functional-requirement @security @observability @partial
+@spec @quality-evidence @non-functional-requirement @security @observability
 Ability: Reactor-wide quality and dependency security evidence
   Maintainers need one reproducible evidence set for production-code coverage and
   dependency vulnerability risk so that coverage gaps, vulnerable dependencies,
@@ -11,11 +11,13 @@ Ability: Reactor-wide quality and dependency security evidence
 
   Rule: One aggregate JaCoCo report represents the production reactor
 
-    @REQ-QUAL-001 @non-functional-requirement @quality-evidence @test-coverage @jacoco @observability @partial
+    @REQ-QUAL-001 @non-functional-requirement @quality-evidence @test-coverage @jacoco @maven-clean-verify-required @observability @implemented-and-validated
     Scenario: Aggregate coverage includes production modules and cross-module Cucumber execution
       Given the root Maven reactor contains all Magrathea production modules
+      And an isolated checkout has no pre-existing target or node_modules directories
+      And the documentation converters declare locked dependencies in "bootstrap-application/src/main/scripts/package-lock.json"
       And unit, component, integration, and shared Cucumber runners may execute production classes from modules other than the runner module
-      When the canonical reactor verification generates JaCoCo coverage evidence
+      When "mvn -B -Pcoverage clean verify --no-transfer-progress" generates canonical JaCoCo coverage evidence
       Then exactly one canonical aggregate report set is published at "target/site/jacoco-aggregate"
       And the report set contains machine-readable "jacoco.xml" and "jacoco.csv" reports and human-readable "index.html"
       And every production reactor module with instrumentable production classes is represented, including modules with zero covered instructions
@@ -23,8 +25,10 @@ Ability: Reactor-wide quality and dependency security evidence
       And no test fixture shadows a production fully qualified class name or contributes incompatible execution data to the aggregate
       And coverage of one production class is not counted more than once when multiple runners execute it
       And runner-local JaCoCo output is treated only as aggregate input and not as a competing canonical report
+      And bootstrap documentation-converter dependencies are installed from their lockfile before the conversion scripts execute
+      And the conversion scripts do not rely on dependencies being pre-installed in the sibling UI workspace
 
-    @REQ-QUAL-002 @non-functional-requirement @quality-evidence @test-coverage @baseline @machine-readable @observability @partial
+    @REQ-QUAL-002 @non-functional-requirement @quality-evidence @test-coverage @baseline @machine-readable @maven-clean-verify-required @observability @implemented-and-validated
     Scenario: Machine-readable coverage summary reports an honest threshold-free baseline
       Given the canonical aggregate JaCoCo XML and CSV reports have been generated
       When the quality evidence summary is generated at "target/site/quality-evidence/summary.json"
@@ -70,3 +74,14 @@ Ability: Reactor-wide quality and dependency security evidence
         | current local data                      | available     | complete    | apply the CVSS policy   |
         | valid cached data within declared age   | unavailable   | complete    | apply the CVSS policy   |
         | absent, stale beyond policy, or corrupt | unavailable   | error       | fail as scan incomplete |
+
+  Rule: The canonical root Maven test gate executes JUnit Platform tests
+
+    @REQ-QUAL-005 @non-functional-requirement @quality-evidence @maven-test-gate @junit-platform @surefire @maven-test-required @implemented-and-validated
+    Scenario: The root reactor cannot pass solely because a JUnit Jupiter test module compiled
+      Given the canonical Java 21 root test command is "mvn -B --no-transfer-progress test"
+      And "object-store-domain/src/test/java/com/example/magrathea/objectstore/domain/BucketConfigurationTest.java" declares JUnit Jupiter tests
+      And its clean-run Surefire report is "object-store-domain/target/surefire-reports/TEST-com.example.magrathea.objectstore.domain.BucketConfigurationTest.xml"
+      When the root reactor test reports are audited after the earlier object-store-domain module finishes
+      Then the BucketConfigurationTest report exists and records at least one executed, non-skipped test
+      And compilation success or a zero-test report cannot satisfy this test-execution ability

@@ -63,6 +63,7 @@ public class PhaseEp7AdminServerBoundarySteps {
     private boolean standaloneAdmin;
     private boolean localS3KeyManagement;
     private int configuredS3Port;
+    private ServerSocket reservedS3Socket;
     private int configuredAdminPort;
     private int s3Port;
     private int adminPort;
@@ -96,9 +97,25 @@ public class PhaseEp7AdminServerBoundarySteps {
 
     @After
     public void stopApplication() {
-        if (context != null) {
-            context.close();
-            context = null;
+        try {
+            if (context != null) {
+                context.close();
+                context = null;
+            }
+        } finally {
+            releaseS3Reservation();
+        }
+    }
+
+    private void releaseS3Reservation() {
+        if (reservedS3Socket != null) {
+            try {
+                reservedS3Socket.close();
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            } finally {
+                reservedS3Socket = null;
+            }
         }
     }
 
@@ -254,7 +271,14 @@ public class PhaseEp7AdminServerBoundarySteps {
         s3Enabled = false;
         adminEnabled = true;
         adminSecurityEnabled = true;
-        configuredS3Port = unusedPort();
+        try {
+            reservedS3Socket = new ServerSocket();
+            reservedS3Socket.bind(new InetSocketAddress("127.0.0.1", 0));
+            configuredS3Port = reservedS3Socket.getLocalPort();
+        } catch (IOException failure) {
+            releaseS3Reservation();
+            throw new UncheckedIOException(failure);
+        }
         configuredAdminPort = 0;
     }
 
@@ -308,7 +332,11 @@ public class PhaseEp7AdminServerBoundarySteps {
     public void startStandaloneAdmin() {
         assertThat(standaloneAdmin).isTrue();
         assertThat(configuredS3Port).isPositive();
-        startApplication();
+        try {
+            startApplication();
+        } finally {
+            releaseS3Reservation();
+        }
     }
 
     @When("application startup is attempted")

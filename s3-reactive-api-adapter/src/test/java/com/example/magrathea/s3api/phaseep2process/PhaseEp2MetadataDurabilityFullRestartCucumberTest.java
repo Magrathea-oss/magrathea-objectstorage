@@ -11,7 +11,8 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 @Suite
 @SelectClasspathResource("requirements/phase-ep2-metadata-durability.feature")
 @ConfigurationParameter(key = GLUE_PROPERTY_NAME, value = "com.example.magrathea.s3api.phaseep2process")
-@ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME, value = "@ep2-full-process-restart")
+@ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME,
+    value = "@ep2-full-process-restart or @ep2-context-restart")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME, value = "pretty,json:target/cucumber-json/phase-ep2-metadata-durability-full-restart.json")
 public class PhaseEp2MetadataDurabilityFullRestartCucumberTest {
 }

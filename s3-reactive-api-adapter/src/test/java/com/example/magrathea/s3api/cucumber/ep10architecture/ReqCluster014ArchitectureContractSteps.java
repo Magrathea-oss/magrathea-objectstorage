@@ -142,20 +142,57 @@ public final class ReqCluster014ArchitectureContractSteps {
     }
 
     @Then("{string} is a proto3 contract with protobuf package {string} and Java package {string}")
-    public void expectedReplicaProtoContract(String path, String protobufPackage, String javaPackage) {
-        require(path.equals("cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto"),
-                "unexpected replica protocol path: " + path);
+    public void expectedVersionedProtoContract(String path, String protobufPackage, String javaPackage) {
+        require(path.equals("cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto")
+                        || path.equals("cluster-protocol/src/main/proto/magrathea/cluster/v2/multipart_expiry.proto"),
+                "unexpected versioned protocol path: " + path);
         var facts = protocols.files().get(path);
-        require(facts != null, "expected replica protocol was not parsed: " + path);
+        require(facts != null, "expected protocol was not parsed: " + path);
         require(facts.syntax().equals("proto3"), path + " is not proto3");
         require(facts.packageName().equals(protobufPackage), path + " protobuf package differs");
         require(facts.javaPackage().equals(javaPackage), path + " Java package differs");
     }
 
-    @Then("all {string} contracts are versioned internal node-to-node transport only, with no S3 or Spring API and no storage-policy, placement, quorum, anti-entropy, rebalance, or other domain decision logic")
+    @Then("the version-1 replica protocol exposes exactly health, artifact-probe, signed-time-attestation, staging, and read RPCs")
+    public void versionOneReplicaRpcSurface() {
+        var facts = protocols.files().get(
+                "cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto");
+        require(facts != null, "version-1 replica protocol was not parsed");
+        require(facts.serviceRpcs().equals(Map.of(
+                        "ClusterHealthService", Set.of("Check", "ProbeArtifact", "AttestTime", "AttestTimeV2"),
+                        "ReplicaTransferService", Set.of("Stage", "Read"))),
+                "version-1 replica protocol RPC surface differs: " + facts.serviceRpcs());
+    }
+
+    @Then("the version-2 multipart-expiry contract declares only {string} and {string} metadata messages, with no service, RPC, object payload, or part payload")
+    public void versionTwoExpiryMessages(String policyMessage, String challengeMessage) {
+        var facts = protocols.files().get(
+                "cluster-protocol/src/main/proto/magrathea/cluster/v2/multipart_expiry.proto");
+        require(facts != null, "version-2 multipart-expiry protocol was not parsed");
+        require(facts.messages().equals(Set.of(policyMessage, challengeMessage)),
+                "version-2 multipart-expiry messages differ: " + facts.messages());
+        require(facts.serviceRpcs().isEmpty() && facts.enums().isEmpty(),
+                "version-2 multipart-expiry protocol declares services, RPCs, or enums");
+        Set<String> payloadIdentifiers = Set.of(
+                "payload", "objectpayload", "partpayload", "objectbody", "partbody",
+                "objectbytes", "partbytes", "objectdata", "partdata");
+        require(facts.identifiers().stream()
+                        .map(identifier -> identifier.toLowerCase(java.util.Locale.ROOT).replace("_", ""))
+                        .noneMatch(payloadIdentifiers::contains),
+                "version-2 multipart-expiry protocol contains object or part payload identifiers");
+    }
+
+    @Then("all {string} contracts are versioned internal node-to-node transport only, with no public S3 or Spring API and no storage-policy, placement, quorum, anti-entropy, rebalance, or other domain decision logic")
     public void protocolContractsAreInternalAndDecisionFree(String module) {
         require(module.equals("cluster-protocol"), "unexpected protocol module: " + module);
         validator.assertProtocolBoundary(reactor, protocols);
+    }
+
+    @Then("generated multipart-expiry version-2 metadata references rooted at {string} occur only in the shared protocol utility, control-plane verifier, data-plane signer, and bootstrap Admin policy adapter")
+    public void versionTwoExpiryReferencesStayAtApprovedBoundaries(String generatedRoot) {
+        require(generatedRoot.equals("com.example.magrathea.cluster.protocol.v2"),
+                "unexpected version-2 protocol package: " + generatedRoot);
+        validator.assertMultipartExpiryProtocolReferences(reactor);
     }
 
     @Then("Apache Ratis library package and type references rooted at {string} occur only under {string}")
@@ -166,16 +203,26 @@ public final class ReqCluster014ArchitectureContractSteps {
         validator.assertRatisBoundary(reactor);
     }
 
-    @Then("direct grpc-java and protobuf runtime package and type references rooted at {string} and {string}, and generated replica-stub references rooted at {string}, occur only under {string}")
+    @Then("direct grpc-java references rooted at {string} and generated replica-stub references rooted at {string} occur only under {string}")
     public void grpcReferencesStayInDataInfrastructure(
-            String grpcRoot, String protobufRoot, String generatedRoot, String sourceRoot) {
+            String grpcRoot, String generatedRoot, String sourceRoot) {
         require(grpcRoot.equals("io.grpc"), "unexpected grpc-java root: " + grpcRoot);
-        require(protobufRoot.equals("com.google.protobuf"), "unexpected protobuf runtime root: " + protobufRoot);
         require(generatedRoot.equals("com.example.magrathea.cluster.protocol.v1"),
                 "unexpected generated protocol root: " + generatedRoot);
         require(sourceRoot.equals("cluster-data-grpc-infrastructure/src/main/java"),
                 "unexpected gRPC source root: " + sourceRoot);
         validator.assertGrpcBoundary(reactor);
+    }
+
+    @Then("protobuf runtime references rooted at {string} occur only under {string} and {string}")
+    public void protobufRuntimeReferencesStayInProtocolAndDataInfrastructure(
+            String protobufRoot, String protocolSourceRoot, String grpcSourceRoot) {
+        require(protobufRoot.equals("com.google.protobuf"), "unexpected protobuf runtime root: " + protobufRoot);
+        require(protocolSourceRoot.equals("cluster-protocol/src/main/java"),
+                "unexpected protocol serialization source root: " + protocolSourceRoot);
+        require(grpcSourceRoot.equals("cluster-data-grpc-infrastructure/src/main/java"),
+                "unexpected protobuf data-adapter source root: " + grpcSourceRoot);
+        validator.assertProtobufBoundary(reactor);
     }
 
     @Then("{string} has no non-test dependency or production package, import, or type reference to Ratis, grpc-java, protobuf, Testcontainers, Spring, filesystem I\\/O, certificate, retry-runtime, Clock, or network APIs")
@@ -184,13 +231,21 @@ public final class ReqCluster014ArchitectureContractSteps {
         validator.assertPureDomainBoundary(reactor);
     }
 
-    @Then("only production sources beneath {string} bridge Object Store repository ports to {string}")
+    @Then("only production sources beneath {string} bridge Object Store repository ports to {string}, while bootstrap system-health composition is not a repository bridge")
     public void onlyAclAdapterBridgesObjectStoreToCluster(String sourceRoot, String applicationPackage) {
         require(sourceRoot.equals(
                         "object-store-reactive-repository-storage-engine-infrastructure/src/main/java"),
                 "unexpected Object Store-to-Storage Engine ACL root: " + sourceRoot);
         require(applicationPackage.equals("com.example.magrathea.storageengine.cluster.application"),
                 "unexpected cluster application package: " + applicationPackage);
+        validator.assertAclAndBootstrapBoundary(reactor);
+    }
+
+    @Then("bootstrap source {string} may compose Object Store maintenance ports and cluster-control providers but does not implement a repository adapter")
+    public void bootstrapCompositionIsNotARepositoryBridge(String sourcePath) {
+        require(sourcePath.equals(
+                        "bootstrap-application/src/main/java/com/example/magrathea/bootstrap/SystemHealthMaintenanceConfig.java"),
+                "unexpected bootstrap composition source: " + sourcePath);
         validator.assertAclAndBootstrapBoundary(reactor);
     }
 
@@ -272,9 +327,9 @@ public final class ReqCluster014ArchitectureContractSteps {
                 "storage-engine-fault-injection-application/pom.xml",
                 "storage-engine-fault-injection-application/src/main/java");
         add(expected,
-                "versioned internal cluster protocol",
+                "versioned internal cluster protocols",
                 "cluster-protocol/pom.xml",
-                "cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto");
+                "cluster-protocol/src/main/proto/magrathea/cluster");
         add(expected,
                 "Ratis control infrastructure",
                 "cluster-control-ratis-infrastructure/pom.xml",

@@ -1,6 +1,6 @@
 # ADR 0104: Consensus cluster multipart expiry authority
 
-- Status: Accepted; consensus mechanism implemented and validated, S3 expiry page implemented (mechanism-validated) with real-process validation remaining
+- Status: Accepted; consensus mechanism implemented and validated. The separate fixed-topology `REQ-CLUSTER-057` WebTestClient/AWS CLI physical-convergence workflow passed on 2026-10-21; broader cluster capabilities remain separate.
 - Date: 2026-09-04
 - Requirements: focused `REQ-CLUSTER-057` Business Need and supplementary Ability
 - Extends: ADR 0098 calendar-owned request-isolated system-health maintenance, ADR 0103 signed fixed-voter maintenance-time authority
@@ -8,7 +8,7 @@
 
 ## Context
 
-Local multipart expiry is process-local only and cannot reclaim cluster part payloads authoritatively. Cluster multipart consensus state (`ClusterMultipartUploadState`) and CAS transitions exist, but `cleanupUploadPage` is an `UnsupportedOperationException`. A foreground UploadPart/Complete/Abort races with expiry, and a stale or unsigned expiry claim must never mint consensus authority or delete payloads.
+At the source revision that motivated this ADR, local multipart expiry was process-local and could not reclaim cluster part payloads authoritatively; `cleanupUploadPage` was still an `UnsupportedOperationException`. Cluster multipart consensus state (`ClusterMultipartUploadState`) and CAS transitions existed. A foreground UploadPart/Complete/Abort races with expiry, and a stale or unsigned expiry claim must never mint consensus authority or delete payloads.
 
 Cluster multipart expiry must reuse the signed fixed-voter time authority: only a coherent majority's signed observation admits an expired upload's deadline, and only an exact, fenced, committed-term command durably aborts the upload before any part payload is reclaimed. Cleanup must never wait on foreground multipart mutation, and no part payload bytes or private material may enter a command, log, or snapshot.
 
@@ -48,7 +48,7 @@ Only a claim that passes all checks commits a terminal aborted state with the ne
 
 ### 3. Abort-before-delete and charged reclaim remain outside this ADR's accepted scope
 
-Consensus durably aborts the upload first; the leader's later expiry page may then reclaim part objects through the replica object path, each charged against the physical-deletion budget. The S3-side expiry page (`ClusterMultipartPartReclaimStore.cleanupUploadPage`, composed in the bootstrap module because the S3 adapter must not depend on the cluster application) and the leader `ClusterMultipartExpiryTask` dispatcher are implemented (exact `09a65927`), mechanism-validated through the focused multipart-expiry Cucumber plus the cluster control/TLS/repair/lease and bootstrap health regressions; the real-process WebTestClient/AWS CLI workflow remains `@partial`.
+Consensus durably aborts the upload first; the leader's later expiry page may then reclaim part objects through the replica object path, each charged against the physical-deletion budget. The S3-side expiry page (`ClusterMultipartPartReclaimStore.cleanupUploadPage`, composed in the bootstrap module because the S3 adapter must not depend on the cluster application) and the leader `ClusterMultipartExpiryTask` dispatcher are separate from this ADR's consensus authority. They are now implemented and validated for the declared fixed-topology `REQ-CLUSTER-057` Business Need through both real-process WebTestClient and AWS CLI acceptance (see `docs/test-report.md`); this does not extend this ADR to EC cleanup or general distributed budgets.
 
 ### 4. Codec, replay, snapshot, and evidence remain deterministic
 
@@ -70,7 +70,7 @@ The committed result retains only sanitized `MaintenanceTimeEvidence` (authority
 - A foreground revision bump fences a stale claim; a different owner/session in the same term fails closed.
 - Consensus aborts are deterministic, replayable, and schema-9 durable.
 - Proof collection stays internal, bounded, and request-isolated; no S3/Admin request signals attestation or expiry.
-- Part payload reclaim, physical-deletion budgeting, the expiry page admission, and real-process WebTestClient/AWS CLI validation remain separate requirements.
+- Part payload reclaim, physical-deletion budgeting, and expiry-page admission are separate from this consensus decision and are validated for the declared fixed-topology requirement; they are not generalized to other cleanup families or distributed budgets.
 
 ## Validation and accepted scope
 
@@ -79,4 +79,4 @@ Exact implementation revision `9da284fde794a5d6e445fdd8613fcea646c3fd6d` passed 
 - the focused `MultipartExpiryCucumberTest` mechanism (216 tests, 0 failures/errors) covering signed-voter quorum, term/owner/CAS fencing, invalid-proof rejection, exact replay, schema-9 snapshot restore, and payload/private-material source inspection;
 - core Ratis control, TLS, repair, lease, and signed-time regressions (`PhaseEp10ControlPlaneCucumberTest`, `PhaseEp10ControlPlaneTlsCucumberTest`, `PhaseEp10RepairControlCucumberTest`, `MaintenanceCycleLeaseCucumberTest`) with zero failures/errors.
 
-This ADR validates only the consensus cluster multipart expiry authority. The S3-side expiry page and the leader dispatcher are implemented (exact `09a65927`) and mechanism-validated, but the real-process WebTestClient/AWS CLI workflows, EC healing/cleanup leases, distributed budgets, performance, packaging, or production readiness remain separate and unvalidated (`@partial`).
+This ADR validates only the consensus cluster multipart expiry authority. The S3-side expiry page and leader dispatcher have separate full real-process WebTestClient/AWS CLI acceptance for the fixed-topology `REQ-CLUSTER-057` workflow as of 2026-10-21, including failure/restart recovery and exact replica convergence; see `docs/test-report.md`. EC healing/cleanup leases, generalized distributed budgets, performance, packaging, and production readiness remain outside this validation.

@@ -2,6 +2,7 @@ package com.example.magrathea.s3api.cucumber.requirements;
 
 import com.example.magrathea.admin.web.AdminRouter;
 import com.example.magrathea.s3api.config.JacksonXmlCodecConfig;
+import com.example.magrathea.s3api.adapter.web.S3CorsHandler;
 import com.example.magrathea.storageengine.domain.service.EffectivePolicyResolver;
 import com.example.magrathea.storageengine.domain.valueobject.EffectiveStoragePolicy;
 import com.example.magrathea.storageengine.domain.valueobject.DedupConfig;
@@ -188,7 +189,8 @@ public class RequirementsTestApp {
     }
 
     @Bean
-    public WebTestClient webTestClient(@Qualifier("s3Routes") RouterFunction<ServerResponse> s3Routes) {
+    public WebTestClient webTestClient(@Qualifier("s3Routes") RouterFunction<ServerResponse> s3Routes,
+                                       S3CorsHandler corsHandler) {
         var builder = XmlMapper.builder();
         var strategies = HandlerStrategies.builder()
             .codecs(config -> {
@@ -197,6 +199,7 @@ public class RequirementsTestApp {
             })
             .build();
         return WebTestClient.bindToRouterFunction(s3Routes)
+            .webFilter(corsHandler)
             .handlerStrategies(strategies)
             .configureClient()
             .codecs(config -> config.defaultCodecs().maxInMemorySize(300 * 1024 * 1024))

@@ -24,9 +24,10 @@ final class ReqCluster032Harness implements AutoCloseable {
     static final String BUCKET = "ep10-ec-cleanup-archive";
     static final String KEY = "evidence/2026/cleanup/stripe-0.bin";
     static final String REBALANCE = "rebalance-ec-g13-swap-0-1";
-    static final Path ROOT = Path.of("target/reqcluster032");
+    private static final Path ROOT_BASE = Path.of("target/reqcluster032");
     static final Instant BASE = Instant.parse("2026-07-15T10:00:00Z");
 
+    private final Path root;
     final FileLocalArtifactStore aStore;
     final FileLocalArtifactStore bStore;
     final FileLocalArtifactStore cStore;
@@ -52,8 +53,9 @@ final class ReqCluster032Harness implements AutoCloseable {
     long aDeletesBeforeRestart;
 
     ReqCluster032Harness() throws Exception {
-        deleteRecursively(ROOT);
-        TestCertificateAuthority authority = new TestCertificateAuthority(ROOT.resolve("pki"));
+        root = ROOT_BASE.resolve("scenario-" + UUID.randomUUID());
+        Files.createDirectories(root);
+        TestCertificateAuthority authority = new TestCertificateAuthority(root.resolve("pki"));
         TestCertificateAuthority.Material am = authority.create("A", A);
         TestCertificateAuthority.Material bm = authority.create("B", B);
         TestCertificateAuthority.Material cm = authority.create("C", C);
@@ -68,9 +70,9 @@ final class ReqCluster032Harness implements AutoCloseable {
         tls.put(A, ratisTls(am, A, voters)); tls.put(B, ratisTls(bm, B, voters));
         tls.put(C, ratisTls(cm, C, voters));
         for (ClusterMember member : membership.voters()) {
-            identityRoots.put(member.identity(), ROOT.resolve("control/node-"
+            identityRoots.put(member.identity(), root.resolve("control/node-"
                     + member.name().toLowerCase() + "/identity"));
-            ratisRoots.put(member.identity(), ROOT.resolve("control/node-"
+            ratisRoots.put(member.identity(), root.resolve("control/node-"
                     + member.name().toLowerCase() + "/ratis"));
         }
         startCluster();
@@ -353,8 +355,8 @@ final class ReqCluster032Harness implements AutoCloseable {
     }
 
     private FileLocalArtifactStore store(String name, NodeIdentity node) throws IOException {
-        return new FileLocalArtifactStore(ROOT.resolve(name + "/objects"),
-                ROOT.resolve(name + "/temporary"), node);
+        return new FileLocalArtifactStore(root.resolve(name + "/objects"),
+                root.resolve(name + "/temporary"), node);
     }
 
     private static RatisTlsConfig ratisTls(TestCertificateAuthority.Material material,

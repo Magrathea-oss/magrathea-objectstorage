@@ -57,7 +57,17 @@ reuses the same selected-handler signal instead of evaluating the predicates aga
 
 The selected resource and expected-owner header are passed to
 `S3SecurityAuthorizer`. Existing explicit-deny-before-allow behavior remains unchanged.
-Audit events record the selected action, bucket, and key.
+Audit events record the selected action, bucket, and key. The secured bucket-policy
+and versioning configuration routes subsequently gained their specific bucket-scoped
+actions; this does not imply complete IAM or object-versioning semantics.
+Bucket-tag GET uses `s3:GetBucketTagging`, while both PUT and DELETE use
+`s3:PutBucketTagging`. The DELETE mapping follows the AWS
+[DeleteBucketTagging API permission](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteBucketTagging.html)
+consulted on 2026-10-31; it is not a separate `s3:DeleteBucketTagging` action.
+Bucket-CORS GET uses `s3:GetBucketCORS`, while PUT and DELETE use
+`s3:PutBucketCORS`; the latter mapping follows AWS's
+[DeleteBucketCors API permission](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteBucketCors.html),
+consulted on 2026-10-31.
 
 ## Validation
 
@@ -66,6 +76,16 @@ for two operations. A reader granted only `s3:GetObjectTagging` can retrieve the
 `classification=internal` tag, while ordinary GetObject is denied. Audit evidence
 records `s3:GetObjectTagging`/allow and `s3:GetObject`/deny for the same bucket and key.
 The scenario passes independently through WebTestClient and actual AWS CLI runners.
+
+The partial shared `REQ-SEC-020` and `REQ-SEC-021` scenarios additionally exercise
+secured policy retrieval and independent bucket-versioning configuration read/write
+permissions through both clients. The latter checks configuration state only, not
+object versioning behavior. Partial `REQ-SEC-022` exercises the bucket-tag actions,
+including read-only denial of deletion, preservation of the prior tag, authorized
+deletion, and the corresponding per-principal audit decisions. Partial
+`REQ-SEC-023` exercises equivalent CORS configuration authorization and audit
+behavior; it does not establish browser preflight or full CORS compatibility in
+secured mode.
 
 The maintainer Ability `REQ-SEC-016` verifies that the production router attaches
 metadata to the actual GetObject and GetObjectTagging handlers, that the reactive

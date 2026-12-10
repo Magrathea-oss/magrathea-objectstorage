@@ -39,8 +39,10 @@ Retained archives, revision identities, logs and final Cucumber JSON:
 `/home/paperboy/workspace/.tmp/objectstorage-expiry-three-fixes/`.
 This report contains no private keys, certificates or signed proofs.
 
-## Open scope and status
+## Open scope and status at this report's snapshot
 
 The existing runner exercises the provider and reclaim store, not the system-health wrapper. The wrapper timing change compiled; dedicated semantic validation remains pending. Typed cycle outcomes, shared deletion budgets, failure-versus-absence accounting, truthful continuation and bounded/resumable record examination remain open. No broad regression or real-process WebTestClient/AWS CLI pass is claimed.
 
-RX-01 and REQ-CLUSTER-057 remain partial. This evidence does not promote EP-10 support status. Generated documentation assets are not included; canonical Docker-driven regeneration remains the packaging path.
+At this report's snapshot, RX-01 and REQ-CLUSTER-057 remained partial; these component results alone did not promote EP-10 support status. Generated documentation assets are not included; canonical Docker-driven regeneration remains the packaging path.
+
+**Superseding status (2026-10-21):** the full shared REQ-CLUSTER-057 Business Need subsequently passed the WebTestClient and AWS CLI real-process recovery workflows, including leader/target restart and exact 15-replica convergence. See the current [test report](../test-report.md); the historical result above remains component-only evidence.

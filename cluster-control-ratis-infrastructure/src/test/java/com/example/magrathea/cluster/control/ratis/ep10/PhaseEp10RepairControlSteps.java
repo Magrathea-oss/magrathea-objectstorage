@@ -467,7 +467,8 @@ public final class PhaseEp10RepairControlSteps {
                         && result.lease().leaderTerm() == maintenanceInitialTerm
                         && result.lease().acquisitionOutcome()
                                 == MaintenanceCycleLease.AcquisitionOutcome.INITIAL,
-                "initial expiry maintenance lease was not committed exactly");
+                "initial expiry maintenance lease was not committed exactly: result=" + result
+                        + ", expectedTerm=" + maintenanceInitialTerm + ", expectedToken=" + expectedToken);
     }
 
     @When("that same owner and session ordinarily acquire later due identity {string} after token 1's deadline in the same committed term")

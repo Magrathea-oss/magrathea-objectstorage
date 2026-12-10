@@ -151,18 +151,31 @@ public sealed abstract class S3Object
             EncryptionConfiguration encryption,
             ObjectChecksum checksum,
             long size) {
+        return create(key, storageClass, userMetadata, encryption, checksum, size,
+            ZonedDateTime.now());
+    }
+
+    /** Creates a written object with the supplied authoritative Last-Modified time. */
+    public static ActiveS3Object create(
+            ObjectKey key,
+            String storageClass,
+            Map<String, String> userMetadata,
+            EncryptionConfiguration encryption,
+            ObjectChecksum checksum,
+            long size,
+            ZonedDateTime createdAt) {
         Objects.requireNonNull(key, "key must not be null");
         Objects.requireNonNull(checksum, "checksum must not be null");
+        Objects.requireNonNull(createdAt, "createdAt must not be null");
         if (size < 0) throw new IllegalArgumentException("size must be non-negative");
         var meta = userMetadata != null
             ? Map.<String, String>copyOf(userMetadata)
             : Map.<String, String>of();
-        var now = ZonedDateTime.now();
         var events = List.<ObjectStoreEvent>of(
-            new ObjectStoreEvent.ObjectCreated(key, now)
+            new ObjectStoreEvent.ObjectCreated(key, createdAt)
         );
         return new ActiveS3Object(key, storageClass, meta, encryption,
-            checksum, size, now, WriteState.WRITTEN, events, null, Map.of());
+            checksum, size, createdAt, WriteState.WRITTEN, events, null, Map.of());
     }
 
     /**

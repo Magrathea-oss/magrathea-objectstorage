@@ -42,6 +42,8 @@ public class Phase5S3SemanticCompatibilityAwsCliCucumberConfig {
 
     @DynamicPropertySource
     static void catalogProperties(DynamicPropertyRegistry registry) {
+        registry.add("storage.engine.filesystem.root", () -> System.getenv().getOrDefault(
+            "MAGRATHEA_PHASE5_AWSCLI_STORAGE_ROOT", "target/storage-engine-it/phase5-awscli-current"));
         try {
             Path catalogRoot = Files.createTempDirectory("magrathea-phase5-awscli-catalog-");
             registry.add("storage.engine.policies.dir",

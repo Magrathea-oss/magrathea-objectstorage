@@ -5,6 +5,7 @@ import com.example.magrathea.storageengine.cluster.application.*;
 import io.cucumber.java.*;
 import io.cucumber.java.en.*;
 import io.grpc.Status;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
@@ -21,18 +22,43 @@ public final class PhaseEp10DataPlaneSteps {
     private static final NodeIdentity B=NodeIdentity.parse("22222222-2222-4222-8222-222222222222");
     private static final NodeIdentity C=NodeIdentity.parse("33333333-3333-4333-8333-333333333333");
     private Path root,fixture; private byte[] bytes,hash; private FileLocalArtifactStore receiverStore;
+    private FileLocalArtifactStore retirementStore;
+    private FileLocalArtifactStoreFsyncHarness retirementFsyncHarness;
+    private ObjectDeletionTombstone retirementTombstone, mismatchTombstone;
+    private LocalArtifactPort.CleanupDeleteResult retirementResult;
+    private IOException retirementFailure;
+    private Path retirementArtifactPath, mismatchArtifactPath;
+    private long unchangedArtifactDirectoryModified;
     private ReplicaTransferMetrics metrics; private String terminalCondition; private Throwable terminalFailure;
     private boolean transferPassed,securityPassed,protoBoundaryPassed,allResourcesReleased,separateTransportPassed;
     private boolean healthServingPassed, healthFailureMatrixPassed, healthCreatedNoAuthority;
 
     @Before public void reset() throws Exception {
         root=Path.of("target/ep10"); delete(root);Files.createDirectories(root);
+        retirementStore=null;retirementFsyncHarness=null;
+        retirementTombstone=null;mismatchTombstone=null;
+        retirementResult=null;retirementFailure=null;
+        retirementArtifactPath=null;mismatchArtifactPath=null;
+        unchangedArtifactDirectoryModified=0;
         fixture=root.resolve("fixtures/grpc-three-frames.bin");Files.createDirectories(fixture.getParent());
         bytes=new byte[196625];for(int i=0;i<bytes.length;i++)bytes[i]=(byte)(i%251);Files.write(fixture,bytes);hash=MessageDigest.getInstance("SHA-256").digest(bytes);
     }
 
     @Given("^(.+)$") public void step(String text) throws Exception {
-        if(text.startsWith("terminal condition \""))terminalCondition=text.substring(text.indexOf('"')+1,text.lastIndexOf('"'));
+        if(text.startsWith("a node-local immutable artifact "))publishRetirementArtifact(text);
+        else if(text.startsWith("an object tombstone binds bucket "))prepareRetirementTombstone(text);
+        else if(text.equals("the next containing-directory fsync is configured to fail after this exact artifact is unlinked"))retirementFsyncHarness.failNextDirectorySync();
+        else if(text.equals("the local artifact store retires the exact tombstoned artifact"))retireExactTombstonedArtifact();
+        else if(text.startsWith("it reports one confirmed unlink"))assertConfirmedTombstoneUnlink();
+        else if(text.startsWith("the result reports one exact unlink with length and SHA-256 but no confirmed parent-directory sync"))assertPostUnlinkFsyncFailureOutcome();
+        else if(text.equals("the file is currently absent but durable retirement is not reported complete"))assertCurrentlyAbsentAfterUnconfirmedSync();
+        else if(text.equals("the same committed tombstone is replayed after the unlink") || text.equals("the same committed tombstone is retried after directory syncing recovers"))replayTombstoneAfterUnlink();
+        else if(text.startsWith("it reports already absent"))assertTombstoneReplayWasAbsent();
+        else if(text.equals("the exact artifact remains absent"))assertExactArtifactRemainsAbsent();
+        else if(text.startsWith("node-local artifact "))prepareMismatchedArtifact(text);
+        else if(text.equals("the local artifact store attempts to retire that mismatched artifact"))rejectMismatchedArtifact();
+        else if(text.startsWith("it fails closed and leaves the file byte-for-byte unchanged"))assertMismatchedArtifactPreserved();
+        else if(text.startsWith("terminal condition \""))terminalCondition=text.substring(text.indexOf('"')+1,text.lastIndexOf('"'));
         else if(text.contains("maximum payload frame is 65536"))assertEquals(65536,GrpcReplicaServer.FRAME_BYTES);
         else if(text.contains("explicit finite configured limits")) { var limits=ReplicaTransferLimits.defaults(); assertEquals(1,limits.queueCapacity());assertEquals(1,limits.inFlightFrames());assertEquals(1,limits.maxRetryCount());assertEquals(1_048_576,limits.maxInboundMessageBytes());assertTrue(limits.maximumRpcDeadline().toNanos()>0&&limits.idleTimeout().toNanos()>0); }
         else if(text.contains("fixture \"target/ep10/fixtures/grpc-three-frames.bin\"")){assertEquals(196625,bytes.length);assertEquals("4bb7439bc39bc2d0e3d6a915d7c81e38250a9c5bb320a94a19a95bba0d5fe40a",HexFormat.of().formatHex(hash));}
@@ -52,6 +78,136 @@ public final class PhaseEp10DataPlaneSteps {
         else if(text.contains("Ratis control and replica data use separate ports")){assertTrue(separateTransportPassed);}
         else if(text.contains("both peers present")||text.contains("authenticated peer identity")||text.contains("plaintext, anonymous")||text.contains("only the existing S3 adapter")){assertTrue(securityPassed);}
         else if(text.contains("neither listener exposes")){assertTrue(protoBoundaryPassed);}
+    }
+
+    private void publishRetirementArtifact(String text) throws Exception {
+        String artifactId=quoted(text);
+        assertTrue(text.contains("exact 196625-byte replica fixture"));
+        retirementFsyncHarness = new FileLocalArtifactStoreFsyncHarness(
+                root.resolve("retirement/node-b/objects"),
+                root.resolve("retirement/node-b/temporary"), B);
+        retirementStore = retirementFsyncHarness.store();
+        retirementArtifactPath=publishFixtureArtifact(retirementStore,artifactId);
+    }
+
+    private void prepareRetirementTombstone(String text) {
+        java.util.regex.Matcher matcher=java.util.regex.Pattern.compile(
+                "bucket \\\"([^\\\"]+)\\\", key \\\"([^\\\"]+)\\\", generation (\\d+), artifact \\\"([^\\\"]+)\\\", length (\\d+)")
+                .matcher(text);
+        assertTrue(matcher.find(),"tombstone fixture facts did not parse");
+        assertEquals("ep10-cluster-multipart-expiry",matcher.group(1));
+        assertEquals(".magrathea-internal/multipart/upload-retirement-1/part-1",matcher.group(2));
+        assertEquals("multipart-part-retirement-1",matcher.group(4));
+        assertEquals(bytes.length,Integer.parseInt(matcher.group(5)));
+        assertTrue(text.endsWith("the fixture SHA-256"));
+        retirementTombstone=new ObjectDeletionTombstone(matcher.group(1),matcher.group(2),
+                Long.parseLong(matcher.group(3)),"delete-retirement-1",matcher.group(4),
+                bytes.length,HexFormat.of().formatHex(hash),java.time.Instant.now());
+    }
+
+    private void retireExactTombstonedArtifact() throws Exception {
+        assertNotNull(retirementTombstone);
+        try {
+            retirementResult=retirementStore.deleteRetiredObject(retirementTombstone);
+        } catch (IOException failure) {
+            retirementFailure = failure;
+        }
+    }
+
+    private void assertConfirmedTombstoneUnlink() throws Exception {
+        assertNotNull(retirementResult);
+        assertNull(retirementFailure);
+        assertFalse(retirementResult.alreadyMissing());
+        assertEquals(bytes.length,retirementResult.deletedLength());
+        assertEquals(HexFormat.of().formatHex(hash),retirementResult.deletedSha256());
+        assertTrue(retirementResult.parentDirectorySyncConfirmed());
+        assertFalse(Files.exists(retirementArtifactPath));
+    }
+
+    private void assertPostUnlinkFsyncFailureOutcome() throws Exception {
+        assertNull(retirementFailure,
+                "post-unlink directory fsync failure must be returned as an explicit outcome");
+        assertNotNull(retirementResult,
+                "post-unlink directory fsync failure must preserve confirmed unlink facts");
+        assertFalse(retirementResult.alreadyMissing());
+        assertEquals(bytes.length,retirementResult.deletedLength());
+        assertEquals(HexFormat.of().formatHex(hash),retirementResult.deletedSha256());
+        assertFalse(retirementResult.parentDirectorySyncConfirmed());
+        assertFalse(Files.exists(retirementArtifactPath));
+    }
+
+    private void assertCurrentlyAbsentAfterUnconfirmedSync() {
+        assertFalse(Files.exists(retirementArtifactPath));
+    }
+
+    private void assertExactArtifactRemainsAbsent() {
+        assertFalse(Files.exists(retirementArtifactPath));
+    }
+
+    private void replayTombstoneAfterUnlink() throws Exception {
+        unchangedArtifactDirectoryModified=Files.getLastModifiedTime(
+                retirementArtifactPath.getParent()).toMillis();
+        retirementResult=retirementStore.deleteRetiredObject(retirementTombstone);
+    }
+
+    private void assertTombstoneReplayWasAbsent() throws Exception {
+        assertNotNull(retirementResult);
+        assertTrue(retirementResult.alreadyMissing());
+        assertEquals(0,retirementResult.deletedLength());
+        assertEquals("",retirementResult.deletedSha256());
+        assertTrue(retirementResult.parentDirectorySyncConfirmed());
+        assertEquals(unchangedArtifactDirectoryModified,
+                Files.getLastModifiedTime(retirementArtifactPath.getParent()).toMillis());
+        assertEquals(2, retirementFsyncHarness.directorySyncAttempts(),
+                "replayed absence must force the containing directory before completion");
+    }
+
+    private void prepareMismatchedArtifact(String text) throws Exception {
+        String artifactId=quoted(text);
+        assertTrue(text.contains("differs from its tombstone's committed length or SHA-256"));
+        mismatchArtifactPath=publishFixtureArtifact(retirementStore,artifactId);
+        mismatchTombstone=new ObjectDeletionTombstone(
+                "ep10-cluster-multipart-expiry",
+                ".magrathea-internal/multipart/upload-retirement-mismatch/part-1",
+                2,"delete-retirement-mismatch",artifactId,bytes.length+1,
+                HexFormat.of().formatHex(hash),java.time.Instant.now());
+    }
+
+    private void rejectMismatchedArtifact() {
+        TransferException failure=assertThrows(TransferException.class,
+                ()->retirementStore.deleteRetiredObject(mismatchTombstone));
+        assertEquals(TransferError.ARTIFACT_CONFLICT,failure.error());
+    }
+
+    private void assertMismatchedArtifactPreserved() throws Exception {
+        assertArrayEquals(bytes,Files.readAllBytes(mismatchArtifactPath));
+        assertEquals(bytes.length,Files.size(mismatchArtifactPath));
+        assertEquals(HexFormat.of().formatHex(hash),HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(mismatchArtifactPath))));
+    }
+
+    private Path publishFixtureArtifact(FileLocalArtifactStore store,String artifactId)
+            throws Exception {
+        try(LocalArtifactPort.IncomingSink sink=store.beginIncoming(
+                "retirement-fixture-"+artifactId,artifactId)) {
+            for(int offset=0;offset<bytes.length;offset+=GrpcReplicaServer.FRAME_BYTES) {
+                int count=Math.min(GrpcReplicaServer.FRAME_BYTES,bytes.length-offset);
+                sink.accept(ByteBuffer.wrap(Arrays.copyOfRange(bytes,offset,offset+count)));
+            }
+            var published=sink.publish();
+            assertEquals(bytes.length,published.artifact().length());
+            assertEquals(HexFormat.of().formatHex(hash),published.artifact().sha256());
+        }
+        Path path=store.publishedPath(artifactId);
+        assertArrayEquals(bytes,Files.readAllBytes(path));
+        return path;
+    }
+
+    private static String quoted(String text) {
+        int start=text.indexOf('"');
+        int end=text.indexOf('"',start+1);
+        assertTrue(start>=0&&end>start,"step lacks quoted artifact identity");
+        return text.substring(start+1,end);
     }
 
     private void runSuccessfulTransfer() throws Exception {
@@ -161,7 +317,10 @@ public final class PhaseEp10DataPlaneSteps {
             var material=untrusted.create("X",A);ReplicaTlsConfig config=new ReplicaTlsConfig(material.certificate(),material.key(),material.ca(),A,Set.of(B));
             try(GrpcReplicaClient wrongCa=new GrpcReplicaClient(new InetSocketAddress("127.0.0.1",h.server.port()),config,B)){expectRejected(wrongCa,request("wrong-ca",Duration.ofSeconds(2)));}
             String proto=Files.readString(Path.of("../cluster-protocol/src/main/proto/magrathea/cluster/v1/replica_service.proto").normalize());
-            for(String forbidden:List.of("CreateBucket","PutObject","GetObject","multipart","object_key","bucket_name","tagging","acl"))assertFalse(proto.toLowerCase().contains(forbidden.toLowerCase()));
+            for(String forbidden:List.of("CreateBucket","DeleteBucket","ListBuckets","HeadBucket","PutObject","GetObject",
+                    "HeadObject","DeleteObject","CopyObject","ListObjectsV2","CreateMultipartUpload","UploadPart",
+                    "UploadPartCopy","CompleteMultipartUpload","AbortMultipartUpload","object_key","bucket_name","tagging","acl"))
+                assertFalse(proto.toLowerCase().contains(forbidden.toLowerCase()));
             protoBoundaryPassed=true;securityPassed=true;
         }
     }

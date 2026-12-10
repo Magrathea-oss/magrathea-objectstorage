@@ -15,6 +15,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.springframework.context.SmartLifecycle;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -57,8 +59,11 @@ import com.example.magrathea.storageengine.cluster.application.EcRebalanceMetric
 import com.example.magrathea.storageengine.cluster.application.FixedEc42Placement;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeAttestation;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallenge;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeChallengeV2;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProof;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProofSource;
+import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeProofV2;
 import com.example.magrathea.storageengine.cluster.application.MaintenanceTimeSource;
 import com.example.magrathea.storageengine.cluster.application.MembershipSnapshot;
 import com.example.magrathea.storageengine.cluster.application.NodeIdentity;
@@ -261,28 +266,31 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
             throw new IllegalArgumentException(
                     "maintenance time attestation deadline exceeds internal RPC maximum");
         }
-        MaintenanceTimeProofSource timeProofSource = challenge -> {
-            List<Mono<MaintenanceTimeAttestation>> sources =
-                    new ArrayList<>();
-            sources.add(Mono.fromCallable(() -> timeSigner.attest(challenge)));
-            clients.entrySet().stream().sorted(Map.Entry.comparingByKey())
-                    .forEach(entry -> sources.add(Mono.defer(() ->
-                                    Mono.fromCompletionStage(entry.getValue()
-                                            .attestTime(challenge,
-                                                    timeAttestationDeadline)))
-                            .onErrorResume(ignored -> Mono.empty())));
-            return Flux.merge(sources)
-                    .collectList()
-                    .flatMap(attestations -> attestations.size() >= 2
-                            ? Mono.just(new MaintenanceTimeProof(
-                                    challenge,
-                                    attestations.stream()
-                                            .sorted(Comparator.comparing(
-                                                    MaintenanceTimeAttestation::signer))
-                                            .toList()))
-                            : Mono.error(new IllegalStateException(
-                                    "signed maintenance time quorum is unavailable")));
-        };
+        MaintenanceTimeProofSource timeProofSource =
+                new MaintenanceTimeProofSource() {
+                    @Override
+                    public Mono<MaintenanceTimeProof> prove(
+                            com.example.magrathea.storageengine.cluster.application
+                                    .MaintenanceTimeChallenge challenge) {
+                        return collectMaintenanceTimeAttestations(
+                                        () -> timeSigner.attest(challenge),
+                                        client -> client.attestTime(
+                                                challenge, timeAttestationDeadline))
+                                .map(attestations -> new MaintenanceTimeProof(
+                                        challenge, attestations));
+                    }
+
+                    @Override
+                    public Mono<MaintenanceTimeProofV2> proveV2(
+                            MaintenanceTimeChallengeV2 challenge) {
+                        return collectMaintenanceTimeAttestations(
+                                        () -> timeSigner.attest(challenge),
+                                        client -> client.attestTimeV2(
+                                                challenge, timeAttestationDeadline))
+                                .map(attestations -> new MaintenanceTimeProofV2(
+                                        challenge, attestations));
+                    }
+                };
         this.timeProofSource = timeProofSource;
         this.discoveryLeaseCoordinator = new ClusterDiscoveryLeaseCoordinator(
                 localIdentity, processSession, controlPlane, Clock.systemUTC(),
@@ -333,7 +341,30 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
                 localIdentity, controlPlane, ecCleanupWorker, Clock.systemUTC());
     }
 
+    private Mono<List<MaintenanceTimeAttestation>> collectMaintenanceTimeAttestations(
+            Supplier<MaintenanceTimeAttestation> localAttestation,
+            Function<GrpcReplicaClient,
+                    CompletionStage<MaintenanceTimeAttestation>> remoteAttestation) {
+        List<Mono<MaintenanceTimeAttestation>> sources = new ArrayList<>();
+        sources.add(Mono.fromCallable(localAttestation::get));
+        clients.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .forEach(entry -> sources.add(Mono.defer(() ->
+                                Mono.fromCompletionStage(
+                                        remoteAttestation.apply(entry.getValue())))
+                        .onErrorResume(ignored -> Mono.empty())));
+        return Flux.merge(sources)
+                .collectList()
+                .flatMap(attestations -> attestations.size() >= 2
+                        ? Mono.just(attestations.stream()
+                                .sorted(Comparator.comparing(
+                                        MaintenanceTimeAttestation::signer))
+                                .toList())
+                        : Mono.error(new IllegalStateException(
+                                "signed maintenance time quorum is unavailable")));
+    }
+
     public NodeIdentity localIdentity() { return localIdentity; }
+    public Path runtimeRoot() { return properties.getRoots().getRuntime(); }
     public MembershipSnapshot configuredMembership() { return membership; }
     public CompletionStage<Boolean> memberHealth(NodeIdentity identity, Duration deadline) {
         if (localIdentity.equals(identity)) {

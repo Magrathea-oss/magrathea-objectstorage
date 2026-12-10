@@ -14,9 +14,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.EntityExchangeResult;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import tools.jackson.databind.json.JsonMapper;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.xml.sax.InputSource;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -71,9 +76,20 @@ public class Ep1SecurityIdentitySteps {
             auditSink.clear();
         }
         if (securityProperties != null) {
+            securityProperties.getBucketRules().removeIf(rule -> "secure-owner-unknown".equals(rule.getBucket()));
             securityProperties.getAllowRules().removeIf(rule ->
-                "tenant-a-reader".equals(rule.getPrincipal())
-                    || "s3:PutObjectTagging".equals(rule.getAction()));
+                "secure-owner-unknown".equals(rule.getBucket())
+                    || "tenant-a-reader".equals(rule.getPrincipal())
+                    || "s3:PutObjectTagging".equals(rule.getAction())
+                    || "s3:PutBucketPolicy".equals(rule.getAction())
+                    || "s3:GetBucketPolicy".equals(rule.getAction())
+                    || "s3:DeleteBucketPolicy".equals(rule.getAction())
+                    || "s3:GetBucketVersioning".equals(rule.getAction())
+                    || "s3:PutBucketVersioning".equals(rule.getAction())
+                    || "s3:GetBucketTagging".equals(rule.getAction())
+                    || "s3:PutBucketTagging".equals(rule.getAction())
+                    || "s3:GetBucketCORS".equals(rule.getAction())
+                    || "s3:PutBucketCORS".equals(rule.getAction()));
         }
         deleteRecursively(Path.of("target/storage-engine-it/REQ-SEC-009-sse"));
         ciphertextSamples.clear();
@@ -293,6 +309,373 @@ public class Ep1SecurityIdentitySteps {
         assertEquals("incoming/blocked.csv", key);
     }
 
+    @Given("principal {string} has stored object {string} with body {string}")
+    public void principalHasStoredObject(String principal, String key, String body) {
+        principalPerformsS3Put(principal, key, body);
+        assertEquals(200, lastResponse.getStatus().value(), "initial object upload must succeed");
+    }
+
+    @When("an administrator stores an S3 bucket policy denying everyone {string} on {string} in {string}")
+    public void administratorStoresDenyPolicy(String action, String key, String bucket) {
+        String policy = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Deny\","
+            + "\"Principal\":\"*\",\"Action\":\"" + action + "\",\"Resource\":\"arn:aws:s3:::"
+            + bucket + "/" + key + "\"}]}";
+        submitPolicy(bucket, policy);
+    }
+
+    @When("an administrator stores an S3 bucket policy denying principal {string} when {string} equals {string} for {string} on {string} in {string}")
+    public void administratorStoresConstrainedDenyPolicy(String deniedPrincipal, String conditionKey,
+                                                        String conditionValue, String action, String key, String bucket) {
+        String policy = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Deny\","
+            + "\"Principal\":{\"AWS\":\"" + deniedPrincipal + "\"},\"Action\":\"" + action
+            + "\",\"Resource\":\"arn:aws:s3:::" + bucket + "/" + key + "\","
+            + "\"Condition\":{\"StringEquals\":{\"" + conditionKey + "\":\"" + conditionValue + "\"}}}]}";
+        submitPolicy(bucket, policy);
+    }
+
+    @Given("bucket {string} exists with owner configuration {string} and writer object access")
+    public void bucketWithUnknownOwner(String bucket, String ownerState) {
+        assertEquals("secure-owner-unknown", bucket);
+        assertTrue("absent".equals(ownerState) || "blank".equals(ownerState));
+        securityProperties.getBucketRules().removeIf(rule -> bucket.equals(rule.getBucket()));
+        if ("blank".equals(ownerState)) ensureBucketRule(bucket).setOwner(" ");
+        addAllowRule("tenant-a-writer", "s3:CreateBucket", bucket, "");
+        addAllowRule("tenant-a-writer", "s3:PutObject", bucket, "incoming/");
+        addAllowRule("tenant-a-writer", "s3:GetObject", bucket, "incoming/");
+        currentBucket = bucket;
+        var result = signedRequest("PUT", "/" + bucket, ACCESS_KEY, SECRET_KEY, REQUEST_TIME)
+            .exchange().expectBody(String.class).returnResult();
+        assertTrue(result.getStatus().value() == 200 || result.getStatus().value() == 409);
+    }
+
+    @When("principal {string} requests {string} with expected bucket owner {string}")
+    public void getWithExpectedOwner(String principal, String key, String owner) {
+        assertEquals("tenant-a-writer", principal);
+        currentKey = key;
+        lastResponse = signedRequest("GET", objectPath(key), ACCESS_KEY, SECRET_KEY, REQUEST_TIME)
+            .header("x-amz-expected-bucket-owner", owner)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @Then("the expected-owner object request returns body {string}")
+    public void expectedOwnerRequestReturnsBody(String body) {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertEquals(body, lastResponse.getResponseBody());
+    }
+
+    @Then("the expected-owner object request is denied with error code {string}")
+    public void expectedOwnerRequestDenied(String code) {
+        assertEquals(403, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertTrue(lastResponse.getResponseBody().contains("<Code>" + code + "</Code>"),
+            lastResponse.getResponseBody());
+    }
+
+    @Given("principal {string} may read and update bucket CORS for {string}")
+    public void allowBucketCorsReadAndWrite(String principal, String bucket) {
+        addAllowRule(principal, "s3:GetBucketCORS", bucket, "");
+        addAllowRule(principal, "s3:PutBucketCORS", bucket, "");
+    }
+
+    @Given("principal {string} may only read bucket CORS for {string}")
+    public void allowBucketCorsReadOnly(String principal, String bucket) {
+        addAllowRule(principal, "s3:GetBucketCORS", bucket, "");
+    }
+
+    @When("principal {string} stores a bucket CORS rule on {string} allowing GET from {string} with header {string}")
+    public void storeBucketCors(String principal, String bucket, String origin, String header) {
+        boolean reader = "tenant-a-reader".equals(principal);
+        assertTrue(reader || "tenant-a-writer".equals(principal));
+        assertEquals("https://console.example.test", origin);
+        assertEquals("authorization", header);
+        String body = "<CORSConfiguration><CORSRule><AllowedOrigin>" + origin
+            + "</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedHeader>" + header
+            + "</AllowedHeader></CORSRule></CORSConfiguration>";
+        lastResponse = signedRequest("PUT", "/" + bucket + "?cors",
+                reader ? READER_ACCESS_KEY : ACCESS_KEY,
+                reader ? READER_SECRET_KEY : SECRET_KEY, REQUEST_TIME)
+            .contentType(MediaType.APPLICATION_XML).bodyValue(body)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @When("principal {string} deletes bucket CORS on {string}")
+    public void deleteBucketCors(String principal, String bucket) {
+        boolean reader = "tenant-a-reader".equals(principal);
+        assertTrue(reader || "tenant-a-writer".equals(principal));
+        lastResponse = signedRequest("DELETE", "/" + bucket + "?cors",
+                reader ? READER_ACCESS_KEY : ACCESS_KEY,
+                reader ? READER_SECRET_KEY : SECRET_KEY, REQUEST_TIME)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @When("principal {string} reads bucket CORS on {string}")
+    public void readBucketCors(String principal, String bucket) {
+        boolean reader = "tenant-a-reader".equals(principal);
+        assertTrue(reader || "tenant-a-writer".equals(principal));
+        lastResponse = signedRequest("GET", "/" + bucket + "?cors",
+                reader ? READER_ACCESS_KEY : ACCESS_KEY,
+                reader ? READER_SECRET_KEY : SECRET_KEY, REQUEST_TIME)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @Then("the S3 bucket CORS update succeeds")
+    public void bucketCorsUpdateSucceeds() {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket CORS deletion succeeds")
+    public void bucketCorsDeletionSucceeds() {
+        assertEquals(204, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket CORS deletion is denied with error code {string}")
+    public void bucketCorsDeletionDenied(String code) {
+        assertEquals(403, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertTrue(lastResponse.getResponseBody().contains("<Code>" + code + "</Code>"),
+            lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket CORS read fails with error code {string}")
+    public void bucketCorsReadFails(String code) {
+        assertEquals(404, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertTrue(lastResponse.getResponseBody().contains("<Code>" + code + "</Code>"),
+            lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket CORS response contains exactly one rule allowing GET from {string} with header {string}")
+    public void bucketCorsMatches(String origin, String header) throws Exception {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        var factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        var document = factory.newDocumentBuilder().parse(new InputSource(
+            new StringReader(lastResponse.getResponseBody())));
+        var rules = document.getElementsByTagName("CORSRule");
+        assertEquals(1, rules.getLength());
+        var rule = (org.w3c.dom.Element) rules.item(0);
+        var origins = rule.getElementsByTagName("AllowedOrigin");
+        var methods = rule.getElementsByTagName("AllowedMethod");
+        var headers = rule.getElementsByTagName("AllowedHeader");
+        assertEquals(1, origins.getLength());
+        assertEquals(1, methods.getLength());
+        assertEquals(1, headers.getLength());
+        assertEquals(origin, origins.item(0).getTextContent());
+        assertEquals("GET", methods.item(0).getTextContent());
+        assertEquals(header, headers.item(0).getTextContent());
+    }
+
+    @Given("principal {string} may read and update bucket tags for {string}")
+    public void allowBucketTagsReadAndWrite(String principal, String bucket) {
+        addAllowRule(principal, "s3:GetBucketTagging", bucket, "");
+        addAllowRule(principal, "s3:PutBucketTagging", bucket, "");
+    }
+
+    @Given("principal {string} may only read bucket tags for {string}")
+    public void allowBucketTagsReadOnly(String principal, String bucket) {
+        addAllowRule(principal, "s3:GetBucketTagging", bucket, "");
+    }
+
+    @When("principal {string} replaces bucket tags on {string} with {string}")
+    public void replaceBucketTags(String principal, String bucket, String tag) {
+        boolean reader = "tenant-a-reader".equals(principal);
+        assertTrue(reader || "tenant-a-writer".equals(principal));
+        assertEquals("environment=staging", tag);
+        String body = "<Tagging><TagSet><Tag><Key>environment</Key><Value>staging</Value></Tag></TagSet></Tagging>";
+        lastResponse = signedRequest("PUT", "/" + bucket + "?tagging",
+                reader ? READER_ACCESS_KEY : ACCESS_KEY,
+                reader ? READER_SECRET_KEY : SECRET_KEY, REQUEST_TIME)
+            .contentType(MediaType.APPLICATION_XML).bodyValue(body)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @When("principal {string} deletes bucket tags on {string}")
+    public void deleteBucketTags(String principal, String bucket) {
+        boolean reader = "tenant-a-reader".equals(principal);
+        assertTrue(reader || "tenant-a-writer".equals(principal));
+        lastResponse = signedRequest("DELETE", "/" + bucket + "?tagging",
+                reader ? READER_ACCESS_KEY : ACCESS_KEY,
+                reader ? READER_SECRET_KEY : SECRET_KEY, REQUEST_TIME)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @When("principal {string} reads bucket tags on {string}")
+    public void readBucketTags(String principal, String bucket) {
+        boolean reader = "tenant-a-reader".equals(principal);
+        assertTrue(reader || "tenant-a-writer".equals(principal));
+        lastResponse = signedRequest("GET", "/" + bucket + "?tagging",
+                reader ? READER_ACCESS_KEY : ACCESS_KEY,
+                reader ? READER_SECRET_KEY : SECRET_KEY, REQUEST_TIME)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @Then("the S3 bucket tag update succeeds")
+    public void bucketTagUpdateSucceeds() {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket tag deletion succeeds")
+    public void bucketTagDeletionSucceeds() {
+        assertEquals(204, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket tag deletion is denied with error code {string}")
+    public void bucketTagDeletionDenied(String code) {
+        assertEquals(403, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertTrue(lastResponse.getResponseBody().contains("<Code>" + code + "</Code>"),
+            lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket tag read fails with error code {string}")
+    public void bucketTagReadFails(String code) {
+        assertEquals(404, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertTrue(lastResponse.getResponseBody().contains("<Code>" + code + "</Code>"),
+            lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket tag set is exactly {string}")
+    public void bucketTagSetMatches(String tag) throws Exception {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        var factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        var document = factory.newDocumentBuilder().parse(new InputSource(
+            new StringReader(lastResponse.getResponseBody())));
+        var tags = document.getElementsByTagName("Tag");
+        assertEquals(1, tags.getLength());
+        var entry = (org.w3c.dom.Element) tags.item(0);
+        assertEquals(tag, entry.getElementsByTagName("Key").item(0).getTextContent() + "="
+            + entry.getElementsByTagName("Value").item(0).getTextContent());
+    }
+
+    @Given("principal {string} may read and update bucket versioning for {string}")
+    public void allowVersioningReadAndWrite(String principal, String bucket) {
+        addAllowRule(principal, "s3:GetBucketVersioning", bucket, "");
+        addAllowRule(principal, "s3:PutBucketVersioning", bucket, "");
+    }
+
+    @Given("principal {string} may only read bucket versioning for {string}")
+    public void allowVersioningReadOnly(String principal, String bucket) {
+        addAllowRule(principal, "s3:GetBucketVersioning", bucket, "");
+    }
+
+    @When("principal {string} sets bucket versioning for {string} to {string}")
+    public void setBucketVersioning(String principal, String bucket, String status) {
+        boolean reader = "tenant-a-reader".equals(principal);
+        assertTrue(reader || "tenant-a-writer".equals(principal));
+        assertTrue("Enabled".equals(status) || "Suspended".equals(status));
+        String body = "<VersioningConfiguration><Status>" + status + "</Status></VersioningConfiguration>";
+        lastResponse = signedRequest("PUT", "/" + bucket + "?versioning",
+                reader ? READER_ACCESS_KEY : ACCESS_KEY,
+                reader ? READER_SECRET_KEY : SECRET_KEY, REQUEST_TIME)
+            .contentType(MediaType.APPLICATION_XML).bodyValue(body)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @When("principal {string} reads bucket versioning for {string}")
+    public void readBucketVersioning(String principal, String bucket) {
+        boolean reader = "tenant-a-reader".equals(principal);
+        assertTrue(reader || "tenant-a-writer".equals(principal));
+        lastResponse = signedRequest("GET", "/" + bucket + "?versioning",
+                reader ? READER_ACCESS_KEY : ACCESS_KEY,
+                reader ? READER_SECRET_KEY : SECRET_KEY, REQUEST_TIME)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @Then("the S3 bucket versioning update succeeds")
+    public void bucketVersioningUpdateSucceeds() {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket versioning update is denied with error code {string}")
+    public void bucketVersioningUpdateDenied(String code) {
+        assertEquals(403, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertTrue(lastResponse.getResponseBody().contains("<Code>" + code + "</Code>"),
+            lastResponse.getResponseBody());
+    }
+
+    @Then("the S3 bucket versioning status is {string}")
+    public void bucketVersioningStatus(String status) {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertTrue(lastResponse.getResponseBody().contains("<Status>" + status + "</Status>"),
+            lastResponse.getResponseBody());
+    }
+
+    @Given("principal {string} is allowed S3 GetBucketPolicy on {string}")
+    public void allowGetBucketPolicy(String principal, String bucket) {
+        addAllowRule(principal, "s3:GetBucketPolicy", bucket, "");
+    }
+
+    @When("principal {string} retrieves the S3 bucket policy for {string}")
+    public void retrieveBucketPolicy(String principal, String bucket) {
+        boolean reader = "tenant-a-reader".equals(principal);
+        assertTrue(reader || "tenant-a-writer".equals(principal));
+        lastResponse = signedRequest("GET", "/" + bucket + "?policy",
+                reader ? READER_ACCESS_KEY : ACCESS_KEY,
+                reader ? READER_SECRET_KEY : SECRET_KEY, REQUEST_TIME)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @Then("the retrieved S3 bucket policy denies everyone {string} on {string} in {string}")
+    public void retrievedPolicyMatches(String action, String key, String bucket) {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        var mapper = JsonMapper.builder().build();
+        var actual = mapper.readTree(lastResponse.getResponseBody());
+        var expected = mapper.readTree("{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Deny\","
+            + "\"Principal\":\"*\",\"Action\":\"" + action + "\",\"Resource\":\"arn:aws:s3:::"
+            + bucket + "/" + key + "\"}]}");
+        assertEquals(expected, actual);
+    }
+
+    @Then("the S3 bucket policy retrieval is denied with error code {string}")
+    public void bucketPolicyRetrievalDenied(String code) {
+        assertEquals(403, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertTrue(lastResponse.getResponseBody().contains("<Code>" + code + "</Code>"),
+            lastResponse.getResponseBody());
+    }
+
+    @Given("principal {string} has permission to manage the S3 bucket policy for {string}")
+    public void principalCanManagePolicy(String principal, String bucket) {
+        addAllowRule(principal, "s3:PutBucketPolicy", bucket, "");
+        addAllowRule(principal, "s3:DeleteBucketPolicy", bucket, "");
+    }
+
+    private void submitPolicy(String bucket, String policy) {
+        lastResponse = signedRequest("PUT", "/" + bucket + "?policy", ACCESS_KEY, SECRET_KEY, REQUEST_TIME)
+            .contentType(MediaType.APPLICATION_JSON).bodyValue(policy)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @Then("the S3 bucket policy update succeeds")
+    public void policyUpdateSucceeds() {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+    }
+
+    @When("an administrator deletes the S3 bucket policy for {string}")
+    public void administratorDeletesPolicy(String bucket) {
+        lastResponse = signedRequest("DELETE", "/" + bucket + "?policy", ACCESS_KEY, SECRET_KEY, REQUEST_TIME)
+            .exchange().expectBody(String.class).returnResult();
+    }
+
+    @Then("the S3 bucket policy deletion succeeds")
+    public void policyDeletionSucceeds() {
+        assertEquals(204, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+    }
+
+    @When("principal {string} performs S3 PutObject for {string} with body {string}")
+    public void principalPerformsS3Put(String principal, String key, String body) {
+        principalSendsCorrectlySignedPutObjectRequestForWithBody(principal, key, body);
+    }
+
+    @Then("the S3 PutObject is denied with error code {string}")
+    public void putDeniedWithCode(String code) {
+        assertEquals(403, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+        assertTrue(lastResponse.getResponseBody().contains(code));
+    }
+
+    @Then("the S3 PutObject succeeds")
+    public void putSucceeds() {
+        assertEquals(200, lastResponse.getStatus().value(), lastResponse.getResponseBody());
+    }
+
     @When("an unsigned GetObject request reads {string} from bucket {string}")
     public void unsignedGetObjectRequestReadsFromBucket(String key, String bucket) {
         currentBucket = bucket;
@@ -435,6 +818,25 @@ public class Ep1SecurityIdentitySteps {
         assertNotNull(body);
         assertTrue(body.contains("<Key>" + entry[0] + "</Key>"), body);
         assertTrue(body.contains("<Value>" + entry[1] + "</Value>"), body);
+    }
+
+    @Then("the latest audit event records principal {string}, action {string}, bucket {string}, no object key, and decision {string}")
+    public void latestBucketAuditEvent(String principal, String action, String bucket, String decision) {
+        var events = auditSink.events();
+        assertFalse(events.isEmpty());
+        var event = events.get(events.size() - 1);
+        assertEquals(principal, event.principal());
+        assertEquals(action, event.action());
+        assertEquals(bucket, event.bucket());
+        assertTrue(event.key() == null, "bucket-scoped audit must have no object key");
+        assertEquals(decision, event.decision());
+    }
+
+    @Then("an audit event records selected action {string}, bucket {string}, no object key, and decision {string}")
+    public void auditEventRecordsBucketAction(String action, String bucket, String decision) {
+        assertTrue(auditSink.events().stream().anyMatch(event -> action.equals(event.action())
+            && bucket.equals(event.bucket()) && event.key() == null
+            && decision.equals(event.decision())), "events=" + auditSink.events());
     }
 
     @Then("an audit event records selected action {string}, bucket {string}, key {string}, and decision {string}")

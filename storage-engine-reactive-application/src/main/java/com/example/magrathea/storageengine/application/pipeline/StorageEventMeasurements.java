@@ -12,9 +12,25 @@ public record StorageEventMeasurements(
         long recoveryFindings,
         long recoveryQuarantines,
         long dedupHits,
-        long dedupMisses) {
+        long dedupMisses,
+        long requestDurationNanos) {
 
-    private static final StorageEventMeasurements EMPTY = new StorageEventMeasurements(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private static final StorageEventMeasurements EMPTY =
+            new StorageEventMeasurements(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+
+    public StorageEventMeasurements(
+            long bytesWritten,
+            long bytesRead,
+            long chunks,
+            long manifests,
+            long failures,
+            long recoveryFindings,
+            long recoveryQuarantines,
+            long dedupHits,
+            long dedupMisses) {
+        this(bytesWritten, bytesRead, chunks, manifests, failures, recoveryFindings,
+                recoveryQuarantines, dedupHits, dedupMisses, 0);
+    }
 
     public StorageEventMeasurements {
         requireNonNegative(bytesWritten, "bytesWritten");
@@ -26,6 +42,18 @@ public record StorageEventMeasurements(
         requireNonNegative(recoveryQuarantines, "recoveryQuarantines");
         requireNonNegative(dedupHits, "dedupHits");
         requireNonNegative(dedupMisses, "dedupMisses");
+        requireNonNegative(requestDurationNanos, "requestDurationNanos");
+    }
+
+    public StorageEventMeasurements withRequestDuration(java.time.Duration duration) {
+        java.util.Objects.requireNonNull(duration, "duration must not be null");
+        if (duration.isNegative()) {
+            throw new IllegalArgumentException("duration must be >= 0: " + duration);
+        }
+        return new StorageEventMeasurements(
+                bytesWritten, bytesRead, chunks, manifests, failures,
+                recoveryFindings, recoveryQuarantines, dedupHits, dedupMisses,
+                duration.toNanos());
     }
 
     public static StorageEventMeasurements empty() {

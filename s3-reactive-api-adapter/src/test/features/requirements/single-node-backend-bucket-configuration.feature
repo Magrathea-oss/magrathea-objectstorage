@@ -35,38 +35,32 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
   the fixture values already given in each scenario's `Given ... is preset with ...`
   step. No new step definitions were needed.
 
-  One test-glue defect was found and is deliberately NOT masked by a false
-  assertion: `ConfigSteps.bucketCorsPreset`/`putBucketCors` hardcode
-  `<AllowedMethod>GET</AllowedMethod>` regardless of the `methods` parameter passed
-  in Gherkin (for example, "GET,PUT" in "Get bucket CORS configuration"). The
-  CORS scenarios in this feature only assert the origin value, not "PUT", because
-  "PUT" is never actually submitted to the server — asserting it would either fail
-  honestly or require fixing the test glue, which is out of scope for this
-  migration; the discrepancy between the Gherkin text ("methods GET,PUT") and the
-  real submitted body is called out inline on the affected scenarios.
+  The CORS step definitions serialize every comma-separated method supplied by
+  Gherkin into an `<AllowedMethod>` element. The readback scenario checks both
+  submitted methods, so a hardcoded response or a step definition that ignores
+  its method argument cannot satisfy this configuration round-trip requirement.
 
   Background:
     Given bucket "test-bucket" exists
 
   Rule: CORS configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-CORS-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-CORS-001 @functional-requirement @webclient-required
   Scenario: Put bucket CORS configuration
     When bucket CORS is configured with origin "http://example.com" and methods "GET,PUT"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-CORS-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-CORS-002 @functional-requirement @webclient-required
   Scenario: Get bucket CORS configuration
-    # Note: "methods GET,PUT" here is not fully honored by the test glue
-    # (ConfigSteps.bucketCorsPreset hardcodes AllowedMethod=GET); only the origin
-    # value is asserted below. See feature-level note above.
     Given bucket CORS is preset with origin "http://example.com" and methods "GET,PUT"
     When bucket CORS configuration is requested
     Then the response status is 200
     And the metadata response contains "AllowedOrigin"
     And the metadata response contains "http://example.com"
+    And the metadata response contains "GET"
+    And the metadata response contains "PUT"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-CORS-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-CORS-003 @functional-requirement @webclient-required
   Scenario: Delete bucket CORS configuration
     Given bucket CORS is preset with origin "http://example.com" and methods "GET,PUT"
     When bucket CORS configuration is deleted
@@ -94,12 +88,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Lifecycle configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-001 @functional-requirement @webclient-required
   Scenario: Put bucket lifecycle configuration
     When bucket lifecycle is configured with rule "expire-30" and status "Enabled"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-002 @functional-requirement @webclient-required
   Scenario: Get bucket lifecycle configuration
     Given bucket lifecycle is preset with rule "expire-30" and status "Enabled"
     When bucket lifecycle configuration is requested
@@ -108,7 +102,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "expire-30"
     And the metadata response contains "Enabled"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-003 @functional-requirement @webclient-required
   Scenario: Delete bucket lifecycle configuration
     Given bucket lifecycle is preset with rule "expire-30" and status "Enabled"
     When bucket lifecycle configuration is deleted
@@ -136,21 +130,21 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Policy configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-POLICY-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-POLICY-001 @functional-requirement @webclient-required
   Scenario: Put bucket policy
-    When bucket policy is set to '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject"}]}'
+    When bucket policy is set to '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::test-bucket/*"}]}'
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-POLICY-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-POLICY-002 @functional-requirement @webclient-required
   Scenario: Get bucket policy
-    Given bucket policy is preset with '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject"}]}'
+    Given bucket policy is preset with '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::test-bucket/*"}]}'
     When bucket policy is requested
     Then the response status is 200
     And the metadata response contains "s3:GetObject"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-POLICY-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-POLICY-003 @functional-requirement @webclient-required
   Scenario: Delete bucket policy
-    Given bucket policy is preset with '{"Version":"2012-10-17","Statement":[{"Effect":"Allow"}]}'
+    Given bucket policy is preset with '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::test-bucket/*"}]}'
     When bucket policy is deleted
     Then the response status is 204
 
@@ -176,12 +170,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Encryption configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-001 @functional-requirement @webclient-required
   Scenario: Put bucket encryption configuration
     When bucket encryption is configured with algorithm "AES256"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-002 @functional-requirement @webclient-required
   Scenario: Get bucket encryption configuration
     Given bucket encryption is preset with algorithm "AES256"
     When bucket encryption configuration is requested
@@ -189,7 +183,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "Algorithm"
     And the metadata response contains "AES256"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-003 @functional-requirement @webclient-required
   Scenario: Delete bucket encryption configuration
     Given bucket encryption is preset with algorithm "AES256"
     When bucket encryption configuration is deleted
@@ -217,12 +211,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Logging configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-LOGGING-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-LOGGING-001 @functional-requirement @webclient-required
   Scenario: Put bucket logging configuration
     When bucket logging is configured with target bucket "log-bucket" and prefix "test/"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-LOGGING-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-LOGGING-002 @functional-requirement @webclient-required
   Scenario: Get bucket logging configuration
     Given bucket logging is preset with target bucket "log-bucket" and prefix "test/"
     When bucket logging configuration is requested
@@ -231,7 +225,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "log-bucket"
     And the metadata response contains "test/"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-LOGGING-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-LOGGING-003 @functional-requirement @webclient-required
   Scenario: Delete bucket logging configuration
     Given bucket logging is preset with target bucket "log-bucket" and prefix "test/"
     When bucket logging configuration is deleted
@@ -257,24 +251,28 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     When bucket logging configuration is deleted for "ghost-bucket"
     Then the response status is 404
 
-  Rule: Website configuration can be put, read, and deleted, persisted on the Bucket aggregate
+  Rule: Website configuration stores the S3 IndexDocument/Suffix and ErrorDocument/Key structures on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-WEBSITE-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-WEBSITE-001 @functional-requirement @webclient-required
   Scenario: Put bucket website configuration
-    When bucket website is configured with index "index.html"
+    When bucket website is configured with index suffix "index.html" and error key "errors/404.html"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-WEBSITE-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-WEBSITE-002 @functional-requirement @webclient-required
   Scenario: Get bucket website configuration
-    Given bucket website is preset with index "index.html"
+    Given bucket website is preset with index suffix "index.html" and error key "errors/404.html"
     When bucket website configuration is requested
     Then the response status is 200
     And the metadata response contains "IndexDocument"
+    And the metadata response contains "Suffix"
     And the metadata response contains "index.html"
+    And the metadata response contains "ErrorDocument"
+    And the metadata response contains "Key"
+    And the metadata response contains "errors/404.html"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-WEBSITE-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-WEBSITE-003 @functional-requirement @webclient-required
   Scenario: Delete bucket website configuration
-    Given bucket website is preset with index "index.html"
+    Given bucket website is preset with index suffix "index.html" and error key "errors/404.html"
     When bucket website configuration is deleted
     Then the response status is 204
 
@@ -290,7 +288,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   @protocol-smoke @REQ-SINGLENODE-BUCKETCFG-WEBSITE-006 @webclient-required
   Scenario: Put website for nonexistent bucket
-    When bucket website is configured for "ghost-bucket" with index "index.html"
+    When bucket website is configured for "ghost-bucket" with index suffix "index.html" and error key "errors/404.html"
     Then the response status is 404
 
   @protocol-smoke @REQ-SINGLENODE-BUCKETCFG-WEBSITE-007 @webclient-required
@@ -300,12 +298,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Notification configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-001 @functional-requirement @webclient-required
   Scenario: Put bucket notification configuration
     When bucket notification is configured with event "s3:ObjectCreated:*"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-002 @functional-requirement @webclient-required
   Scenario: Get bucket notification configuration
     Given bucket notification is preset with event "s3:ObjectCreated:*"
     When bucket notification configuration is requested
@@ -313,7 +311,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "EventConfiguration"
     And the metadata response contains "s3:ObjectCreated:*"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-003 @functional-requirement @webclient-required
   Scenario: Delete bucket notification configuration
     Given bucket notification is preset with event "s3:ObjectCreated:*"
     When bucket notification configuration is deleted
@@ -341,12 +339,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Replication configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-REPLICATION-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-REPLICATION-001 @functional-requirement @webclient-required
   Scenario: Put bucket replication configuration
     When bucket replication is configured with role "arn:aws:iam::123:role/s3-replication"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-REPLICATION-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-REPLICATION-002 @functional-requirement @webclient-required
   Scenario: Get bucket replication configuration
     Given bucket replication is preset with role "arn:aws:iam::123:role/s3-replication"
     When bucket replication configuration is requested
@@ -354,7 +352,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "Role"
     And the metadata response contains "arn:aws:iam::123:role/s3-replication"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-REPLICATION-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-REPLICATION-003 @functional-requirement @webclient-required
   Scenario: Delete bucket replication configuration
     Given bucket replication is preset with role "arn:aws:iam::123:role/s3-replication"
     When bucket replication configuration is deleted
@@ -382,12 +380,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Request Payment configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-REQPAY-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-REQPAY-001 @functional-requirement @webclient-required
   Scenario: Put bucket request payment configuration
     When bucket request payment is configured with payer "Requester"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-REQPAY-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-REQPAY-002 @functional-requirement @webclient-required
   Scenario: Get bucket request payment configuration
     Given bucket request payment is preset with payer "Requester"
     When bucket request payment configuration is requested
@@ -395,7 +393,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "Payer"
     And the metadata response contains "Requester"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-REQPAY-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-REQPAY-003 @functional-requirement @webclient-required
   Scenario: Delete bucket request payment configuration
     Given bucket request payment is preset with payer "Requester"
     When bucket request payment configuration is deleted
@@ -423,12 +421,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Ownership Controls configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-001 @functional-requirement @webclient-required
   Scenario: Put bucket ownership controls
     When bucket ownership controls are configured with ownership "BucketOwnerPreferred"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-002 @functional-requirement @webclient-required
   Scenario: Get bucket ownership controls
     Given bucket ownership controls are preset with ownership "BucketOwnerPreferred"
     When bucket ownership controls are requested
@@ -436,7 +434,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "Ownership"
     And the metadata response contains "BucketOwnerPreferred"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-003 @functional-requirement @webclient-required
   Scenario: Delete bucket ownership controls
     Given bucket ownership controls are preset with ownership "BucketOwnerPreferred"
     When bucket ownership controls are deleted
@@ -464,12 +462,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Public Access Block configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-PAB-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-PAB-001 @functional-requirement @webclient-required
   Scenario: Put bucket public access block configuration
     When bucket public access block is configured with blockPublicAcls "true"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-PAB-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-PAB-002 @functional-requirement @webclient-required
   Scenario: Get bucket public access block configuration
     Given bucket public access block is preset with blockPublicAcls "true"
     When bucket public access block configuration is requested
@@ -477,7 +475,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "BlockPublicAcls"
     And the metadata response contains "true"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-PAB-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-PAB-003 @functional-requirement @webclient-required
   Scenario: Delete bucket public access block configuration
     Given bucket public access block is preset with blockPublicAcls "true"
     When bucket public access block configuration is deleted
@@ -505,12 +503,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Accelerate configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ACCELERATE-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ACCELERATE-001 @functional-requirement @webclient-required
   Scenario: Put bucket accelerate configuration
     When bucket accelerate is configured with status "Enabled"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ACCELERATE-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ACCELERATE-002 @functional-requirement @webclient-required
   Scenario: Get bucket accelerate configuration
     Given bucket accelerate is preset with status "Enabled"
     When bucket accelerate configuration is requested
@@ -518,7 +516,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "Status"
     And the metadata response contains "Enabled"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ACCELERATE-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ACCELERATE-003 @functional-requirement @webclient-required
   Scenario: Delete bucket accelerate configuration
     Given bucket accelerate is preset with status "Enabled"
     When bucket accelerate configuration is deleted
@@ -546,12 +544,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Analytics configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ANALYTICS-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ANALYTICS-001 @functional-requirement @webclient-required
   Scenario: Put bucket analytics configuration
     When bucket analytics is configured with id "my-analytics" and filter "documents/"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ANALYTICS-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ANALYTICS-002 @functional-requirement @webclient-required
   Scenario: Get bucket analytics configuration
     Given bucket analytics is preset with id "my-analytics" and filter "documents/"
     When bucket analytics configuration is requested for id "my-analytics"
@@ -559,13 +557,13 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "Id"
     And the metadata response contains "my-analytics"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ANALYTICS-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ANALYTICS-003 @functional-requirement @webclient-required
   Scenario: Delete bucket analytics configuration
     Given bucket analytics is preset with id "my-analytics" and filter "documents/"
     When bucket analytics configuration is deleted for id "my-analytics"
     Then the response status is 204
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ANALYTICS-004 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ANALYTICS-004 @functional-requirement @webclient-required
   Scenario: List bucket analytics configurations
     Given bucket analytics is preset with id "my-analytics" and filter "documents/"
     When bucket analytics configurations are listed
@@ -593,12 +591,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Inventory configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-INVENTORY-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-INVENTORY-001 @functional-requirement @webclient-required
   Scenario: Put bucket inventory configuration
     When bucket inventory is configured with id "my-inventory" and format "CSV"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-INVENTORY-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-INVENTORY-002 @functional-requirement @webclient-required
   Scenario: Get bucket inventory configuration
     Given bucket inventory is preset with id "my-inventory" and format "CSV"
     When bucket inventory configuration is requested for id "my-inventory"
@@ -607,13 +605,13 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "my-inventory"
     And the metadata response contains "CSV"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-INVENTORY-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-INVENTORY-003 @functional-requirement @webclient-required
   Scenario: Delete bucket inventory configuration
     Given bucket inventory is preset with id "my-inventory" and format "CSV"
     When bucket inventory configuration is deleted for id "my-inventory"
     Then the response status is 204
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-INVENTORY-004 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-INVENTORY-004 @functional-requirement @webclient-required
   Scenario: List bucket inventory configurations
     Given bucket inventory is preset with id "my-inventory" and format "CSV"
     When bucket inventory configurations are listed
@@ -641,12 +639,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Metrics configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-METRICS-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-METRICS-001 @functional-requirement @webclient-required
   Scenario: Put bucket metrics configuration
     When bucket metrics is configured with id "my-metrics"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-METRICS-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-METRICS-002 @functional-requirement @webclient-required
   Scenario: Get bucket metrics configuration
     Given bucket metrics is preset with id "my-metrics"
     When bucket metrics configuration is requested
@@ -654,7 +652,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "Id"
     And the metadata response contains "my-metrics"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-METRICS-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-METRICS-003 @functional-requirement @webclient-required
   Scenario: Delete bucket metrics configuration
     Given bucket metrics is preset with id "my-metrics"
     When bucket metrics configuration is deleted
@@ -682,12 +680,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Intelligent-Tiering configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-INTTIERING-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-INTTIERING-001 @functional-requirement @webclient-required
   Scenario: Put bucket intelligent-tiering configuration
     When bucket intelligent-tiering is configured with id "my-tiering" and status "ACTIVE"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-INTTIERING-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-INTTIERING-002 @functional-requirement @webclient-required
   Scenario: Get bucket intelligent-tiering configuration
     Given bucket intelligent-tiering is preset with id "my-tiering" and status "ACTIVE"
     When bucket intelligent-tiering configuration is requested
@@ -696,7 +694,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "my-tiering"
     And the metadata response contains "ACTIVE"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-INTTIERING-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-INTTIERING-003 @functional-requirement @webclient-required
   Scenario: Delete bucket intelligent-tiering configuration
     Given bucket intelligent-tiering is preset with id "my-tiering" and status "ACTIVE"
     When bucket intelligent-tiering configuration is deleted
@@ -724,12 +722,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: ABAC configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ABAC-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ABAC-001 @functional-requirement @webclient-required
   Scenario: Put bucket ABAC configuration
     When bucket ABAC is configured with rule id "abac-1" and principal "arn:aws:iam::123:user/admin"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-ABAC-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-ABAC-002 @functional-requirement @webclient-required
   Scenario: Get bucket ABAC configuration
     Given bucket ABAC is preset with rule id "abac-1" and principal "arn:aws:iam::123:user/admin"
     When bucket ABAC configuration is requested
@@ -755,12 +753,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Object Lock Configuration configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-001 @functional-requirement @webclient-required
   Scenario: Put bucket object lock configuration
     When bucket object lock is configured with mode "GOVERNANCE" and days 5
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-002 @functional-requirement @webclient-required
   Scenario: Get bucket object lock configuration
     Given bucket object lock is preset with mode "GOVERNANCE" and days 5
     When bucket object lock configuration is requested
@@ -777,8 +775,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
   @protocol-smoke @REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-004 @webclient-required
   Scenario: Get object lock when no configuration exists
     When bucket object lock configuration is requested
-    Then the response status is 200
-    And the metadata response contains "ObjectLockEnabled"
+    Then the response status is 404
 
   @protocol-smoke @REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-005 @webclient-required
   Scenario: Put object lock for nonexistent bucket
@@ -787,12 +784,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Metadata Configuration configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-METACONFIG-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-METACONFIG-001 @functional-requirement @webclient-required
   Scenario: Put bucket metadata configuration
     When bucket metadata is configured with rule id "meta-1" and status "Enabled"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-METACONFIG-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-METACONFIG-002 @functional-requirement @webclient-required
   Scenario: Get bucket metadata configuration
     Given bucket metadata is preset with rule id "meta-1" and status "Enabled"
     When bucket metadata configuration is requested
@@ -800,7 +797,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "MetadataResourceType"
     And the metadata response contains "meta-1"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-METACONFIG-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-METACONFIG-003 @functional-requirement @webclient-required
   Scenario: Delete bucket metadata configuration
     Given bucket metadata is preset with rule id "meta-1" and status "Enabled"
     When bucket metadata configuration is deleted
@@ -828,12 +825,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Metadata Table Configuration configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-METATABLE-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-METATABLE-001 @functional-requirement @webclient-required
   Scenario: Put bucket metadata table configuration
     When bucket metadata table is configured with rule id "meta-table-1" and table name "my-table"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-METATABLE-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-METATABLE-002 @functional-requirement @webclient-required
   Scenario: Get bucket metadata table configuration
     Given bucket metadata table is preset with rule id "meta-table-1" and table name "my-table"
     When bucket metadata table configuration is requested
@@ -842,7 +839,7 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
     And the metadata response contains "meta-table-1"
     And the metadata response contains "my-table"
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-METATABLE-003 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-METATABLE-003 @functional-requirement @webclient-required
   Scenario: Delete bucket metadata table configuration
     Given bucket metadata table is preset with rule id "meta-table-1" and table name "my-table"
     When bucket metadata table configuration is deleted
@@ -870,12 +867,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Inventory Table Configuration configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-INVTABLE-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-INVTABLE-001 @functional-requirement @webclient-required
   Scenario: Put bucket inventory table configuration
     When bucket inventory table is configured with id "inv-table-1" and format "CSV"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-INVTABLE-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-INVTABLE-002 @functional-requirement @webclient-required
   Scenario: Get bucket inventory table configuration
     Given bucket inventory table is preset with id "inv-table-1" and format "CSV"
     When bucket inventory table configuration is requested
@@ -901,12 +898,12 @@ Business Need: Bucket configuration APIs against the single-node in-memory backe
 
   Rule: Journal Table Configuration configuration can be put, read, and deleted, persisted on the Bucket aggregate
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-JOURNALTABLE-001 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-JOURNALTABLE-001 @functional-requirement @webclient-required
   Scenario: Put bucket journal table configuration
     When bucket journal table is configured with id "journal-table-1" and format "JSON"
     Then the response status is 200
 
-  @config-only @REQ-SINGLENODE-BUCKETCFG-JOURNALTABLE-002 @webclient-required
+  @config-only @REQ-SINGLENODE-BUCKETCFG-JOURNALTABLE-002 @functional-requirement @webclient-required
   Scenario: Get bucket journal table configuration
     Given bucket journal table is preset with id "journal-table-1" and format "JSON"
     When bucket journal table configuration is requested

@@ -146,6 +146,11 @@ public final class ReqCluster042ReceiverDeliverySteps {
         harness.setDirectDeadline(millis, TimeUnit.MILLISECONDS);
     }
 
+    @Given("B's UUID-bound mTLS replica channel has completed a health exchange before the deadline-controlled stream starts")
+    public void warmDeadlineChannel() throws Exception {
+        harness.warmReplicaChannel(ReqCluster042Harness.B);
+    }
+
     @When("B receives frame {int} through the real A-to-B UUID-bound-mTLS grpc-java stream")
     public void receiveDelayedFrame(int frame) throws Exception {
         if (frame != 2) throw new AssertionError("selected frame differs");
@@ -333,7 +338,7 @@ public final class ReqCluster042ReceiverDeliverySteps {
         harness.assertDeadlineOutcome();
     }
 
-    @When("the barrier makes the already-cancelled delayed callback runnable after terminal cleanup")
+    @When("the client observes the deadline outcome and the barrier releases the blocked receiver callback")
     public void releaseCancelledCallback() throws Exception {
         harness.releaseLateCallback();
     }
@@ -343,7 +348,7 @@ public final class ReqCluster042ReceiverDeliverySteps {
         harness.assertLateCallbackSuppressed();
     }
 
-    @Then("B's unpublished temporary artifact is aborted and removed while every selected-frame owner, scheduled future, timer, task, sink, demand permit, RPC, and file handle is cancelled or closed")
+    @Then("after the callback returns, server-side cancellation aborts B's unpublished sink and removes its temporary artifact while every selected-frame owner, scheduled future, timer, task, sink, demand permit, RPC, and file handle is cancelled or closed")
     public void deadlineResourcesClosed() throws Exception {
         harness.assertLateCallbackSuppressed();
         harness.assertTerminalClean();

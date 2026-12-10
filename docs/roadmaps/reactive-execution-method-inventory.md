@@ -11,18 +11,18 @@ a measured budget, a defect count, native-residual acceptance or readiness for R
 
 | Quantity | Count |
 |---|---:|
-| production_files | 664 |
+| production_files | 686 |
 | production_modules | 17 |
 | initial_candidates | 125 |
 | ledger_anchors | 145 |
-| scopes | 12572 |
-| outbound_events | 34886 |
+| scopes | 13318 |
+| outbound_events | 37598 |
 | unassigned_initial_candidates | 0 |
-| additional_files_owned_by_rx00_rx12 | 519 |
-| manual_review_groups | 26 |
-| manually_reviewed_scopes | 797 |
-| files_with_targeted_reviews | 47 |
-| ledger_files_without_targeted_review | 111 |
+| additional_files_owned_by_rx00_rx12 | 541 |
+| manual_review_groups | 31 |
+| manually_reviewed_scopes | 1492 |
+| files_with_targeted_reviews | 85 |
+| ledger_files_without_targeted_review | 102 |
 | numeric_bindings | 39 |
 | capacity_calculations | 2 |
 
@@ -32,22 +32,22 @@ Member references retain the referencing scope; inherited/implicit generated bod
 
 | AST scope | Count |
 |---|---:|
-| constructor | 746 |
-| field | 4767 |
-| lambda | 1680 |
-| method | 4118 |
-| type | 1261 |
+| constructor | 798 |
+| field | 5017 |
+| lambda | 1832 |
+| method | 4348 |
+| type | 1323 |
 
 ## Source identity
 
 Digests exclude checkout paths, timestamps, HEAD and generated UI/static resources.
 Ancillary identity covers reactor POMs, production resources and protobuf inputs, not library internals.
 
-- source_sha256: `1ca5b0a01ac0e5630cf4943c9eddc19ec8a685325c175621f0fb6618ec824afe`
-- ancillary_sha256: `6b925de9b3021e637d40f1875ba411f792938187c2ee3a89d0489523d5d7deb1`
+- source_sha256: `ec8795eff0d63ba85675ffa607fcedefefc95b64eb0581dbf8c5fdc2f309ce6e`
+- ancillary_sha256: `c47eebd69012a9b5d08bc5830f007fb936e6653df11725235d4997f0248f6775`
 - contract_sha256: `d9a70e9a3a6c7b541d038f0001cecbeae7e60f301f8f3698bb242d513971c0d1`
-- reviews_sha256: `6fd11b9bde0179c4f16fce717f71c9cad996195fe6234cbd0921d9d20f416b27`
-- approval_sha256: `fcd1a03873bbce717cd4d3ffc49935d76a9e9fb15f3b39ff4fbc0a42350a18ce`
+- reviews_sha256: `f49d8d8231401d7f674e347b165a41afff26b24784df91cfb5e4a96fe9f96b9e`
+- approval_sha256: `18ec9419fa57ff46aadd99afc26291aa449a4f337f158782a356bf8dfbda6ed3`
 - ledger_sha256: `0252d4dde453cb36b0d959d9b5383d3d1d647289895aa06f6f3a26ed09a73ee8`
 - initial_manifest_sha256: `9497e803da5628465b876cc106d6b8a622cba8001b3571d67208a098d2cee947`
 - extractor_sha256: `508afa43ab967409083db56ffab25a074fd23ccb5b7a31cb9fec1ab08ebb2dab`
@@ -58,21 +58,21 @@ Ancillary identity covers reactor POMs, production resources and protobuf inputs
 | Module | Files | Ledger anchors | Scopes |
 |---|---:|---:|---:|
 | `admin-api-adapter` | 9 | 2 | 202 |
-| `bootstrap-application` | 35 | 8 | 819 |
-| `cluster-control-ratis-infrastructure` | 11 | 9 | 717 |
-| `cluster-data-grpc-infrastructure` | 13 | 8 | 406 |
-| `cluster-protocol` | 1 | 0 | 7 |
-| `object-store-domain` | 57 | 0 | 844 |
-| `object-store-reactive-application` | 3 | 2 | 86 |
+| `bootstrap-application` | 38 | 8 | 1094 |
+| `cluster-control-ratis-infrastructure` | 11 | 9 | 749 |
+| `cluster-data-grpc-infrastructure` | 13 | 8 | 412 |
+| `cluster-protocol` | 1 | 0 | 8 |
+| `object-store-domain` | 62 | 0 | 894 |
+| `object-store-reactive-application` | 3 | 2 | 93 |
 | `object-store-reactive-infrastructure` | 5 | 1 | 45 |
-| `object-store-reactive-repository-application` | 17 | 0 | 152 |
-| `object-store-reactive-repository-storage-engine-infrastructure` | 24 | 15 | 1070 |
-| `s3-reactive-api-adapter` | 134 | 31 | 2527 |
-| `storage-engine-cluster-application` | 105 | 16 | 2072 |
+| `object-store-reactive-repository-application` | 23 | 0 | 175 |
+| `object-store-reactive-repository-storage-engine-infrastructure` | 24 | 15 | 1109 |
+| `s3-reactive-api-adapter` | 136 | 31 | 2719 |
+| `storage-engine-cluster-application` | 110 | 16 | 2120 |
 | `storage-engine-domain` | 95 | 0 | 800 |
 | `storage-engine-fault-injection-application` | 26 | 8 | 440 |
-| `storage-engine-reactive-application` | 41 | 3 | 715 |
-| `storage-engine-reactive-infrastructure` | 70 | 41 | 1542 |
+| `storage-engine-reactive-application` | 42 | 3 | 775 |
+| `storage-engine-reactive-infrastructure` | 70 | 41 | 1555 |
 | `storage-engine-reactive-repository-application` | 18 | 1 | 128 |
 
 ## Source-bound manual reviews
@@ -86,29 +86,34 @@ Every target scope and supporting source is SHA-bound; stale or incomplete revie
 | `RXB-AUDIT` | 55 | OBS-AUDIT, OBS-AIO, RXD-001, RXD-005, RXD-006 |
 | `RXB-AUDIT-FALLBACK` | 26 | RXD-002, RXD-006 |
 | `RXB-AUTH-REPLAY` | 26 | OBS-S3, RXD-002, RXD-004, RXD-006 |
-| `RXB-AUTHORITY` | 7 | RXD-003, RXD-004, RXD-005 |
+| `RXB-AUTHORITY` | 24 | RXD-003, RXD-004, RXD-005 |
 | `RXB-CONSENSUS-CLIENT` | 79 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY, OBS-RATIS-CALL |
 | `RXB-CONTROL-TLS` | 21 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY |
-| `RXB-EXPIRY` | 11 | OBS-HEALTH, PROP-EXPIRY, RXD-003, RXD-004 |
+| `RXB-EXPIRY` | 15 | OBS-HEALTH, PROP-EXPIRY, RXD-003, RXD-004 |
 | `RXB-FILESYSTEM-AIO` | 18 | OBS-AIO, OBS-READ, RXD-001, RXD-005, RXD-006 |
 | `RXB-GRPC-CLIENT` | 9 | RXD-005, RXD-006 |
 | `RXB-GRPC-SERVER` | 13 | RXD-001, RXD-005, RXD-006 |
-| `RXB-HEALTH-COMPOSITION` | 68 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY |
-| `RXB-HEALTH-LIFECYCLE` | 168 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY, OBS-HEALTH, OBS-HEALTH-EXECUTION |
-| `RXB-INHERITED-PARTS` | 7 | RXD-002, RXD-003, RXD-006 |
+| `RXB-HEALTH-COMPOSITION` | 77 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY |
+| `RXB-HEALTH-LIFECYCLE` | 170 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY, OBS-HEALTH, OBS-HEALTH-EXECUTION |
+| `RXB-INHERITED-PARTS` | 8 | RXD-002, RXD-003, RXD-006 |
 | `RXB-KMS-PAYLOAD` | 14 | OBS-S3, RXD-005, RXD-006 |
 | `RXB-LEGACY` | 14 | RXD-002, RXD-006 |
-| `RXB-LIFECYCLE` | 10 | RXD-001, RXD-005, RXD-006 |
+| `RXB-LIFECYCLE` | 11 | RXD-001, RXD-005, RXD-006 |
+| `RXB-MULTIPART-PHYSICAL-CLEANUP` | 70 | PROP-EXPIRY, RXD-003, RXD-004 |
 | `RXB-NODE-UUID` | 5 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY |
 | `RXB-OBSERVABILITY` | 5 | RXD-005, RXD-006 |
-| `RXB-RECLAIM` | 6 | PROP-EXPIRY, RXD-003, RXD-004 |
+| `RXB-RECLAIM` | 7 | PROP-EXPIRY, RXD-003, RXD-004 |
 | `RXB-REQUEST-ADMISSION` | 24 | OBS-S3, RXD-002, RXD-005, RXD-006 |
-| `RXB-REQUEST-WIRING` | 19 | OBS-S3, OBS-AIO, OBS-AUDIT, RXD-002, RXD-005, RXD-006 |
+| `RXB-REQUEST-WIRING` | 21 | OBS-S3, OBS-AIO, OBS-AUDIT, RXD-002, RXD-005, RXD-006 |
 | `RXB-RETIREMENT` | 4 | RXD-003, RXD-005 |
+| `RXB-S3-BUCKET-DELETE` | 11 | RXD-002, RXD-005, RXD-006 |
+| `RXB-S3-CORS` | 67 | RXD-002, RXD-005, RXD-006 |
+| `RXB-S3-LIFECYCLE` | 528 | OBS-HEALTH |
+| `RXB-S3-LIST-V2` | 61 | RXD-002, RXD-005, RXD-006 |
 | `RXB-SIGNED-TIME` | 89 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY, OBS-TIME-ATTESTATION, OBS-TIME-PROOF, OBS-TIME-SIGNER, OBS-TIME-VERIFIER, OBS-TIME-CHALLENGE |
 | `RXB-SSE` | 24 | OBS-S3, RXD-001, RXD-006 |
 | `RXB-VOTER-LIFECYCLE` | 64 | RXD-002, RXD-005, RXD-006, PROP-EXPIRY |
-| `RXB-WIRING` | 14 | OBS-HEALTH, RXD-002, RXD-005 |
+| `RXB-WIRING` | 22 | OBS-HEALTH, RXD-002, RXD-005 |
 
 ## Source-derived configuration arithmetic
 
@@ -130,8 +135,8 @@ No native call site, runtime behavior or start of RX-01 is approved by this reco
 
 - Design decisions accepted: RXD-001, RXD-003, RXD-004
 - Technical decisions still open: RXD-002, RXD-005, RXD-006
-- Syntax scopes without attached manual review: 11775
-- Runtime contexts pending: 12572
+- Syntax scopes without attached manual review: 11826
+- Runtime contexts pending: 13318
 - `ready_for_next_wave=false`; assigning a file owner is not reviewing its scopes.
 
 The JSON lists every ledger file with no targeted scope review. Supporting-source guards are not

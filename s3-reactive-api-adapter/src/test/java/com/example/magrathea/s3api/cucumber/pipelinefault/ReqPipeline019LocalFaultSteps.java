@@ -14,6 +14,49 @@ public final class ReqPipeline019LocalFaultSteps {
     @Before public void reset() throws Exception { harness.reset(); }
     @After public void close() { harness.close(); }
 
+    @When("{int} separate active-plan writes are cancelled after at least two pooled frames are emitted")
+    public void repeatCancellation(int iterations) throws Exception {
+        harness.repeatCancellations(iterations);
+    }
+
+    @Given("a readiness probe is false on its first poll, true on its second poll, and false on its third poll")
+    public void transientReadinessProbe() { harness.selectTransientReadinessProbe(); }
+
+    @When("the bounded waiter observes that readiness probe")
+    public void observeTransientReadinessProbe() throws Exception { harness.awaitTransientReadinessProbe(); }
+
+    @Then("it returns on the successful second poll without reporting an early timeout")
+    public void readinessWaiterReturnsOnSuccess() { harness.assertReadinessWaitReturnedOnSuccess(); }
+
+    @When("{int} separate active-plan writes are cancelled after the first pooled frame reaches the pipeline")
+    public void repeatFirstFrameCancellation(int iterations) throws Exception {
+        harness.repeatFirstFrameCancellations(iterations);
+    }
+
+    @Then("each source terminates and all allocated pooled frames and unpublished artifacts are released within a finite deadline")
+    public void repeatedFirstFrameCancellationReleased() { harness.assertTerminal(); }
+
+    @Then("each source terminates without a retained frame or unpublished filesystem artifact")
+    public void repeatedCancellationReleased() { harness.assertTerminal(); }
+
+    @Given("a filesystem write executor holds the first asynchronous write before it can run")
+    public void holdAsyncWrite() { harness.selectQueuedWrite(); }
+
+    @When("cancellation races the held write and the executor is released")
+    public void cancelHeldWrite() throws Exception { harness.cancelQueuedWrite(); }
+
+    @Then("the source terminates, the pooled frame is released, and no unpublished artifact remains within a finite deadline")
+    public void queuedWriteReleased() { harness.assertTerminal(); }
+
+    @Given("an active local fault plan observes a two-frame pooled source that pauses after allocating its second frame")
+    public void holdSecondFrame() { harness.selectRacingFrame(); }
+
+    @When("cancellation terminates that source before the second frame is delivered")
+    public void cancelRacingFrame() throws Exception { harness.cancelDuringFrameEmission(); }
+
+    @Then("both pooled frames are released and no unpublished artifact remains within a finite deadline")
+    public void racingFramesReleased() { harness.assertTerminal(); }
+
     @Given("the S3 API is configured with profile {string} and backend {string}")
     public void storageProfile(String profile, String backend) {
         harness.selectStorageProfile(profile, backend);

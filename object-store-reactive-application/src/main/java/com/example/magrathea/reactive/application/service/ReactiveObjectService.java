@@ -6,6 +6,7 @@ import com.example.magrathea.objectstore.domain.aggregate.LockedS3Object;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
+import com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
@@ -15,15 +16,23 @@ import com.example.magrathea.objectstore.domain.valueobject.SelectRequest;
 import com.example.magrathea.objectstore.domain.valueobject.SelectResponse;
 import com.example.magrathea.objectstore.domain.valueobject.UserMetadata;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketQueryRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.ConditionalS3ObjectWriteRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.ConditionalWriteNotSupportedException;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.buffer.DataBuffer;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Flux;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.Map;
 
 @Service
@@ -32,13 +41,31 @@ public class ReactiveObjectService {
     private final S3ObjectCommandRepository commandRepository;
     private final S3ObjectQueryRepository queryRepository;
     private final BucketQueryRepository bucketQueryRepository;
+    private final Clock clock;
 
     public ReactiveObjectService(S3ObjectCommandRepository commandRepository,
                                   S3ObjectQueryRepository queryRepository,
                                   BucketQueryRepository bucketQueryRepository) {
+        this(commandRepository, queryRepository, bucketQueryRepository, Clock.systemUTC());
+    }
+
+    @Autowired
+    public ReactiveObjectService(S3ObjectCommandRepository commandRepository,
+                                  S3ObjectQueryRepository queryRepository,
+                                  BucketQueryRepository bucketQueryRepository,
+                                  ObjectProvider<Clock> clocks) {
+        this(commandRepository, queryRepository, bucketQueryRepository,
+            clocks.getIfAvailable(Clock::systemUTC));
+    }
+
+    private ReactiveObjectService(S3ObjectCommandRepository commandRepository,
+                                  S3ObjectQueryRepository queryRepository,
+                                  BucketQueryRepository bucketQueryRepository,
+                                  Clock clock) {
         this.commandRepository = commandRepository;
         this.queryRepository = queryRepository;
         this.bucketQueryRepository = bucketQueryRepository;
+        this.clock = java.util.Objects.requireNonNull(clock, "clock must not be null");
     }
 
     // ── Core object operations ──
@@ -64,9 +91,35 @@ public class ReactiveObjectService {
             long contentLength,
             Map<String, String> userMetadata,
             Flux<DataBuffer> content) {
+        return saveObjectWithContent(key, storageClass, checksum, encryption, contentType,
+            contentLength, userMetadata, content, ConditionalWritePrecondition.unconditional());
+    }
+
+    /** Saves content only when the committed destination satisfies the S3 write conditions. */
+    public Mono<CommandResult<S3Object>> saveObjectWithContent(
+            ObjectKey key,
+            String storageClass,
+            ObjectChecksum checksum,
+            EncryptionConfiguration encryption,
+            String contentType,
+            long contentLength,
+            Map<String, String> userMetadata,
+            Flux<DataBuffer> content,
+            ConditionalWritePrecondition precondition) {
+        java.util.Objects.requireNonNull(precondition, "precondition must not be null");
         var active = ActiveS3Object.create(key, storageClass,
-            userMetadata, encryption, checksum, contentLength);
-        return commandRepository.saveWithContent(active, content, storageClass);
+            userMetadata, encryption, checksum, contentLength,
+            ZonedDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        if (precondition.isUnconditional()) {
+            return commandRepository.saveWithContent(active, content, storageClass);
+        }
+        return verifyBucketExists(key.bucket()).then(Mono.defer(() -> {
+            if (commandRepository instanceof ConditionalS3ObjectWriteRepository conditionalRepository) {
+                return conditionalRepository.saveWithContentIfCondition(
+                    active, content, storageClass, precondition);
+            }
+            return Mono.error(new ConditionalWriteNotSupportedException());
+        }));
     }
 
     /**
@@ -102,7 +155,8 @@ public class ReactiveObjectService {
             Flux<DataBuffer> content) {
         var userMetadataMap = userMetadata != null ? userMetadata.entries() : Map.<String, String>of();
         var active = ActiveS3Object.create(objectKey, storageClass,
-            userMetadataMap, encryption, checksum, contentLength);
+            userMetadataMap, encryption, checksum, contentLength,
+            ZonedDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
         return commandRepository.saveWithContent(active, content, storageClass);
     }
 
@@ -141,6 +195,16 @@ public class ReactiveObjectService {
 
     public Flux<S3Object> findByBucket(String bucketName) {
         return queryRepository.findByBucket(bucketName);
+    }
+
+    /** Retrieves one ordered candidate page without changing the external S3 adapter boundary. */
+    public Flux<S3Object> findByBucketPage(S3ObjectListingPageQuery query) {
+        return queryRepository.findByBucketPage(query);
+    }
+
+    /** Checks bucket occupancy using the repository's cheapest authoritative query. */
+    public Mono<Boolean> hasObjectsInBucket(String bucketName) {
+        return queryRepository.hasObjectsInBucket(bucketName);
     }
 
     /**
