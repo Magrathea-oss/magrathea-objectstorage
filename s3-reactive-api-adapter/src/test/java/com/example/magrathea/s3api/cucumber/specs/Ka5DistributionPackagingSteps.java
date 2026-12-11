@@ -79,8 +79,8 @@ public class Ka5DistributionPackagingSteps {
     @Given("distribution source path {string} defines the root JVM Docker image")
     public void distributionSourcePathDefinesRootJvmDockerImage(String relativePath) throws IOException {
         inspect(relativePath);
-        int buildBase = inspectedSource.indexOf(
-            "FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-21 AS build-base");
+        var buildBaseMatcher = Pattern.compile("(?m)^FROM public\\.ecr\\.aws/docker/library/maven:3\\.9-eclipse-temurin-21@sha256:[0-9a-f]{64} AS build-base$").matcher(inspectedSource);
+        int buildBase = buildBaseMatcher.find() ? buildBaseMatcher.start() : -1;
         int frontendValidation = inspectedSource.indexOf(
             "FROM build-base AS frontend-packaging-validation");
         int builder = inspectedSource.indexOf(
@@ -235,7 +235,7 @@ public class Ka5DistributionPackagingSteps {
     public void dockerfileRunsGherkinAppendixGate() {
         assertInspected();
         int gate = inspectedSource.indexOf("generate-gherkin-requirements-appendix.py --check");
-        int maven = inspectedSource.indexOf("mvn -B --no-transfer-progress clean package -DskipTests");
+        int maven = inspectedSource.indexOf("./mvnw -B --no-transfer-progress clean package -DskipTests");
         assertTrue(gate >= 0, "Dockerfile must run the Gherkin appendix freshness gate");
         assertTrue(maven > gate, "Dockerfile must run the appendix gate before Maven packaging");
     }
@@ -249,7 +249,7 @@ public class Ka5DistributionPackagingSteps {
     @Then("the Dockerfile builds the bootstrap application without Maven fail-never mode")
     public void dockerfileBuildsWithoutMavenFailNeverMode() {
         assertInspected();
-        assertTrue(inspectedSource.contains("mvn -B --no-transfer-progress clean package -DskipTests"),
+        assertTrue(inspectedSource.contains("./mvnw -B --no-transfer-progress clean package -DskipTests"),
             "Dockerfile should run an unmasked Maven package command");
         assertFalse(inspectedSource.contains(" -fn"), "Dockerfile must not use Maven fail-never mode");
         assertFalse(inspectedSource.contains("--fail-never"), "Dockerfile must not use Maven fail-never mode");
