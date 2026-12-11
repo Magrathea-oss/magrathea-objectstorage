@@ -154,7 +154,7 @@ docker build --network=host -f Dockerfile -t magrathea-objectstorage:jvm .
 docker run --rm --network=host magrathea-objectstorage:jvm
 
 # Docker-required non-root, persistent-volume, SIGTERM/replacement requirement
-mvn -Pdocker-cucumber-tests -pl s3-reactive-api-adapter -am \
+./mvnw -Pdocker-cucumber-tests -pl s3-reactive-api-adapter -am \
   -Dsurefire.failIfNoSpecifiedTests=false \
   -Dtest=PhaseEp5JvmContainerReplacementRequirementsCucumberIT test
 ```
@@ -167,7 +167,7 @@ A native-image path is also available for JVM-free deployment:
 
 ```bash
 # host build; Spring Boot 4 native runtime requires GraalVM 25 native-image on PATH
-mvn -Pnative -pl bootstrap-application -am -DskipTests native:compile
+./mvnw -Pnative -pl bootstrap-application -am -DskipTests native:compile
 ./bootstrap-application/target/magrathea-objectstorage
 
 # optimized Alpine runtime image; native build happens in the Docker builder stage
@@ -206,13 +206,15 @@ s3-reactive-api-adapter/src/main/resources/META-INF/spring/org.springframework.b
 
 ## Quick Start
 
+Use the checked-in Maven Wrapper to select Maven 3.9.11 and verify its distribution checksum. Java 21 is required.
+
 ```bash
-mvn clean test
-mvn -pl bootstrap-application -am package -DskipTests
+./mvnw clean test
+./mvnw -pl bootstrap-application -am package -DskipTests
 java -jar bootstrap-application/target/bootstrap-application-0.1.0-SNAPSHOT.jar
 
 # optional JVM-free native executable
-mvn -Pnative -pl bootstrap-application -am -DskipTests native:compile
+./mvnw -Pnative -pl bootstrap-application -am -DskipTests native:compile
 ./bootstrap-application/target/magrathea-objectstorage
 ```
 
@@ -296,7 +298,7 @@ java -jar bootstrap-application/target/bootstrap-application-0.1.0-SNAPSHOT.jar
 bash test-aws-cli.sh
 
 # Automatic via Maven (starts server, runs tests, stops server):
-mvn verify -Paws-cli-tests
+./mvnw verify -Paws-cli-tests
 ```
 
 The Maven profile (`aws-cli-tests`):
