@@ -21,6 +21,8 @@ FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-21 AS build-base
 
 ARG SOURCE_DATE_EPOCH
 ARG NODE_VERSION=26.1.0
+# Override the digest together with any alternate Node version or archive.
+ARG NODE_SHA256=9fc6f21b6c4a62439727123e510e9c39febb2f563738f4927cd3e0b288c9b3c9
 ARG NODE_DIST=node-v${NODE_VERSION}-linux-x64
 ARG NODE_URL=https://nodejs.org/dist/v${NODE_VERSION}/${NODE_DIST}.tar.xz
 
@@ -31,6 +33,7 @@ ENV SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl xz-utils ca-certificates libatomic1 python3 \
     && curl -fsSL "${NODE_URL}" -o /tmp/node.tar.xz \
+    && printf '%s  %s\n' "${NODE_SHA256}" /tmp/node.tar.xz | sha256sum -c - \
     && mkdir -p "${NODE_HOME}" \
     && tar -xJf /tmp/node.tar.xz -C "${NODE_HOME}" --strip-components=1 \
     && ln -sf "${NODE_HOME}/bin/node" /usr/local/bin/node \
