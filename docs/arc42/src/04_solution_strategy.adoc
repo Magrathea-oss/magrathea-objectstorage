@@ -700,7 +700,7 @@ certification gates remain open.
 ==== Current work / Resume here
 
 The G01 candidate uses Spring Boot 4.2.0 on Java 21. Run
-`mvn -B --no-transfer-progress clean verify` and the canonical Docker build.
+`./mvnw -B --no-transfer-progress clean verify` and the canonical Docker build.
 Run fixed-port cluster profiles in sequence or give each reactor its own
 network namespace. EP-10 specifies the exact tracked Git LFS pointer bytes
 for its small cluster fixtures. Use the runner's specified payload for

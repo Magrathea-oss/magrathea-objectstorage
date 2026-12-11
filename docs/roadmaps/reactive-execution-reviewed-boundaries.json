@@ -6,7 +6,7 @@
     "base_revision": "5803615a5631bf1a89024eea821502dffc6c52f5",
     "scope": "Maven model source for the Boot 4.2.0 candidate.",
     "observation": "Java sources, profile wiring and test selections were retained. The root now inherits the platform parent, the bootstrap plugin uses its inherited version, and Cucumber and the JUnit Platform line are aligned.",
-    "limitation": "Managed dependency and runtime behavior have yet to be verified on Boot 4.2.0. The earlier production revision and attached evidence retain their original scope.",
+    "limitation": "At this source review, Boot 4.2.0 managed dependencies and runtime behavior had not yet been verified. Later scoped reactor and packaged-runtime receipts are recorded in the suite coordination dossier against their exact revisions; they do not establish the broader reactive execution-budget validation. The earlier production revision and attached evidence retain their original scope.",
     "runtime_validated": false
   },
   "reviews": {
