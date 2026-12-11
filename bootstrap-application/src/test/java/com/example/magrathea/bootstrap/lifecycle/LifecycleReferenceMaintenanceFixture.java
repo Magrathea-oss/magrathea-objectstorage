@@ -268,7 +268,7 @@ final class LifecycleReferenceMaintenanceFixture implements AutoCloseable {
             }
         };
         return new LocalS3LifecycleExpirationTask(
-                trackingPort, buckets,
+                trackingPort, buckets::findByName,
                 new com.example.magrathea.objectstore.domain.service.LifecycleExpirationPolicy(),
                 Clock.fixed(MAINTENANCE_TIME, ZoneOffset.UTC), root);
     }

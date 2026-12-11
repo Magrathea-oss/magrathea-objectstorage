@@ -3,7 +3,6 @@ package com.example.magrathea.bootstrap;
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.valueobject.BucketLifecycleConfiguration.LifecycleRule;
 import com.example.magrathea.objectstore.domain.service.LifecycleExpirationPolicy;
-import com.example.magrathea.objectstore.reactive.repository.application.BucketQueryRepository;
 import com.example.magrathea.storageengine.application.port.S3LifecycleMaintenancePort;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemDurability;
 import reactor.core.publisher.Flux;
@@ -24,6 +23,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 /** Calendar-owned, bounded lifecycle expiration over current storage-engine references. */
 public final class LocalS3LifecycleExpirationTask implements SystemHealthTask {
@@ -33,7 +33,7 @@ public final class LocalS3LifecycleExpirationTask implements SystemHealthTask {
     private static final String CURSOR_FILE_NAME = "s3-lifecycle-expiration.cursor";
 
     private final S3LifecycleMaintenancePort references;
-    private final BucketQueryRepository buckets;
+    private final Function<String, Mono<Bucket>> findBucket;
     private final LifecycleExpirationPolicy policy;
     private final Clock clock;
     private final Path cursorPath;
@@ -41,12 +41,12 @@ public final class LocalS3LifecycleExpirationTask implements SystemHealthTask {
 
     public LocalS3LifecycleExpirationTask(
             S3LifecycleMaintenancePort references,
-            BucketQueryRepository buckets,
+            Function<String, Mono<Bucket>> findBucket,
             LifecycleExpirationPolicy policy,
             Clock clock,
             Path storageRoot) {
         this.references = Objects.requireNonNull(references, "references must not be null");
-        this.buckets = Objects.requireNonNull(buckets, "buckets must not be null");
+        this.findBucket = Objects.requireNonNull(findBucket, "findBucket must not be null");
         this.policy = Objects.requireNonNull(policy, "policy must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.cursorPath = Objects.requireNonNull(storageRoot, "storageRoot must not be null")
@@ -109,7 +109,7 @@ public final class LocalS3LifecycleExpirationTask implements SystemHealthTask {
     private Mono<Disposition> process(S3LifecycleMaintenancePort.Candidate candidate) {
         String bucketName = candidate.coordinate().bucket();
         String key = candidate.coordinate().key();
-        return buckets.findByName(bucketName)
+        return findBucket.apply(bucketName)
                 .flatMap(bucket -> {
                     if (bucket.versioningEnabled()
                             || bucket.bucketConfig().getObjectLockConfiguration().isPresent()) {
