@@ -5,6 +5,17 @@ ifndef::imagesdir[:imagesdir: ../images]
 
 === Technical Constraints
 
+The G01 candidate inherits the Magrathea platform parent and targets Spring
+Boot 4.2.0 on Java 21. The product carries the synchronized parent POM under
+.mvn so a standalone source or image build can resolve the Maven model from
+the checkout. The product's normal verification profiles remain the migration
+gate. Earlier evidence below retains the Boot version from the original run.
+The Boot dependency and packaging plugin versions share the same parent.
+Cucumber aligns with the other product reactors using the Boot-managed JUnit
+Platform line. Retain the product gRPC, protobuf and Ratis overrides until
+the cluster transport and its generated messages are qualified together.
+
+
 - **Java 21**: latest LTS, records, sealed interfaces, pattern matching
 - **Spring Boot 4 WebFlux**: reactive non-blocking stack
 - **Maven multi-module**: flat sibling modules per bounded context

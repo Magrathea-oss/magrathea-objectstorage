@@ -44,6 +44,7 @@ WORKDIR /build
 
 # Copy POMs first for dependency caching
 COPY pom.xml .
+COPY .mvn/magrathea-platform.xml .mvn/magrathea-platform.xml
 
 # All module POMs
 COPY object-store-domain/pom.xml ./object-store-domain/
