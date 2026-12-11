@@ -108,6 +108,7 @@ public class Phase4ObservabilityFailureSteps {
         bucketRepository.reset();
         objectRepository.reset();
         cleanStorageRoot(Phase4ObservabilityCucumberConfig.STORAGE_ROOT);
+        objectRepository.reloadFromDisk();
         events.clear();
         meterRegistry.clear();
         spanExporter.reset();
