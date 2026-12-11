@@ -34,7 +34,7 @@ ENV PATH="${NODE_HOME}/bin:${PATH}"
 ENV SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}"
 
 COPY scripts/apt-snapshot-install.sh /tmp/apt-snapshot-install.sh
-RUN /bin/sh /tmp/apt-snapshot-install.sh "$UBUNTU_SNAPSHOT" curl xz-utils ca-certificates libatomic1 python3 \
+RUN /bin/sh /tmp/apt-snapshot-install.sh "$UBUNTU_SNAPSHOT" curl xz-utils ca-certificates libatomic1 python3 unzip \
     && rm -f /tmp/apt-snapshot-install.sh \
     && curl -fsSL "${NODE_URL}" -o /tmp/node.tar.xz \
     && printf '%s  %s\n' "${NODE_SHA256}" /tmp/node.tar.xz | sha256sum -c - \
@@ -90,7 +90,8 @@ RUN npm ci --prefix magrathea-ui && \
     npm ci --prefix bootstrap-application/src/main/scripts
 
 # Download Maven dependencies (skip unavailable plugins)
-RUN ./mvnw -B --no-transfer-progress dependency:go-offline -DskipTests -Dmaven.plugin.skip=true 2>/dev/null || echo 'Warning: some plugins unavailable during cache warm-up, continuing'
+RUN ./mvnw -version && \
+    (./mvnw -B --no-transfer-progress dependency:go-offline -DskipTests -Dmaven.plugin.skip=true 2>/dev/null || echo 'Warning: some plugins unavailable during cache warm-up, continuing')
 
 # Copy all source code
 COPY docs ./docs/
