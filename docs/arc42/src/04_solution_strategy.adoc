@@ -699,9 +699,13 @@ certification gates remain open.
 
 ==== Current work / Resume here
 
-P00 records the static baseline at 5803615a5631bf1a89024eea821502dffc6c52f5.
-G01 begins with Java 21, the current tree and its original build. Record
-mvn -B --no-transfer-progress verify and the canonical Dockerfile build,
-then repeat on the migration. Acquire tracked Git LFS fixtures before
-qualifying their runners. Retain the source generators and Docker packaging.
+The G01 candidate uses Spring Boot 4.2.0 on Java 21. Run
+`mvn -B --no-transfer-progress clean verify` and the canonical Docker build.
+Run fixed-port cluster profiles in sequence or give each reactor its own
+network namespace. EP-10 specifies the exact tracked Git LFS pointer bytes
+for its small cluster fixtures. Use the runner's specified payload for
+the separate large-object capacity profile. The canonical Docker source
+export and the packaged single-node signed S3, anonymous denial and
+restart checks have local evidence. The suite coordination dossier records
+the full reactor receipts and outstanding gates.
 See link:../appendix-suite-goal-traceability.adoc[the executable-source cross-reference].
