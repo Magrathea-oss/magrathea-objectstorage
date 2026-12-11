@@ -142,7 +142,7 @@ A future test or validation change is done only when:
 ### B.3 Storage-engine external boundary
 
 - The storage-engine must not expose a parallel external API for S3 object behaviors.
-- If a behavior is part of S3 semantics, the external API must be S3-compatible endpoints; the storage-engine remains an internal implementation behind the object-store/storage-engine ACL.
+- S3-compatible wire behavior is exposed by the S3 adapter. The planned WebDAV and Samba gateway ingress paths call the same authorized Object Store application operations. Storage Engine remains internal behind the Object Store/Storage Engine ACL.
 - Storage-engine requirements are internal or operational `Ability` requirements unless they describe admin-only configuration or state that has no S3 API counterpart.
 - External access to storage-engine capabilities exists only through the Admin panel/Admin API, and only for requirements with no S3 API equivalent, such as storage policy definitions, storage devices, disks/disk sets/topology, backend status, and admin validation/reporting.
 - The Admin API/UI may expose storage policies, storage devices, disk sets/topology, backend status, and validation/reporting; it must not become an alternate object API.
@@ -195,7 +195,7 @@ s3-reactive-api-adapter/src/test/features/
 
 ### B.9 Outcome-sized multi-node delivery and internal gRPC boundary
 
-- EP-10 may use a dedicated, versioned, mutually authenticated gRPC adapter for internal node-to-node communication. It belongs on the driven infrastructure side behind transport-neutral cluster application ports and must never expose a public or parallel object API. S3 bucket/object behavior remains available only through the S3 adapter, and consensus-authoritative membership/reference decisions remain behind the cluster control-plane port.
+- EP-10 may use a dedicated, versioned, mutually authenticated gRPC adapter for internal node-to-node communication. It belongs on the driven infrastructure side behind transport-neutral cluster application ports and must never expose a public or parallel object API. Keep S3 HTTP, WebDAV and the dedicated Samba gateway at the Object Store application boundary. Consensus-authoritative membership and reference decisions remain behind the cluster control-plane port. Use distinct protocols and trust boundaries for the Samba gateway and cluster node transport.
 - Treat the existing `cluster-protocol` and `cluster-data-grpc-infrastructure` modules as the starting node-communication boundary. Create or rename an adapter/module only when a real vertical requirement needs additional cohesion; adapter scaffolding or a rename is not a deliverable by itself.
 - Future multi-node implementation slices must be outcome-sized vertical capabilities with a functionally useful operator or S3-client result. Do not split EP-10 into micro-slices that can be marked complete solely by a narrow mechanism test, test-only fault seam, counter assertion, codec probe, or source inspection.
 - Before implementation, write or refresh a shared `Business Need` covering the complete observable workflow. Acceptance must exercise real separately isolated JVM processes or containers, distinct persistent roots, real internal networking and mTLS, and S3/Admin behavior through real listeners. Use WebTestClient and AWS CLI against the same feature where both modes apply.
