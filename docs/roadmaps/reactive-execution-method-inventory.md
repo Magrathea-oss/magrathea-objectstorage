@@ -16,7 +16,7 @@ a measured budget, a defect count, native-residual acceptance or readiness for R
 | initial_candidates | 125 |
 | ledger_anchors | 145 |
 | scopes | 13318 |
-| outbound_events | 37598 |
+| outbound_events | 37599 |
 | unassigned_initial_candidates | 0 |
 | additional_files_owned_by_rx00_rx12 | 541 |
 | manual_review_groups | 31 |
@@ -43,10 +43,10 @@ Member references retain the referencing scope; inherited/implicit generated bod
 Digests exclude checkout paths, timestamps, HEAD and generated UI/static resources.
 Ancillary identity covers reactor POMs, production resources and protobuf inputs, not library internals.
 
-- source_sha256: `ec8795eff0d63ba85675ffa607fcedefefc95b64eb0581dbf8c5fdc2f309ce6e`
+- source_sha256: `c9a58aeda02b404f0dca7e0ff00f7e48636abacc7026c2603d1086c1ec13d541`
 - ancillary_sha256: `fd03450abaf5540ebc9fb8e31595b46adc01d45aaddba3ebcb28a76f08520e92`
 - contract_sha256: `d9a70e9a3a6c7b541d038f0001cecbeae7e60f301f8f3698bb242d513971c0d1`
-- reviews_sha256: `3df04362aa6d581a1122950bb37abdca063ec26dc6ebc45e6feee86acd7f9888`
+- reviews_sha256: `869da54f4f2077c076666c3e54bc03955a2432970cb424ace649068d431250f5`
 - approval_sha256: `18ec9419fa57ff46aadd99afc26291aa449a4f337f158782a356bf8dfbda6ed3`
 - ledger_sha256: `0252d4dde453cb36b0d959d9b5383d3d1d647289895aa06f6f3a26ed09a73ee8`
 - initial_manifest_sha256: `9497e803da5628465b876cc106d6b8a622cba8001b3571d67208a098d2cee947`
