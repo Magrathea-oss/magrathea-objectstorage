@@ -141,6 +141,8 @@ The admin panel (`magrathea-ui/apps/object-storage-admin`) adopts the `magrathea
 
 ### Container build, native image and generated static assets
 
+The JVM image build pins its OCI base-image indexes, verifies the Node archive and uses the checked-in Maven Wrapper. Ubuntu build and runtime packages come only from the signed snapshot `20261210T120000Z`. Refresh the image digests and snapshot together with the build and runtime qualification.
+
 Generated bootstrap static resources are not expected to be committed or copied from the host into the image. `.dockerignore` excludes generated `bootstrap-application/src/main/resources/static/**` docs, assets, and entry files. The JVM `Dockerfile` installs the frontend/documentation toolchains in the builder stage, checks/regenerates the Gherkin appendix, regenerates ARC42/ADR/test-report JSON, copies source-controlled documentation images, builds `magrathea-ui`, and packages those regenerated static assets into the Spring Boot JAR without Maven fail-never mode.
 
 The canonical JVM container path is:
