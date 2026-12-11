@@ -26,7 +26,7 @@ public final class RootMavenTestExecutionSteps {
     public void canonicalJava21RootTestCommand(String command) {
         projectRoot = locateProjectRoot();
         assertThat(Runtime.version().feature()).isEqualTo(21);
-        assertThat(command).isEqualTo("mvn -B --no-transfer-progress test");
+        assertThat(command).isEqualTo("./mvnw -B --no-transfer-progress test");
     }
 
     @Given("{string} declares JUnit Jupiter tests")

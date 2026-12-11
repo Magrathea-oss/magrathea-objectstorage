@@ -33585,7 +33585,7 @@ Dependency risk is governed separately by the explicit CVSS policy below.
 .Gherkin steps
 [source,gherkin]
 ----
-  Given the canonical Java 21 root test command is "mvn -B --no-transfer-progress test"
+  Given the canonical Java 21 root test command is "./mvnw -B --no-transfer-progress test"
   And "object-store-domain/src/test/java/com/example/magrathea/objectstore/domain/BucketConfigurationTest.java" declares JUnit Jupiter tests
   And its clean-run Surefire report is "object-store-domain/target/surefire-reports/TEST-com.example.magrathea.objectstore.domain.BucketConfigurationTest.xml"
   When the root reactor test reports are audited after the earlier object-store-domain module finishes

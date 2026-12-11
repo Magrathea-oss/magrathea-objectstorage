@@ -79,7 +79,7 @@ Ability: Reactor-wide quality and dependency security evidence
 
     @REQ-QUAL-005 @non-functional-requirement @quality-evidence @maven-test-gate @junit-platform @surefire @maven-test-required @implemented-and-validated
     Scenario: The root reactor cannot pass solely because a JUnit Jupiter test module compiled
-      Given the canonical Java 21 root test command is "mvn -B --no-transfer-progress test"
+      Given the canonical Java 21 root test command is "./mvnw -B --no-transfer-progress test"
       And "object-store-domain/src/test/java/com/example/magrathea/objectstore/domain/BucketConfigurationTest.java" declares JUnit Jupiter tests
       And its clean-run Surefire report is "object-store-domain/target/surefire-reports/TEST-com.example.magrathea.objectstore.domain.BucketConfigurationTest.xml"
       When the root reactor test reports are audited after the earlier object-store-domain module finishes
