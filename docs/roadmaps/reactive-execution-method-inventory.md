@@ -44,14 +44,14 @@ Digests exclude checkout paths, timestamps, HEAD and generated UI/static resourc
 Ancillary identity covers reactor POMs, production resources and protobuf inputs, not library internals.
 
 - source_sha256: `ec8795eff0d63ba85675ffa607fcedefefc95b64eb0581dbf8c5fdc2f309ce6e`
-- ancillary_sha256: `c47eebd69012a9b5d08bc5830f007fb936e6653df11725235d4997f0248f6775`
+- ancillary_sha256: `fd03450abaf5540ebc9fb8e31595b46adc01d45aaddba3ebcb28a76f08520e92`
 - contract_sha256: `d9a70e9a3a6c7b541d038f0001cecbeae7e60f301f8f3698bb242d513971c0d1`
-- reviews_sha256: `f49d8d8231401d7f674e347b165a41afff26b24784df91cfb5e4a96fe9f96b9e`
+- reviews_sha256: `3df04362aa6d581a1122950bb37abdca063ec26dc6ebc45e6feee86acd7f9888`
 - approval_sha256: `18ec9419fa57ff46aadd99afc26291aa449a4f337f158782a356bf8dfbda6ed3`
 - ledger_sha256: `0252d4dde453cb36b0d959d9b5383d3d1d647289895aa06f6f3a26ed09a73ee8`
 - initial_manifest_sha256: `9497e803da5628465b876cc106d6b8a622cba8001b3571d67208a098d2cee947`
 - extractor_sha256: `508afa43ab967409083db56ffab25a074fd23ccb5b7a31cb9fec1ab08ebb2dab`
-- generator_sha256: `cc169c4d1d651e4186f48ed93441d23639e85c1e55887b6417f36b918ffa0a0c`
+- generator_sha256: `8d5e5e6c04e2ef29bf055a2a7fc30d25cfcd38180939d10e08f79c2141f69c86`
 
 ## Module ownership
 

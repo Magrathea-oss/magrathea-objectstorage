@@ -44,8 +44,6 @@
     </modules>
 
     <properties>
-
-
         <cucumber.version>7.34.4</cucumber.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>

@@ -23,6 +23,7 @@ INITIAL = Path("docs/roadmaps/reactive-execution-initial-candidates.txt")
 SUMMARY = Path("docs/roadmaps/reactive-execution-method-inventory.md")
 REVIEWS = Path("docs/roadmaps/reactive-execution-reviewed-boundaries.json")
 APPROVALS = Path("docs/roadmaps/reactive-execution-design-approval.json")
+MAVEN_MODEL_INPUTS = ("pom.xml", "*/pom.xml", ".mvn/magrathea-platform.xml")
 OPEN_DECISION_STATES = {"approval-required", "review-required"}
 TERMINALS = ("assembly", "subscription", "onNext", "success", "empty", "error", "cancellation", "retry", "lifecycle")
 DIMENSIONS = ("active", "pending", "retained_bytes", "input_bytes", "frame_bytes",
@@ -314,8 +315,10 @@ def load_reviews(root, path, scopes, contract):
     if catalog.get("schema_version") != 1 or not isinstance(catalog.get("reviews"), dict) or not catalog["reviews"]:
         raise ValueError("invalid or empty manual review catalog")
     by_id = {scope["id"]: scope for scope in scopes}
-    known_paths = set(source_paths(root)) | {"pom.xml"} | {
-        p.relative_to(root).as_posix() for p in root.glob("*/pom.xml")}
+    known_paths = set(source_paths(root)) | {
+        path.relative_to(root).as_posix()
+        for pattern in MAVEN_MODEL_INPUTS for path in root.glob(pattern) if path.is_file()
+    }
     known_budgets = set(contract["observed"]) | set(contract["proposals"]) | set(contract["decisions"])
     for name, review in catalog["reviews"].items():
         if review.get("status") != "source-reviewed-runtime-pending" or review.get("runtime_validated") is not False or review.get("native_residual_approved") is not False:
@@ -400,7 +403,7 @@ def generate(root, contract_path, review_path=None, approval_path=None):
                       "terminal_paths": "unresolved; success/empty/error/cancel/retry/start-failure/stop all required"})
     # Include configuration, protocol and dependency inputs missed by a Java keyword inventory.
     ancillary = sorted({p.relative_to(root).as_posix() for pattern in (
-        "pom.xml", "*/pom.xml", "*/src/main/resources/**/*", "*/src/main/proto/**/*")
+        *MAVEN_MODEL_INPUTS, "*/src/main/resources/**/*", "*/src/main/proto/**/*")
         for p in root.glob(pattern) if p.is_file() and "/static/" not in p.as_posix()})
     manifest = {row["path"]: row["sha256"] for row in files}
     ancillary_manifest = {p: digest((root / p).read_bytes()) for p in ancillary}
