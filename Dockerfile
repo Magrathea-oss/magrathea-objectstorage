@@ -129,6 +129,9 @@ RUN scripts/validate-frontend-packaging.sh
 
 FROM frontend-packaging-validation AS builder
 
+# Normalize this helper before it is copied into a runtime image layer.
+COPY scripts/apt-snapshot-install.sh /build/runtime-apt-snapshot-install.sh
+
 # Regenerate web documentation assets from source docs inside the builder.
 # This intentionally does not copy generated bootstrap static resources from the host context.
 RUN set -eux; \
@@ -184,7 +187,13 @@ RUN set -eux; \
 ENV NODE_PATH=/build/magrathea-ui/node_modules
 RUN test -n "${SOURCE_DATE_EPOCH}" && case "${SOURCE_DATE_EPOCH}" in *[!0-9]*) exit 2;; esac && \
     ./mvnw -B --no-transfer-progress clean package -DskipTests -Dproject.build.outputTimestamp="${SOURCE_DATE_EPOCH}" && \
-    cp bootstrap-application/target/*.jar /app.jar
+    cp bootstrap-application/target/*.jar /app.jar && \
+    find /build/docs \
+      /build/storage-engine-reactive-infrastructure/src/main/resources/storage-policies \
+      /build/storage-engine-reactive-infrastructure/src/main/resources/storage-devices \
+      /build/storage-engine-reactive-infrastructure/src/main/resources/disk-sets \
+      /build/runtime-apt-snapshot-install.sh \
+      -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
 
 # Stage 2: Runtime
 FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
@@ -200,7 +209,7 @@ LABEL org.opencontainers.image.version="${OCI_VERSION}" \
       org.opencontainers.image.revision="${OCI_REVISION}" \
       org.opencontainers.image.source="${OCI_SOURCE}"
 
-COPY scripts/apt-snapshot-install.sh /tmp/apt-snapshot-install.sh
+COPY --from=builder /build/runtime-apt-snapshot-install.sh /tmp/apt-snapshot-install.sh
 RUN /bin/sh /tmp/apt-snapshot-install.sh "$UBUNTU_SNAPSHOT" wget \
     && rm -f /tmp/apt-snapshot-install.sh \
     && addgroup --system --gid "${RUNTIME_GID}" magrathea \
