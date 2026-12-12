@@ -52,9 +52,9 @@ jobs:
           VERSION="${TAG#v}"
           MINOR_LINE="${VERSION%.*}"
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
-          CREATED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
           [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
+          CREATED_AT="$(date -u -d "@$SOURCE_DATE_EPOCH" +'%Y-%m-%dT%H:%M:%SZ')"
           DECLARED_VERSION="$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)"
           if [[ "$DECLARED_VERSION" != "$VERSION-SNAPSHOT" && "$DECLARED_VERSION" != "$VERSION" ]]; then
             echo "Tag $TAG does not match declared Maven version $DECLARED_VERSION" >&2
@@ -147,7 +147,7 @@ jobs:
         with:
           context: .
           file: Dockerfile
-          push: true
+          outputs: type=image,push=true,rewrite-timestamp=true
           build-args: |
             SOURCE_DATE_EPOCH=${{ steps.identity.outputs.source_date_epoch }}
             OCI_VERSION=${{ steps.identity.outputs.version }}
