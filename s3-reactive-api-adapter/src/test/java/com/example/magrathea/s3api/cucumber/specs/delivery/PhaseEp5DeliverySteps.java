@@ -126,7 +126,7 @@ public class PhaseEp5DeliverySteps {
             "${{ steps.identity.outputs.image }}:${{ steps.identity.outputs.version }}",
             "${{ steps.identity.outputs.image }}:${{ steps.identity.outputs.minor_line }}",
             "${{ steps.identity.outputs.image }}:sha-${{ github.sha }}");
-        assertThat(releaseWorkflow).contains("push: true");
+        assertThat(releaseWorkflow).contains("outputs: type=image,push=true,rewrite-timestamp=true");
     }
 
     @Then("the release records the image digest and declares the native image experimental")
