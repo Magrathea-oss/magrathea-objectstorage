@@ -53,7 +53,8 @@
         <grpc.version>1.82.2</grpc.version>
         <protobuf.version>3.25.8</protobuf.version>
         <testcontainers.version>2.0.2</testcontainers.version>
-        <protobuf-maven-plugin.version>0.6.1</protobuf-maven-plugin.version>
+        <!-- Xolstice has a separate version from Boot's managed Ascopes plugin. -->
+        <xolstice-protobuf-maven-plugin.version>0.6.1</xolstice-protobuf-maven-plugin.version>
         <os-maven-plugin.version>1.7.1</os-maven-plugin.version>
         <maven-enforcer-plugin.version>3.6.2</maven-enforcer-plugin.version>
         <!-- Keep the annotation dependency aligned with the pinned gRPC transport. -->
