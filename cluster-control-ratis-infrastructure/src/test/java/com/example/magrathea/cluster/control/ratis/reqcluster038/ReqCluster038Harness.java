@@ -108,6 +108,7 @@ public final class ReqCluster038Harness implements AutoCloseable {
             ratisRoots.put(member.identity(), root.resolve("control/" + member.name() + "/ratis"));
         }
         startControl(List.of(A, B, C));
+        awaitInitialControlLeader();
         control.createBucket(BUCKET).block(Duration.ofSeconds(10));
         byte[][] encoded = encodedShards();
         oldShards = seedOldShards(encoded);
@@ -1260,6 +1261,19 @@ public final class ReqCluster038Harness implements AutoCloseable {
             }
             sink.publish();
         }
+    }
+
+    private void awaitInitialControlLeader() {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            if (cluster.runningVoters().equals(Set.of(A, B, C))
+                    && cluster.leaderIdentity().isPresent()) return;
+            try { Thread.sleep(25); } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted while awaiting initial quorum", interrupted);
+            }
+        }
+        throw new AssertionError("initial quorum did not elect a leader within 10 seconds");
     }
 
     private void startControl(List<NodeIdentity> order) {
