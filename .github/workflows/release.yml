@@ -53,6 +53,8 @@ jobs:
           MINOR_LINE="${VERSION%.*}"
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           CREATED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
+          [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
           DECLARED_VERSION="$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)"
           if [[ "$DECLARED_VERSION" != "$VERSION-SNAPSHOT" && "$DECLARED_VERSION" != "$VERSION" ]]; then
             echo "Tag $TAG does not match declared Maven version $DECLARED_VERSION" >&2
@@ -83,6 +85,7 @@ jobs:
             echo "minor_line=$MINOR_LINE"
             echo "image=$IMAGE"
             echo "created_at=$CREATED_AT"
+            echo "source_date_epoch=$SOURCE_DATE_EPOCH"
           } >> "$GITHUB_OUTPUT"
 
       - name: Check generated Gherkin appendix
@@ -145,6 +148,11 @@ jobs:
           context: .
           file: Dockerfile
           push: true
+          build-args: |
+            SOURCE_DATE_EPOCH=${{ steps.identity.outputs.source_date_epoch }}
+            OCI_VERSION=${{ steps.identity.outputs.version }}
+            OCI_REVISION=${{ github.sha }}
+            OCI_SOURCE=${{ github.server_url }}/${{ github.repository }}
           tags: |
             ${{ steps.identity.outputs.image }}:${{ steps.identity.outputs.version }}
             ${{ steps.identity.outputs.image }}:${{ steps.identity.outputs.minor_line }}
