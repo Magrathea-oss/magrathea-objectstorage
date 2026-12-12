@@ -188,7 +188,7 @@ ENV NODE_PATH=/build/magrathea-ui/node_modules
 RUN test -n "${SOURCE_DATE_EPOCH}" && case "${SOURCE_DATE_EPOCH}" in *[!0-9]*) exit 2;; esac && \
     ./mvnw -B --no-transfer-progress clean package -DskipTests -Dproject.build.outputTimestamp="${SOURCE_DATE_EPOCH}" && \
     cp bootstrap-application/target/*.jar /app.jar && \
-    find /build/docs \
+    find /app.jar /build/docs \
       /build/storage-engine-reactive-infrastructure/src/main/resources/storage-policies \
       /build/storage-engine-reactive-infrastructure/src/main/resources/storage-devices \
       /build/storage-engine-reactive-infrastructure/src/main/resources/disk-sets \
