@@ -243,8 +243,8 @@ aws --endpoint-url http://localhost:8080 s3api get-object --bucket test-bucket -
 | 3c | EP-7 Admin API Cucumber | `mvn -B -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=PhaseEp7AdminApiRequirementsCucumberTest test` (18 scenarios / 132 steps passed) |
 | 3d | Frontend unit/component/accessibility | `cd magrathea-ui && npm test` (72/72 passed) |
 | 3e | Real-browser Playwright/axe | `cd magrathea-ui && npm run test:e2e:ci` (39/39 at 360/768/1440 passed) |
-| 4 | JaCoCo coverage (current baseline) | `mvn verify` (JaCoCo runs automatically with the default lifecycle) |
-| 4b | Clover coverage (optional/legacy) | `mvn -Pcoverage clover:setup test clover:aggregate clover:clover` |
+| 4 | JaCoCo aggregate coverage | `./mvnw -Pcoverage clean verify` |
+| 4b | Clover coverage (optional/legacy) | `./mvnw -Plegacy-clover clean verify` |
 | 5 | AWS CLI compatibility | `bash test-aws-cli.sh` |
 | 6 | AWS CLI via Maven profile | `mvn verify -Paws-cli-tests` (auto-starts/stops server) |
 
@@ -265,26 +265,9 @@ The generated source is `docs/arc42/generated/gherkin-requirements.adoc` and is 
 
 ### Coverage
 
-**JaCoCo** is the current coverage baseline and runs automatically with the standard Maven lifecycle (`mvn verify`). Reports are generated under `target/site/jacoco/`.
+**JaCoCo** is the coverage baseline. From the reactor root, run `./mvnw -Pcoverage clean verify` to instrument tests and aggregate the report under `target/site/jacoco-aggregate/`. The standard `./mvnw clean verify` does not activate this profile and must not be reported as a coverage run. Inspect the generated report and the execution log before making a coverage claim.
 
-Clover/OpenClover is optional/legacy. A pre-commit hook exists that runs the Clover profile:
-
-```bash
-# Normal commit — Clover coverage auto-generates (legacy hook)
- git commit -m "msg"
-
-# Skip Clover (recommended; JaCoCo runs with mvn verify)
- git commit --no-verify -m "msg"
-```
-
-Or use the helper script:
-
-```bash
-bash scripts/commit-with-coverage.sh -m "commit message"
-```
-
-The Clover hook runs `mvn -Pcoverage clover:setup test clover:aggregate clover:clover` and stages
-`target/site/clover/clover.xml` + `docs/test-report.md`. This hook is **optional/legacy**; JaCoCo is authoritative.
+Clover/OpenClover is optional and uses the separate `legacy-clover` Maven profile. The historical `scripts/commit-with-coverage.sh` also commits and pushes; inspect it before use and do not treat it as a substitute for the canonical JaCoCo reactor command.
 
 AWS CLI tests require:
 
