@@ -202,9 +202,11 @@ ARG OCI_VERSION
 ARG OCI_REVISION
 ARG OCI_SOURCE
 ARG UBUNTU_SNAPSHOT=20261210T120000Z
+ARG SOURCE_DATE_EPOCH
 ARG RUNTIME_UID=10001
 ARG RUNTIME_GID=10001
-RUN test -n "${OCI_VERSION}" && test -n "${OCI_REVISION}" && test -n "${OCI_SOURCE}"
+RUN test -n "${OCI_VERSION}" && test -n "${OCI_REVISION}" && test -n "${OCI_SOURCE}" && \
+    test -n "${SOURCE_DATE_EPOCH}" && case "${SOURCE_DATE_EPOCH}" in *[!0-9]*) exit 2;; esac
 LABEL org.opencontainers.image.version="${OCI_VERSION}" \
       org.opencontainers.image.revision="${OCI_REVISION}" \
       org.opencontainers.image.source="${OCI_SOURCE}"
@@ -214,6 +216,7 @@ RUN /bin/sh /tmp/apt-snapshot-install.sh "$UBUNTU_SNAPSHOT" wget \
     && rm -f /tmp/apt-snapshot-install.sh \
     && addgroup --system --gid "${RUNTIME_GID}" magrathea \
     && adduser --system --uid "${RUNTIME_UID}" --gid "${RUNTIME_GID}" --home /app --no-create-home magrathea \
+    && chage -d "$((SOURCE_DATE_EPOCH / 86400))" magrathea \
     && mkdir -p /app/data/storage-engine /app/config \
     && chown -R magrathea:magrathea /app
 
