@@ -148,11 +148,23 @@ Generated bootstrap static resources are not expected to be committed or copied 
 The canonical JVM container path is:
 
 ```bash
+# Use the source revision's timestamp for generated documentation and image layers.
+SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+export SOURCE_DATE_EPOCH
+storage_revision="$(git rev-parse HEAD)"
+storage_version="0.1.0-SNAPSHOT" # Use the product version of the checked-out revision.
+
 # deterministic dual-product + documentation packaging gate
 docker build --network=host --target frontend-packaging-validation \
+  --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
   -t magrathea-frontend-packaging-validation:local .
 
-docker build --network=host -f Dockerfile -t magrathea-objectstorage:jvm .
+docker build --network=host -f Dockerfile \
+  --build-arg "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+  --build-arg "OCI_VERSION=$storage_version" \
+  --build-arg "OCI_REVISION=$storage_revision" \
+  --build-arg OCI_SOURCE=https://github.com/Magrathea-oss/magrathea-objectstorage \
+  -t magrathea-objectstorage:jvm .
 docker run --rm --network=host magrathea-objectstorage:jvm
 
 # Docker-required non-root, persistent-volume, SIGTERM/replacement requirement
@@ -209,6 +221,11 @@ s3-reactive-api-adapter/src/main/resources/META-INF/spring/org.springframework.b
 ## Quick Start
 
 Use the checked-in Maven Wrapper to select Maven 3.9.11 and verify its distribution checksum. Java 21 is required.
+
+For reproducible generated ARC42 dates and Maven archive timestamps, export
+`SOURCE_DATE_EPOCH` as shown in the container build section and pass
+`-Dproject.build.outputTimestamp="$SOURCE_DATE_EPOCH"` to Maven. Without the
+environment variable, the ARC42 generator uses the current date.
 
 ```bash
 ./mvnw clean test
