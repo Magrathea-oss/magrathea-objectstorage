@@ -76,3 +76,7 @@ include::src/12_glossary.adoc[]
 include::generated/gherkin-requirements.adoc[]
 
 
+
+<<<<
+:numbered!:
+include::src/13_appendices.adoc[]

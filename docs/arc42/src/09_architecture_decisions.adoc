@@ -434,4 +434,56 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |link:../../adr/0109-product-ratios-require-unrestricted-runtime.md[0109]
 |Product ratios require an unrestricted, runtime-recorded comparison
 |✅ Accepted methodology correction — a cross-product ratio is publishable only with no imposed CPU, memory, swap, PID, heap, collector or active-processor ceiling, because a memory ceiling drives the JVM's container-derived maximum heap and collector choice without an equal effect on the Go runtime, so "the same cgroup limits" is a nominal symmetry; the same product leads 1/8 PUT phases under the 768 MiB envelope and 6/6 unrestricted. `REQ-PERF-042` is the comparison of record; `REQ-PERF-022` becomes a non-comparative constrained characterization reporting per-product observations only, and after runner adaptation carries `@implemented-not-e2e-validated` because the opt-in matched profile has not been re-executed since the rescoping; `REQ-PERF-044` is now `@implemented-and-validated` for its declared host-unrestricted runtime-policy and interference-veto run on designated host `.161`; this bounded one-host result is not a universal performance claim. A deployment budget such as 2 GiB stays a profile under ADR 0108 and cannot establish natural footprint. ADR 0074 clauses 2 and 3 are partially superseded for ratio publication only; historical constrained-envelope ratio packets remain immutable
+|link:../../adr/0105-bounded-cluster-multipart-expiry-and-physical-convergence.md[0105]
+|Bounded cluster multipart expiry through physical convergence
+|✅ Accepted
+
+|link:../../adr/0106-explicit-linux-jdk-native-execution-residuals.md[0106]
+|Explicit Linux/JDK native execution residuals
+|✅ Accepted
+
+|link:../../adr/0110-conservative-s3-bucket-policy-denies.md[0110]
+|Conservatively enforce stored S3 bucket-policy denies
+|✅ Accepted
+
+|link:../../adr/0111-spring-boot-graceful-shutdown-race.md[0111]
+|Use the Spring Boot graceful-shutdown race correction
+|✅ Accepted
+
+|link:../../adr/0112-expected-owner-fail-closed-without-identity.md[0112]
+|Fail closed when the expected bucket owner cannot be verified
+|✅ Accepted
+
+|link:../../adr/0113-reject-partial-principal-wildcards.md[0113]
+|Reject partial wildcards in bucket-policy principals
+|✅ Accepted
+
+|link:../../adr/0114-bucket-policy-principal-types.md[0114]
+|Reject unknown bucket-policy principal types
+|✅ Accepted
+
+|link:../../adr/0115-bucket-policy-language-version.md[0115]
+|Validate bucket-policy language versions
+|✅ Accepted
+
+|link:../../adr/0116-copy-object-user-metadata-directive.md[0116]
+|CopyObject user-metadata directive
+|✅ Accepted
+
+|link:../../adr/0117-conditional-copyobject-fails-closed.md[0117]
+|Fail closed for unsupported conditional copy operations
+|✅ Accepted
+
+|link:../../adr/0118-upload-part-copy-byte-range.md[0118]
+|UploadPartCopy source byte ranges
+|✅ Accepted
+
+|link:../../adr/0119-copy-object-tagging-default.md[0119]
+|CopyObject tagging directives
+|✅ Accepted
+
+|link:../../adr/0120-object-tagging-requires-xml-tag-set.md[0120]
+|Require an object-tagging XML document and TagSet
+|✅ Accepted
+
 |===
