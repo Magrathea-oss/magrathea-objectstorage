@@ -1,0 +1,90 @@
+[[section-appendices]]
+== Appendices
+
+Every supporting document outside the 12 core arc42 sections is indexed here.
+The **sole exception** is the link:../../usermanual/en/index.adoc[User Manual],
+which is linked directly from link:../../../README.md[README.md] alongside this
+architecture documentation.
+
+[cols="1,3,5",options="header"]
+|===
+|Appendix |Document |Purpose
+
+|Appendix A
+|link:../generated/gherkin-requirements.adoc[Executable Requirements]
+|Generated index of Gherkin requirements and status tags.
+
+|Appendix B
+|link:../../roadmap.md[Product Roadmap]
+|Milestones, reactive-execution plan, and sequencing.
+
+|Appendix C
+|link:../../test-report.md[Verification & Test Report]
+|Observed test, AWS CLI, and qualification evidence.
+
+|Appendix D
+|link:../../api-coverage.md[S3 API Coverage]
+|Semantic S3 API coverage and header analysis.
+
+|Appendix E
+|link:../../header-analysis.md[Header Analysis]
+|S3 HTTP header semantics and compatibility matrix.
+
+|Appendix F
+|link:../../positioning.md[Positioning & Release Policy]
+|Competitive positioning and release policy.
+|===
+
+=== Additional Top-Level Documents
+
+* link:../../release-policy.md[`docs/release-policy.md`]
+* link:../../admin-ui-plan.md[`docs/admin-ui-plan.md`]
+* link:../../handoff-documenter-to-planner.md[`docs/handoff-documenter-to-planner.md`]
+
+=== Runbooks (`docs/runbooks/`)
+
+* link:../../runbooks/backup-restore.md[`docs/runbooks/backup-restore.md`]
+* link:../../runbooks/container-replacement.md[`docs/runbooks/container-replacement.md`]
+* link:../../runbooks/disaster-recovery.md[`docs/runbooks/disaster-recovery.md`]
+* link:../../runbooks/fixed-ha3-s3-operations.md[`docs/runbooks/fixed-ha3-s3-operations.md`]
+* link:../../runbooks/graceful-shutdown.md[`docs/runbooks/graceful-shutdown.md`]
+* link:../../runbooks/local-filesystem-durability.md[`docs/runbooks/local-filesystem-durability.md`]
+* link:../../runbooks/local-s3-key-rotation.md[`docs/runbooks/local-s3-key-rotation.md`]
+* link:../../runbooks/performance-capacity.md[`docs/runbooks/performance-capacity.md`]
+* link:../../runbooks/schema-migration.md[`docs/runbooks/schema-migration.md`]
+* link:../../runbooks/slo-alerts.md[`docs/runbooks/slo-alerts.md`]
+* link:../../runbooks/space-management.md[`docs/runbooks/space-management.md`]
+
+=== Audits (`docs/arc42/audits/`)
+
+* link:../audits/2026-07-14-reactive-streaming-and-pipeline-chaos-source-audit.adoc[`docs/arc42/audits/2026-07-14-reactive-streaming-and-pipeline-chaos-source-audit.adoc`]
+* link:../audits/2026-08-29-full-project-reactivity-and-hidden-worker-audit.adoc[`docs/arc42/audits/2026-08-29-full-project-reactivity-and-hidden-worker-audit.adoc`]
+* link:../audits/2026-08-29-request-triggered-maintenance-verification.adoc[`docs/arc42/audits/2026-08-29-request-triggered-maintenance-verification.adoc`]
+
+=== Reports (`docs/reports/`)
+
+* link:../../reports/cluster-multipart-bean-wiring-fix.md[`docs/reports/cluster-multipart-bean-wiring-fix.md`]
+* link:../../reports/expiry-three-reactor-fixes.md[`docs/reports/expiry-three-reactor-fixes.md`]
+* link:../../reports/legacy-readme-status.md[`docs/reports/legacy-readme-status.md`]
+* link:../../reports/rx00-boundary-review.md[`docs/reports/rx00-boundary-review.md`]
+* link:../../reports/rx00-design-approval-review.md[`docs/reports/rx00-design-approval-review.md`]
+* link:../../reports/rx00-inventory-baseline.md[`docs/reports/rx00-inventory-baseline.md`]
+* link:../../reports/rx00-ratis-executor-ownership.md[`docs/reports/rx00-ratis-executor-ownership.md`]
+* link:../../reports/rx00-remaining-obligations.md[`docs/reports/rx00-remaining-obligations.md`]
+* link:../../reports/rx00-request-budget-review.md[`docs/reports/rx00-request-budget-review.md`]
+* link:../../reports/rx00-runtime-resource-baseline.md[`docs/reports/rx00-runtime-resource-baseline.md`]
+
+=== Specialized Roadmaps (`docs/roadmaps/`)
+
+* link:../../roadmaps/reactive-execution-budgets.md[`docs/roadmaps/reactive-execution-budgets.md`]
+* link:../../roadmaps/reactive-execution-contracts.json[`docs/roadmaps/reactive-execution-contracts.json`]
+* link:../../roadmaps/reactive-execution-design-approval.json[`docs/roadmaps/reactive-execution-design-approval.json`]
+* link:../../roadmaps/reactive-execution-initial-candidates.txt[`docs/roadmaps/reactive-execution-initial-candidates.txt`]
+* link:../../roadmaps/reactive-execution-inventory.md[`docs/roadmaps/reactive-execution-inventory.md`]
+* link:../../roadmaps/reactive-execution-library-defaults.md[`docs/roadmaps/reactive-execution-library-defaults.md`]
+* link:../../roadmaps/reactive-execution-lifecycle-review.md[`docs/roadmaps/reactive-execution-lifecycle-review.md`]
+* link:../../roadmaps/reactive-execution-method-inventory.md[`docs/roadmaps/reactive-execution-method-inventory.md`]
+* link:../../roadmaps/reactive-execution-request-budgets.md[`docs/roadmaps/reactive-execution-request-budgets.md`]
+* link:../../roadmaps/reactive-execution-reviewed-boundaries.json[`docs/roadmaps/reactive-execution-reviewed-boundaries.json`]
+* link:../../roadmaps/reactive-execution.md[`docs/roadmaps/reactive-execution.md`]
+* link:../../roadmaps/standby-backlog.md[`docs/roadmaps/standby-backlog.md`]
