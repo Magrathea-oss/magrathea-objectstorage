@@ -14,6 +14,7 @@ import com.example.magrathea.s3api.adapter.web.S3ObjectAclStore;
 import com.example.magrathea.s3api.adapter.web.S3ObjectMetadataHandler;
 import com.example.magrathea.s3api.adapter.web.S3ObjectOperationsHandler;
 import com.example.magrathea.s3api.adapter.web.S3PathRouter;
+import com.example.magrathea.s3api.adapter.web.S3WebsiteHandler;
 import com.example.magrathea.s3api.dto.query.ListObjectsV2ContinuationToken;
 import com.example.magrathea.s3api.adapter.web.S3SessionHandler;
 import com.example.magrathea.s3api.security.S3RouteSelectionMemoizer;
@@ -198,6 +199,12 @@ public class S3ApiConfig {
     }
 
     @Bean
+    public S3WebsiteHandler s3WebsiteHandler(ReactiveBucketService bucketService,
+                                             ReactiveObjectService objectService) {
+        return new S3WebsiteHandler(bucketService, objectService);
+    }
+
+    @Bean
     public S3PathRouter s3PathRouter(S3BucketOperationsHandler bucketOperations,
                                         S3BucketMetadataHandler bucketMetadata,
                                         S3ObjectOperationsHandler objectOperations,
@@ -211,7 +218,16 @@ public class S3ApiConfig {
     }
 
     @Bean
-    public RouterFunction<ServerResponse> s3Routes(S3PathRouter router) {
-        return new S3RouteSelectionMemoizer(router.s3Routes());
+    public RouterFunction<ServerResponse> s3Routes(S3PathRouter router, S3WebsiteHandler websiteHandler) {
+        RouterFunction<ServerResponse> websiteRoutes = org.springframework.web.reactive.function.server.RouterFunctions.route()
+            .route(S3WebsiteHandler.isVirtualHostedWebsiteRequest(), websiteHandler::handleVirtualHosted)
+            .GET("/_website/{bucket}", websiteHandler::handlePathHosted)
+            .HEAD("/_website/{bucket}", websiteHandler::handlePathHosted)
+            .GET("/_website/{bucket}/", websiteHandler::handlePathHosted)
+            .HEAD("/_website/{bucket}/", websiteHandler::handlePathHosted)
+            .GET("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
+            .HEAD("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
+            .build();
+        return new S3RouteSelectionMemoizer(websiteRoutes.and(router.s3Routes()));
     }
 }

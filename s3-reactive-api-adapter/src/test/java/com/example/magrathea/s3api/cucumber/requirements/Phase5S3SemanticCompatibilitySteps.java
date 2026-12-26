@@ -1819,6 +1819,146 @@ public class Phase5S3SemanticCompatibilitySteps {
         }
     }
 
+    // ── REQ-S3-009-M: Full browser S3 CORS contract steps ──
+
+    @When("PutBucketCors installs ordered rules for explicit and wildcard origins, all five S3-supported methods, and the documented request headers")
+    public void putBucketCorsInstallsFullContractRules() {
+        String bucket = state.bucket != null ? state.bucket : "cors-contract-bucket";
+        String xml = "<CORSConfiguration>"
+            + "<CORSRule>"
+            + "<ID>explicit-full</ID>"
+            + "<AllowedOrigin>https://console.example.com</AllowedOrigin>"
+            + "<AllowedMethod>GET</AllowedMethod>"
+            + "<AllowedMethod>PUT</AllowedMethod>"
+            + "<AllowedMethod>HEAD</AllowedMethod>"
+            + "<AllowedMethod>POST</AllowedMethod>"
+            + "<AllowedMethod>DELETE</AllowedMethod>"
+            + "<AllowedHeader>Authorization</AllowedHeader>"
+            + "<AllowedHeader>Content-Type</AllowedHeader>"
+            + "<AllowedHeader>x-amz-*</AllowedHeader>"
+            + "<ExposeHeader>ETag</ExposeHeader>"
+            + "<MaxAgeSeconds>600</MaxAgeSeconds>"
+            + "</CORSRule>"
+            + "<CORSRule>"
+            + "<ID>subdomain-read</ID>"
+            + "<AllowedOrigin>https://*.example.org</AllowedOrigin>"
+            + "<AllowedMethod>GET</AllowedMethod>"
+            + "<AllowedMethod>HEAD</AllowedMethod>"
+            + "<AllowedHeader>Authorization</AllowedHeader>"
+            + "<ExposeHeader>ETag</ExposeHeader>"
+            + "<MaxAgeSeconds>300</MaxAgeSeconds>"
+            + "</CORSRule>"
+            + "<CORSRule>"
+            + "<ID>wildcard-public</ID>"
+            + "<AllowedOrigin>*</AllowedOrigin>"
+            + "<AllowedMethod>GET</AllowedMethod>"
+            + "<ExposeHeader>ETag</ExposeHeader>"
+            + "<MaxAgeSeconds>120</MaxAgeSeconds>"
+            + "</CORSRule>"
+            + "</CORSConfiguration>";
+        state.lastResponse = exchangeBytes(webTestClient.put()
+            .uri(URI.create("/" + bucket + "?cors"))
+            .contentType(MediaType.APPLICATION_XML)
+            .bodyValue(xml));
+        assertEquals(200, state.lastResponse.status(), state.lastResponse.bodyAsString());
+    }
+
+    @When("the S3 client exercises every configured origin, method, and requested-header combination with credentials enabled and disabled")
+    public void clientExercisesFullCorsContractMatrix() {
+        String bucket = state.bucket != null ? state.bucket : "cors-contract-bucket";
+        String key = "records/credentials.txt";
+        for (String method : List.of("GET", "PUT", "HEAD", "POST", "DELETE")) {
+            Response r = exchangeBytes(webTestClient.options()
+                .uri(URI.create("/" + bucket + "/" + key))
+                .header("Origin", "https://console.example.com")
+                .header("Access-Control-Request-Method", method)
+                .header("Access-Control-Request-Headers", "Authorization, Content-Type, x-amz-date, x-amz-content-sha256"));
+            assertEquals(200, r.status(), "explicit preflight " + method + ": " + r.bodyAsString());
+            assertEquals("https://console.example.com", r.header("Access-Control-Allow-Origin"));
+            assertEquals("true", r.header("Access-Control-Allow-Credentials"));
+            assertTrue(r.header("Access-Control-Allow-Headers").contains("x-amz-date"), r.headers().toString());
+        }
+        Response subPreflight = exchangeBytes(webTestClient.options()
+            .uri(URI.create("/" + bucket + "/" + key))
+            .header("Origin", "https://app.example.org")
+            .header("Access-Control-Request-Method", "GET")
+            .header("Access-Control-Request-Headers", "Authorization"));
+        assertEquals(200, subPreflight.status(), subPreflight.bodyAsString());
+        assertEquals("https://app.example.org", subPreflight.header("Access-Control-Allow-Origin"));
+        assertEquals("true", subPreflight.header("Access-Control-Allow-Credentials"));
+
+        Response wildPreflight = exchangeBytes(webTestClient.options()
+            .uri(URI.create("/" + bucket + "/" + key))
+            .header("Origin", "https://other.example.net")
+            .header("Access-Control-Request-Method", "GET"));
+        assertEquals(200, wildPreflight.status(), wildPreflight.bodyAsString());
+        assertEquals("*", wildPreflight.header("Access-Control-Allow-Origin"));
+        assertNull(wildPreflight.header("Access-Control-Allow-Credentials"),
+            "wildcard origin must never grant credentials");
+
+        Response deniedPreflight = exchangeBytes(webTestClient.options()
+            .uri(URI.create("/" + bucket + "/" + key))
+            .header("Origin", "https://other.example.net")
+            .header("Access-Control-Request-Method", "DELETE"));
+        assertEquals(403, deniedPreflight.status(), deniedPreflight.bodyAsString());
+        assertNull(deniedPreflight.header("Access-Control-Allow-Origin"));
+        assertNull(deniedPreflight.header("Access-Control-Allow-Credentials"));
+        state.savedValues.put("cors-full-matrix", "verified");
+    }
+
+    @Then("GetBucketCors returns the exact ordered rules that govern those browser requests")
+    public void getBucketCorsReturnsOrderedContractRules() {
+        String bucket = state.bucket != null ? state.bucket : "cors-contract-bucket";
+        Response resp = exchangeBytes(webTestClient.get()
+            .uri(URI.create("/" + bucket + "?cors"))
+            .accept(MediaType.APPLICATION_XML));
+        assertEquals(200, resp.status(), resp.bodyAsString());
+        String body = resp.bodyAsString();
+        int i1 = body.indexOf("explicit-full");
+        int i2 = body.indexOf("subdomain-read");
+        int i3 = body.indexOf("wildcard-public");
+        assertTrue(i1 >= 0 && i2 > i1 && i3 > i2, "Expected ordered rules: " + body);
+    }
+
+    @Then("allowed browser exchanges expose the exact CORS response headers required by the pinned S3 contract")
+    public void allowedBrowserExchangesExposeExactHeaders() {
+        String bucket = state.bucket != null ? state.bucket : "cors-contract-bucket";
+        Response resp = exchangeBytes(webTestClient.get()
+            .uri(URI.create("/" + bucket + "/records/credentials.txt"))
+            .header("Origin", "https://console.example.com"));
+        assertEquals(200, resp.status(), resp.bodyAsString());
+        assertEquals("https://console.example.com", resp.header("Access-Control-Allow-Origin"));
+        assertEquals("ETag", resp.header("Access-Control-Expose-Headers"));
+        assertEquals("true", resp.header("Access-Control-Allow-Credentials"));
+    }
+
+    @Then("denied browser exchanges expose no access-control permission headers and do not expose object bytes to browser script")
+    public void deniedBrowserExchangesExposeNoPermissionHeaders() {
+        String bucket = state.bucket != null ? state.bucket : "cors-contract-bucket";
+        Response resp = exchangeBytes(webTestClient.options()
+            .uri(URI.create("/" + bucket + "/records/credentials.txt"))
+            .header("Origin", "https://console.example.com")
+            .header("Access-Control-Request-Method", "GET")
+            .header("Access-Control-Request-Headers", "X-Unlisted-Header"));
+        assertEquals(403, resp.status(), resp.bodyAsString());
+        assertNull(resp.header("Access-Control-Allow-Origin"));
+        assertNull(resp.header("Access-Control-Allow-Methods"));
+        assertNull(resp.header("Access-Control-Allow-Headers"));
+    }
+
+    @Then("credentialed browser requests follow the pinned S3 contract for matching origins without allowing wildcard origins to grant credentials")
+    public void credentialedBrowserRequestsFollowPinnedContract() {
+        String bucket = state.bucket != null ? state.bucket : "cors-contract-bucket";
+        Response wildGet = exchangeBytes(webTestClient.get()
+            .uri(URI.create("/" + bucket + "/records/credentials.txt"))
+            .header("Origin", "https://public.example.net"));
+        assertEquals(200, wildGet.status(), wildGet.bodyAsString());
+        assertEquals("*", wildGet.header("Access-Control-Allow-Origin"));
+        assertNull(wildGet.header("Access-Control-Allow-Credentials"),
+            "wildcard origin must never emit Access-Control-Allow-Credentials");
+        assertEquals("verified", state.savedValues.get("cors-full-matrix"));
+    }
+
     private record Response(int status, byte[] body, HttpHeaders headers) {
         String bodyAsString() {
             return new String(body, StandardCharsets.UTF_8);

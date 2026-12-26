@@ -90,6 +90,13 @@ public class S3ObjectOperationsHandler {
         var storageClass = S3RequestExtractor.extractStorageClass(request);
         var effectiveStorageClass = storageClass == null || storageClass.isBlank() ? "STANDARD" : storageClass;
         var userMetadata = S3RequestExtractor.extractUserMetadata(request);
+        var effectiveMetadata = new java.util.LinkedHashMap<String, String>(
+            userMetadata != null ? userMetadata.entries() : Map.of());
+        var websiteRedirect = request.headers().firstHeader(
+            S3Header.X_AMZ_WEBSITE_REDIRECT_LOCATION.headerName());
+        if (websiteRedirect != null && !websiteRedirect.isBlank()) {
+            effectiveMetadata.put(S3Header.X_AMZ_WEBSITE_REDIRECT_LOCATION.headerName(), websiteRedirect);
+        }
         var plaintextMeasurements = request.attribute(
                 S3ServerSideEncryptionWebFilter.PLAINTEXT_MEASUREMENTS_ATTRIBUTE)
             .filter(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::isInstance)
@@ -117,7 +124,7 @@ public class S3ObjectOperationsHandler {
                 encryption,
                 null,
                 initialLength,
-                userMetadata != null ? userMetadata.entries() : Map.of(),
+                effectiveMetadata,
                 content,
                 writePrecondition)
             .flatMap(result -> persistComputedUploadMeasurements(

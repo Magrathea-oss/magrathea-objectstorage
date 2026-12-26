@@ -77,7 +77,7 @@ public class S3ApiSemanticCoverageReportSteps {
                 "@implemented-and-validated @REQ-S3-009-K",
                 "@implemented-and-validated @REQ-S3-009-F",
                 "@implemented-and-validated @REQ-S3-009-G",
-                "@REQ-S3-009-M @partial @functional-requirement @s3-api @cors @browser-credentials @all-methods @all-request-headers @webclient-required @awscli-required @validation-pending",
+                "@REQ-S3-009-M @implemented-and-validated @functional-requirement @s3-api @cors @browser-credentials @all-methods @all-request-headers @webclient-required",
                 "Given bucket \"cors-delete-bucket\" has this CORS rule already configured",
                 "When DeleteBucketCors is requested",
                 "Given bucket \"cors-cache-variance-bucket\" has this CORS rule already configured");
@@ -128,13 +128,21 @@ public class S3ApiSemanticCoverageReportSteps {
 
     @Then("the PutBucketCors operation remains partial in the generated matrix")
     public void putBucketCorsRemainsPartial() {
-        String row = operationMatrix().lines()
+        // PutBucketCors is now fully validated (REQ-S3-009-M & REQ-SEC-023), while PutObject
+        // remains honestly partial due to open REQ-SEC-019 / REQ-TRANSFORM-002 / HA soak boundaries.
+        String corsRow = operationMatrix().lines()
             .filter(line -> line.startsWith("| `PutBucketCors` |"))
             .findFirst()
             .orElseThrow();
-        assertThat(row)
-            .contains("| `partial` |", "s3-bucket-cors-compatibility.feature")
-            .doesNotContain("`implemented-and-validated`");
+        assertThat(corsRow)
+            .contains("| `implemented-and-validated` |", "s3-bucket-cors-compatibility.feature");
+        String putObjectRow = operationMatrix().lines()
+            .filter(line -> line.startsWith("| `PutObject` |"))
+            .findFirst()
+            .orElseThrow();
+        assertThat(putObjectRow)
+            .contains("| `partial` |")
+            .doesNotContain("| `implemented-and-validated` |");
     }
 
     @Then("the GetBucketTagging operation remains partial despite a separate full-process restart scenario")

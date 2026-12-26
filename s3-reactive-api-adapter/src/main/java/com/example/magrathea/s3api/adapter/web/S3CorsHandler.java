@@ -234,8 +234,13 @@ public final class S3CorsHandler implements WebFilter {
     }
 
     private static String allowedOrigin(CorsConfiguration.CorsRule rule, String origin) {
+        boolean hasNonGlobalMatch = rule.allowedOrigins().stream()
+            .filter(allowed -> !"*".equals(allowed))
+            .anyMatch(allowed -> originMatches(origin, allowed));
+        if (hasNonGlobalMatch) {
+            return origin;
+        }
         return rule.allowedOrigins().stream()
-            .filter(allowed -> originMatches(origin, allowed))
             .filter("*"::equals)
             .findFirst()
             .orElse(origin);

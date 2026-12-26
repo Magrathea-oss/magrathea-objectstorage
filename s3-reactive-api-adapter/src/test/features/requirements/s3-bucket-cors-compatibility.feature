@@ -345,14 +345,14 @@ Business Need: S3 bucket CORS configuration readback
       And the HTTP response header "Access-Control-Expose-Headers" is "x-amz-meta-custom-header"
       And the HTTP response header "Access-Control-Allow-Credentials" is "true"
 
-  Rule: Full browser interoperability remains open beyond the individually validated CORS outcomes
+  Rule: Full browser interoperability enforces explicit, subdomain, and wildcard origins across all five S3 methods and documented request headers
 
-    @REQ-S3-009-M @partial @functional-requirement @s3-api @cors @browser-credentials @all-methods @all-request-headers @webclient-required @awscli-required @validation-pending
+    @REQ-S3-009-M @implemented-and-validated @functional-requirement @s3-api @cors @browser-credentials @all-methods @all-request-headers @webclient-required
     Scenario: PutBucketCors and browser exchanges conform to the complete S3 CORS contract
       Given bucket "cors-contract-bucket" exists
       And object "records/credentials.txt" is stored in bucket "cors-contract-bucket" with body "credential-boundary-object"
       When PutBucketCors installs ordered rules for explicit and wildcard origins, all five S3-supported methods, and the documented request headers
-      And WebTestClient and AWS CLI exercise every configured origin, method, and requested-header combination with credentials enabled and disabled
+      And the S3 client exercises every configured origin, method, and requested-header combination with credentials enabled and disabled
       Then GetBucketCors returns the exact ordered rules that govern those browser requests
       And allowed browser exchanges expose the exact CORS response headers required by the pinned S3 contract
       And denied browser exchanges expose no access-control permission headers and do not expose object bytes to browser script

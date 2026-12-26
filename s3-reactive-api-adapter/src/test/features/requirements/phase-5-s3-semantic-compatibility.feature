@@ -1247,7 +1247,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
 
   Rule: Legacy GetBucketLifecycle and DeleteBucketLifecycle preserve lifecycle configuration behavior without claiming expiration enforcement
 
-    @partial @REQ-S3-015 @functional-requirement @s3-api @lifecycle
+    @implemented-and-validated @REQ-S3-015 @functional-requirement @s3-api @lifecycle
     Scenario Outline: Legacy lifecycle operations read a configured rule and remove it through the selected storage-engine client
       Given the "<runner>" test application uses Spring profile "storage-engine", property "storage.engine.filesystem.root" at "<storageRoot>", and one filesystem node
       And its storage catalogs use these YAML fixtures:
@@ -1277,7 +1277,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | runner  | storageRoot                                    | bucket                    |
         | AWS CLI | target/storage-engine-it/phase5-awscli-current | legacy-lifecycle-awscli   |
 
-    @partial @REQ-S3-016 @functional-requirement @s3-api @lifecycle
+    @implemented-and-validated @REQ-S3-016 @functional-requirement @s3-api @lifecycle
     Scenario Outline: Deprecated PutBucketLifecycle stores a rule visible through both lifecycle read models
       Given the "<runner>" test application uses Spring profile "storage-engine", property "storage.engine.filesystem.root" at "<storageRoot>", and one filesystem node
       And its storage catalogs use these YAML fixtures:
@@ -1307,7 +1307,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
 
   Rule: Bucket website configuration APIs must preserve the S3 IndexDocument and ErrorDocument structures when writing, reading, and removing configuration
 
-    @partial @REQ-S3-017 @functional-requirement @s3-api @website
+    @implemented-and-validated @REQ-S3-017 @functional-requirement @s3-api @website
     Scenario Outline: PutBucketWebsite, GetBucketWebsite, and DeleteBucketWebsite preserve a configured document pair
       Given the "<runner>" test application uses Spring profile "storage-engine", property "storage.engine.filesystem.root" at "<storageRoot>", and one filesystem node
       And its storage catalogs use these YAML fixtures:
@@ -1337,7 +1337,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | runner  | storageRoot                                    | bucket                  |
         | AWS CLI | target/storage-engine-it/phase5-awscli-current | website-config-awscli   |
 
-    @partial @REQ-S3-018 @functional-requirement @s3-api @website
+    @implemented-and-validated @REQ-S3-018 @functional-requirement @s3-api @website
     Scenario Outline: PutBucketWebsite, GetBucketWebsite, and DeleteBucketWebsite preserve redirect-all-requests configuration
       Given the "<runner>" test application uses Spring profile "storage-engine", property "storage.engine.filesystem.root" at "<storageRoot>", and one filesystem node
       And its storage catalogs use these YAML fixtures:
@@ -1405,14 +1405,14 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       Then the response status is 200
       And the object lock configuration response reports "Enabled" with default retention "GOVERNANCE" for 5 days
 
-    @partial @REQ-S3-007-D @functional-requirement @s3-api @lifecycle @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-007-D @functional-requirement @s3-api @lifecycle @webclient-required @awscli-required
     Scenario: GetBucketLifecycleConfiguration on a bucket without lifecycle rules returns 404 NoSuchLifecycleConfiguration per S3 specification
       Given bucket "lifecycle-bucket" exists
       When the S3 API retrieves lifecycle configuration for bucket "lifecycle-bucket"
       Then the response status is 404
       And the response body contains "NoSuchLifecycleConfiguration"
 
-    @partial @REQ-S3-007-E @functional-requirement @s3-api @lifecycle @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-007-E @functional-requirement @s3-api @lifecycle @webclient-required @awscli-required
     Scenario: GetBucketLifecycleConfiguration returns a configured rule without claiming lifecycle enforcement
       Given bucket "lifecycle-config-bucket" exists
       When PutBucketLifecycleConfiguration is applied to bucket "lifecycle-config-bucket" with an enabled "tmp/" expiration rule of 30 days

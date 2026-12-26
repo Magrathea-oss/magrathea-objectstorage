@@ -6,6 +6,7 @@ import com.example.magrathea.objectstorage.repository.storageengine.adapter.Stor
 import com.example.magrathea.objectstore.domain.service.LifecycleExpirationPolicy;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.MultipartUploadMaintenanceRepository;
+import com.example.magrathea.reactive.application.service.ReactiveMultipartUploadService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.MultipartUploadAccessFence;
 import com.example.magrathea.s3api.adapter.web.S3MultipartPartStore;
@@ -71,6 +72,20 @@ public class SystemHealthMaintenanceConfig {
         return new LocalS3LifecycleExpirationTask(
                 references, buckets::findByName, new LifecycleExpirationPolicy(), clock,
                 Path.of(storageRoot));
+    }
+
+    @Bean
+    @Profile("!cluster")
+    @ConditionalOnProperty(name = "s3.api.enabled", havingValue = "true", matchIfMissing = true)
+    LocalS3VersionedLifecycleTask localS3VersionedLifecycleTask(
+            BucketQueryRepository buckets,
+            ReactiveObjectService objectService,
+            ReactiveMultipartUploadService multipartUploadService,
+            S3MultipartPartStore partStore,
+            Clock clock) {
+        return new LocalS3VersionedLifecycleTask(
+                buckets, objectService, multipartUploadService, partStore,
+                new LifecycleExpirationPolicy(), clock);
     }
 
     @Bean

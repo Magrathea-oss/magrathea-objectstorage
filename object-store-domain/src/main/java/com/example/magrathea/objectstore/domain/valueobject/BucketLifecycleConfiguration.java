@@ -37,8 +37,13 @@ public record BucketLifecycleConfiguration(
 
     public record Expiration(
         String days,
-        String date
-    ) {}
+        String date,
+        Boolean expiredObjectDeleteMarker
+    ) {
+        public Expiration(String days, String date) {
+            this(days, date, null);
+        }
+    }
 
     public record NoncurrentVersionExpiration(
         String noncurrentDays

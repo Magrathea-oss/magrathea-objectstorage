@@ -41,7 +41,9 @@ public record LifecycleConfigurationCommand(
         @JacksonXmlProperty(localName = "Days")
         String days,
         @JacksonXmlProperty(localName = "Date")
-        String date
+        String date,
+        @JacksonXmlProperty(localName = "ExpiredObjectDeleteMarker")
+        Boolean expiredObjectDeleteMarker
     ) {}
 
     public record NoncurrentVersionExpiration(

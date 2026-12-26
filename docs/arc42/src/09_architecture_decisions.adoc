@@ -510,4 +510,20 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Conditional CopyObject, conditional UploadPartCopy, and versioned copy-source selection
 |✅ Accepted (2026-12-27, G07 — supersedes ADR 0117)
 
+|link:../../adr/0127-s3-static-website-hosting.md[0127]
+|S3 Static Website Hosting endpoint (IndexDocument, ErrorDocument, object and bucket redirects)
+|✅ Accepted (2026-12-27, G07)
+
+|link:../../adr/0128-full-s3-cors-browser-contract.md[0128]
+|Full S3 CORS browser interoperability and credential boundary contract
+|✅ Accepted (2026-12-27, G07)
+
+|link:../../adr/0129-versioned-s3-lifecycle-expiration.md[0129]
+|Versioned S3 bucket lifecycle expiration and incomplete multipart upload abort
+|✅ Accepted (2026-12-27, G07)
+
+|link:../../adr/0130-fail-closed-transform-damage-verification.md[0130]
+|Fail-closed inverse transform damage verification (REQ-TRANSFORM-003)
+|✅ Accepted (2026-12-27, G08)
+
 |===

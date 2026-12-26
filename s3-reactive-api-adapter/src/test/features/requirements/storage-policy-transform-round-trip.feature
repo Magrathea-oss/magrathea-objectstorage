@@ -131,7 +131,7 @@ Business Need: Reversible storage-policy transformations preserve S3 object byte
     checksum-valid shards, authenticated encryption verifies a frame before releasing its plaintext,
     and decompression enforces the committed output length and configured expansion bound.
 
-    @REQ-TRANSFORM-003 @functional-requirement @non-functional-requirement @integrity @failure-handling @compression @encryption @erasure-coding @webclient-required @awscli-required @not-implemented
+    @REQ-TRANSFORM-003 @functional-requirement @non-functional-requirement @integrity @failure-handling @compression @encryption @erasure-coding @webclient-required @awscli-required @implemented-and-validated
     Scenario Outline: GetObject rejects damaged or unavailable transform evidence
       Given validation mode "<validation_mode>" is selected for requirement "REQ-TRANSFORM-003"
       And bucket "transform-failure" key "transforms/failure/<failure_id>.bin" has committed forward chain "<forward_chain>"

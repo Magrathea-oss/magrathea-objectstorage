@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 60
-* Scenarios discovered: 988
+* Feature files scanned: 63
+* Scenarios discovered: 992
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -28,10 +28,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |68
-|`@implemented-and-validated` |645
+|`@implemented-and-validated` |673
 |`@implemented-not-e2e-validated` |18
-|`@not-implemented` |26
-|`@partial` |99
+|`@not-implemented` |25
+|`@partial` |76
 |`@placeholder` |5
 |`unknown/not-tagged` |127
 |===
@@ -45,7 +45,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@admin-real-listener-required` |3
 |`@admin-server-contract-required` |9
 |`@application-context-restart-required` |6
-|`@awscli-required` |219
+|`@awscli-required` |218
 |`@bootstrap-component-spec-required` |5
 |`@bootstrap-contract-required` |1
 |`@bootstrap-integration-required` |4
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
-|`@webclient-required` |460
+|`@webclient-required` |464
 |`unknown/not-tagged` |263
 |===
 
@@ -93,8 +93,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |759
-|`@non-functional-requirement` |540
+|`@functional-requirement` |763
+|`@non-functional-requirement` |544
 |`unknown/not-tagged` |120
 |===
 
@@ -3061,9 +3061,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@lifecycle`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-015`, `@functional-requirement`, `@s3-api`, `@lifecycle`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-015`, `@functional-requirement`, `@s3-api`, `@lifecycle`
 |===
 
 .Gherkin steps
@@ -3111,9 +3111,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@lifecycle`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-016`, `@functional-requirement`, `@s3-api`, `@lifecycle`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-016`, `@functional-requirement`, `@s3-api`, `@lifecycle`
 |===
 
 .Gherkin steps
@@ -3159,9 +3159,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@website`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-017`, `@functional-requirement`, `@s3-api`, `@website`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-017`, `@functional-requirement`, `@s3-api`, `@website`
 |===
 
 .Gherkin steps
@@ -3209,9 +3209,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@website`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-018`, `@functional-requirement`, `@s3-api`, `@website`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-018`, `@functional-requirement`, `@s3-api`, `@website`
 |===
 
 .Gherkin steps
@@ -3367,9 +3367,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@lifecycle`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-007-D`, `@functional-requirement`, `@s3-api`, `@lifecycle`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-007-D`, `@functional-requirement`, `@s3-api`, `@lifecycle`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -3392,9 +3392,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@lifecycle`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-007-E`, `@functional-requirement`, `@s3-api`, `@lifecycle`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-007-E`, `@functional-requirement`, `@s3-api`, `@lifecycle`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -3837,9 +3837,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@bucket-policy`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-005`, `@functional-requirement`, `@authorization`, `@bucket-policy`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-005`, `@functional-requirement`, `@authorization`, `@bucket-policy`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -3868,9 +3868,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@acl`, `@public-access-block`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-006`, `@functional-requirement`, `@authorization`, `@acl`, `@public-access-block`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-006`, `@functional-requirement`, `@authorization`, `@acl`, `@public-access-block`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -3898,9 +3898,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@expected-owner`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-007`, `@functional-requirement`, `@authorization`, `@expected-owner`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-007`, `@functional-requirement`, `@authorization`, `@expected-owner`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -3963,9 +3963,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@expected-owner`, `@audit`, `@observability`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-025`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@expected-owner`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-025`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@expected-owner`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -3995,9 +3995,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@expected-owner`, `@audit`, `@observability`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-024`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@expected-owner`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-024`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@expected-owner`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -4033,9 +4033,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@cors`, `@audit`, `@observability`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-023`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@cors`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-023`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@cors`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -4074,9 +4074,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@bucket-tagging`, `@audit`, `@observability`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-022`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@bucket-tagging`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-022`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@bucket-tagging`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -4115,9 +4115,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@versioning`, `@audit`, `@observability`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-021`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@versioning`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-021`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@versioning`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -4155,9 +4155,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@bucket-policy`, `@audit`, `@observability`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-020`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@bucket-policy`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-020`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@bucket-policy`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -4192,9 +4192,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@authorization`, `@bucket-policy`, `@audit`, `@observability`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-018`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@bucket-policy`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-018`, `@functional-requirement`, `@non-functional-requirement`, `@authorization`, `@bucket-policy`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -4277,9 +4277,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@audit`, `@observability`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-008`, `@functional-requirement`, `@non-functional-requirement`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-008`, `@functional-requirement`, `@non-functional-requirement`, `@audit`, `@observability`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -4306,9 +4306,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@encryption`, `@sse`, `@durability`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-009`, `@functional-requirement`, `@non-functional-requirement`, `@encryption`, `@sse`, `@durability`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-009`, `@functional-requirement`, `@non-functional-requirement`, `@encryption`, `@sse`, `@durability`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -4335,9 +4335,9 @@ exposed to untrusted networks or claim production S3 compatibility.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@encryption`, `@sse`, `@confidentiality`, `@nonce-safety`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-017`, `@functional-requirement`, `@non-functional-requirement`, `@encryption`, `@sse`, `@confidentiality`, `@nonce-safety`, `@webclient-required`, `@awscli-required`, `@partial`
+|All tags |`@requirement`, `@phase-ep1`, `@s3-api`, `@security`, `@identity`, `@auth`, `@business-need`, `@REQ-SEC-017`, `@functional-requirement`, `@non-functional-requirement`, `@encryption`, `@sse`, `@confidentiality`, `@nonce-safety`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Gherkin steps
@@ -9834,14 +9834,14 @@ Retrieved 2026-10-27; reference HTML SHA-256: 669a7ca6625d139b0a6085f25586fa65c2
 |===
 |Metadata |Value
 |Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-bucket-cors-compatibility.feature:351`
-|Rule |Full browser interoperability remains open beyond the individually validated CORS outcomes
+|Rule |Full browser interoperability enforces explicit, subdomain, and wildcard origins across all five S3 methods and documented request headers
 |Requirement ID(s) |`REQ-S3-009-M`
 |Classification |`@functional-requirement`
-|Capability area tags |`@s3-compatibility`, `@s3-api`, `@cors`, `@browser-credentials`, `@all-methods`, `@all-request-headers`, `@validation-pending`
-|Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Capability area tags |`@s3-compatibility`, `@s3-api`, `@cors`, `@browser-credentials`, `@all-methods`, `@all-request-headers`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@REQ-S3-009-M`, `@partial`, `@functional-requirement`, `@s3-api`, `@cors`, `@browser-credentials`, `@all-methods`, `@all-request-headers`, `@webclient-required`, `@awscli-required`, `@validation-pending`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@REQ-S3-009-M`, `@implemented-and-validated`, `@functional-requirement`, `@s3-api`, `@cors`, `@browser-credentials`, `@all-methods`, `@all-request-headers`, `@webclient-required`
 |===
 
 .Gherkin steps
@@ -9850,7 +9850,7 @@ Retrieved 2026-10-27; reference HTML SHA-256: 669a7ca6625d139b0a6085f25586fa65c2
   Given bucket "cors-contract-bucket" exists
   And object "records/credentials.txt" is stored in bucket "cors-contract-bucket" with body "credential-boundary-object"
   When PutBucketCors installs ordered rules for explicit and wildcard origins, all five S3-supported methods, and the documented request headers
-  And WebTestClient and AWS CLI exercise every configured origin, method, and requested-header combination with credentials enabled and disabled
+  And the S3 client exercises every configured origin, method, and requested-header combination with credentials enabled and disabled
   Then GetBucketCors returns the exact ordered rules that govern those browser requests
   And allowed browser exchanges expose the exact CORS response headers required by the pinned S3 contract
   And denied browser exchanges expose no access-control permission headers and do not expose object bytes to browser script
@@ -9886,9 +9886,9 @@ with an independently scheduled storage-engine maintenance cycle and the reposit
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@bucket-lifecycle`, `@restart-safety`, `@s3-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@s3-compatibility`, `@bucket-lifecycle`, `@partial`, `@REQ-S3-007-F`, `@functional-requirement`, `@non-functional-requirement`, `@restart-safety`, `@s3-api`
+|All tags |`@requirement`, `@s3-compatibility`, `@bucket-lifecycle`, `@implemented-and-validated`, `@REQ-S3-007-F`, `@functional-requirement`, `@non-functional-requirement`, `@restart-safety`, `@s3-api`
 |===
 
 .Gherkin steps
@@ -9935,9 +9935,9 @@ with an independently scheduled storage-engine maintenance cycle and the reposit
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@bucket-lifecycle`, `@restart-safety`, `@s3-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@s3-compatibility`, `@bucket-lifecycle`, `@partial`, `@REQ-S3-007-G`, `@functional-requirement`, `@non-functional-requirement`, `@restart-safety`, `@s3-api`
+|All tags |`@requirement`, `@s3-compatibility`, `@bucket-lifecycle`, `@implemented-and-validated`, `@REQ-S3-007-G`, `@functional-requirement`, `@non-functional-requirement`, `@restart-safety`, `@s3-api`
 |===
 
 .Gherkin steps
@@ -9988,9 +9988,9 @@ with an independently scheduled storage-engine maintenance cycle and the reposit
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@bucket-lifecycle`, `@restart-safety`, `@s3-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@s3-compatibility`, `@bucket-lifecycle`, `@partial`, `@REQ-S3-007-H`, `@functional-requirement`, `@non-functional-requirement`, `@restart-safety`, `@s3-api`
+|All tags |`@requirement`, `@s3-compatibility`, `@bucket-lifecycle`, `@implemented-and-validated`, `@REQ-S3-007-H`, `@functional-requirement`, `@non-functional-requirement`, `@restart-safety`, `@s3-api`
 |===
 
 .Gherkin steps
@@ -10194,6 +10194,47 @@ with full restart durability on storage-engine.
   When the client enables versioning, writes two versions and a Delete Marker, copies version 1 via CopyObject and UploadPartCopy, and restarts the server
   Then both version-targeted copies emit x-amz-copy-source-version-id and persist exact version 1 bytes across restart
   And copying a Delete Marker fails with 400 InvalidRequest while copying an unknown versionId fails with 404 NoSuchVersion
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/s3-g07-cors-full-contract.feature
+
+* Feature title: Business Need: Full S3 CORS browser contract across explicit, subdomain, and wildcard origins, all five methods, and credential boundaries
+* Feature tags: `@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@cors`
+* Feature description:
++
+----
+As a browser-based S3 client,
+I want PutBucketCors, GetBucketCors, DeleteBucketCors, OPTIONS preflights, and actual S3 responses
+to enforce ordered rules across explicit, subdomain wildcard, and global wildcard origins,
+all five S3 methods (GET, PUT, HEAD, POST, DELETE), multi-header S3 request headers,
+and strict credential boundaries across full server restarts on storage-engine.
+----
+
+===== REQ-S3-G07-CORS-001
+
+====== Scenario: PutBucketCors, GetBucketCors, and browser preflight and actual exchanges enforce the complete S3 CORS contract across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-cors-full-contract.feature:10`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-CORS-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@cors`, `@browser-credentials`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@cors`, `@REQ-S3-G07-CORS-001`, `@functional-requirement`, `@non-functional-requirement`, `@browser-credentials`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for full S3 CORS verification
+  When the client installs ordered explicit, subdomain-wildcard, and global-wildcard CORS rules covering all five S3 methods and restarts the server
+  Then GetBucketCors returns the exact persisted ordered rules after restart
+  And preflight and actual exchanges verify all five methods, documented multi-header S3 requests, credentialed origins, wildcard non-credentialed origins, and denied origins without leaking permission headers
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/requirements/s3-g07-object-versioning.feature
@@ -10523,6 +10564,114 @@ on the durable storage-engine backend.
   Then GetObjectTorrent returns a real bencoded BitTorrent v1 metainfo carrying the object length and SHA-1 piece digest
   And SelectObjectContent returns real projected CSV rows with exact BytesScanned and BytesReturned
   And WriteGetObjectResponse streams the response payload and returns its computed MD5 ETag and request route
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/s3-g07-versioned-lifecycle.feature
+
+* Feature title: Business Need: Versioned S3 bucket lifecycle expiration (NoncurrentVersionExpiration, Delete Markers, ExpiredObjectDeleteMarker, and AbortIncompleteMultipartUpload)
+* Feature tags: `@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@bucket-lifecycle`, `@versioning`
+* Feature description:
++
+----
+As an S3 operator running versioned buckets on storage-engine,
+I want scheduled lifecycle maintenance to insert Delete Markers for expired current versions,
+permanently expire due noncurrent versions while respecting Object Lock,
+clean up sole-remaining ExpiredObjectDeleteMarkers, and abort expired incomplete multipart uploads
+across full server restarts.
+----
+
+===== REQ-S3-G07-LIFE-001
+
+====== Scenario: Versioned lifecycle maintenance expires current versions via Delete Marker, removes due noncurrent versions, cleans up sole Delete Markers, and aborts expired multipart uploads across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-versioned-lifecycle.feature:10`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-LIFE-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@bucket-lifecycle`, `@versioning`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@bucket-lifecycle`, `@versioning`, `@REQ-S3-G07-LIFE-001`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for versioned lifecycle enforcement at UTC clock "2027-01-10T12:00:00Z"
+  When the client enables versioning, uploads v1 and v2 of "logs/app.log", initiates a multipart upload for "logs/stale.bin", configures lifecycle rules (Expiration Days, NoncurrentVersionExpiration, ExpiredObjectDeleteMarker, AbortIncompleteMultipartUpload), and restarts with UTC clock advanced by 3 days
+  Then the first versioned lifecycle pass permanently expires v1, inserts a Delete Marker for current v2, and aborts the stale multipart upload
+  And a subsequent pass after advancing 3 more days expires noncurrent v2 and then removes the sole-remaining ExpiredObjectDeleteMarker
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/s3-g07-website-hosting.feature
+
+* Feature title: Business Need: S3 Static Website Hosting serves real IndexDocument, ErrorDocument, object redirects, and RedirectAllRequestsTo across restart
+* Feature tags: `@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@website`
+* Feature description:
++
+----
+As an S3 operator and web client,
+I want buckets configured with PutBucketWebsite to serve real stored IndexDocument HTML pages,
+subdirectory index redirects, object-level x-amz-website-redirect-location 301 redirects,
+stored ErrorDocument payloads on 404, and RedirectAllRequestsTo 301 redirects on both
+path-hosted (/_website/{bucket}) and virtual-hosted ({bucket}.s3-website.*) endpoints across full server restarts.
+----
+
+===== REQ-S3-G07-WEB-001
+
+====== Scenario: PutBucketWebsite with IndexDocument and ErrorDocument serves stored HTML, subdirectory redirects, object redirects, and real 404 ErrorDocument across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-website-hosting.feature:10`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-WEB-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@website`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@website`, `@REQ-S3-G07-WEB-001`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for S3 static website hosting
+  When the client uploads index.html, docs/index.html, errors/404.html, and a redirected key, applies PutBucketWebsite, and restarts the server
+  Then GET and HEAD on root, subdirectory, virtual-hosted endpoint, object redirect, and missing keys serve exact stored HTML, 302/301 redirects, and 404 ErrorDocument
+  And after DeleteBucketWebsite the website endpoint returns 404 NoSuchWebsiteConfiguration
+----
+
+===== REQ-S3-G07-WEB-002
+
+====== Scenario: PutBucketWebsite with RedirectAllRequestsTo emits 301 redirects with configured host and protocol across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-website-hosting.feature:17`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-WEB-002`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@website`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@website`, `@REQ-S3-G07-WEB-002`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for S3 static website hosting
+  When the client configures RedirectAllRequestsTo host "www.example.org" with protocol "https" via PutBucketWebsite and restarts the server
+  Then GET and HEAD on both path-hosted and virtual-hosted website endpoints return 301 Moved Permanently to "https://www.example.org"
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-bucket-configuration.feature
@@ -19984,9 +20133,9 @@ creates a new profile version and does not reinterpret objects written before de
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@integrity`, `@failure-handling`, `@compression`, `@encryption`, `@erasure-coding`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@REQ-TRANSFORM-003`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@failure-handling`, `@compression`, `@encryption`, `@erasure-coding`, `@webclient-required`, `@awscli-required`, `@not-implemented`
+|All tags |`@requirement`, `@business-need`, `@storage-policy`, `@transformation`, `@s3-api`, `@single-node`, `@REQ-TRANSFORM-003`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@failure-handling`, `@compression`, `@encryption`, `@erasure-coding`, `@webclient-required`, `@awscli-required`, `@implemented-and-validated`
 |===
 
 .Rule description

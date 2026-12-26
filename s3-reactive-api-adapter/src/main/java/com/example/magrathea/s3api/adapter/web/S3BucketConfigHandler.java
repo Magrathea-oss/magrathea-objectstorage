@@ -537,7 +537,8 @@ public class S3BucketConfigHandler {
                 rule.id(), rule.status(), rule.filter() != null
                     ? rule.filter().prefix() : rule.prefix(),
                 rule.expiration() != null
-                    ? new BucketLifecycleConfiguration.Expiration(rule.expiration().days(), rule.expiration().date())
+                    ? new BucketLifecycleConfiguration.Expiration(
+                        rule.expiration().days(), rule.expiration().date(), rule.expiration().expiredObjectDeleteMarker())
                     : null,
                 rule.noncurrentVersionExpiration() != null
                     ? new BucketLifecycleConfiguration.NoncurrentVersionExpiration(

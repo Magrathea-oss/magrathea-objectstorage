@@ -11,7 +11,7 @@ Business Need: Enabled lifecycle expiration changes only eligible matching S3 ob
 
   Rule: An enabled prefix rule expires only matching current objects that have crossed the configured age
 
-    @partial @REQ-S3-007-F @functional-requirement @non-functional-requirement @restart-safety @s3-api @bucket-lifecycle
+    @implemented-and-validated @REQ-S3-007-F @functional-requirement @non-functional-requirement @restart-safety @s3-api @bucket-lifecycle
     Scenario Outline: Scheduled lifecycle expiration removes a due matching object and preserves the others
       Given the "<client>" runner uses the storage-engine profile, real S3 listener, and isolated persistent root "<storage-root>" for requirement "REQ-S3-007-F"
       And the controlled object clock is set to "2026-10-20T12:00:00Z"
@@ -40,7 +40,7 @@ Business Need: Enabled lifecycle expiration changes only eligible matching S3 ob
 
   Rule: An absolute expiration date takes effect at midnight UTC and only for matching current objects
 
-    @partial @REQ-S3-007-G @functional-requirement @non-functional-requirement @restart-safety @s3-api @bucket-lifecycle
+    @implemented-and-validated @REQ-S3-007-G @functional-requirement @non-functional-requirement @restart-safety @s3-api @bucket-lifecycle
     Scenario Outline: Scheduled lifecycle expiration waits for its UTC date and preserves objects outside the prefix
       Given the "<client>" runner uses the storage-engine profile, real S3 listener, and isolated persistent root "<storage-root>" for requirement "REQ-S3-007-G"
       And the controlled object clock is set to "2026-10-20T12:00:00Z"
@@ -73,7 +73,7 @@ Business Need: Enabled lifecycle expiration changes only eligible matching S3 ob
 
   Rule: A date-only S3 Expiration.Date is interpreted at midnight UTC for eligible matching current objects
 
-    @partial @REQ-S3-007-H @functional-requirement @non-functional-requirement @restart-safety @s3-api @bucket-lifecycle
+    @implemented-and-validated @REQ-S3-007-H @functional-requirement @non-functional-requirement @restart-safety @s3-api @bucket-lifecycle
     Scenario Outline: Date-only lifecycle expiration is due at midnight UTC and preserves objects outside the prefix
       Given the "<client>" runner uses the storage-engine profile, real S3 listener, and isolated persistent root "<storage-root>" for requirement "REQ-S3-007-H"
       And the controlled object clock is set to "2026-10-20T12:00:00Z"

@@ -25,7 +25,8 @@ public record BucketLifecycleQuery(
             .map(r -> new RuleEntry(
                 r.id(), r.status(), r.prefix(),
                 r.prefix() != null ? new FilterEntry(r.prefix()) : null,
-                r.expiration() != null ? new ExpirationEntry(r.expiration().days(), r.expiration().date()) : null,
+                r.expiration() != null ? new ExpirationEntry(
+                    r.expiration().days(), r.expiration().date(), r.expiration().expiredObjectDeleteMarker()) : null,
                 r.noncurrentVersionExpiration() != null
                     ? new NoncurrentVersionExpirationEntry(r.noncurrentVersionExpiration().noncurrentDays()) : null,
                 r.abortIncompleteMultipartUpload() != null
@@ -64,7 +65,9 @@ public record BucketLifecycleQuery(
         @JacksonXmlProperty(localName = "Days")
         String days,
         @JacksonXmlProperty(localName = "Date")
-        String date
+        String date,
+        @JacksonXmlProperty(localName = "ExpiredObjectDeleteMarker")
+        Boolean expiredObjectDeleteMarker
     ) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
