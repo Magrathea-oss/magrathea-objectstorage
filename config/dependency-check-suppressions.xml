@@ -12,4 +12,15 @@
     dependency identity. Never add a broad regex or suppress solely to make the gate pass.
     The report analyzer rejects undocumented, expired, or obviously broad entries.
   -->
+  <suppress until="2027-06-26Z">
+    <notes><![CDATA[
+      Rationale: False positive CPE match. CVE-2026-54285 affects opentelemetry-js
+      (@opentelemetry/core < 2.8.0 JavaScript client W3CBaggagePropagator.extract()),
+      not the Java io.opentelemetry:opentelemetry-*:1.68.0 Maven artifacts.
+      Owner: Magrathea Object Storage maintainers
+      Expires: 2027-06-26
+    ]]></notes>
+    <packageUrl regex="true">^pkg:maven/io\.opentelemetry/opentelemetry-.*@1\.68\.0$</packageUrl>
+    <cve>CVE-2026-54285</cve>
+  </suppress>
 </suppressions>

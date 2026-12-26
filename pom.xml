@@ -44,12 +44,13 @@
     </modules>
 
     <properties>
-        <cucumber.version>7.34.4</cucumber.version>
+        <cucumber.version>7.34.9</cucumber.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>
         <graalvm.buildtools.version>0.10.6</graalvm.buildtools.version>
         <cyclonedx-maven-plugin.version>2.9.1</cyclonedx-maven-plugin.version>
-        <ratis.version>3.2.2</ratis.version>
+        <ratis.version>3.3.1</ratis.version>
+        <ratis-thirdparty.version>1.1.2</ratis-thirdparty.version>
         <grpc.version>1.82.2</grpc.version>
         <protobuf.version>3.25.8</protobuf.version>
         <testcontainers.version>2.0.2</testcontainers.version>
@@ -157,6 +158,26 @@
                 <groupId>org.apache.ratis</groupId>
                 <artifactId>ratis-grpc</artifactId>
                 <version>${ratis.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.ratis</groupId>
+                <artifactId>ratis-thirdparty-misc</artifactId>
+                <version>${ratis-thirdparty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.ratis</groupId>
+                <artifactId>ratis-thirdparty-gson</artifactId>
+                <version>${ratis-thirdparty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.ratis</groupId>
+                <artifactId>ratis-thirdparty-guava</artifactId>
+                <version>${ratis-thirdparty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.ratis</groupId>
+                <artifactId>ratis-thirdparty-protobuf</artifactId>
+                <version>${ratis-thirdparty.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.testcontainers</groupId>
