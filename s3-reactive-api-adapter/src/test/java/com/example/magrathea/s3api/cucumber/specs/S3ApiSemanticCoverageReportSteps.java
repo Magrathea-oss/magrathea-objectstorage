@@ -261,7 +261,7 @@ public class S3ApiSemanticCoverageReportSteps {
             .findFirst()
             .orElseThrow();
         assertThat(deleteObjectsRow)
-            .contains("`partial`")
+            .contains("`implemented-and-validated`")
             .contains("AWS CLI, WebTestClient")
             .contains("single-node-backend-delete-objects.feature");
     }

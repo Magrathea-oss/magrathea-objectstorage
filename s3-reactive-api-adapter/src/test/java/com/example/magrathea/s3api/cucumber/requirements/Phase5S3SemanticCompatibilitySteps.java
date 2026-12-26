@@ -347,10 +347,10 @@ public class Phase5S3SemanticCompatibilitySteps {
             .accept(MediaType.APPLICATION_XML));
     }
 
-    @Then("the conditional part copy is rejected as not implemented")
-    public void conditionalPartCopyIsNotImplemented() {
-        assertEquals(501, state.lastResponse.status(), state.lastResponse.bodyAsString());
-        assertEquals("NotImplemented", extractXmlValue(state.lastResponse.bodyAsString(), "Code"));
+    @Then("the conditional part copy fails with PreconditionFailed")
+    public void conditionalPartCopyFailsWithPreconditionFailed() {
+        assertEquals(412, state.lastResponse.status(), state.lastResponse.bodyAsString());
+        assertEquals("PreconditionFailed", extractXmlValue(state.lastResponse.bodyAsString(), "Code"));
     }
 
     @When("part number {int} is uploaded by copying with x-amz-copy-source header {string}")

@@ -17,7 +17,7 @@ Business Need: Multi-object DeleteObjects behavior against the single-node in-me
 
   Rule: DeleteObjects removes each requested versionless key and honors Quiet response suppression
 
-    @partial @REQ-SINGLENODE-EXT-005 @functional-requirement
+    @implemented-and-validated @REQ-SINGLENODE-EXT-005 @functional-requirement
     Scenario Outline: DeleteObjects removes the requested keys and applies Quiet response suppression
       Given bucket "batch-delete-quiet-archive" exists
       And object "customers/acme/records/delete-batch-a.txt" exists in bucket "batch-delete-quiet-archive" with content "batch member A"
@@ -44,7 +44,7 @@ Business Need: Multi-object DeleteObjects behavior against the single-node in-me
         | AWS CLI  | false |
         | AWS CLI  | true  |
 
-    @partial @REQ-SINGLENODE-EXT-005 @functional-requirement
+    @implemented-and-validated @REQ-SINGLENODE-EXT-005 @functional-requirement
     Scenario Outline: DeleteObjects reports an already-absent versionless key as successfully deleted
       Given bucket "batch-delete-absent-archive" exists
       When the "<client>" sends a DeleteObjects request for bucket "batch-delete-absent-archive" with Quiet "false" for the requested keys
@@ -64,7 +64,7 @@ Business Need: Multi-object DeleteObjects behavior against the single-node in-me
         | client  |
         | AWS CLI |
 
-    @partial @REQ-SINGLENODE-EXT-005 @functional-requirement
+    @implemented-and-validated @REQ-SINGLENODE-EXT-005 @functional-requirement
     Scenario Outline: DeleteObjects reports existing and already-absent versionless keys together
       Given bucket "batch-delete-mixed-archive" exists
       And object "customers/acme/records/present.txt" exists in bucket "batch-delete-mixed-archive" with content "existing batch-delete member"

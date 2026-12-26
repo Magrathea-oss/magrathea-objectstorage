@@ -84,7 +84,7 @@ Business Need: Extended object operations against the single-node in-memory back
 
   Rule: CopyObject applies COPY or REPLACE to user-defined metadata without changing source bytes or metadata
 
-    @REQ-SINGLENODE-EXT-COPY-METADATA-001 @partial @functional-requirement @s3-api @webclient-required @awscli-required
+    @REQ-SINGLENODE-EXT-COPY-METADATA-001 @implemented-and-validated @functional-requirement @s3-api @webclient-required @awscli-required
     Scenario Outline: CopyObject applies an explicit or default user-metadata directive
       Given bucket "test-bucket" exists
       And object "reports/source.txt" contains "Copy the original report" with user metadata:
@@ -107,7 +107,7 @@ Business Need: Extended object operations against the single-node in-memory back
         | COPY      | {"origin":"ingest","owner":"archive"} |
         | REPLACE   | {"owner":"curated","stage":"published"} |
 
-    @REQ-SINGLENODE-EXT-COPY-METADATA-003 @partial @functional-requirement @s3-api @webclient-required @awscli-required
+    @REQ-SINGLENODE-EXT-COPY-METADATA-003 @implemented-and-validated @functional-requirement @s3-api @webclient-required @awscli-required
     Scenario: CopyObject REPLACE without new user metadata creates an empty destination metadata set
       Given bucket "test-bucket" exists
       And object "reports/source.txt" contains "Copy without metadata" with user metadata:
@@ -119,7 +119,7 @@ Business Need: Extended object operations against the single-node in-memory back
       And object "reports/copied.txt" has exactly user metadata JSON '{}'
       And object "reports/source.txt" has exactly user metadata JSON '{"owner":"archive"}'
 
-    @REQ-SINGLENODE-EXT-COPY-METADATA-002 @partial @functional-requirement @s3-api @webclient-required @awscli-required
+    @REQ-SINGLENODE-EXT-COPY-METADATA-002 @implemented-and-validated @functional-requirement @s3-api @webclient-required @awscli-required
     Scenario: CopyObject rejects an unsupported user-metadata directive without replacing the destination
       Given bucket "test-bucket" exists
       And object "reports/source.txt" contains "Original report" with user metadata:
@@ -143,16 +143,16 @@ Business Need: Extended object operations against the single-node in-memory back
     adapter must reject conditional copy headers rather than silently ignoring a
     client's predicate and overwriting a destination.
 
-    @REQ-SINGLENODE-EXT-COPY-CONDITION-001 @not-implemented @functional-requirement @integrity @s3-api @webclient-required @awscli-required
-    Scenario Outline: CopyObject rejects an unsupported source condition without changing either object
+    @REQ-SINGLENODE-EXT-COPY-CONDITION-001 @implemented-and-validated @functional-requirement @integrity @s3-api @webclient-required @awscli-required
+    Scenario Outline: CopyObject fails with PreconditionFailed when a source condition does not hold without changing either object
       Given bucket "test-bucket" exists
       And object "reports/source.txt" contains "Original report" with user metadata:
         | owner | source |
       And object "reports/copied.txt" contains "Previous destination" with user metadata:
         | owner | previous |
       When object "reports/source.txt" is copied to "reports/copied.txt" with source condition "<condition>" value '<value>'
-      Then the response status is 501
-      And the S3 error code is "NotImplemented"
+      Then the response status is 412
+      And the S3 error code is "PreconditionFailed"
       When the object with key "reports/copied.txt" is retrieved via S3 API
       Then the content is "Previous destination"
       And object "reports/copied.txt" has exactly user metadata JSON '{"owner":"previous"}'
@@ -163,13 +163,13 @@ Business Need: Extended object operations against the single-node in-memory back
       Examples:
         | condition              | value                    |
         | if-match               | "not-the-source-etag"    |
-        | if-none-match          | "not-the-source-etag"    |
-        | if-modified-since      | 2026-01-01T00:00:00Z     |
-        | if-unmodified-since    | 2026-01-01T00:00:00Z     |
+        | if-none-match          | *                        |
+        | if-modified-since      | 2099-01-01T00:00:00Z     |
+        | if-unmodified-since    | 2020-01-01T00:00:00Z     |
 
   Rule: ListObjectVersions returns current objects but does not provide version IDs, history, or delete markers
 
-    @REQ-SINGLENODE-EXT-004 @partial @functional-requirement @webclient-required @awscli-required
+    @REQ-SINGLENODE-EXT-004 @implemented-and-validated @functional-requirement @webclient-required @awscli-required
     Scenario: ListObjectVersions exposes one current entry without historical versions
       Given bucket "test-bucket" exists
       And object "hello.txt" exists with content "Original content"

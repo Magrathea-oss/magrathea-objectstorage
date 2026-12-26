@@ -117,17 +117,14 @@ public class S3MultipartHandler {
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("InvalidArgument", "x-amz-copy-source header required"));
         }
-        var source = S3WebSupport.decodeCopySource(copySource);
-        if (source.isEmpty()) {
+        var sourceOpt = S3WebSupport.decodeCopySourceWithVersion(copySource);
+        if (sourceOpt.isEmpty()) {
             return ServerResponse.status(HttpStatus.BAD_REQUEST)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("InvalidArgument", "Invalid x-amz-copy-source header"));
         }
-        if (S3WebSupport.hasUnsupportedCopySourceConditions(request)) {
-            return xmlError(HttpStatus.NOT_IMPLEMENTED, "NotImplemented",
-                "Conditional UploadPartCopy is not implemented");
-        }
-        var sourceObjectKey = ObjectKey.of(source.get()[0], source.get()[1]);
+        var decodedSource = sourceOpt.get();
+        var sourceObjectKey = ObjectKey.of(decodedSource.bucket(), decodedSource.key());
         var targetPartNumber = PartNumber.of(partNumber);
         var rangeHeader = request.headers().firstHeader("x-amz-copy-source-range");
 
@@ -137,50 +134,95 @@ public class S3MultipartHandler {
                     if (!upload.isActive()) {
                         return xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found");
                     }
+                    if (decodedSource.versionId() != null) {
+                        return objectService.getObjectVersion(sourceObjectKey, decodedSource.versionId())
+                            .flatMap(sourceEntry -> {
+                                if (sourceEntry.deleteMarker()) {
+                                    return xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+                                        "The source of a copy request may not specifically refer to a delete marker by version id.");
+                                }
+                                var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
+                                    request, sourceEntry.etag(), sourceEntry.lastModified());
+                                if (conditionFailure.isPresent()) {
+                                    return conditionFailure.get();
+                                }
+                                return copyPartFromResolvedSource(
+                                    upload, targetPartNumber, rangeHeader, sourceEntry.size(),
+                                    () -> objectService.getIntegrityVerifiedVersionWithContent(
+                                            sourceObjectKey, decodedSource.versionId())
+                                        .flatMapMany(ReactiveObjectService.VersionedObjectWithContent::content),
+                                    decodedSource.versionId());
+                            })
+                            .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                "The specified version does not exist."));
+                    }
                     return objectService.getObject(sourceObjectKey)
-                    .flatMap(sourceObject -> {
-                        CopySourceRange range = null;
-                        if (rangeHeader != null) {
-                            if (sourceObject.size() <= MIN_RANGED_COPY_SOURCE_BYTES) {
-                                return xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
-                                    "A ranged copy source must exceed 5 MiB");
+                        .flatMap(sourceObject -> {
+                            var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
+                                request, sourceObject.etag(), sourceObject.createdAt());
+                            if (conditionFailure.isPresent()) {
+                                return conditionFailure.get();
                             }
-                            try {
-                                range = parseCopySourceRange(rangeHeader, sourceObject.size());
-                            } catch (IllegalArgumentException invalidRange) {
-                                return xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, "InvalidRange",
-                                    "The copy source range is invalid or unsatisfiable");
-                            }
-                        }
-                        long copiedBytes = range == null ? sourceObject.size() : range.length();
-                        if (capacityProperties.isEnabled()
-                            && copiedBytes > capacityProperties.getMaxMultipartPartBytes()) {
-                            return xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
-                                "The copied part exceeds the configured maximum allowed part size");
-                        }
-                        Flux<DataBuffer> content = objectService.getContent(sourceObjectKey);
-                        if (range != null) {
-                            content = S3StreamingBody.sliceRange(content, range.start(), range.end());
-                        }
-                        return partStore.savePart(upload, targetPartNumber, content)
-                        .flatMap(storedPart -> {
-                            var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
-                                targetPartNumber, storedPart.etag(), storedPart.size());
-                            var updated = upload.withPart(part);
-                            return multipartUploadService.saveUpload(updated)
-                                .then(ServerResponse.ok()
-                                    .header("ETag", storedPart.etag())
-                                    .contentType(MediaType.APPLICATION_XML)
-                                    .bodyValue(UploadPartCopyResultQuery.from(storedPart.etag())));
-                        });
-                    })
-                    .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(ErrorQuery.from("NoSuchKey", "Copy source not found")));
+                            return copyPartFromResolvedSource(
+                                upload, targetPartNumber, rangeHeader, sourceObject.size(),
+                                () -> objectService.getContent(sourceObjectKey),
+                                null);
+                        })
+                        .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
+                            .contentType(MediaType.APPLICATION_XML)
+                            .bodyValue(ErrorQuery.from("NoSuchKey", "Copy source not found")));
                 })
                 .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.APPLICATION_XML)
                     .bodyValue(ErrorQuery.from("NoSuchUpload", "UploadId not found"))));
+    }
+
+    private Mono<ServerResponse> copyPartFromResolvedSource(
+            MultipartUpload upload,
+            PartNumber targetPartNumber,
+            String rangeHeader,
+            long sourceSize,
+            Supplier<Flux<DataBuffer>> contentSupplier,
+            String sourceVersionId) {
+        CopySourceRange range = null;
+        if (rangeHeader != null) {
+            if (sourceSize <= MIN_RANGED_COPY_SOURCE_BYTES) {
+                return xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+                    "A ranged copy source must exceed 5 MiB");
+            }
+            try {
+                range = parseCopySourceRange(rangeHeader, sourceSize);
+            } catch (IllegalArgumentException invalidRange) {
+                return xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, "InvalidRange",
+                    "The copy source range is invalid or unsatisfiable");
+            }
+        }
+        long copiedBytes = range == null ? sourceSize : range.length();
+        if (capacityProperties.isEnabled()
+            && copiedBytes > capacityProperties.getMaxMultipartPartBytes()) {
+            return xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
+                "The copied part exceeds the configured maximum allowed part size");
+        }
+        Flux<DataBuffer> content = contentSupplier.get();
+        if (range != null) {
+            content = S3StreamingBody.sliceRange(content, range.start(), range.end());
+        }
+        return partStore.savePart(upload, targetPartNumber, content)
+            .flatMap(storedPart -> {
+                var part = com.example.magrathea.objectstore.domain.valueobject.UploadPart.create(
+                    targetPartNumber, storedPart.etag(), storedPart.size());
+                var updated = upload.withPart(part);
+                return multipartUploadService.saveUpload(updated)
+                    .then(Mono.defer(() -> {
+                        var builder = ServerResponse.ok()
+                            .header("ETag", storedPart.etag())
+                            .contentType(MediaType.APPLICATION_XML);
+                        if (sourceVersionId != null && !sourceVersionId.isBlank()) {
+                            builder.header("x-amz-copy-source-version-id", sourceVersionId);
+                        }
+                        return builder.bodyValue(UploadPartCopyResultQuery.from(storedPart.etag()));
+                    }));
+            });
     }
 
     private static CopySourceRange parseCopySourceRange(String header, long sourceSize) {

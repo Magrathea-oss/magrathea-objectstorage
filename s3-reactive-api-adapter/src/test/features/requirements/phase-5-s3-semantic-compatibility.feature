@@ -156,7 +156,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       Then the response status is 200
       And the response body is "copied-part-body"
 
-    @partial @REQ-S3-002-UPLOADPARTCOPY-RANGE-001 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-002-UPLOADPARTCOPY-RANGE-001 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
     Scenario Outline: UploadPartCopy stores only the requested source byte range
       Given bucket "multipart-etag-bucket" exists
       And object "source/repeating-ten-byte-pattern.bin" in bucket "multipart-etag-bucket" contains 5242881 bytes of repeating ASCII "abcdefghij"
@@ -178,7 +178,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | bytes=5242879-5242880 | 2      | ja               | a78c5bf69b40d464b954ef76815c6fa0 |
         | bytes=5242880-5242880 | 1      | a                | 0cc175b9c0f1b6a831c399e269772661 |
 
-    @partial @REQ-S3-002-UPLOADPARTCOPY-RANGE-002 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-002-UPLOADPARTCOPY-RANGE-002 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
     Scenario Outline: UploadPartCopy rejects malformed or unsatisfiable ranges without replacing a part
       Given bucket "multipart-etag-bucket" exists
       And object "source/repeating-ten-byte-pattern.bin" in bucket "multipart-etag-bucket" contains 5242881 bytes of repeating ASCII "abcdefghij"
@@ -200,7 +200,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | bytes=0-99999999999999999999999999999 |
         | bytes=0-1,3-4                        |
 
-    @partial @REQ-S3-002-UPLOADPARTCOPY-RANGE-003 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-002-UPLOADPARTCOPY-RANGE-003 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
     Scenario: UploadPartCopy rejects a byte range for a source that does not exceed five MiB
       Given bucket "multipart-etag-bucket" exists
       And object "source/small.txt" is stored in bucket "multipart-etag-bucket" with body "small data"
@@ -215,7 +215,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       Then the response status is 200
       And the response body is "previous-part-data"
 
-    @partial @REQ-S3-002-UPLOADPARTCOPY-RANGE-004 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-002-UPLOADPARTCOPY-RANGE-004 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
     Scenario: UploadPartCopy rejects a byte range at the exact five MiB source-size boundary
       Given bucket "multipart-etag-bucket" exists
       And object "source/exact-five-mib.bin" in bucket "multipart-etag-bucket" contains 5242880 bytes of repeating ASCII "abcdefghij"
@@ -230,15 +230,15 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       Then the response status is 200
       And the response body is "previous-part-data"
 
-    @not-implemented @REQ-S3-002-UPLOADPARTCOPY-CONDITION-001 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
-    Scenario Outline: UploadPartCopy fails closed on unsupported source conditions without replacing an existing part
+    @implemented-and-validated @REQ-S3-002-UPLOADPARTCOPY-CONDITION-001 @functional-requirement @integrity @s3-api @multipart @webclient-required @awscli-required
+    Scenario Outline: UploadPartCopy fails with PreconditionFailed when a source condition does not hold without replacing an existing part
       Given bucket "multipart-etag-bucket" exists
       And object "source/copy-source.txt" is stored in bucket "multipart-etag-bucket" with body "new-copied-part"
       And an object key "uploads/conditional-part.bin"
       And a multipart upload is initiated for the bucket
       And part number 1 is uploaded with content "previous-part-data"
       When part number 1 is copied from object "source/copy-source.txt" in bucket "multipart-etag-bucket" with source condition "<condition>" value '<value>'
-      Then the conditional part copy is rejected as not implemented
+      Then the conditional part copy fails with PreconditionFailed
       When the multipart upload is completed with all uploaded parts in order
       Then the response status is 200
       When the S3 GetObject API fetches object "uploads/conditional-part.bin" from bucket "multipart-etag-bucket" without a Range header
@@ -251,9 +251,9 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       Examples:
         | condition           | value                 |
         | if-match            | "not-the-source-etag" |
-        | if-none-match       | "not-the-source-etag" |
-        | if-modified-since   | 2026-01-01T00:00:00Z  |
-        | if-unmodified-since | 2026-01-01T00:00:00Z  |
+        | if-none-match       | *                     |
+        | if-modified-since   | 2099-01-01T00:00:00Z  |
+        | if-unmodified-since | 2020-01-01T00:00:00Z  |
 
     @implemented-and-validated @REQ-S3-002-G @functional-requirement @s3-api @multipart @error-semantics @webclient-required
     Scenario: UploadPartCopy with a malformed copy source header returns an InvalidArgument XML error
@@ -318,7 +318,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       And the recorded multipart upload is completed after restart
       Then GetObject for bucket "multipart-restart-assembly-bucket" and key "uploads/restart-assembled.bin" returns body "restart-first-part-restart-second-part"
 
-    @partial @REQ-S3-002-UPLOADPARTCOPY-RANGE-RESTART-001 @functional-requirement @non-functional-requirement @s3-api @multipart @integrity @durability @restart-safety
+    @implemented-and-validated @REQ-S3-002-UPLOADPARTCOPY-RANGE-RESTART-001 @functional-requirement @non-functional-requirement @s3-api @multipart @integrity @durability @restart-safety
     Scenario Outline: A ranged UploadPartCopy part survives storage-engine restart and completes with exact bytes
       Given the storage-engine profile is active with a fresh filesystem root under "target/storage-engine-it/REQ-S3-002-range-restart"
       And bucket "multipart-range-restart-bucket" is created through the S3 CreateBucket API
@@ -586,7 +586,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
     single-node storage-engine profile and the in-memory test backend. Separate
     restart runners use a filesystem root and real S3 HTTP listeners.
 
-    @partial @REQ-S3-COPY-TAGGING-001 @functional-requirement @s3-api @tagging @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-COPY-TAGGING-001 @functional-requirement @s3-api @tagging @webclient-required @awscli-required
     Scenario Outline: CopyObject replaces destination tags with source tags using the default or COPY directive
       Given bucket "copy-tagging-bucket" exists
       And object "reports/source.txt" is stored in bucket "copy-tagging-bucket" with body "source report"
@@ -624,7 +624,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | DEFAULT   |
         | COPY      |
 
-    @partial @REQ-S3-COPY-TAGGING-002 @functional-requirement @s3-api @tagging @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-COPY-TAGGING-002 @functional-requirement @s3-api @tagging @webclient-required @awscli-required
     Scenario: CopyObject from an untagged source clears previous destination tags by default
       Given bucket "copy-tagging-empty-bucket" exists
       And object "reports/untagged.txt" is stored in bucket "copy-tagging-empty-bucket" with body "untagged source"
@@ -641,7 +641,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       Then the response status is 200
       And the response body is "untagged source"
 
-    @partial @REQ-S3-COPY-TAGGING-RESTART-001 @functional-requirement @non-functional-requirement @s3-api @tagging @durability @restart-safety
+    @implemented-and-validated @REQ-S3-COPY-TAGGING-RESTART-001 @functional-requirement @non-functional-requirement @s3-api @tagging @durability @restart-safety
     Scenario Outline: CopyObject source tags survive a storage-engine restart on the destination
       Given the storage-engine profile is active with a fresh filesystem root under "target/storage-engine-it/REQ-S3-copy-tags-restart"
       And an object exists at bucket "copy-tags-restart-bucket" and key "reports/source.txt"
@@ -663,7 +663,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | restart action                                                                     |
         | the application process is stopped and started again with the same filesystem root |
 
-    @partial @REQ-S3-COPY-TAGGING-003 @functional-requirement @integrity @s3-api @tagging @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-COPY-TAGGING-003 @functional-requirement @integrity @s3-api @tagging @webclient-required @awscli-required
     Scenario Outline: CopyObject rejects invalid tagging directives without changing the destination
       Given bucket "copy-tagging-reject-bucket" exists
       And object "reports/source.txt" is stored in bucket "copy-tagging-reject-bucket" with body "source report"
@@ -694,7 +694,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | directive | error          |
         | MERGE     | InvalidArgument |
 
-    @partial @REQ-S3-COPY-TAGGING-004 @functional-requirement @s3-api @tagging @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-COPY-TAGGING-004 @functional-requirement @s3-api @tagging @webclient-required @awscli-required
     Scenario: CopyObject REPLACE installs the supplied tag set and preserves the source
       Given bucket "copy-tagging-replace-bucket" exists
       And object "reports/source.txt" is stored in bucket "copy-tagging-replace-bucket" with body "source report"
@@ -724,7 +724,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | Key   | Value   |
         | owner | reports |
 
-    @partial @REQ-S3-COPY-TAGGING-REPLACE-RESTART-001 @functional-requirement @non-functional-requirement @s3-api @tagging @durability @restart-safety
+    @implemented-and-validated @REQ-S3-COPY-TAGGING-REPLACE-RESTART-001 @functional-requirement @non-functional-requirement @s3-api @tagging @durability @restart-safety
     Scenario Outline: CopyObject replacement tags survive a storage-engine restart on the destination
       Given the storage-engine profile is active with a fresh filesystem root under "target/storage-engine-it/REQ-S3-copy-replace-tags-restart"
       And an object exists at bucket "copy-replace-tags-restart-bucket" and key "reports/source.txt"
@@ -746,7 +746,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | restart action                                                                     |
         | the application process is stopped and started again with the same filesystem root |
 
-    @partial @REQ-S3-COPY-TAGGING-005 @functional-requirement @s3-api @tagging @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-COPY-TAGGING-005 @functional-requirement @s3-api @tagging @webclient-required @awscli-required
     Scenario: CopyObject REPLACE without a tagging header creates an empty tag set
       Given bucket "copy-tagging-replace-empty-bucket" exists
       And object "reports/source.txt" is stored in bucket "copy-tagging-replace-empty-bucket" with body "source report"
@@ -771,7 +771,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | Key   | Value   |
         | owner | reports |
 
-    @partial @REQ-S3-COPY-TAGGING-006 @functional-requirement @integrity @s3-api @tagging @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-COPY-TAGGING-006 @functional-requirement @integrity @s3-api @tagging @webclient-required @awscli-required
     Scenario Outline: CopyObject rejects invalid replacement tag headers without replacing the destination
       Given bucket "copy-tagging-invalid-bucket" exists
       And object "reports/source.txt" is stored in bucket "copy-tagging-invalid-bucket" with body "source report"
@@ -841,7 +841,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       Then the response status is 200
       And the GetObjectTagging response contains an empty tag set
 
-    @partial @REQ-S3-006-D @functional-requirement @s3-api @tagging @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-006-D @functional-requirement @s3-api @tagging @webclient-required @awscli-required
     Scenario: PutObject with x-amz-tagging header persists inline tags that are then returned by GetObjectTagging
       Given bucket "tagging-bucket" exists
       When the S3 PutObject API stores object "docs/inline-tagged.pdf" in bucket "tagging-bucket" with body "tagged-document-body" and x-amz-tagging header "env=staging&project=magrathea"
@@ -851,7 +851,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       And the response body contains tag key "env" with value "staging"
       And the response body contains tag key "project" with value "magrathea"
 
-    @partial @REQ-S3-006-INLINE-VALIDATION-001 @functional-requirement @integrity @s3-api @tagging @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-006-INLINE-VALIDATION-001 @functional-requirement @integrity @s3-api @tagging @webclient-required @awscli-required
     Scenario Outline: PutObject rejects invalid inline tags before replacing existing bytes or tags
       Given bucket "inline-tag-invalid-bucket" exists
       And object "reports/original.txt" is stored in bucket "inline-tag-invalid-bucket" with body "original report"
@@ -940,7 +940,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | Key   | Value |
         | owner | ops   |
 
-    @partial @REQ-S3-006-M @functional-requirement @integrity @s3-api @tagging @webclient-required
+    @implemented-and-validated @REQ-S3-006-M @functional-requirement @integrity @s3-api @tagging @webclient-required
     Scenario Outline: PutObjectTagging rejects a missing XML document or TagSet without clearing committed tags
       Given bucket "tag-missing-document-bucket" exists
       And object "reports/committed.txt" is stored in bucket "tag-missing-document-bucket" with body "committed report bytes"
@@ -963,7 +963,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | empty document    |
         | Tagging without a TagSet |
 
-    @partial @REQ-S3-006-N @functional-requirement @s3-api @tagging @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-006-N @functional-requirement @s3-api @tagging @webclient-required @awscli-required
     Scenario: PutObjectTagging accepts an explicit empty TagSet to clear committed tags
       Given bucket "tag-empty-set-bucket" exists
       And object "reports/clear.txt" is stored in bucket "tag-empty-set-bucket" with body "report to retain"
@@ -1389,14 +1389,14 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       Then the response status is 200
       And a non-blank object version ID is returned
 
-    @partial @REQ-S3-007-C @functional-requirement @s3-api @object-lock @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-007-C @functional-requirement @s3-api @object-lock @webclient-required @awscli-required
     Scenario: GetObjectLockConfiguration returns the S3 configuration-not-found error when Object Lock was never enabled
       Given bucket "object-lock-bucket" exists
       When the S3 API retrieves object lock configuration for bucket "object-lock-bucket"
       Then the response status is 404
       And the service error code is "ObjectLockConfigurationNotFoundError"
 
-    @partial @REQ-S3-007-C @functional-requirement @s3-api @object-lock @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-007-C @functional-requirement @s3-api @object-lock @webclient-required @awscli-required
     Scenario: PutObjectLockConfiguration persists a default retention rule and Get returns its S3 representation
       Given bucket "object-lock-configured-bucket" exists
       When PutObjectLockConfiguration enables Object Lock on bucket "object-lock-configured-bucket" with "GOVERNANCE" retention for 5 days
@@ -1423,7 +1423,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
 
   Rule: ListObjectsV2 continuation tokens must page through sorted contents without omissions or duplicates
 
-    @partial @REQ-S3-010 @functional-requirement @s3-api @list-objects @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-010 @functional-requirement @s3-api @list-objects @webclient-required @awscli-required
     Scenario: ListObjectsV2 returns bounded pages and resumes at the next key with an opaque continuation token
       Given bucket "reports-archive" exists
       And object "reports/2026-03.json" is stored in bucket "reports-archive" with body "March close"
@@ -1456,7 +1456,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       And the ListObjectsV2 page reports key count 2 and max keys 10
       And the ListObjectsV2 page is complete and has no next continuation token
 
-    @partial @REQ-S3-010 @functional-requirement @s3-api @list-objects @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-010 @functional-requirement @s3-api @list-objects @webclient-required @awscli-required
     Scenario: ListObjectsV2 rejects a continuation token that was not issued by the bucket listing
       Given bucket "reports-archive" exists
       When ListObjectsV2 is requested for bucket "reports-archive" with max-keys 2 and continuation token "not-a-valid-listing-token"
@@ -1488,7 +1488,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       Then the response status is 400
       And the service error code is "InvalidToken"
 
-    @partial @REQ-S3-010 @functional-requirement @s3-api @list-objects @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-010 @functional-requirement @s3-api @list-objects @webclient-required @awscli-required
     Scenario: A zero-key ListObjectsV2 page preserves the first object for a later positive-sized page
       Given bucket "reports-archive" exists
       And object "reports/2026-01.json" is stored in bucket "reports-archive" with body "January close"
@@ -1503,7 +1503,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       And the ListObjectsV2 response contains exactly key "reports/2026-01.json"
       And the ListObjectsV2 page reports key count 1 and max keys 1
 
-    @partial @REQ-S3-010 @functional-requirement @s3-api @list-objects @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-010 @functional-requirement @s3-api @list-objects @webclient-required @awscli-required
     Scenario: ListObjectsV2 rejects a tampered continuation token with otherwise valid cursor data
       Given bucket "reports-archive" exists
       And object "reports/2026-01.json" is stored in bucket "reports-archive" with body "January close"

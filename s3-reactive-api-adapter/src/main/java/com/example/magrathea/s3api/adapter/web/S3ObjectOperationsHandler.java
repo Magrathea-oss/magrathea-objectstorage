@@ -192,18 +192,14 @@ public class S3ObjectOperationsHandler {
     //  CopyObject
     // ─────────────────────────────────────────────────────
 
-    /** PUT /{bucket}/{key} with x-amz-copy-source -- CopyObject */
+    /** PUT /{bucket}/{key} with x-amz-copy-source -- CopyObject (supports conditional headers and ?versionId=) */
     public Mono<ServerResponse> copyObject(ServerRequest request) {
         var sourceHeader = request.headers().firstHeader(
             S3Header.X_AMZ_COPY_SOURCE.headerName());
-        var source = S3WebSupport.decodeCopySource(sourceHeader);
-        if (source.isEmpty()) {
+        var sourceOpt = S3WebSupport.decodeCopySourceWithVersion(sourceHeader);
+        if (sourceOpt.isEmpty()) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                 "Invalid copy source");
-        }
-        if (S3WebSupport.hasUnsupportedCopySourceConditions(request)) {
-            return S3WebSupport.xmlError(HttpStatus.NOT_IMPLEMENTED, "NotImplemented",
-                "Conditional CopyObject is not implemented");
         }
         var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
         if (directive != null && !"COPY".equals(directive) && !"REPLACE".equals(directive)) {
@@ -223,13 +219,46 @@ public class S3ObjectOperationsHandler {
         } catch (IllegalArgumentException invalidTags) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidTag", "Invalid object tags");
         }
-        var sourceObjectKey = ObjectKey.of(source.get()[0], source.get()[1]);
+        var copySource = sourceOpt.get();
+        var sourceObjectKey = ObjectKey.of(copySource.bucket(), copySource.key());
         var targetKey = S3RequestExtractor.extractObjectKey(request);
+
+        if (copySource.versionId() != null) {
+            return objectService.verifyBucketExists(targetKey.bucket())
+                .then(objectService.getObjectVersion(sourceObjectKey, copySource.versionId()))
+                .switchIfEmpty(Mono.error(new NoSuchVersionException(sourceObjectKey, copySource.versionId())))
+                .flatMap(sourceEntry -> {
+                    if (sourceEntry.deleteMarker()) {
+                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+                            "The source of a copy request may not specifically refer to a delete marker by version id.");
+                    }
+                    var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
+                        request, sourceEntry.etag(), sourceEntry.lastModified());
+                    if (conditionFailure.isPresent()) {
+                        return conditionFailure.get();
+                    }
+                    return copyObjectVersionWithContent(sourceEntry, targetKey, request, replacementTags);
+                })
+                .onErrorResume(NoSuchVersionException.class,
+                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                        "The specified version does not exist."))
+                .onErrorResume(BucketNotFoundException.class,
+                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
+                .onErrorResume(UnsupportedTransformCompositionException.class,
+                    e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                        "SSE request combined with storage-policy CRYPT is unsupported"));
+        }
 
         return objectService.verifyBucketExists(targetKey.bucket())
             .then(objectService.getObject(sourceObjectKey))
-            .flatMap(sourceObject -> copyObjectWithContent(
-                sourceObject, targetKey, request, replacementTags))
+            .flatMap(sourceObject -> {
+                var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
+                    request, sourceObject.etag(), sourceObject.createdAt());
+                if (conditionFailure.isPresent()) {
+                    return conditionFailure.get();
+                }
+                return copyObjectWithContent(sourceObject, targetKey, request, replacementTags);
+            })
             .switchIfEmpty(S3WebSupport.xmlError(
                 HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
             .onErrorResume(BucketNotFoundException.class,
@@ -237,6 +266,48 @@ public class S3ObjectOperationsHandler {
             .onErrorResume(UnsupportedTransformCompositionException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                     "SSE request combined with storage-policy CRYPT is unsupported"));
+    }
+
+    private Mono<ServerResponse> copyObjectVersionWithContent(
+            ObjectVersionEntry sourceEntry, ObjectKey targetKey, ServerRequest request,
+            Optional<Map<String, String>> replacementTags) {
+        var size = sourceEntry.size();
+        if (capacityProperties.isEnabled() && size > capacityProperties.getMaxSinglePutBytes()) {
+            return S3WebSupport.xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
+                "The copied object exceeds the configured maximum allowed object size");
+        }
+        var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
+        var metadata = "REPLACE".equals(directive)
+            ? S3RequestExtractor.extractUserMetadata(request).entries()
+            : sourceEntry.userMetadata();
+        var effectiveStorageClass = sourceEntry.storageClass() == null || sourceEntry.storageClass().isBlank()
+            ? "STANDARD" : sourceEntry.storageClass();
+        var copiedObject = ActiveS3Object.create(
+                targetKey,
+                effectiveStorageClass,
+                metadata != null ? metadata : Map.of(),
+                null,
+                ObjectChecksum.of(java.util.Set.of()),
+                size)
+            .withEtag(sourceEntry.etag() != null ? sourceEntry.etag() : "\"\"")
+            .withObjectTags(replacementTags.orElseGet(sourceEntry::objectTags));
+
+        return objectService.getIntegrityVerifiedVersionWithContent(sourceEntry.key(), sourceEntry.versionId())
+            .flatMap(vc -> objectService.saveVersionedObjectWithContent(
+                copiedObject, vc.content(), effectiveStorageClass))
+            .flatMap(result -> {
+                var savedObj = result.object();
+                var etag = savedObj.etag() != null ? savedObj.etag()
+                    : (sourceEntry.etag() != null ? sourceEntry.etag() : "\"\"");
+                var builder = ServerResponse.ok()
+                    .contentType(MediaType.APPLICATION_XML)
+                    .header("ETag", etag)
+                    .header("x-amz-copy-source-version-id", sourceEntry.versionId());
+                if (result.versionId() != null && !result.versionId().isBlank()) {
+                    builder.header("x-amz-version-id", result.versionId());
+                }
+                return builder.bodyValue(CopyObjectResultQuery.from(Instant.now().toString(), etag));
+            });
     }
 
     private Mono<ServerResponse> copyObjectWithContent(

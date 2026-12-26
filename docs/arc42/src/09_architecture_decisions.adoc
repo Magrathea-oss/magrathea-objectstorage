@@ -506,4 +506,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Durable S3 object multi-versioning, delete markers, and version-specific tagging
 |✅ Accepted (2026-12-26, G07)
 
+|link:../../adr/0126-conditional-copy-object-and-upload-part-copy.md[0126]
+|Conditional CopyObject, conditional UploadPartCopy, and versioned copy-source selection
+|✅ Accepted (2026-12-27, G07 — supersedes ADR 0117)
+
 |===

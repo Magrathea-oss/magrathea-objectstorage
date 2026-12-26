@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 59
-* Scenarios discovered: 985
+* Feature files scanned: 60
+* Scenarios discovered: 988
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -28,10 +28,10 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |68
-|`@implemented-and-validated` |608
+|`@implemented-and-validated` |645
 |`@implemented-not-e2e-validated` |18
-|`@not-implemented` |28
-|`@partial` |131
+|`@not-implemented` |26
+|`@partial` |99
 |`@placeholder` |5
 |`unknown/not-tagged` |127
 |===
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
-|`@webclient-required` |457
+|`@webclient-required` |460
 |`unknown/not-tagged` |263
 |===
 
@@ -93,8 +93,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |756
-|`@non-functional-requirement` |537
+|`@functional-requirement` |759
+|`@non-functional-requirement` |540
 |`unknown/not-tagged` |120
 |===
 
@@ -1160,9 +1160,9 @@ Reusable fixture assignments per requirement:
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@integrity`, `@s3-api`, `@multipart`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-001`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-001`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -1205,9 +1205,9 @@ Reusable fixture assignments per requirement:
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@integrity`, `@s3-api`, `@multipart`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-002`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-002`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -1250,9 +1250,9 @@ Reusable fixture assignments per requirement:
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@integrity`, `@s3-api`, `@multipart`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-003`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-003`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -1285,9 +1285,9 @@ Reusable fixture assignments per requirement:
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@integrity`, `@s3-api`, `@multipart`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-004`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-004`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -1309,7 +1309,7 @@ Reusable fixture assignments per requirement:
 
 ===== REQ-S3-002-UPLOADPARTCOPY-CONDITION-001
 
-====== Scenario Outline: UploadPartCopy fails closed on unsupported source conditions without replacing an existing part
+====== Scenario Outline: UploadPartCopy fails with PreconditionFailed when a source condition does not hold without replacing an existing part
 
 [cols="1h,3",options="header"]
 |===
@@ -1320,9 +1320,9 @@ Reusable fixture assignments per requirement:
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@integrity`, `@s3-api`, `@multipart`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@not-implemented`, `@REQ-S3-002-UPLOADPARTCOPY-CONDITION-001`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-002-UPLOADPARTCOPY-CONDITION-001`, `@functional-requirement`, `@integrity`, `@s3-api`, `@multipart`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -1334,7 +1334,7 @@ Reusable fixture assignments per requirement:
   And a multipart upload is initiated for the bucket
   And part number 1 is uploaded with content "previous-part-data"
   When part number 1 is copied from object "source/copy-source.txt" in bucket "multipart-etag-bucket" with source condition "<condition>" value '<value>'
-  Then the conditional part copy is rejected as not implemented
+  Then the conditional part copy fails with PreconditionFailed
   When the multipart upload is completed with all uploaded parts in order
   Then the response status is 200
   When the S3 GetObject API fetches object "uploads/conditional-part.bin" from bucket "multipart-etag-bucket" without a Range header
@@ -1350,9 +1350,9 @@ Reusable fixture assignments per requirement:
 |===
 | condition | value
 | if-match | "not-the-source-etag"
-| if-none-match | "not-the-source-etag"
-| if-modified-since | 2026-01-01T00:00:00Z
-| if-unmodified-since | 2026-01-01T00:00:00Z
+| if-none-match | *
+| if-modified-since | 2099-01-01T00:00:00Z
+| if-unmodified-since | 2020-01-01T00:00:00Z
 |===
 
 ===== REQ-S3-002-UPLOADPARTCOPY-RANGE-RESTART-001
@@ -1368,9 +1368,9 @@ Reusable fixture assignments per requirement:
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@multipart`, `@integrity`, `@durability`, `@restart-safety`
 |Validation mode tags |`@application-context-restart-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-RESTART-001`, `@functional-requirement`, `@non-functional-requirement`, `@s3-api`, `@multipart`, `@integrity`, `@durability`, `@restart-safety`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-002-UPLOADPARTCOPY-RANGE-RESTART-001`, `@functional-requirement`, `@non-functional-requirement`, `@s3-api`, `@multipart`, `@integrity`, `@durability`, `@restart-safety`
 |===
 
 .Rule description
@@ -1933,9 +1933,9 @@ Reusable fixture assignments per requirement:
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-COPY-TAGGING-001`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-COPY-TAGGING-001`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
 |===
 
 .Rule description
@@ -1990,9 +1990,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-COPY-TAGGING-002`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-COPY-TAGGING-002`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
 |===
 
 .Rule description
@@ -2032,9 +2032,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@tagging`, `@durability`, `@restart-safety`
 |Validation mode tags |`@application-context-restart-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-COPY-TAGGING-RESTART-001`, `@functional-requirement`, `@non-functional-requirement`, `@s3-api`, `@tagging`, `@durability`, `@restart-safety`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-COPY-TAGGING-RESTART-001`, `@functional-requirement`, `@non-functional-requirement`, `@s3-api`, `@tagging`, `@durability`, `@restart-safety`
 |===
 
 .Rule description
@@ -2085,9 +2085,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@integrity`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-COPY-TAGGING-003`, `@functional-requirement`, `@integrity`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-COPY-TAGGING-003`, `@functional-requirement`, `@integrity`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
 |===
 
 .Rule description
@@ -2138,9 +2138,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-COPY-TAGGING-004`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-COPY-TAGGING-004`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
 |===
 
 .Rule description
@@ -2184,9 +2184,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`, `@non-functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@tagging`, `@durability`, `@restart-safety`
 |Validation mode tags |`@application-context-restart-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-COPY-TAGGING-REPLACE-RESTART-001`, `@functional-requirement`, `@non-functional-requirement`, `@s3-api`, `@tagging`, `@durability`, `@restart-safety`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-COPY-TAGGING-REPLACE-RESTART-001`, `@functional-requirement`, `@non-functional-requirement`, `@s3-api`, `@tagging`, `@durability`, `@restart-safety`
 |===
 
 .Rule description
@@ -2237,9 +2237,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-COPY-TAGGING-005`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-COPY-TAGGING-005`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
 |===
 
 .Rule description
@@ -2283,9 +2283,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@integrity`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-COPY-TAGGING-006`, `@functional-requirement`, `@integrity`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-COPY-TAGGING-006`, `@functional-requirement`, `@integrity`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
 |===
 
 .Rule description
@@ -2422,9 +2422,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-006-D`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-006-D`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -2510,9 +2510,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@integrity`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-006-M`, `@functional-requirement`, `@integrity`, `@s3-api`, `@tagging`, `@webclient-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-006-M`, `@functional-requirement`, `@integrity`, `@s3-api`, `@tagging`, `@webclient-required`
 |===
 
 .Gherkin steps
@@ -2550,9 +2550,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-006-N`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-006-N`, `@functional-requirement`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -2839,9 +2839,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@integrity`, `@s3-api`, `@tagging`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-006-INLINE-VALIDATION-001`, `@functional-requirement`, `@integrity`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-006-INLINE-VALIDATION-001`, `@functional-requirement`, `@integrity`, `@s3-api`, `@tagging`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -3315,9 +3315,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@object-lock`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-007-C`, `@functional-requirement`, `@s3-api`, `@object-lock`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-007-C`, `@functional-requirement`, `@s3-api`, `@object-lock`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -3340,9 +3340,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@object-lock`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-007-C`, `@functional-requirement`, `@s3-api`, `@object-lock`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-007-C`, `@functional-requirement`, `@s3-api`, `@object-lock`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -3421,9 +3421,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@list-objects`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-010`, `@functional-requirement`, `@s3-api`, `@list-objects`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-010`, `@functional-requirement`, `@s3-api`, `@list-objects`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -3490,9 +3490,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@list-objects`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-010`, `@functional-requirement`, `@s3-api`, `@list-objects`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-010`, `@functional-requirement`, `@s3-api`, `@list-objects`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -3576,9 +3576,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@list-objects`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-010`, `@functional-requirement`, `@s3-api`, `@list-objects`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-010`, `@functional-requirement`, `@s3-api`, `@list-objects`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -3609,9 +3609,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@list-objects`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-010`, `@functional-requirement`, `@s3-api`, `@list-objects`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-010`, `@functional-requirement`, `@s3-api`, `@list-objects`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -10101,6 +10101,101 @@ readable with byte-exact content after the rejected deletion.
   Then object "records/preserved.txt" in bucket "delete-nonempty-bucket" remains readable with body "retain-this-object"
 ----
 
+==== s3-reactive-api-adapter/src/test/features/requirements/s3-g07-conditional-copy.feature
+
+* Feature title: Business Need: Conditional CopyObject, conditional UploadPartCopy, and versioned copy-source selection
+* Feature tags: `@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@copy`
+* Feature description:
++
+----
+As an S3 client,
+I want CopyObject and UploadPartCopy to evaluate x-amz-copy-source-if-match,
+x-amz-copy-source-if-none-match, x-amz-copy-source-if-modified-since, and
+x-amz-copy-source-if-unmodified-since per AWS S3 precedence rules and support
+copying specific historical versions via x-amz-copy-source?versionId=<v>
+with full restart durability on storage-engine.
+----
+
+===== REQ-S3-G07-COPY-001
+
+====== Scenario: CopyObject enforces all four conditional copy-source headers for both failure and success outcomes across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-conditional-copy.feature:11`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-COPY-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@copy`, `@integrity`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@copy`, `@REQ-S3-G07-COPY-001`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for conditional copy verification
+  When the client tests failing and succeeding CopyObject conditions (if-match, if-none-match, if-modified-since, if-unmodified-since, and malformed date) and restarts the server
+  Then every failing condition returns 412 PreconditionFailed without modifying the destination and malformed dates return 400 InvalidArgument
+  And every satisfied condition copies the exact source bytes and survives server restart
+----
+
+===== REQ-S3-G07-COPY-002
+
+====== Scenario: UploadPartCopy enforces all four conditional copy-source headers and preserves existing parts on failure across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-conditional-copy.feature:18`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-COPY-002`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@copy`, `@multipart`, `@integrity`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@copy`, `@REQ-S3-G07-COPY-002`, `@functional-requirement`, `@non-functional-requirement`, `@multipart`, `@integrity`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for conditional copy verification
+  When the client tests failing and succeeding UploadPartCopy conditions, completes the multipart upload, and restarts the server
+  Then failing conditions return 412 PreconditionFailed leaving the previous part intact while satisfied conditions copy the part and assemble exact bytes after restart
+----
+
+===== REQ-S3-G07-COPY-003
+
+====== Scenario: CopyObject and UploadPartCopy copy a specific historical version via x-amz-copy-source?versionId and reject Delete Markers or unknown versions
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-conditional-copy.feature:24`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-COPY-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@copy`, `@versioning`, `@integrity`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@copy`, `@REQ-S3-G07-COPY-003`, `@functional-requirement`, `@non-functional-requirement`, `@versioning`, `@integrity`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for conditional copy verification
+  When the client enables versioning, writes two versions and a Delete Marker, copies version 1 via CopyObject and UploadPartCopy, and restarts the server
+  Then both version-targeted copies emit x-amz-copy-source-version-id and persist exact version 1 bytes across restart
+  And copying a Delete Marker fails with 400 InvalidRequest while copying an unknown versionId fails with 404 NoSuchVersion
+----
+
 ==== s3-reactive-api-adapter/src/test/features/requirements/s3-g07-object-versioning.feature
 
 * Feature title: Business Need: Durable S3 object multi-versioning, delete markers, and version-specific tagging
@@ -14954,9 +15049,9 @@ Quiet=true/false response behavior through both shared-feature runners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@s3-api`, `@object-operations`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@s3-api`, `@object-operations`, `@partial`, `@REQ-SINGLENODE-EXT-005`, `@functional-requirement`
+|All tags |`@requirement`, `@single-node-backend`, `@s3-api`, `@object-operations`, `@implemented-and-validated`, `@REQ-SINGLENODE-EXT-005`, `@functional-requirement`
 |===
 
 .Gherkin steps
@@ -14999,9 +15094,9 @@ Quiet=true/false response behavior through both shared-feature runners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@s3-api`, `@object-operations`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@s3-api`, `@object-operations`, `@partial`, `@REQ-SINGLENODE-EXT-005`, `@functional-requirement`
+|All tags |`@requirement`, `@single-node-backend`, `@s3-api`, `@object-operations`, `@implemented-and-validated`, `@REQ-SINGLENODE-EXT-005`, `@functional-requirement`
 |===
 
 .Gherkin steps
@@ -15039,9 +15134,9 @@ Quiet=true/false response behavior through both shared-feature runners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@s3-api`, `@object-operations`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@s3-api`, `@object-operations`, `@partial`, `@REQ-SINGLENODE-EXT-005`, `@functional-requirement`
+|All tags |`@requirement`, `@single-node-backend`, `@s3-api`, `@object-operations`, `@implemented-and-validated`, `@REQ-SINGLENODE-EXT-005`, `@functional-requirement`
 |===
 
 .Gherkin steps
@@ -16520,9 +16615,9 @@ restore-completed state is ever tracked. Tagged `@placeholder`, not
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@object-crud`, `@extended`, `@s3-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-COPY-METADATA-001`, `@partial`, `@functional-requirement`, `@s3-api`, `@awscli-required`
+|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-COPY-METADATA-001`, `@implemented-and-validated`, `@functional-requirement`, `@s3-api`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -16562,9 +16657,9 @@ restore-completed state is ever tracked. Tagged `@placeholder`, not
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@object-crud`, `@extended`, `@s3-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-COPY-METADATA-003`, `@partial`, `@functional-requirement`, `@s3-api`, `@awscli-required`
+|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-COPY-METADATA-003`, `@implemented-and-validated`, `@functional-requirement`, `@s3-api`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -16593,9 +16688,9 @@ restore-completed state is ever tracked. Tagged `@placeholder`, not
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@object-crud`, `@extended`, `@s3-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-COPY-METADATA-002`, `@partial`, `@functional-requirement`, `@s3-api`, `@awscli-required`
+|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-COPY-METADATA-002`, `@implemented-and-validated`, `@functional-requirement`, `@s3-api`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -16617,7 +16712,7 @@ restore-completed state is ever tracked. Tagged `@placeholder`, not
 
 ===== REQ-SINGLENODE-EXT-COPY-CONDITION-001
 
-====== Scenario Outline: CopyObject rejects an unsupported source condition without changing either object
+====== Scenario Outline: CopyObject fails with PreconditionFailed when a source condition does not hold without changing either object
 
 [cols="1h,3",options="header"]
 |===
@@ -16628,9 +16723,9 @@ restore-completed state is ever tracked. Tagged `@placeholder`, not
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@object-crud`, `@extended`, `@integrity`, `@s3-api`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-COPY-CONDITION-001`, `@not-implemented`, `@functional-requirement`, `@integrity`, `@s3-api`, `@awscli-required`
+|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-COPY-CONDITION-001`, `@implemented-and-validated`, `@functional-requirement`, `@integrity`, `@s3-api`, `@awscli-required`
 |===
 
 .Rule description
@@ -16647,8 +16742,8 @@ client's predicate and overwriting a destination.
   And object "reports/source.txt" contains "Original report" with user metadata:
   And object "reports/copied.txt" contains "Previous destination" with user metadata:
   When object "reports/source.txt" is copied to "reports/copied.txt" with source condition "<condition>" value '<value>'
-  Then the response status is 501
-  And the S3 error code is "NotImplemented"
+  Then the response status is 412
+  And the S3 error code is "PreconditionFailed"
   When the object with key "reports/copied.txt" is retrieved via S3 API
   Then the content is "Previous destination"
   And object "reports/copied.txt" has exactly user metadata JSON '{"owner":"previous"}'
@@ -16662,9 +16757,9 @@ client's predicate and overwriting a destination.
 |===
 | condition | value
 | if-match | "not-the-source-etag"
-| if-none-match | "not-the-source-etag"
-| if-modified-since | 2026-01-01T00:00:00Z
-| if-unmodified-since | 2026-01-01T00:00:00Z
+| if-none-match | *
+| if-modified-since | 2099-01-01T00:00:00Z
+| if-unmodified-since | 2020-01-01T00:00:00Z
 |===
 
 ===== REQ-SINGLENODE-EXT-004
@@ -16680,9 +16775,9 @@ client's predicate and overwriting a destination.
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@object-crud`, `@extended`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-004`, `@partial`, `@functional-requirement`, `@awscli-required`
+|All tags |`@requirement`, `@single-node-backend`, `@object-crud`, `@extended`, `@webclient-required`, `@REQ-SINGLENODE-EXT-004`, `@implemented-and-validated`, `@functional-requirement`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -17552,9 +17647,9 @@ error paths remain covered by WebTestClient (REQ-SINGLENODE-TAGGING-003..008).
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@metadata`, `@acl`, `@tagging`
 |Validation mode tags |`@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@metadata`, `@acl`, `@tagging`, `@REQ-SINGLENODE-ATTRS-001`, `@functional-requirement`, `@partial`, `@awscli-required`
+|All tags |`@requirement`, `@single-node-backend`, `@metadata`, `@acl`, `@tagging`, `@REQ-SINGLENODE-ATTRS-001`, `@functional-requirement`, `@implemented-and-validated`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -17579,9 +17674,9 @@ error paths remain covered by WebTestClient (REQ-SINGLENODE-TAGGING-003..008).
 |Classification |`@functional-requirement`
 |Capability area tags |`@single-node-backend`, `@metadata`, `@acl`, `@tagging`
 |Validation mode tags |`@webclient-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@single-node-backend`, `@metadata`, `@acl`, `@tagging`, `@REQ-SINGLENODE-ATTRS-001`, `@functional-requirement`, `@partial`, `@webclient-required`
+|All tags |`@requirement`, `@single-node-backend`, `@metadata`, `@acl`, `@tagging`, `@REQ-SINGLENODE-ATTRS-001`, `@functional-requirement`, `@implemented-and-validated`, `@webclient-required`
 |===
 
 .Gherkin steps

@@ -195,7 +195,7 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
 
   Rule: GetObjectAttributes reports the object's actual ETag and byte size
 
-    @REQ-SINGLENODE-ATTRS-001 @functional-requirement @partial @awscli-required
+    @REQ-SINGLENODE-ATTRS-001 @functional-requirement @implemented-and-validated @awscli-required
     Scenario: GetObjectAttributes reports the actual ETag and byte size through AWS CLI
       Given the S3 API is running with the single-node in-memory backend and no storage-engine profile active
       And bucket "awscli-attrs-bucket" exists
@@ -204,7 +204,7 @@ Business Need: Bucket and object ACL, tagging, and attributes against the single
       Then the response status is 200
       And the AWS CLI object attributes report ETag "393ec468970cae6bff4ffd011f697682" and ObjectSize 20
 
-    @REQ-SINGLENODE-ATTRS-001 @functional-requirement @partial @webclient-required
+    @REQ-SINGLENODE-ATTRS-001 @functional-requirement @implemented-and-validated @webclient-required
     Scenario: GetObjectAttributes reports the actual ETag and byte size through WebTestClient
       Given bucket "test-bucket" exists
       And object "reports/attributes.txt" exists with content "attributes test body"

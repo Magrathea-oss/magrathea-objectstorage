@@ -17,6 +17,11 @@ import reactor.core.publisher.Mono;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
@@ -41,26 +46,145 @@ final class S3WebSupport {
         return objectService.findByBucketAndKey(bucketId, ObjectKey.of(bucketName, key));
     }
 
-    static Optional<String[]> decodeCopySource(String header) {
+    record CopySource(String bucket, String key, String versionId) {}
+
+    static Optional<CopySource> decodeCopySourceWithVersion(String header) {
         if (header == null || header.isBlank()) {
             return Optional.empty();
         }
-        var withoutLeadingSlash = header.startsWith("/") ? header.substring(1) : header;
-        var decoded = URLDecoder.decode(withoutLeadingSlash, StandardCharsets.UTF_8);
+        var raw = header.startsWith("/") ? header.substring(1) : header;
+        String pathPart = raw;
+        String versionId = null;
+        int queryIdx = raw.indexOf('?');
+        if (queryIdx >= 0) {
+            pathPart = raw.substring(0, queryIdx);
+            String query = raw.substring(queryIdx + 1);
+            for (String param : query.split("&")) {
+                if (param.startsWith("versionId=")) {
+                    String rawVal = param.substring("versionId=".length());
+                    if (!rawVal.isBlank()) {
+                        versionId = URLDecoder.decode(rawVal, StandardCharsets.UTF_8);
+                    }
+                }
+            }
+        }
+        var decoded = URLDecoder.decode(pathPart, StandardCharsets.UTF_8);
         var separator = decoded.indexOf('/');
         if (separator <= 0 || separator == decoded.length() - 1) {
             return Optional.empty();
         }
-        return Optional.of(new String[] { decoded.substring(0, separator), decoded.substring(separator + 1) });
+        return Optional.of(new CopySource(
+            decoded.substring(0, separator),
+            decoded.substring(separator + 1),
+            versionId));
     }
 
-    static boolean hasUnsupportedCopySourceConditions(ServerRequest request) {
-        var headers = request.headers().asHttpHeaders();
-        return java.util.List.of(S3Header.X_AMZ_COPY_SOURCE_IF_MATCH,
-                S3Header.X_AMZ_COPY_SOURCE_IF_NONE_MATCH,
-                S3Header.X_AMZ_COPY_SOURCE_IF_MODIFIED_SINCE,
-                S3Header.X_AMZ_COPY_SOURCE_IF_UNMODIFIED_SINCE).stream()
-            .anyMatch(header -> headers.containsHeader(header.headerName()));
+    static Optional<String[]> decodeCopySource(String header) {
+        return decodeCopySourceWithVersion(header)
+            .map(src -> new String[] { src.bucket(), src.key() });
+    }
+
+    /**
+     * Evaluates AWS S3 conditional copy source headers against the source object's ETag
+     * and LastModified timestamp. Returns a non-empty error response (412 PreconditionFailed
+     * or 400 InvalidArgument) when a condition fails or is malformed, or empty when allowed.
+     */
+    static Optional<Mono<ServerResponse>> evaluateCopySourceConditions(
+            ServerRequest request,
+            String sourceEtag,
+            ZonedDateTime sourceLastModified) {
+        var headers = request.headers();
+        var ifMatch = headers.firstHeader(S3Header.X_AMZ_COPY_SOURCE_IF_MATCH.headerName());
+        var ifNoneMatch = headers.firstHeader(S3Header.X_AMZ_COPY_SOURCE_IF_NONE_MATCH.headerName());
+        var ifModifiedSinceRaw = headers.firstHeader(S3Header.X_AMZ_COPY_SOURCE_IF_MODIFIED_SINCE.headerName());
+        var ifUnmodifiedSinceRaw = headers.firstHeader(S3Header.X_AMZ_COPY_SOURCE_IF_UNMODIFIED_SINCE.headerName());
+
+        Instant ifUnmodifiedSince = null;
+        if (ifUnmodifiedSinceRaw != null && !ifUnmodifiedSinceRaw.isBlank()) {
+            ifUnmodifiedSince = parseConditionalInstant(ifUnmodifiedSinceRaw);
+            if (ifUnmodifiedSince == null) {
+                return Optional.of(xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Invalid x-amz-copy-source-if-unmodified-since date format"));
+            }
+        }
+        Instant ifModifiedSince = null;
+        if (ifModifiedSinceRaw != null && !ifModifiedSinceRaw.isBlank()) {
+            ifModifiedSince = parseConditionalInstant(ifModifiedSinceRaw);
+            if (ifModifiedSince == null) {
+                return Optional.of(xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                    "Invalid x-amz-copy-source-if-modified-since date format"));
+            }
+        }
+
+        Instant lastMod = sourceLastModified != null ? sourceLastModified.toInstant() : Instant.now();
+
+        // Per AWS S3 precedence: If-Match overrides If-Unmodified-Since when If-Match is evaluated.
+        if (ifMatch != null && !ifMatch.isBlank()) {
+            if (!etagMatches(sourceEtag, ifMatch)) {
+                return Optional.of(xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                    "At least one of the pre-conditions you specified did not hold"));
+            }
+        } else if (ifUnmodifiedSince != null && lastMod.isAfter(ifUnmodifiedSince)) {
+            return Optional.of(xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                "At least one of the pre-conditions you specified did not hold"));
+        }
+
+        // Per AWS S3 precedence: If-None-Match overrides If-Modified-Since when If-None-Match is evaluated.
+        if (ifNoneMatch != null && !ifNoneMatch.isBlank()) {
+            if (etagMatches(sourceEtag, ifNoneMatch)) {
+                return Optional.of(xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                    "At least one of the pre-conditions you specified did not hold"));
+            }
+        } else if (ifModifiedSince != null && !lastMod.isAfter(ifModifiedSince)) {
+            return Optional.of(xmlError(HttpStatus.PRECONDITION_FAILED, "PreconditionFailed",
+                "At least one of the pre-conditions you specified did not hold"));
+        }
+
+        return Optional.empty();
+    }
+
+    private static boolean etagMatches(String sourceEtag, String headerValue) {
+        String normalizedSource = normalizeEtag(sourceEtag);
+        for (String candidate : headerValue.split(",")) {
+            String trimmed = candidate.trim();
+            if ("*".equals(trimmed)) {
+                return true;
+            }
+            if (!normalizedSource.isEmpty() && normalizedSource.equalsIgnoreCase(normalizeEtag(trimmed))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String normalizeEtag(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("W/")) {
+            trimmed = trimmed.substring(2).trim();
+        }
+        return trimmed.replace("\"", "");
+    }
+
+    private static Instant parseConditionalInstant(String raw) {
+        String value = raw.trim();
+        try {
+            return ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME.withLocale(Locale.US)).toInstant();
+        } catch (Exception ignored) {
+            // Try ISO-8601 instant or offset date-time
+        }
+        try {
+            return Instant.parse(value);
+        } catch (Exception ignored) {
+            // Try ISO OffsetDateTime
+        }
+        try {
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     static Mono<ServerResponse> xmlError(HttpStatus status, String code, String message) {

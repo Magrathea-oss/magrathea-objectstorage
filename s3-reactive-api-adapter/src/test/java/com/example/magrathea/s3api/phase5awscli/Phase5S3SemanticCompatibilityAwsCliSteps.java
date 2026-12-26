@@ -1548,10 +1548,10 @@ public class Phase5S3SemanticCompatibilityAwsCliSteps {
         lastBody = result.combined().getBytes(StandardCharsets.UTF_8);
     }
 
-    @Then("the conditional part copy is rejected as not implemented")
-    public void conditionalPartCopyIsNotImplemented() {
-        assertEquals(-1, lastStatusCode, "AWS CLI must report a failed copy");
-        serviceErrorCodeIs("NotImplemented");
+    @Then("the conditional part copy fails with PreconditionFailed")
+    public void conditionalPartCopyFailsWithPreconditionFailed() {
+        assertEquals(-1, lastStatusCode, "AWS CLI must report a failed conditional copy");
+        serviceErrorCodeIs("PreconditionFailed");
     }
 
     /**
