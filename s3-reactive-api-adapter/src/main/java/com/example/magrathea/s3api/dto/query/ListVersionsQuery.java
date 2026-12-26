@@ -1,58 +1,137 @@
 package com.example.magrathea.s3api.dto.query;
 
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Response for GET /{bucket}?versions (ListObjectVersions).
- * Uses Jackson XML annotations for serialization via JacksonXmlEncoder.
+ * Serializes canonical AWS S3 ListVersionsResult XML containing both {@code <Version>}
+ * entries and {@code <DeleteMarker>} entries.
  */
 @JacksonXmlRootElement(localName = "ListVersionsResult")
 public record ListVersionsQuery(
-    @JacksonXmlProperty(localName = "Bucket")
-    String bucket,
+    @JacksonXmlProperty(localName = "Name")
+    String name,
+    @JacksonXmlProperty(localName = "Prefix")
+    String prefix,
+    @JacksonXmlProperty(localName = "IsTruncated")
+    boolean isTruncated,
     @JacksonXmlElementWrapper(useWrapping = false)
     @JacksonXmlProperty(localName = "Version")
-    List<VersionEntry> versions
+    List<VersionEntry> versions,
+    @JacksonXmlElementWrapper(useWrapping = false)
+    @JacksonXmlProperty(localName = "DeleteMarker")
+    List<DeleteMarkerEntry> deleteMarkers
 ) {
     public record VersionEntry(
         @JacksonXmlProperty(localName = "Key")
         String key,
+        @JacksonXmlProperty(localName = "VersionId")
+        String versionId,
+        @JacksonXmlProperty(localName = "IsLatest")
+        boolean isLatest,
+        @JacksonXmlProperty(localName = "LastModified")
+        String lastModified,
         @JacksonXmlProperty(localName = "ETag")
-        String eTag
+        String eTag,
+        @JacksonXmlProperty(localName = "Size")
+        long size,
+        @JacksonXmlProperty(localName = "StorageClass")
+        String storageClass
+    ) {}
+
+    public record DeleteMarkerEntry(
+        @JacksonXmlProperty(localName = "Key")
+        String key,
+        @JacksonXmlProperty(localName = "VersionId")
+        String versionId,
+        @JacksonXmlProperty(localName = "IsLatest")
+        boolean isLatest,
+        @JacksonXmlProperty(localName = "LastModified")
+        String lastModified
     ) {}
 
     /**
-     * Builds ListVersionsResult reactively from Flux<S3Object>.
-     * Maps each S3Object to VersionEntry, collects list, then builds POJO.
+     * Builds ListVersionsResult reactively from durable {@link ObjectVersionEntry} records,
+     * splitting object versions into {@code <Version>} and delete markers into {@code <DeleteMarker>}.
+     */
+    public static Mono<ListVersionsQuery> fromEntries(
+            String bucket, String prefix, Flux<ObjectVersionEntry> entries) {
+        return entries.collectList().map(list -> {
+            List<VersionEntry> versions = new ArrayList<>();
+            List<DeleteMarkerEntry> deleteMarkers = new ArrayList<>();
+            for (ObjectVersionEntry entry : list) {
+                String lastModified = entry.lastModified() != null
+                    ? entry.lastModified().toInstant().toString()
+                    : Instant.now().toString();
+                if (entry.deleteMarker()) {
+                    deleteMarkers.add(new DeleteMarkerEntry(
+                        entry.key().key(),
+                        entry.versionId(),
+                        entry.latest(),
+                        lastModified));
+                } else {
+                    versions.add(new VersionEntry(
+                        entry.key().key(),
+                        entry.versionId(),
+                        entry.latest(),
+                        lastModified,
+                        entry.etag() != null ? entry.etag() : "\"\"",
+                        entry.size(),
+                        entry.storageClass() != null ? entry.storageClass() : "STANDARD"));
+                }
+            }
+            return new ListVersionsQuery(
+                bucket,
+                prefix == null ? "" : prefix,
+                false,
+                List.copyOf(versions),
+                List.copyOf(deleteMarkers));
+        });
+    }
+
+    /**
+     * Legacy overload from Flux<S3Object>.
      */
     public static Mono<ListVersionsQuery> from(String bucket, Flux<S3Object> objects) {
         return objects
             .map(o -> new VersionEntry(
                 o.key().key(),
-                "\"\""
+                "null",
+                true,
+                o.createdAt() != null ? o.createdAt().toInstant().toString() : Instant.now().toString(),
+                o.etag() != null ? o.etag() : "\"\"",
+                o.size(),
+                o.storageClass() != null ? o.storageClass() : "STANDARD"
             ))
             .collectList()
-            .map(list -> new ListVersionsQuery(bucket, list));
+            .map(list -> new ListVersionsQuery(bucket, "", false, list, List.of()));
     }
 
     /**
-     * Convenience overload from a List<S3Object> (non-reactive).
-     * Kept for backward compatibility until all handlers are updated.
+     * Legacy overload from List<S3Object>.
      */
     public static ListVersionsQuery from(String bucket, List<S3Object> objects) {
         List<VersionEntry> entries = objects.stream()
             .map(o -> new VersionEntry(
                 o.key().key(),
-                "\"\""
+                "null",
+                true,
+                o.createdAt() != null ? o.createdAt().toInstant().toString() : Instant.now().toString(),
+                o.etag() != null ? o.etag() : "\"\"",
+                o.size(),
+                o.storageClass() != null ? o.storageClass() : "STANDARD"
             ))
             .toList();
-        return new ListVersionsQuery(bucket, entries);
+        return new ListVersionsQuery(bucket, "", false, entries, List.of());
     }
 }

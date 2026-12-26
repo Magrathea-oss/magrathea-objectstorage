@@ -301,12 +301,18 @@ public class S3MultipartHandler {
                             var completed = upload.withCompleted();
                             var result = CompleteMultipartUploadQuery.from(bucket, key, finalEtag);
 
-                            return objectService.saveObjectWithContent(completedObject, assembledContent, "STANDARD")
-                                .then(multipartUploadService.saveUpload(completed))
-                                .then(partStore.deleteUpload(upload))
-                                .then(ServerResponse.ok()
-                                    .contentType(MediaType.APPLICATION_XML)
-                                    .bodyValue(result));
+                            return objectService.saveVersionedObjectWithContent(
+                                    completedObject, assembledContent, "STANDARD")
+                                .flatMap(saved -> multipartUploadService.saveUpload(completed)
+                                    .then(partStore.deleteUpload(upload))
+                                    .then(Mono.defer(() -> {
+                                        var response = ServerResponse.ok()
+                                            .contentType(MediaType.APPLICATION_XML);
+                                        if (saved.versionId() != null && !saved.versionId().isBlank()) {
+                                            response.header("x-amz-version-id", saved.versionId());
+                                        }
+                                        return response.bodyValue(result);
+                                    })));
                         })
                         .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found"));
                 }));

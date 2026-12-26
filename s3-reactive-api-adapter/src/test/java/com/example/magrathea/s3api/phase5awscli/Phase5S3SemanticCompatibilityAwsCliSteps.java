@@ -1678,7 +1678,15 @@ public class Phase5S3SemanticCompatibilityAwsCliSteps {
         JsonNode document = JSON.readTree(lastBody);
         JsonNode versionId = document.path("VersionId");
         assertTrue(versionId.isMissingNode() || versionId.isNull() || versionId.asText().isBlank(),
-            "configuration-only versioning must not return an object version ID: " + document);
+            "unversioned bucket must not return an object version ID: " + document);
+    }
+
+    @Then("a non-blank object version ID is returned")
+    public void nonBlankObjectVersionIdIsReturned() throws IOException {
+        JsonNode document = JSON.readTree(lastBody);
+        JsonNode versionId = document.path("VersionId");
+        assertTrue(versionId.isTextual() && !versionId.asText().isBlank(),
+            "versioned bucket must return a non-blank VersionId: " + document);
     }
 
     @Then("the bucket versioning response does not contain an {string} versioning status")
@@ -1714,11 +1722,12 @@ public class Phase5S3SemanticCompatibilityAwsCliSteps {
         serviceErrorCodeIs(expectedCode);
     }
 
-    @Then("the version-specific object-tagging request is rejected as not implemented")
-    public void versionSpecificObjectTaggingRequestIsNotImplemented() {
+    @Then("the version-specific object-tagging request fails with NoSuchVersion")
+    public void versionSpecificObjectTaggingRequestFailsWithNoSuchVersion() {
         assertEquals(-1, lastStatusCode,
-            "AWS CLI should report an unsupported request; body: " + new String(lastBody, StandardCharsets.UTF_8));
-        serviceErrorCodeIs("NotImplemented");
+            "AWS CLI should report a failed request for unknown versionId; body: "
+                + new String(lastBody, StandardCharsets.UTF_8));
+        serviceErrorCodeIs("NoSuchVersion");
     }
 
     @Then("the response body contains {string}")

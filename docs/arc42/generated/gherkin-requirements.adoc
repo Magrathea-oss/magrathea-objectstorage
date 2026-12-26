@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 58
-* Scenarios discovered: 981
+* Feature files scanned: 59
+* Scenarios discovered: 985
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -27,11 +27,11 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@config-only` |69
-|`@implemented-and-validated` |601
+|`@config-only` |68
+|`@implemented-and-validated` |608
 |`@implemented-not-e2e-validated` |18
-|`@not-implemented` |29
-|`@partial` |132
+|`@not-implemented` |28
+|`@partial` |131
 |`@placeholder` |5
 |`unknown/not-tagged` |127
 |===
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
-|`@webclient-required` |453
+|`@webclient-required` |457
 |`unknown/not-tagged` |263
 |===
 
@@ -93,8 +93,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |752
-|`@non-functional-requirement` |533
+|`@functional-requirement` |756
+|`@non-functional-requirement` |537
 |`unknown/not-tagged` |120
 |===
 
@@ -2601,7 +2601,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
   And the GetObjectTagging response returns exactly these tags:
 ----
 
-====== Scenario Outline: PutObjectTagging, GetObjectTagging, and DeleteObjectTagging requests naming a version ID are refused without changing current-object tags
+====== Scenario Outline: PutObjectTagging, GetObjectTagging, and DeleteObjectTagging requests naming a nonexistent version ID return NoSuchVersion without changing current-object tags
 
 [cols="1h,3",options="header"]
 |===
@@ -2612,9 +2612,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@tagging`, `@versioning`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@not-implemented`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@not-implemented`, `@REQ-S3-006-I`, `@functional-requirement`, `@s3-api`, `@tagging`, `@versioning`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-006-I`, `@functional-requirement`, `@s3-api`, `@tagging`, `@versioning`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -2625,7 +2625,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
   When the following tag set is applied to object "reports/version-tagged.txt" in bucket "version-tagging-bucket" via PutObjectTagging
   Then the response status is 200
   When "<operation>" is requested with version ID "<versionId>" for object "reports/version-tagged.txt" in bucket "version-tagging-bucket" with tag set:
-  Then the version-specific object-tagging request is rejected as not implemented
+  Then the version-specific object-tagging request fails with NoSuchVersion
   When object tags are requested for "reports/version-tagged.txt" in bucket "version-tagging-bucket"
   Then the response status is 200
   And the GetObjectTagging response returns exactly these tags:
@@ -3259,9 +3259,9 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@versioning`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@partial`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@partial`, `@REQ-S3-007-A`, `@functional-requirement`, `@s3-api`, `@versioning`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-007-A`, `@functional-requirement`, `@s3-api`, `@versioning`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
@@ -3273,7 +3273,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
   And the bucket versioning response does not contain an "Enabled" versioning status
 ----
 
-====== Scenario: PutBucketVersioning persists its Enabled configuration without assigning object version IDs
+====== Scenario: PutBucketVersioning persists its Enabled configuration and assigns object version IDs on PutObject
 
 [cols="1h,3",options="header"]
 |===
@@ -3284,16 +3284,16 @@ restart runners use a filesystem root and real S3 HTTP listeners.
 |Classification |`@functional-requirement`
 |Capability area tags |`@s3-compatibility`, `@s3-api`, `@versioning`
 |Validation mode tags |`@webclient-required`, `@awscli-required`
-|Declared/validated status |`@config-only`
+|Declared/validated status |`@implemented-and-validated`
 |Protocol smoke |`no`
-|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@config-only`, `@REQ-S3-007-B`, `@functional-requirement`, `@s3-api`, `@versioning`, `@webclient-required`, `@awscli-required`
+|All tags |`@requirement`, `@phase-5`, `@s3-compatibility`, `@implemented-and-validated`, `@REQ-S3-007-B`, `@functional-requirement`, `@s3-api`, `@versioning`, `@webclient-required`, `@awscli-required`
 |===
 
 .Gherkin steps
 [source,gherkin]
 ----
   Given bucket "versioning-bucket" exists
-  And an object with key "uploads/unversioned.txt" and content "configuration-only-versioning"
+  And an object with key "uploads/versioned.txt" and content "enabled-object-versioning"
   When bucket versioning is enabled for "versioning-bucket"
   Then the response status is 200
   When bucket versioning is requested for "versioning-bucket"
@@ -3301,7 +3301,7 @@ restart runners use a filesystem root and real S3 HTTP listeners.
   And the bucket versioning response contains an "Enabled" versioning status
   When the object is stored via S3 API in bucket "versioning-bucket"
   Then the response status is 200
-  And no object version ID is returned
+  And a non-blank object version ID is returned
 ----
 
 ====== Scenario: GetObjectLockConfiguration returns the S3 configuration-not-found error when Object Lock was never enabled
@@ -10099,6 +10099,132 @@ readable with byte-exact content after the rejected deletion.
   Then the response status is 409
   And the service error code is "BucketNotEmpty"
   Then object "records/preserved.txt" in bucket "delete-nonempty-bucket" remains readable with body "retain-this-object"
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/s3-g07-object-versioning.feature
+
+* Feature title: Business Need: Durable S3 object multi-versioning, delete markers, and version-specific tagging
+* Feature tags: `@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@versioning`
+* Feature description:
++
+----
+As an S3 client and storage operator,
+I want PutBucketVersioning, GetBucketVersioning, PutObject, GetObject, HeadObject, DeleteObject,
+DeleteObjects, ListObjectVersions, PutObjectTagging, GetObjectTagging, and DeleteObjectTagging
+to enforce full S3 object multi-versioning semantics on the durable storage-engine backend
+and survive full server restarts without payload duplication.
+----
+
+===== REQ-S3-G07-VER-001
+
+====== Scenario: PutBucketVersioning Enabled assigns persistent version IDs, preserves historical bytes, and lists all versions across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-object-versioning.feature:10`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-VER-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@versioning`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@versioning`, `@REQ-S3-G07-VER-001`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for S3 object versioning
+  When the client enables bucket versioning via PutBucketVersioning and stores two versions of "docs/report.txt" via PutObject and restarts the server
+  Then GetBucketVersioning reports Enabled and current GetObject and HeadObject return version 2 with its x-amz-version-id
+  And GetObject and HeadObject with versionId for version 1 return the exact version 1 bytes and metadata
+  And ListObjectVersions returns both versions with IsLatest true for version 2 and false for version 1
+----
+
+===== REQ-S3-G07-VER-002
+
+====== Scenario: DeleteObject inserts Delete Markers, hides current key, preserves historical versions, and restores previous version when Delete Marker is removed
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-object-versioning.feature:18`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-VER-002`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@versioning`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@versioning`, `@REQ-S3-G07-VER-002`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for S3 object versioning
+  When the client stores two versions of "docs/lifecycle.txt", executes versionless DeleteObject to create a Delete Marker, and restarts the server
+  Then ListObjectsV2 hides "docs/lifecycle.txt" and unversioned GetObject and HeadObject return 404 with x-amz-delete-marker true
+  And version-targeted GetObject on the Delete Marker returns 405 MethodNotAllowed while historical version reads still succeed
+  And ListObjectVersions exposes the DeleteMarker as IsLatest true alongside both historical versions
+  And deleting the Delete Marker by versionId restores version 2 as the current readable object across restart
+----
+
+===== REQ-S3-G07-VER-003
+
+====== Scenario: PutObjectTagging, GetObjectTagging, and DeleteObjectTagging isolate tags per versionId and reject unknown versions or Delete Markers
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-object-versioning.feature:27`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-VER-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@versioning`, `@tagging`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@versioning`, `@REQ-S3-G07-VER-003`, `@functional-requirement`, `@non-functional-requirement`, `@tagging`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for S3 object versioning
+  When the client applies distinct tags via PutObjectTagging to version 1 and version 2 of "docs/tagged.txt" and restarts the server
+  Then GetObjectTagging returns isolated tags for each versionId and DeleteObjectTagging clears only the targeted version
+  And version-specific tagging fails with 404 NoSuchVersion for unknown versionIds and 405 MethodNotAllowed for Delete Markers
+----
+
+===== REQ-S3-G07-VER-004
+
+====== Scenario: Batch DeleteObjects with VersionId, Object Lock protection, Suspended versioning, and BucketNotEmpty enforcement work end-to-end across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-object-versioning.feature:34`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-VER-004`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@versioning`, `@object-lock`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@versioning`, `@REQ-S3-G07-VER-004`, `@functional-requirement`, `@non-functional-requirement`, `@object-lock`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for S3 object versioning
+  When the client runs batch DeleteObjects with real, absent, and Legal-Hold-protected VersionIds, suspends bucket versioning, and restarts the server
+  Then DeleteObjects permanently removes the unlocked version, reports NoSuchVersion for the absent version, and reports AccessDenied for the locked version
+  And PutObject while versioning is Suspended assigns versionId null while preserving historical UUID versions
+  And DeleteBucket rejects deletion with 409 BucketNotEmpty while any object version or Delete Marker remains
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature

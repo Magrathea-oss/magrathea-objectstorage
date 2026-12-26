@@ -7,10 +7,12 @@ import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
 import com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition;
+import com.example.magrathea.objectstore.domain.valueobject.DeleteObjectVersionOutcome;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLambdaResponse;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
 import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.SelectRequest;
 import com.example.magrathea.objectstore.domain.valueobject.SelectResponse;
@@ -18,9 +20,12 @@ import com.example.magrathea.objectstore.domain.valueobject.UserMetadata;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.ConditionalS3ObjectWriteRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.ConditionalWriteNotSupportedException;
+import com.example.magrathea.objectstore.reactive.repository.application.DeleteMarkerMethodNotAllowedException;
+import com.example.magrathea.objectstore.reactive.repository.application.NoSuchVersionException;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -399,5 +404,188 @@ public class ReactiveObjectService {
             .flatMap(bucket -> queryRepository.findByBucketAndKey(bucket.id(), objectKey))
             .map(obj -> true)
             .switchIfEmpty(Mono.just(false));
+    }
+
+    // ── Durable multi-versioning operations ──
+
+    /** Result of a version-aware object write (versionId is null on unversioned keys). */
+    public record VersionedObjectResult(S3Object object, String versionId) {}
+
+    /** Pair of a specific historical/current ObjectVersionEntry and its streaming bytes. */
+    public record VersionedObjectWithContent(ObjectVersionEntry version, Flux<DataBuffer> content) {}
+
+    /**
+     * Stores an object with content while honoring the bucket's versioning status.
+     * Assigns and persists a versionId when bucket versioning is Enabled or when the key
+     * already has version history (Suspended); returns {@code versionId == null} otherwise.
+     */
+    public Mono<VersionedObjectResult> saveVersionedObjectWithContent(
+            ObjectKey key,
+            String storageClass,
+            ObjectChecksum checksum,
+            EncryptionConfiguration encryption,
+            String contentType,
+            long contentLength,
+            Map<String, String> userMetadata,
+            Flux<DataBuffer> content,
+            ConditionalWritePrecondition precondition) {
+        java.util.Objects.requireNonNull(precondition, "precondition must not be null");
+        var active = ActiveS3Object.create(key, storageClass,
+            userMetadata, encryption, checksum, contentLength,
+            ZonedDateTime.ofInstant(clock.instant(), ZoneOffset.UTC));
+        return verifyBucketExists(key.bucket()).flatMap(bucket -> {
+            if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+                if (!precondition.isUnconditional()
+                        && !(commandRepository instanceof ConditionalS3ObjectWriteRepository)) {
+                    return Mono.error(new ConditionalWriteNotSupportedException());
+                }
+                return versionRepo.saveVersionedWithContent(
+                        active, content, storageClass, precondition, bucket.versioningEnabled())
+                    .map(r -> new VersionedObjectResult(r.object(), r.versionId()));
+            }
+            return saveObjectWithContent(key, storageClass, checksum, encryption,
+                    contentType, contentLength, userMetadata, content, precondition)
+                .map(r -> new VersionedObjectResult(r.aggregate(), null));
+        });
+    }
+
+    /**
+     * Stores a pre-built object with streaming content (CopyObject / CompleteMultipartUpload)
+     * while honoring bucket versioning status.
+     */
+    public Mono<VersionedObjectResult> saveVersionedObjectWithContent(
+            S3Object object,
+            Flux<DataBuffer> content,
+            String storageClass) {
+        return verifyBucketExists(object.key().bucket()).flatMap(bucket -> {
+            if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+                return versionRepo.saveVersionedWithContent(
+                        object, content, storageClass,
+                        ConditionalWritePrecondition.unconditional(),
+                        bucket.versioningEnabled())
+                    .map(r -> new VersionedObjectResult(r.object(), r.versionId()));
+            }
+            return commandRepository.saveWithContent(object, content, storageClass)
+                .map(r -> new VersionedObjectResult(r.aggregate(), null));
+        });
+    }
+
+    /** Returns the latest version entry (including a Delete Marker) if version history exists. */
+    public Mono<ObjectVersionEntry> findLatestVersionEntry(ObjectKey key) {
+        if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+            return versionRepo.findLatestVersionEntry(key);
+        }
+        return Mono.empty();
+    }
+
+    /** Looks up a specific version entry (object version or delete marker) for a key. */
+    public Mono<ObjectVersionEntry> getObjectVersion(ObjectKey key, String versionId) {
+        return verifyBucketExists(key.bucket()).flatMap(bucket -> {
+            if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+                return versionRepo.findVersion(key, versionId);
+            }
+            return Mono.error(new NoSuchVersionException(key, versionId));
+        });
+    }
+
+    /**
+     * Prepares an integrity-verified read stream for a specific versionId.
+     * Emits {@link NoSuchVersionException} if absent, or
+     * {@link DeleteMarkerMethodNotAllowedException} if the target version is a delete marker.
+     */
+    public Mono<VersionedObjectWithContent> getIntegrityVerifiedVersionWithContent(
+            ObjectKey key, String versionId) {
+        return verifyBucketExists(key.bucket()).flatMap(bucket -> {
+            if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+                return versionRepo.findVersion(key, versionId)
+                    .switchIfEmpty(Mono.error(new NoSuchVersionException(key, versionId)))
+                    .flatMap(entry -> {
+                        if (entry.deleteMarker()) {
+                            return Mono.error(new DeleteMarkerMethodNotAllowedException(key, versionId));
+                        }
+                        return versionRepo.prepareVersionContent(key, versionId)
+                            .map(content -> new VersionedObjectWithContent(entry, content));
+                    });
+            }
+            return Mono.error(new NoSuchVersionException(key, versionId));
+        });
+    }
+
+    /**
+     * Performs a version-aware delete:
+     * - When {@code versionId != null}: permanently removes that specific version or delete marker
+     *   (automatically restoring the next version as current if the latest entry was removed).
+     * - When {@code versionId == null} on a versioned bucket (or a key with prior version history):
+     *   inserts a Delete Marker hiding the object from current listings/reads while keeping history.
+     * - Otherwise performs an unversioned delete.
+     */
+    public Mono<DeleteObjectVersionOutcome> deleteObjectVersioned(ObjectKey key, String versionId) {
+        return verifyBucketExists(key.bucket()).flatMap(bucket -> {
+            if (versionId != null) {
+                if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+                    return versionRepo.deleteVersion(key, versionId);
+                }
+                return Mono.error(new NoSuchVersionException(key, versionId));
+            }
+            if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+                if (bucket.versioningEnabled()) {
+                    return versionRepo.createDeleteMarker(key, true);
+                }
+                return versionRepo.hasVersionHistory(key).flatMap(hasHistory -> {
+                    if (hasHistory) {
+                        return versionRepo.createDeleteMarker(key, false);
+                    }
+                    return queryRepository.findByBucketAndKey(bucket.id(), key)
+                        .flatMap(obj -> commandRepository.delete(obj)
+                            .thenReturn(DeleteObjectVersionOutcome.removedUnversioned(key)))
+                        .defaultIfEmpty(DeleteObjectVersionOutcome.removedUnversioned(key));
+                });
+            }
+            return queryRepository.findByBucketAndKey(bucket.id(), key)
+                .flatMap(obj -> commandRepository.delete(obj)
+                    .thenReturn(DeleteObjectVersionOutcome.removedUnversioned(key)))
+                .defaultIfEmpty(DeleteObjectVersionOutcome.removedUnversioned(key));
+        });
+    }
+
+    /** Lists all object versions and delete markers in a bucket matching an optional prefix. */
+    public Flux<ObjectVersionEntry> listObjectVersions(String bucketName, String prefix) {
+        String effectivePrefix = prefix == null ? "" : prefix;
+        if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+            return versionRepo.listVersions(bucketName, effectivePrefix);
+        }
+        return queryRepository.findByBucket(bucketName)
+            .filter(obj -> obj.key().key().startsWith(effectivePrefix))
+            .map(obj -> ObjectVersionEntry.objectVersion(
+                obj.key(),
+                "null",
+                true,
+                obj.etag(),
+                obj.size(),
+                obj.storageClass(),
+                obj.createdAt() != null ? obj.createdAt() : ZonedDateTime.ofInstant(clock.instant(), ZoneOffset.UTC),
+                obj.userMetadata(),
+                obj.objectTags()));
+    }
+
+    /** Reads the isolated tag set for a specific object versionId. */
+    public Mono<Map<String, String>> getObjectVersionTags(ObjectKey key, String versionId) {
+        return verifyBucketExists(key.bucket()).flatMap(bucket -> {
+            if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+                return versionRepo.findVersionTags(key, versionId);
+            }
+            return Mono.error(new NoSuchVersionException(key, versionId));
+        });
+    }
+
+    /** Replaces the isolated tag set for a specific object versionId. */
+    public Mono<String> updateObjectVersionTags(
+            ObjectKey key, String versionId, Map<String, String> tags) {
+        return verifyBucketExists(key.bucket()).flatMap(bucket -> {
+            if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+                return versionRepo.updateVersionTags(key, versionId, tags);
+            }
+            return Mono.error(new NoSuchVersionException(key, versionId));
+        });
     }
 }

@@ -751,10 +751,10 @@ public class Phase5S3SemanticCompatibilitySteps {
         serviceErrorCodeIs(expectedCode);
     }
 
-    @Then("the version-specific object-tagging request is rejected as not implemented")
-    public void versionSpecificObjectTaggingRequestIsNotImplemented() {
-        assertEquals(501, state.lastResponse.status(), state.lastResponse.bodyAsString());
-        serviceErrorCodeIs("NotImplemented");
+    @Then("the version-specific object-tagging request fails with NoSuchVersion")
+    public void versionSpecificObjectTaggingRequestFailsWithNoSuchVersion() {
+        assertEquals(404, state.lastResponse.status(), state.lastResponse.bodyAsString());
+        serviceErrorCodeIs("NoSuchVersion");
     }
 
     @Then("object {string} in bucket {string} remains readable with body {string}")
@@ -1305,6 +1305,14 @@ public class Phase5S3SemanticCompatibilitySteps {
     @Then("no object version ID is returned")
     public void noObjectVersionIdIsReturned() {
         responseHeaderIsAbsent("x-amz-version-id");
+    }
+
+    @Then("a non-blank object version ID is returned")
+    public void nonBlankObjectVersionIdIsReturned() {
+        assertNotNull(state.lastResponse, "a response should have been captured");
+        String versionId = state.lastResponse.header("x-amz-version-id");
+        assertNotNull(versionId, "x-amz-version-id must be emitted when bucket versioning is Enabled");
+        assertFalse(versionId.isBlank(), "x-amz-version-id must not be blank");
     }
 
     @Then("the object lock configuration response reports {string} with default retention {string} for {int} days")

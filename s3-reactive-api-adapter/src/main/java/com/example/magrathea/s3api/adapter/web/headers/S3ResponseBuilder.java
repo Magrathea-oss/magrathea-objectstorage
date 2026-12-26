@@ -5,6 +5,7 @@ import com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.objectstore.domain.valueobject.ChecksumValue;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.BodyInserters;
@@ -199,6 +200,13 @@ public final class S3ResponseBuilder {
      * No body.
      */
     public static Mono<ServerResponse> ok(S3Object obj) {
+        return ok(obj, null);
+    }
+
+    /**
+     * 200 OK with all S3 object headers and optional x-amz-version-id.
+     */
+    public static Mono<ServerResponse> ok(S3Object obj, String versionId) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
         var enc = obj.encryption();
@@ -207,6 +215,7 @@ public final class S3ResponseBuilder {
         }
         applyChecksumHeaders(builder, obj);
         applyUserMetadataHeaders(builder, obj);
+        applyVersionId(builder, versionId);
         return builder.build();
     }
 
@@ -215,6 +224,13 @@ public final class S3ResponseBuilder {
      * No body is sent, but Content-Length describes the stored object's byte size.
      */
     public static Mono<ServerResponse> headObject(S3Object obj) {
+        return headObject(obj, null);
+    }
+
+    /**
+     * 200 OK for HeadObject with optional x-amz-version-id.
+     */
+    public static Mono<ServerResponse> headObject(S3Object obj, String versionId) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
         var enc = obj.encryption();
@@ -225,6 +241,20 @@ public final class S3ResponseBuilder {
         applyUserMetadataHeaders(builder, obj);
         applyContentLength(builder, obj);
         applyContentType(builder, obj, null);
+        applyVersionId(builder, versionId);
+        return builder.build();
+    }
+
+    /**
+     * 200 OK for version-targeted HeadObject (?versionId=...).
+     */
+    public static Mono<ServerResponse> headObjectVersion(ObjectVersionEntry entry) {
+        var builder = ServerResponse.ok();
+        builder.header("ETag", entry.etag() != null ? entry.etag() : "\"\"");
+        applyUserMetadataEntries(builder, entry.userMetadata());
+        builder.header("Content-Length", String.valueOf(entry.size()));
+        builder.header("Content-Type", "application/octet-stream");
+        applyVersionId(builder, entry.versionId());
         return builder.build();
     }
 
@@ -234,6 +264,13 @@ public final class S3ResponseBuilder {
      * the body flux is NEVER consumed for header computation.
      */
     public static Mono<ServerResponse> okWithBody(S3Object obj, Flux<DataBuffer> body) {
+        return okWithBody(obj, body, null);
+    }
+
+    /**
+     * 200 OK with all S3 object headers, optional x-amz-version-id, and streaming body.
+     */
+    public static Mono<ServerResponse> okWithBody(S3Object obj, Flux<DataBuffer> body, String versionId) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
         var enc = obj.encryption();
@@ -244,6 +281,20 @@ public final class S3ResponseBuilder {
         applyUserMetadataHeaders(builder, obj);
         applyContentLength(builder, obj);
         applyContentType(builder, obj, null);
+        applyVersionId(builder, versionId);
+        return builder.body(BodyInserters.fromDataBuffers(body));
+    }
+
+    /**
+     * 200 OK for version-targeted GetObject (?versionId=...).
+     */
+    public static Mono<ServerResponse> okWithBodyVersion(ObjectVersionEntry entry, Flux<DataBuffer> body) {
+        var builder = ServerResponse.ok();
+        builder.header("ETag", entry.etag() != null ? entry.etag() : "\"\"");
+        applyUserMetadataEntries(builder, entry.userMetadata());
+        builder.header("Content-Length", String.valueOf(entry.size()));
+        builder.header("Content-Type", "application/octet-stream");
+        applyVersionId(builder, entry.versionId());
         return builder.body(BodyInserters.fromDataBuffers(body));
     }
 
@@ -268,10 +319,35 @@ public final class S3ResponseBuilder {
      * 200 OK with XML content-type, ETag header, and an XML body value.
      */
     public static Mono<ServerResponse> okXml(String etag, Object bodyValue) {
-        return ServerResponse.ok()
+        return okXml(etag, null, bodyValue);
+    }
+
+    /**
+     * 200 OK with XML content-type, ETag header, optional x-amz-version-id, and an XML body value.
+     */
+    public static Mono<ServerResponse> okXml(String etag, String versionId, Object bodyValue) {
+        var builder = ServerResponse.ok()
             .contentType(MediaType.APPLICATION_XML)
-            .header("ETag", etag)
-            .bodyValue(bodyValue);
+            .header("ETag", etag);
+        applyVersionId(builder, versionId);
+        return builder.bodyValue(bodyValue);
+    }
+
+    private static void applyVersionId(ServerResponse.HeadersBuilder<?> builder, String versionId) {
+        if (versionId != null && !versionId.isBlank()) {
+            builder.header("x-amz-version-id", versionId);
+        }
+    }
+
+    private static void applyUserMetadataEntries(
+            ServerResponse.HeadersBuilder<?> builder, Map<String, String> userMetadata) {
+        if (userMetadata != null && !userMetadata.isEmpty()) {
+            for (var entry : userMetadata.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    builder.header(entry.getKey(), entry.getValue());
+                }
+            }
+        }
     }
 
     /**

@@ -998,8 +998,8 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | Key   | Value    |
         | owner | original |
 
-    @not-implemented @REQ-S3-006-I @functional-requirement @s3-api @tagging @versioning @webclient-required @awscli-required
-    Scenario Outline: PutObjectTagging, GetObjectTagging, and DeleteObjectTagging requests naming a version ID are refused without changing current-object tags
+    @implemented-and-validated @REQ-S3-006-I @functional-requirement @s3-api @tagging @versioning @webclient-required @awscli-required
+    Scenario Outline: PutObjectTagging, GetObjectTagging, and DeleteObjectTagging requests naming a nonexistent version ID return NoSuchVersion without changing current-object tags
       Given bucket "version-tagging-bucket" exists
       And object "reports/version-tagged.txt" is stored in bucket "version-tagging-bucket" with body "version-tagging-object-bytes"
       When the following tag set is applied to object "reports/version-tagged.txt" in bucket "version-tagging-bucket" via PutObjectTagging
@@ -1009,7 +1009,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       When "<operation>" is requested with version ID "<versionId>" for object "reports/version-tagged.txt" in bucket "version-tagging-bucket" with tag set:
         | Key   | Value       |
         | owner | replacement |
-      Then the version-specific object-tagging request is rejected as not implemented
+      Then the version-specific object-tagging request fails with NoSuchVersion
       When object tags are requested for "reports/version-tagged.txt" in bucket "version-tagging-bucket"
       Then the response status is 200
       And the GetObjectTagging response returns exactly these tags:
@@ -1017,9 +1017,9 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
         | owner | current |
 
       Examples:
-        | operation         | versionId  |
-        | PutObjectTagging  | version-001 |
-        | GetObjectTagging  | version-001 |
+        | operation           | versionId   |
+        | PutObjectTagging    | version-001 |
+        | GetObjectTagging    | version-001 |
         | DeleteObjectTagging | version-001 |
 
     @implemented-and-validated @REQ-S3-006-K @functional-requirement @s3-api @tagging @webclient-required @awscli-required
@@ -1369,17 +1369,17 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
 
   Rule: Unsupported or config-only S3 capabilities must expose their documented responses; accepting configuration does not imply versioning, object-lock, lifecycle, encryption, restore, or replication enforcement
 
-    @partial @REQ-S3-007-A @functional-requirement @s3-api @versioning @webclient-required @awscli-required
+    @implemented-and-validated @REQ-S3-007-A @functional-requirement @s3-api @versioning @webclient-required @awscli-required
     Scenario: GetBucketVersioning returns a versioning status indicating versioning is not enabled, not a 500 error
       Given bucket "versioning-bucket" exists
       When bucket versioning is requested for "versioning-bucket"
       Then the response status is 200
       And the bucket versioning response does not contain an "Enabled" versioning status
 
-    @config-only @REQ-S3-007-B @functional-requirement @s3-api @versioning @webclient-required @awscli-required
-    Scenario: PutBucketVersioning persists its Enabled configuration without assigning object version IDs
+    @implemented-and-validated @REQ-S3-007-B @functional-requirement @s3-api @versioning @webclient-required @awscli-required
+    Scenario: PutBucketVersioning persists its Enabled configuration and assigns object version IDs on PutObject
       Given bucket "versioning-bucket" exists
-      And an object with key "uploads/unversioned.txt" and content "configuration-only-versioning"
+      And an object with key "uploads/versioned.txt" and content "enabled-object-versioning"
       When bucket versioning is enabled for "versioning-bucket"
       Then the response status is 200
       When bucket versioning is requested for "versioning-bucket"
@@ -1387,7 +1387,7 @@ Business Need: Phase 5 S3 semantic compatibility — ETag integrity, byte-range 
       And the bucket versioning response contains an "Enabled" versioning status
       When the object is stored via S3 API in bucket "versioning-bucket"
       Then the response status is 200
-      And no object version ID is returned
+      And a non-blank object version ID is returned
 
     @partial @REQ-S3-007-C @functional-requirement @s3-api @object-lock @webclient-required @awscli-required
     Scenario: GetObjectLockConfiguration returns the S3 configuration-not-found error when Object Lock was never enabled

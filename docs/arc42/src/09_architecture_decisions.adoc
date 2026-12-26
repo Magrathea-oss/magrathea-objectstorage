@@ -502,4 +502,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Dedicated Samba VFS gRPC gateway protocol, dual-identity delegation, and native C adapter
 |✅ Accepted (2026-12-26, G11)
 
+|link:../../adr/0125-durable-s3-object-versioning-and-delete-markers.md[0125]
+|Durable S3 object multi-versioning, delete markers, and version-specific tagging
+|✅ Accepted (2026-12-26, G07)
+
 |===

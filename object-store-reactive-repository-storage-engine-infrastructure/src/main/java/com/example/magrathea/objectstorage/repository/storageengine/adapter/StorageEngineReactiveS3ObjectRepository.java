@@ -5,17 +5,23 @@ import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ChecksumValue;
 import com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition;
+import com.example.magrathea.objectstore.domain.valueobject.DeleteObjectVersionOutcome;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
 import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.S3ObjectKeyOrder;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketCapacityAuditRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.ConditionalS3ObjectWriteRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.DeleteMarkerMethodNotAllowedException;
+import com.example.magrathea.objectstore.reactive.repository.application.NoSuchVersionException;
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectWritePreconditionFailedException;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectStorageCapacityException;
@@ -76,13 +82,14 @@ import org.springframework.context.annotation.Profile;
 @Profile("storage-engine & !cluster")
 public class StorageEngineReactiveS3ObjectRepository
         implements S3ObjectCommandRepository, ConditionalS3ObjectWriteRepository,
-        S3ObjectQueryRepository,
+        S3ObjectQueryRepository, S3ObjectVersionRepository,
         BucketCapacityAuditRepository, S3LifecycleMaintenancePort,
         DisposableBean, AutoCloseable {
 
     private final ObjectStoreToStorageEngineTranslator translator;
     private final ReactiveStorageOrchestrator orchestrator;
     private final S3ObjectManifestReferenceStore referenceStore;
+    private final S3ObjectVersionStore versionStore;
     private final FileSystemArtifactGarbageCollector garbageCollector;
     private final ManifestAccessFence manifestAccessFence;
     private final BucketCapacityPort bucketCapacity;
@@ -155,6 +162,8 @@ public class StorageEngineReactiveS3ObjectRepository
             ? new S3ObjectManifestReferenceStore(referencesRoot)
             : new S3ObjectManifestReferenceStore(
                 referencesRoot, asyncFileExecutor);
+        this.versionStore = new S3ObjectVersionStore(
+            metadataRoot.resolve("s3-object-versions"));
         this.garbageCollector = new FileSystemArtifactGarbageCollector(resolvedStorageRoot);
         this.manifestAccessFence = new ManifestAccessFence();
         this.objectConfigStore = new ObjectConfigMetadataStore(
@@ -351,6 +360,13 @@ public class StorageEngineReactiveS3ObjectRepository
                         }
                         storeByKey.put(storeKey, clean);
                         manifestByKey.put(storeKey, committed.manifestId());
+                        versionStore.updateLatestMetadata(
+                            committed.bucket(),
+                            committed.key(),
+                            clean.etag() != null ? clean.etag() : committed.etag(),
+                            clean.size(),
+                            clean.userMetadata(),
+                            clean.objectTags());
                         // Overlay this save's metadata while keeping the committed
                         // (manifestId, versionId) pair together from ONE source —
                         // never merged with a possibly-stale in-memory manifest.
@@ -453,7 +469,8 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public Mono<Boolean> hasObjectsInBucket(String bucketName) {
         return Mono.fromSupplier(() -> referenceStore
-            .capacityAuditBucketPresence(bucketName).referenced());
+            .capacityAuditBucketPresence(bucketName).referenced()
+            || versionStore.hasVersionsInBucket(bucketName));
     }
 
     @Override
@@ -998,7 +1015,8 @@ public class StorageEngineReactiveS3ObjectRepository
             return new ArtifactMaintenanceReport(
                     0, 0, 0, 1, 0, true, "FOREGROUND_PRESSURE");
         }
-        var live = referenceStore.liveManifestIdsSnapshot();
+        var live = new java.util.HashSet<>(referenceStore.liveManifestIdsSnapshot());
+        live.addAll(versionStore.liveManifestIdsSnapshot());
         var candidates = new java.util.LinkedHashSet<java.util.UUID>();
         candidates.addAll(garbageCollector.pendingManifestIds(maximumManifests));
         int remaining = maximumManifests - candidates.size();
@@ -1029,14 +1047,14 @@ public class StorageEngineReactiveS3ObjectRepository
                 break;
             }
             scanned++;
-            if (referenceStore.isManifestLive(candidate)
+            if (isManifestLiveAnywhere(candidate)
                     || !manifestAccessFence.beginRetirement(candidate)) {
                 deferred++;
                 continue;
             }
             int deletionsBeforeCandidate = deletionBudget.charged();
             try {
-                if (referenceStore.isManifestLive(candidate)) {
+                if (isManifestLiveAnywhere(candidate)) {
                     deferred++;
                     continue;
                 }
@@ -1262,17 +1280,407 @@ public class StorageEngineReactiveS3ObjectRepository
         manifestByKey.clear();
         versionCounter.set(1);
         objectConfigStore.wipe();
+        versionStore.wipe();
     }
 
     /**
      * Restart simulation (for testing) — discards all in-memory caches while
-     * keeping every durable file (object references and per-object config), so
-     * subsequent reads must reload state from the filesystem exactly like a
+     * keeping every durable file (object references, version histories, and per-object config),
+     * so subsequent reads must reload state from the filesystem exactly like a
      * process restart would.
      */
     public void reloadFromDisk() {
         storeByKey.clear();
         manifestByKey.clear();
         referenceStore.reloadFromDisk();
+        versionStore.reloadFromDisk();
+    }
+
+    private boolean isManifestLiveAnywhere(java.util.UUID manifestId) {
+        return referenceStore.isManifestLive(manifestId)
+            || versionStore.isManifestLive(manifestId);
+    }
+
+    // ── S3ObjectVersionRepository (durable multi-versioning & delete markers) ──
+
+    @Override
+    public Mono<VersionedWriteResult> saveVersionedWithContent(
+            S3Object object,
+            Flux<DataBuffer> content,
+            String storageClass,
+            ConditionalWritePrecondition precondition,
+            boolean bucketVersioningEnabled) {
+        java.util.Objects.requireNonNull(precondition, "precondition must not be null");
+        String bucket = object.key().bucket();
+        String key = object.key().key();
+        if (!bucketVersioningEnabled && !versionStore.hasHistory(bucket, key)) {
+            return saveWithContentIfCondition(object, content, storageClass, precondition)
+                .map(result -> new VersionedWriteResult(result.aggregate(), null));
+        }
+
+        Mono<Void> checkCurrent = precondition.isUnconditional()
+            ? Mono.empty()
+            : referenceStore.find(bucket, key)
+                .flatMap(current -> precondition.allows(currentEtag(current))
+                    ? Mono.<Void>empty()
+                    : Mono.<Void>error(new ObjectWritePreconditionFailedException()));
+
+        return checkCurrent.then(Mono.defer(() -> {
+            var checksumOpt = object.checksum() != null
+                ? Optional.of(convertChecksum(object.checksum()))
+                : Optional.<ChecksumDescriptor>empty();
+            var encryptionOpt = object.encryption() != null
+                ? Optional.of(convertEncryption(object.encryption()))
+                : Optional.<EncryptionDescriptor>empty();
+            var effectiveStorageClass = effectiveStorageClass(storageClass, object.storageClass());
+            var command = translator.translatePutObject(
+                object.key(),
+                effectiveStorageClass,
+                object.userMetadata(),
+                object.size(),
+                "application/octet-stream",
+                checksumOpt,
+                encryptionOpt);
+
+            return withManifestPublication(withCapacityReservation(
+                    bucket, key, object.size(),
+                    reservation -> Mono.defer(() -> {
+                UploadMeasurement measurement = new UploadMeasurement();
+                return orchestrator.store(command, content.doOnNext(measurement::update))
+                    .flatMap(storedObject -> {
+                        var storeKey = storeKey(bucket, key);
+                        S3Object committed = committedObject(object, effectiveStorageClass, measurement);
+                        String assignedVersionId = bucketVersioningEnabled
+                            ? java.util.UUID.randomUUID().toString()
+                            : "null";
+                        var newVersion = S3ObjectVersionStore.StoredVersion.objectVersion(
+                            assignedVersionId,
+                            storedObject.manifestId(),
+                            storedObject.versionId(),
+                            committed.etag(),
+                            committed.size(),
+                            effectiveStorageClass,
+                            committed.createdAt(),
+                            committed.userMetadata(),
+                            committed.objectTags());
+
+                        return bucketCapacity.resize(reservation, measurement.size())
+                            .flatMap(adjusted -> referenceStore.commitLatest(
+                                bucket, key,
+                                current -> {
+                                    if (!precondition.allows(currentEtag(current))) {
+                                        throw new ObjectWritePreconditionFailedException();
+                                    }
+                                    Optional<S3ObjectVersionStore.StoredVersion> preExisting =
+                                        (!versionStore.hasHistory(bucket, key) && current.isPresent())
+                                            ? Optional.of(S3ObjectVersionStore.StoredVersion
+                                                .fromReference("null", current.get()))
+                                            : Optional.empty();
+                                    versionStore.recordPutVersion(
+                                        bucket, key, newVersion, preExisting, !bucketVersioningEnabled);
+                                    storeByKey.put(storeKey, committed);
+                                    manifestByKey.put(storeKey, storedObject.manifestId());
+                                    return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
+                                        committed, storedObject.manifestId(), storedObject.versionId()));
+                                })
+                                .onErrorResume(error -> {
+                                    storeByKey.remove(storeKey);
+                                    manifestByKey.remove(storeKey);
+                                    if (error instanceof DurableCommitUncertainException uncertain) {
+                                        return uncertain.replacementVisible()
+                                            ? bucketCapacity.commit(adjusted, measurement.size())
+                                                .then(Mono.<Void>error(error))
+                                            : Mono.error(error);
+                                    }
+                                    return Mono.error(error);
+                                })
+                                .then(bucketCapacity.commit(adjusted, measurement.size())))
+                            .thenReturn(new VersionedWriteResult(committed, assignedVersionId));
+                    });
+            }))).onErrorMap(BucketQuotaExceededException.class,
+                    error -> capacityFailure(ObjectStorageCapacityException.Kind.QUOTA, error))
+                .onErrorMap(StorageCapacityException.class,
+                    error -> capacityFailure(ObjectStorageCapacityException.Kind.BACKEND, error))
+                .onErrorMap(com.example.magrathea.storageengine.application.exception.UnsupportedTransformCompositionException.class,
+                    error -> new com.example.magrathea.objectstore.reactive.repository.application.UnsupportedTransformCompositionException(
+                        error.getMessage(), error));
+        }));
+    }
+
+    @Override
+    public Mono<ObjectVersionEntry> findLatestVersionEntry(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
+        return Mono.fromCallable(() -> versionStore.findLatest(key.bucket(), key.key())
+                .map(stored -> stored.toDomainEntry(key, true)))
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+            .flatMap(Mono::justOrEmpty);
+    }
+
+    @Override
+    public Mono<ObjectVersionEntry> findVersion(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
+            String versionId) {
+        return Mono.fromCallable(() -> versionStore.findVersion(key.bucket(), key.key(), versionId)
+                .map(stored -> stored.toDomainEntry(
+                    key, versionStore.isLatestVersion(key.bucket(), key.key(), versionId))))
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+            .flatMap(optional -> {
+                if (optional.isPresent()) {
+                    return Mono.just(optional.get());
+                }
+                if ("null".equals(versionId) && !versionStore.hasHistory(key.bucket(), key.key())) {
+                    return referenceStore.find(key.bucket(), key.key())
+                        .flatMap(refOpt -> refOpt
+                            .map(ref -> Mono.just(ObjectVersionEntry.objectVersion(
+                                key, "null", true, ref.etag(), ref.size(), ref.storageClass(),
+                                ref.createdAt(), ref.userMetadata(), ref.objectTags())))
+                            .orElseGet(Mono::empty));
+                }
+                return Mono.empty();
+            });
+    }
+
+    @Override
+    public Mono<Flux<DataBuffer>> prepareVersionContent(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
+            String versionId) {
+        return resolveVersionManifestId(key, versionId)
+            .flatMap(manifestId -> {
+                Optional<ManifestAccessFence.ReadLease> leaseOpt =
+                    manifestAccessFence.tryAcquire(manifestId);
+                if (leaseOpt.isEmpty()) {
+                    return Mono.error(new NoSuchVersionException(key, versionId));
+                }
+                ManifestAccessFence.ReadLease lease = leaseOpt.get();
+                return orchestrator.prepareReadBuffers(
+                        lease.manifestId(), key.bucket(), key.key(), responseBufferFactory)
+                    .map(content -> content
+                        .onErrorMap(
+                            e -> e instanceof ChunkIntegrityException
+                                || e instanceof ManifestIntegrityException,
+                            e -> new StorageObjectIntegrityException(e.getMessage(), e))
+                        .doFinally(ignored -> lease.close()))
+                    .doOnError(ignored -> lease.close())
+                    .doOnCancel(lease::close);
+            })
+            .onErrorMap(
+                e -> e instanceof ChunkIntegrityException || e instanceof ManifestIntegrityException,
+                e -> new StorageObjectIntegrityException(e.getMessage(), e));
+    }
+
+    private Mono<ManifestId> resolveVersionManifestId(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
+            String versionId) {
+        return Mono.fromCallable(() -> versionStore.findVersion(key.bucket(), key.key(), versionId))
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+            .flatMap(optional -> {
+                if (optional.isPresent()) {
+                    var stored = optional.get();
+                    if (stored.deleteMarker()) {
+                        return Mono.error(new DeleteMarkerMethodNotAllowedException(key, versionId));
+                    }
+                    return Mono.just(stored.toManifestId());
+                }
+                if ("null".equals(versionId) && !versionStore.hasHistory(key.bucket(), key.key())) {
+                    return referenceStore.find(key.bucket(), key.key())
+                        .flatMap(refOpt -> refOpt
+                            .map(ref -> Mono.just(ref.manifestId()))
+                            .orElseGet(() -> Mono.error(new NoSuchVersionException(key, versionId))));
+                }
+                return Mono.error(new NoSuchVersionException(key, versionId));
+            });
+    }
+
+    @Override
+    public Mono<DeleteObjectVersionOutcome> createDeleteMarker(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
+            boolean bucketVersioningEnabled) {
+        String bucket = key.bucket();
+        String keyName = key.key();
+        String dmVersionId = bucketVersioningEnabled
+            ? java.util.UUID.randomUUID().toString()
+            : "null";
+        var now = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC);
+
+        return referenceStore.find(bucket, keyName).flatMap(currentRef -> {
+            long removedBytes = currentRef.map(S3ObjectManifestReferenceStore.Reference::size).orElse(0L);
+            return Mono.usingWhen(
+                bucketCapacity.reserve(bucket, keyName, 0, removedBytes),
+                reservation -> referenceStore.commitLatest(bucket, keyName, current -> {
+                        Optional<S3ObjectVersionStore.StoredVersion> preExisting =
+                            (!versionStore.hasHistory(bucket, keyName) && current.isPresent())
+                                ? Optional.of(S3ObjectVersionStore.StoredVersion
+                                    .fromReference("null", current.get()))
+                                : Optional.empty();
+                        versionStore.recordDeleteMarker(
+                            bucket, keyName, dmVersionId, now, preExisting, !bucketVersioningEnabled);
+                        var sk = storeKey(bucket, keyName);
+                        storeByKey.remove(sk);
+                        manifestByKey.remove(sk);
+                        return Optional.empty();
+                    })
+                    .then(bucketCapacity.commit(reservation, 0))
+                    .thenReturn(DeleteObjectVersionOutcome.createdDeleteMarker(key, dmVersionId)),
+                ignored -> Mono.empty(),
+                (reservation, error) -> bucketCapacity.release(reservation),
+                bucketCapacity::release);
+        });
+    }
+
+    @Override
+    public Mono<DeleteObjectVersionOutcome> deleteVersion(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
+            String versionId) {
+        String bucket = key.bucket();
+        String keyName = key.key();
+        return Mono.fromCallable(() -> versionStore.removeVersion(bucket, keyName, versionId))
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+            .flatMap(resultOpt -> {
+                if (resultOpt.isEmpty()) {
+                    if ("null".equals(versionId) && !versionStore.hasHistory(bucket, keyName)) {
+                        return findObjectByBucketNameAndKey(bucket, key)
+                            .switchIfEmpty(Mono.error(new NoSuchVersionException(key, versionId)))
+                            .flatMap(obj -> delete(obj)
+                                .thenReturn(DeleteObjectVersionOutcome.removedObjectVersion(key, "null")));
+                    }
+                    return Mono.error(new NoSuchVersionException(key, versionId));
+                }
+                var result = resultOpt.get();
+                var outcome = result.removed().deleteMarker()
+                    ? DeleteObjectVersionOutcome.removedDeleteMarker(key, versionId)
+                    : DeleteObjectVersionOutcome.removedObjectVersion(key, versionId);
+                if (!result.wasLatest()) {
+                    return Mono.just(outcome);
+                }
+                // The latest version (or latest Delete Marker) was permanently removed:
+                // promote the next non-delete-marker version to current, or clear referenceStore.
+                Optional<S3ObjectVersionStore.StoredVersion> nextHead = result.newLatest();
+                if (nextHead.isPresent() && !nextHead.get().deleteMarker()) {
+                    var restoredRef = nextHead.get().toReference(bucket, keyName);
+                    return referenceStore.commitLatest(bucket, keyName, current -> {
+                            cacheAndRestore(restoredRef);
+                            return Optional.of(restoredRef);
+                        })
+                        .thenReturn(outcome);
+                }
+                return referenceStore.commitLatest(bucket, keyName, current -> {
+                        var sk = storeKey(bucket, keyName);
+                        storeByKey.remove(sk);
+                        manifestByKey.remove(sk);
+                        return Optional.empty();
+                    })
+                    .thenReturn(outcome);
+            });
+    }
+
+    @Override
+    public Flux<ObjectVersionEntry> listVersions(String bucketName, String prefix) {
+        String effectivePrefix = prefix == null ? "" : prefix;
+        return Mono.fromCallable(() -> versionStore.listByBucket(bucketName, effectivePrefix))
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+            .flatMapMany(versionedByKey -> referenceStore.findByBucket(bucketName)
+                .filter(ref -> ref.key().startsWith(effectivePrefix))
+                .filter(ref -> !versionedByKey.containsKey(ref.key()))
+                .collectList()
+                .flatMapMany(unversionedRefs -> {
+                    var combined = new java.util.TreeMap<String, java.util.List<ObjectVersionEntry>>(
+                        S3ObjectKeyOrder::compare);
+                    combined.putAll(versionedByKey);
+                    for (var ref : unversionedRefs) {
+                        var objKey = com.example.magrathea.objectstore.domain.valueobject.ObjectKey.of(
+                            ref.bucket(), ref.key());
+                        combined.put(ref.key(), java.util.List.of(ObjectVersionEntry.objectVersion(
+                            objKey, "null", true, ref.etag(), ref.size(), ref.storageClass(),
+                            ref.createdAt(), ref.userMetadata(), ref.objectTags())));
+                    }
+                    var flattened = new java.util.ArrayList<ObjectVersionEntry>();
+                    for (var entries : combined.values()) {
+                        flattened.addAll(entries);
+                    }
+                    return Flux.fromIterable(flattened);
+                }));
+    }
+
+    @Override
+    public Mono<Map<String, String>> findVersionTags(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
+            String versionId) {
+        return Mono.fromCallable(() -> versionStore.findVersion(key.bucket(), key.key(), versionId))
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+            .flatMap(optional -> {
+                if (optional.isPresent()) {
+                    var stored = optional.get();
+                    if (stored.deleteMarker()) {
+                        return Mono.error(new DeleteMarkerMethodNotAllowedException(key, versionId));
+                    }
+                    return Mono.just(stored.objectTags());
+                }
+                if ("null".equals(versionId) && !versionStore.hasHistory(key.bucket(), key.key())) {
+                    return referenceStore.find(key.bucket(), key.key())
+                        .flatMap(refOpt -> refOpt
+                            .map(ref -> Mono.just(ref.objectTags()))
+                            .orElseGet(() -> Mono.error(new NoSuchVersionException(key, versionId))));
+                }
+                return Mono.error(new NoSuchVersionException(key, versionId));
+            });
+    }
+
+    @Override
+    public Mono<String> updateVersionTags(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key,
+            String versionId,
+            Map<String, String> tags) {
+        String bucket = key.bucket();
+        String keyName = key.key();
+        return Mono.fromCallable(() -> versionStore.updateTags(bucket, keyName, versionId, tags))
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
+            .flatMap(resultOpt -> {
+                if (resultOpt.isEmpty()) {
+                    if ("null".equals(versionId) && !versionStore.hasHistory(bucket, keyName)) {
+                        return findObjectByBucketNameAndKey(bucket, key)
+                            .switchIfEmpty(Mono.error(new NoSuchVersionException(key, versionId)))
+                            .flatMap(obj -> {
+                                if (obj instanceof ActiveS3Object active) {
+                                    return save(active.withObjectTags(tags)).thenReturn("null");
+                                }
+                                return Mono.error(new NoSuchVersionException(key, versionId));
+                            });
+                    }
+                    return Mono.error(new NoSuchVersionException(key, versionId));
+                }
+                var result = resultOpt.get();
+                if (result.updated().deleteMarker()) {
+                    return Mono.error(new DeleteMarkerMethodNotAllowedException(key, versionId));
+                }
+                if (!result.isLatest()) {
+                    return Mono.just(versionId);
+                }
+                return referenceStore.commitLatest(bucket, keyName, current -> {
+                        if (current.isEmpty()) {
+                            return current;
+                        }
+                        var committed = current.get();
+                        var updatedRef = new S3ObjectManifestReferenceStore.Reference(
+                            committed.bucket(),
+                            committed.key(),
+                            committed.storageClass(),
+                            committed.etag(),
+                            committed.userMetadata(),
+                            tags == null ? Map.of() : Map.copyOf(tags),
+                            committed.size(),
+                            committed.manifestId(),
+                            committed.versionId(),
+                            committed.createdAt());
+                        cacheAndRestore(updatedRef);
+                        return Optional.of(updatedRef);
+                    })
+                    .thenReturn(versionId);
+            });
+    }
+
+    @Override
+    public Mono<Boolean> hasVersionHistory(
+            com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
+        return Mono.fromSupplier(() -> versionStore.hasHistory(key.bucket(), key.key()));
     }
 }

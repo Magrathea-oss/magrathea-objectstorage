@@ -4,6 +4,8 @@ import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectTaggingConfiguration;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
+import com.example.magrathea.objectstore.reactive.repository.application.DeleteMarkerMethodNotAllowedException;
+import com.example.magrathea.objectstore.reactive.repository.application.NoSuchVersionException;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor;
 import com.example.magrathea.s3api.dto.command.LegalHoldCommand;
@@ -94,12 +96,31 @@ public class S3ObjectMetadataHandler {
 
     /** GET /{bucket}/{key}?tagging — GetObjectTagging */
     public Mono<ServerResponse> getObjectTagging(ServerRequest request) {
-        if (request.queryParam("versionId").isPresent()) {
-            return versionSpecificObjectTaggingNotImplemented();
-        }
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
-        return objectService.getObject(ObjectKey.of(bucketName, key))
+        var objectKey = ObjectKey.of(bucketName, key);
+        var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
+        if (versionIdOpt.isPresent()) {
+            String versionId = versionIdOpt.get();
+            return objectService.getObjectVersionTags(objectKey, versionId)
+                .flatMap(existingTags -> {
+                    var tagEntries = existingTags.entrySet().stream()
+                        .map(e -> new TaggingQuery.TagEntry(e.getKey(), e.getValue()))
+                        .toList();
+                    return ServerResponse.ok()
+                        .header("x-amz-version-id", versionId)
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(new TaggingQuery(new TaggingQuery.TagSet(tagEntries)));
+                })
+                .onErrorResume(DeleteMarkerMethodNotAllowedException.class, e ->
+                    deleteMarkerMethodNotAllowed(e.versionId()))
+                .onErrorResume(NoSuchVersionException.class, e ->
+                    S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                        "The specified version does not exist."))
+                .onErrorResume(BucketNotFoundException.class, e ->
+                    S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+        }
+        return objectService.getObject(objectKey)
             .flatMap(obj -> {
                 var existingTags = obj.objectTags();
                 var tagEntries = existingTags.entrySet().stream()
@@ -118,13 +139,34 @@ public class S3ObjectMetadataHandler {
 
     /** PUT /{bucket}/{key}?tagging — PutObjectTagging */
     public Mono<ServerResponse> putObjectTagging(ServerRequest request) {
-        if (request.queryParam("versionId").isPresent()) {
-            return versionSpecificObjectTaggingNotImplemented();
-        }
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
+        var objectKey = ObjectKey.of(bucketName, key);
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
-        return objectService.getObject(ObjectKey.of(bucketName, key))
+        var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
+        if (versionIdOpt.isPresent()) {
+            String versionId = versionIdOpt.get();
+            return readObjectTagging(xmlRequest)
+                .flatMap(configuration -> objectService.updateObjectVersionTags(
+                        objectKey, versionId, configuration.tags())
+                    .flatMap(resolvedVersionId -> ServerResponse.ok()
+                        .header("x-amz-version-id", resolvedVersionId)
+                        .build()))
+                .onErrorResume(InvalidObjectTaggingRequestException.class, error ->
+                    S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidTag",
+                        "The object tagging request is invalid"))
+                .onErrorResume(MalformedObjectTaggingXmlException.class, error ->
+                    S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                        "The XML you provided was not well-formed or did not validate against our published schema"))
+                .onErrorResume(DeleteMarkerMethodNotAllowedException.class, e ->
+                    deleteMarkerMethodNotAllowed(e.versionId()))
+                .onErrorResume(NoSuchVersionException.class, e ->
+                    S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                        "The specified version does not exist."))
+                .onErrorResume(BucketNotFoundException.class, e ->
+                    S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+        }
+        return objectService.getObject(objectKey)
             .flatMap(obj -> {
                 if (!(obj instanceof ActiveS3Object)) {
                     return ServerResponse.status(HttpStatus.CONFLICT)
@@ -134,7 +176,7 @@ public class S3ObjectMetadataHandler {
                 }
                 return readObjectTagging(xmlRequest)
                     .flatMap(configuration -> objectService.updateObjectTags(
-                            ObjectKey.of(bucketName, key), configuration.tags())
+                            objectKey, configuration.tags())
                         .then(ServerResponse.ok().build()))
                     .onErrorResume(InvalidObjectTaggingRequestException.class, error ->
                         S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidTag",
@@ -145,30 +187,50 @@ public class S3ObjectMetadataHandler {
             })
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")));
+                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")))
+            .onErrorResume(BucketNotFoundException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
 
     /** DELETE /{bucket}/{key}?tagging — DeleteObjectTagging */
     public Mono<ServerResponse> deleteObjectTagging(ServerRequest request) {
-        if (request.queryParam("versionId").isPresent()) {
-            return versionSpecificObjectTaggingNotImplemented();
-        }
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
-        return objectService.getObject(ObjectKey.of(bucketName, key))
-            .flatMap(obj -> {
-                // Clear all tags by updating with empty map
-                return objectService.updateObjectTags(ObjectKey.of(bucketName, key), Map.of())
-                    .then(ServerResponse.noContent().build());
-            })
+        var objectKey = ObjectKey.of(bucketName, key);
+        var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
+        if (versionIdOpt.isPresent()) {
+            String versionId = versionIdOpt.get();
+            return objectService.updateObjectVersionTags(objectKey, versionId, Map.of())
+                .flatMap(resolvedVersionId -> ServerResponse.noContent()
+                    .header("x-amz-version-id", resolvedVersionId)
+                    .build())
+                .onErrorResume(DeleteMarkerMethodNotAllowedException.class, e ->
+                    deleteMarkerMethodNotAllowed(e.versionId()))
+                .onErrorResume(NoSuchVersionException.class, e ->
+                    S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                        "The specified version does not exist."))
+                .onErrorResume(BucketNotFoundException.class, e ->
+                    S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+        }
+        return objectService.getObject(objectKey)
+            .flatMap(obj -> objectService.updateObjectTags(objectKey, Map.of())
+                .then(ServerResponse.noContent().build()))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")));
+                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")))
+            .onErrorResume(BucketNotFoundException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
 
-    private static Mono<ServerResponse> versionSpecificObjectTaggingNotImplemented() {
-        return S3WebSupport.xmlError(HttpStatus.NOT_IMPLEMENTED, "NotImplemented",
-            "Version-specific object tagging is not implemented");
+    private static Mono<ServerResponse> deleteMarkerMethodNotAllowed(String versionId) {
+        var builder = ServerResponse.status(HttpStatus.METHOD_NOT_ALLOWED)
+            .header("x-amz-delete-marker", "true")
+            .contentType(MediaType.APPLICATION_XML);
+        if (versionId != null && !versionId.isBlank()) {
+            builder.header("x-amz-version-id", versionId);
+        }
+        return builder.bodyValue(ErrorQuery.from("MethodNotAllowed",
+            "The specified method is not allowed against this resource."));
     }
 
     private static Mono<ObjectTaggingConfiguration> readObjectTagging(ServerRequest request) {

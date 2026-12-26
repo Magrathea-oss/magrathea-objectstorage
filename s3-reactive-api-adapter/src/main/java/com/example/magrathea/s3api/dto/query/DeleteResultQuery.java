@@ -1,5 +1,6 @@
 package com.example.magrathea.s3api.dto.query;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlProperty;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlRootElement;
@@ -45,13 +46,31 @@ public record DeleteResultQuery(
             .map(deleted -> new DeleteResultQuery(deleted, List.of()));
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DeletedEntry(
         @JacksonXmlProperty(
             localName = "Key",
             namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
-        String key
-    ) {}
+        String key,
+        @JacksonXmlProperty(
+            localName = "VersionId",
+            namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+        String versionId,
+        @JacksonXmlProperty(
+            localName = "DeleteMarker",
+            namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+        Boolean deleteMarker,
+        @JacksonXmlProperty(
+            localName = "DeleteMarkerVersionId",
+            namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
+        String deleteMarkerVersionId
+    ) {
+        public DeletedEntry(String key) {
+            this(key, null, null, null);
+        }
+    }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ErrorEntry(
         @JacksonXmlProperty(
             localName = "Key",

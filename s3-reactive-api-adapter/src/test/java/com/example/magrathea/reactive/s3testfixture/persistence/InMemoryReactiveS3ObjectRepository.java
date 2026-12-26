@@ -5,16 +5,23 @@ import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.objectstore.domain.valueobject.ChecksumValue;
+import com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition;
+import com.example.magrathea.objectstore.domain.valueobject.DeleteObjectVersionOutcome;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
 import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.S3ObjectKeyOrder;
+import com.example.magrathea.objectstore.reactive.repository.application.DeleteMarkerMethodNotAllowedException;
 import com.example.magrathea.objectstore.reactive.repository.application.InvalidObjectChecksumException;
+import com.example.magrathea.objectstore.reactive.repository.application.NoSuchVersionException;
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectChecksumMismatchException;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
@@ -35,10 +42,14 @@ import java.util.concurrent.atomic.AtomicLong;
 /** Test-only in-memory object fixture for isolated S3 adapter scenarios. */
 @Repository
 @Profile({"single-node", "default"})
-public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandRepository, S3ObjectQueryRepository {
+public class InMemoryReactiveS3ObjectRepository
+        implements S3ObjectCommandRepository, S3ObjectQueryRepository, S3ObjectVersionRepository {
+
+    private record InMemoryVersion(ObjectVersionEntry entry, S3Object object, byte[] bytes) {}
 
     private final Map<String, S3Object> storeByObjectKey = new ConcurrentHashMap<>();
     private final Map<String, byte[]> contentByKey = new ConcurrentHashMap<>();
+    private final Map<String, java.util.List<InMemoryVersion>> versionsByKey = new ConcurrentHashMap<>();
     private final AtomicLong versionCounter = new AtomicLong(1);
     private static final DefaultDataBufferFactory DATA_BUFFER_FACTORY = new DefaultDataBufferFactory();
 
@@ -58,6 +69,21 @@ public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandReposi
             boolean exists = storeByObjectKey.containsKey(storeKey);
             S3Object clean = object.clearEvents();
             storeByObjectKey.put(storeKey, clean);
+            versionsByKey.computeIfPresent(storeKey, (k, list) -> {
+                if (list.isEmpty() || list.get(0).entry().deleteMarker()) {
+                    return list;
+                }
+                var head = list.get(0);
+                var updatedEntry = ObjectVersionEntry.objectVersion(
+                    clean.key(), head.entry().versionId(), true,
+                    clean.etag() != null ? clean.etag() : head.entry().etag(),
+                    clean.size(), clean.storageClass(),
+                    head.entry().lastModified(),
+                    clean.userMetadata(), clean.objectTags());
+                var next = new java.util.ArrayList<>(list);
+                next.set(0, new InMemoryVersion(updatedEntry, clean, head.bytes()));
+                return next;
+            });
             long version = versionCounter.getAndIncrement();
             CommandResult<S3Object> result = exists
                 ? new CommandResult.Updated<>(clean, object.domainEvents(), version)
@@ -353,12 +379,329 @@ public class InMemoryReactiveS3ObjectRepository implements S3ObjectCommandReposi
     public void reset() {
         storeByObjectKey.clear();
         contentByKey.clear();
+        versionsByKey.clear();
         versionCounter.set(1);
         legalHoldByKey.clear();
         encryptionByKey.clear();
         lockConfigByKey.clear();
         retentionByKey.clear();
         restoreByKey.clear();
+    }
+
+    @Override
+    public Mono<Boolean> hasObjectsInBucket(String bucketName) {
+        return Mono.fromSupplier(() -> {
+            boolean hasCurrent = storeByObjectKey.values().stream()
+                .anyMatch(obj -> obj.key().bucket().equals(bucketName));
+            if (hasCurrent) {
+                return true;
+            }
+            return versionsByKey.values().stream()
+                .anyMatch(list -> !list.isEmpty() && list.get(0).entry().key().bucket().equals(bucketName));
+        });
+    }
+
+    @Override
+    public Mono<VersionedWriteResult> saveVersionedWithContent(
+            S3Object object,
+            Flux<DataBuffer> content,
+            String storageClass,
+            ConditionalWritePrecondition precondition,
+            boolean bucketVersioningEnabled) {
+        String storeKey = objectKeyStoreKey(object);
+        boolean hasHistory = versionsByKey.containsKey(storeKey) && !versionsByKey.get(storeKey).isEmpty();
+        if (!bucketVersioningEnabled && !hasHistory) {
+            return saveWithContent(object, content, storageClass)
+                .map(r -> new VersionedWriteResult(r.aggregate(), null));
+        }
+        S3Object preExistingObj = storeByObjectKey.get(storeKey);
+        byte[] preExistingBytes = contentByKey.get(storeKey);
+        return saveWithContent(object, content, storageClass).map(r -> {
+            S3Object committed = r.aggregate();
+            byte[] committedBytes = contentByKey.getOrDefault(storeKey, new byte[0]);
+            String assignedVersionId = bucketVersioningEnabled
+                ? java.util.UUID.randomUUID().toString()
+                : "null";
+            var now = committed.createdAt() != null
+                ? committed.createdAt()
+                : java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC);
+            var newEntry = ObjectVersionEntry.objectVersion(
+                committed.key(), assignedVersionId, true, committed.etag(),
+                committed.size(), committed.storageClass(), now,
+                committed.userMetadata(), committed.objectTags());
+            versionsByKey.compute(storeKey, (k, existing) -> {
+                var next = new java.util.ArrayList<InMemoryVersion>();
+                next.add(new InMemoryVersion(newEntry, committed, committedBytes));
+                if (existing == null || existing.isEmpty()) {
+                    if (preExistingObj != null && bucketVersioningEnabled) {
+                        var oldTs = preExistingObj.createdAt() != null
+                            ? preExistingObj.createdAt()
+                            : now;
+                        var oldEntry = ObjectVersionEntry.objectVersion(
+                            preExistingObj.key(), "null", false, preExistingObj.etag(),
+                            preExistingObj.size(), preExistingObj.storageClass(), oldTs,
+                            preExistingObj.userMetadata(), preExistingObj.objectTags());
+                        next.add(new InMemoryVersion(oldEntry, preExistingObj,
+                            preExistingBytes != null ? preExistingBytes : new byte[0]));
+                    }
+                } else {
+                    for (var v : existing) {
+                        if (!bucketVersioningEnabled && "null".equals(v.entry().versionId())) {
+                            continue;
+                        }
+                        next.add(new InMemoryVersion(v.entry().withLatest(false), v.object(), v.bytes()));
+                    }
+                }
+                return next;
+            });
+            return new VersionedWriteResult(committed, assignedVersionId);
+        });
+    }
+
+    @Override
+    public Mono<ObjectVersionEntry> findLatestVersionEntry(ObjectKey key) {
+        return Mono.defer(() -> {
+            var list = versionsByKey.get(objectKeyStoreKey(key));
+            if (list == null || list.isEmpty()) {
+                return Mono.empty();
+            }
+            return Mono.just(list.get(0).entry());
+        });
+    }
+
+    @Override
+    public Mono<ObjectVersionEntry> findVersion(ObjectKey key, String versionId) {
+        return Mono.defer(() -> {
+            String storeKey = objectKeyStoreKey(key);
+            var list = versionsByKey.get(storeKey);
+            if (list != null && !list.isEmpty()) {
+                for (var v : list) {
+                    if (v.entry().versionId().equals(versionId)) {
+                        return Mono.just(v.entry());
+                    }
+                }
+                return Mono.empty();
+            }
+            if ("null".equals(versionId)) {
+                S3Object current = storeByObjectKey.get(storeKey);
+                if (current != null) {
+                    var ts = current.createdAt() != null
+                        ? current.createdAt()
+                        : java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC);
+                    return Mono.just(ObjectVersionEntry.objectVersion(
+                        key, "null", true, current.etag(), current.size(),
+                        current.storageClass(), ts, current.userMetadata(), current.objectTags()));
+                }
+            }
+            return Mono.empty();
+        });
+    }
+
+    @Override
+    public Mono<Flux<DataBuffer>> prepareVersionContent(ObjectKey key, String versionId) {
+        return Mono.defer(() -> {
+            String storeKey = objectKeyStoreKey(key);
+            var list = versionsByKey.get(storeKey);
+            if (list != null && !list.isEmpty()) {
+                for (var v : list) {
+                    if (v.entry().versionId().equals(versionId)) {
+                        if (v.entry().deleteMarker()) {
+                            return Mono.error(new DeleteMarkerMethodNotAllowedException(key, versionId));
+                        }
+                        return Mono.just(Flux.just(DATA_BUFFER_FACTORY.wrap(v.bytes().clone())));
+                    }
+                }
+                return Mono.error(new NoSuchVersionException(key, versionId));
+            }
+            if ("null".equals(versionId) && storeByObjectKey.containsKey(storeKey)) {
+                byte[] bytes = contentByKey.getOrDefault(storeKey, new byte[0]);
+                return Mono.just(Flux.just(DATA_BUFFER_FACTORY.wrap(bytes.clone())));
+            }
+            return Mono.error(new NoSuchVersionException(key, versionId));
+        });
+    }
+
+    @Override
+    public Mono<DeleteObjectVersionOutcome> createDeleteMarker(ObjectKey key, boolean bucketVersioningEnabled) {
+        return Mono.fromSupplier(() -> {
+            String storeKey = objectKeyStoreKey(key);
+            String dmId = bucketVersioningEnabled ? java.util.UUID.randomUUID().toString() : "null";
+            var now = java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC);
+            S3Object preExistingObj = storeByObjectKey.remove(storeKey);
+            byte[] preExistingBytes = contentByKey.remove(storeKey);
+            var dmEntry = ObjectVersionEntry.deleteMarker(key, dmId, true, now);
+            versionsByKey.compute(storeKey, (k, existing) -> {
+                var next = new java.util.ArrayList<InMemoryVersion>();
+                next.add(new InMemoryVersion(dmEntry, null, new byte[0]));
+                if (existing == null || existing.isEmpty()) {
+                    if (preExistingObj != null && bucketVersioningEnabled) {
+                        var oldTs = preExistingObj.createdAt() != null ? preExistingObj.createdAt() : now;
+                        var oldEntry = ObjectVersionEntry.objectVersion(
+                            preExistingObj.key(), "null", false, preExistingObj.etag(),
+                            preExistingObj.size(), preExistingObj.storageClass(), oldTs,
+                            preExistingObj.userMetadata(), preExistingObj.objectTags());
+                        next.add(new InMemoryVersion(oldEntry, preExistingObj,
+                            preExistingBytes != null ? preExistingBytes : new byte[0]));
+                    }
+                } else {
+                    for (var v : existing) {
+                        if (!bucketVersioningEnabled && "null".equals(v.entry().versionId())) {
+                            continue;
+                        }
+                        next.add(new InMemoryVersion(v.entry().withLatest(false), v.object(), v.bytes()));
+                    }
+                }
+                return next;
+            });
+            return DeleteObjectVersionOutcome.createdDeleteMarker(key, dmId);
+        });
+    }
+
+    @Override
+    public Mono<DeleteObjectVersionOutcome> deleteVersion(ObjectKey key, String versionId) {
+        return Mono.defer(() -> {
+            String storeKey = objectKeyStoreKey(key);
+            var list = versionsByKey.get(storeKey);
+            if (list == null || list.isEmpty()) {
+                if ("null".equals(versionId) && storeByObjectKey.containsKey(storeKey)) {
+                    storeByObjectKey.remove(storeKey);
+                    contentByKey.remove(storeKey);
+                    return Mono.just(DeleteObjectVersionOutcome.removedObjectVersion(key, "null"));
+                }
+                return Mono.error(new NoSuchVersionException(key, versionId));
+            }
+            int match = -1;
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).entry().versionId().equals(versionId)) {
+                    match = i;
+                    break;
+                }
+            }
+            if (match < 0) {
+                return Mono.error(new NoSuchVersionException(key, versionId));
+            }
+            InMemoryVersion removed = list.get(match);
+            var remaining = new java.util.ArrayList<InMemoryVersion>(list.size() - 1);
+            for (int i = 0; i < list.size(); i++) {
+                if (i != match) {
+                    var item = list.get(i);
+                    boolean isLatest = remaining.isEmpty();
+                    remaining.add(new InMemoryVersion(item.entry().withLatest(isLatest), item.object(), item.bytes()));
+                }
+            }
+            if (remaining.isEmpty()) {
+                versionsByKey.remove(storeKey);
+            } else {
+                versionsByKey.put(storeKey, remaining);
+            }
+            if (match == 0) {
+                if (!remaining.isEmpty() && !remaining.get(0).entry().deleteMarker()) {
+                    var promoted = remaining.get(0);
+                    storeByObjectKey.put(storeKey, promoted.object());
+                    contentByKey.put(storeKey, promoted.bytes());
+                } else {
+                    storeByObjectKey.remove(storeKey);
+                    contentByKey.remove(storeKey);
+                }
+            }
+            return Mono.just(removed.entry().deleteMarker()
+                ? DeleteObjectVersionOutcome.removedDeleteMarker(key, versionId)
+                : DeleteObjectVersionOutcome.removedObjectVersion(key, versionId));
+        });
+    }
+
+    @Override
+    public Flux<ObjectVersionEntry> listVersions(String bucketName, String prefix) {
+        String effectivePrefix = prefix == null ? "" : prefix;
+        return Flux.defer(() -> {
+            var combined = new java.util.TreeMap<String, java.util.List<ObjectVersionEntry>>(
+                S3ObjectKeyOrder::compare);
+            for (var list : versionsByKey.values()) {
+                if (list.isEmpty()) continue;
+                var firstKey = list.get(0).entry().key();
+                if (firstKey.bucket().equals(bucketName) && firstKey.key().startsWith(effectivePrefix)) {
+                    combined.put(firstKey.key(), list.stream().map(InMemoryVersion::entry).toList());
+                }
+            }
+            for (var obj : storeByObjectKey.values()) {
+                if (obj.key().bucket().equals(bucketName)
+                        && obj.key().key().startsWith(effectivePrefix)
+                        && !combined.containsKey(obj.key().key())) {
+                    var ts = obj.createdAt() != null
+                        ? obj.createdAt()
+                        : java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC);
+                    combined.put(obj.key().key(), java.util.List.of(ObjectVersionEntry.objectVersion(
+                        obj.key(), "null", true, obj.etag(), obj.size(),
+                        obj.storageClass(), ts, obj.userMetadata(), obj.objectTags())));
+                }
+            }
+            var flattened = new java.util.ArrayList<ObjectVersionEntry>();
+            combined.values().forEach(flattened::addAll);
+            return Flux.fromIterable(flattened);
+        });
+    }
+
+    @Override
+    public Mono<Map<String, String>> findVersionTags(ObjectKey key, String versionId) {
+        return findVersion(key, versionId)
+            .switchIfEmpty(Mono.error(new NoSuchVersionException(key, versionId)))
+            .flatMap(entry -> {
+                if (entry.deleteMarker()) {
+                    return Mono.error(new DeleteMarkerMethodNotAllowedException(key, versionId));
+                }
+                return Mono.just(entry.objectTags());
+            });
+    }
+
+    @Override
+    public Mono<String> updateVersionTags(ObjectKey key, String versionId, Map<String, String> tags) {
+        return Mono.defer(() -> {
+            String storeKey = objectKeyStoreKey(key);
+            var list = versionsByKey.get(storeKey);
+            if (list == null || list.isEmpty()) {
+                if ("null".equals(versionId)) {
+                    S3Object current = storeByObjectKey.get(storeKey);
+                    if (current instanceof ActiveS3Object active) {
+                        storeByObjectKey.put(storeKey, active.withObjectTags(tags));
+                        return Mono.just("null");
+                    }
+                }
+                return Mono.error(new NoSuchVersionException(key, versionId));
+            }
+            int match = -1;
+            for (int i = 0; i < list.size(); i++) {
+                if (list.get(i).entry().versionId().equals(versionId)) {
+                    match = i;
+                    break;
+                }
+            }
+            if (match < 0) {
+                return Mono.error(new NoSuchVersionException(key, versionId));
+            }
+            var target = list.get(match);
+            if (target.entry().deleteMarker()) {
+                return Mono.error(new DeleteMarkerMethodNotAllowedException(key, versionId));
+            }
+            var updatedEntry = target.entry().withObjectTags(tags);
+            var updatedObj = target.object() instanceof ActiveS3Object active
+                ? active.withObjectTags(tags)
+                : target.object();
+            var next = new java.util.ArrayList<>(list);
+            next.set(match, new InMemoryVersion(updatedEntry, updatedObj, target.bytes()));
+            versionsByKey.put(storeKey, next);
+            if (match == 0 && updatedObj != null) {
+                storeByObjectKey.put(storeKey, updatedObj);
+            }
+            return Mono.just(versionId);
+        });
+    }
+
+    @Override
+    public Mono<Boolean> hasVersionHistory(ObjectKey key) {
+        return Mono.fromSupplier(() -> {
+            var list = versionsByKey.get(objectKeyStoreKey(key));
+            return list != null && !list.isEmpty();
+        });
     }
 
     private static void verifyDeclaredMd5(ObjectChecksum checksum, String actualBase64) {

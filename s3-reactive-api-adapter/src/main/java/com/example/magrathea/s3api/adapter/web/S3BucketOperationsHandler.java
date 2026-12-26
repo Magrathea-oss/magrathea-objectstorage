@@ -200,14 +200,16 @@ public class S3BucketOperationsHandler {
     /** GET /{bucket}?versions — ListObjectVersions */
     public Mono<ServerResponse> listObjectVersions(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
+        var prefix = request.queryParam("prefix").orElse("");
         return bucketService.findByName(bucket)
-            .flatMap(b -> {
-                // TODO: runtime validation (CORS, request payment, public access block) postponed
-                return ListVersionsQuery.from(bucket, visibleObjects(bucket))
-                    .flatMap(result -> ServerResponse.ok()
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(result));
-            })
+            .flatMap(b -> ListVersionsQuery.fromEntries(
+                    bucket,
+                    prefix,
+                    objectService.listObjectVersions(bucket, prefix)
+                        .filter(entry -> !S3InternalObjectKeys.isInternal(entry.key())))
+                .flatMap(result -> ServerResponse.ok()
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(result)))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
