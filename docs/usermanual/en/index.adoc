@@ -66,3 +66,5 @@ All responses include `_links` for HATEOAS navigation.
 == Screenshots
 
 NOTE: TODO (Screenshot): capture real Admin UI screenshots (`../images/01-dashboard.png`, `../images/02-buckets.png`, `../images/03-storage-policies.png`) from a running server and embed them in the relevant sections above.
+
+NOTE: TODO: capture screenshot of Admin UI Dashboard, Buckets, and Storage Policies pages from a running build into `../images/`.

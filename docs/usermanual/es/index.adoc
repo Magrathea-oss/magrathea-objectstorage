@@ -61,3 +61,5 @@ La API de administración es REST con HATEOAS, disponible en el puerto 8081:
 * `DELETE /admin/storage-policies/{id}` — eliminar una política
 
 Todas las respuestas incluyen `_links` para navegación HATEOAS.
+
+NOTE: TODO: capture screenshot of Admin UI Dashboard, Buckets, and Storage Policies pages from a running build into `../images/`.

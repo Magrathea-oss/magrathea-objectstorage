@@ -16,7 +16,7 @@ This decision adds only durable repair for a replica already promised by the cur
 
 The existing GET integrity contract also constrains this slice. GET does not completely read a present local payload as a preflight and then read it again for the response. A present local payload is consumed once while length and checksum are calculated. Consequently, corruption discovered near the end of that stream is too late for a transparent alternate-replica retry because response bytes may already have been emitted. Missing local data is different: absence can be established before the payload stream starts, so a verified remote replica may be fetched before beginning the response.
 
-The non-normative wiki domain analysis in `/home/paperboy/.llm-wiki/wiki/analyses/ep-10-fixed-cluster-durable-repair-and-orphan-cleanup-slice.md` was reviewed on 2026-07-13 as research/recommendation input, not as requirement, ADR, or implementation evidence. It covers both repair and cleanup; this ADR independently decides only the repair model.
+The non-normative wiki domain analysis in `<local-llm-wiki>/wiki/analyses/ep-10-fixed-cluster-durable-repair-and-orphan-cleanup-slice.md` was reviewed on 2026-07-13 as research/recommendation input, not as requirement, ADR, or implementation evidence. It covers both repair and cleanup; this ADR independently decides only the repair model.
 
 ## Decision
 
@@ -239,7 +239,7 @@ Implementation-informed evidence was reviewed on 2026-07-13 in a dirty working t
 - `ClusterRepairWorker` executes direct verified transfer and filesystem publication outside the replicated state machine, rechecks the current reference around side effects, and reports results only through the current claim-generation/process-session token.
 - `REQ-CLUSTER-019/020` preserve the single-pass GET distinction: known absence is repaired before response streaming, while corruption discovered during the one response pass fails that request without transparent fallback; only a later GET may succeed after durable repair.
 - `docs/adr/0027-authoritative-cluster-control-plane-and-direct-quorum-data-path.md` remains the wider architectural authority, while this ADR provides the accepted bounded refinement for current-generation repair and the single-pass corruption constraint.
-- Wiki domain analysis `/home/paperboy/.llm-wiki/wiki/analyses/ep-10-fixed-cluster-durable-repair-and-orphan-cleanup-slice.md` remains non-normative research/recommendation input, not requirement or implementation evidence.
+- Wiki domain analysis `<local-llm-wiki>/wiki/analyses/ep-10-fixed-cluster-durable-repair-and-orphan-cleanup-slice.md` remains non-normative research/recommendation input, not requirement or implementation evidence.
 
 Focused completion evidence was reviewed separately on 2026-07-14 for the bounded `REQ-CLUSTER-024` gate:
 

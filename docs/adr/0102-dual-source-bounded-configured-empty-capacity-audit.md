@@ -85,7 +85,7 @@ accepted revision. On authorized host `.157`, exact `33304b11` passes:
 The exact source archive SHA-256 is
 `ae738565a20e3bf9532083f5fc3fd42dcf1d09231a0fc58f835d70d6565a4db8`.
 Checksummed evidence is
-`/home/paperboy/workspace/.tmp/objectstorage-33304b11-health-configured-empty-capacity-evidence`;
+`<local-workspace>/.tmp/objectstorage-33304b11-health-configured-empty-capacity-evidence`;
 evidence-manifest and deterministic packet SHA-256 are
 `8f5a02776134729a6349afbad988feeab3c1c46efbb93d03e6ebf4258649eca1` and
 `2c9a57eec1e439d51340ccd7ad0e9b5065349ec971ffee3695d47c591d800a95`.

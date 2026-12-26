@@ -92,3 +92,7 @@ architecture documentation.
 * link:../../roadmaps/reactive-execution-reviewed-boundaries.json[`docs/roadmaps/reactive-execution-reviewed-boundaries.json`]
 * link:../../roadmaps/reactive-execution.md[`docs/roadmaps/reactive-execution.md`]
 * link:../../roadmaps/standby-backlog.md[`docs/roadmaps/standby-backlog.md`]
+
+=== BDD & Transform Baseline Records (`docs/bdd-java-baseline/`)
+
+* link:../../bdd-java-baseline/[`docs/bdd-java-baseline/`] — Cucumber Story BDD and JavaSpec Spec BDD qualification receipts, handoffs, and transform baseline evidence (`BJL-*`, `EV-*`, `HO-*`).

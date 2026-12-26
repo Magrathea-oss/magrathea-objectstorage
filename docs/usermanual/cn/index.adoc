@@ -61,3 +61,5 @@ Magrathea ObjectStore 包含一个基于 Vue.js 的管理前端，运行在 8081
 * `DELETE /admin/storage-policies/{id}` — 删除策略
 
 所有响应均包含用于 HATEOAS 导航的 `_links`。
+
+NOTE: TODO: capture screenshot of Admin UI Dashboard, Buckets, and Storage Policies pages from a running build into `../images/`.

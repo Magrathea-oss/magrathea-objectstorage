@@ -5,6 +5,7 @@
 
 // configure EN settings for asciidoc
 include::src/config.adoc[]
+:imagesdir: images
 
 = image:arc42-logo.png[arc42] Magrathea ObjectStore — Architecture Documentation
 :revnumber: {revnumber}

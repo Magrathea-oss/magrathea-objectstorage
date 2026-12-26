@@ -77,7 +77,7 @@ authorized-host revision `536105e2b659e510056e8c7d86a12609f65a0f17` (tree
   resource.
 
 Checksummed evidence is
-`/home/paperboy/workspace/.tmp/objectstorage-536105e2-health-trace-evidence`; evidence-manifest and
+`<local-workspace>/.tmp/objectstorage-536105e2-health-trace-evidence`; evidence-manifest and
 packet SHA-256 are
 `7d8f42e9c0f229026db8b107f83fb7e637bd7494a3b7e96ddc062c894258ee30` and
 `a57bef5d82d5e8c60ddbd618a93c865470924608e0c5a141bbd11251e90ab99c`.

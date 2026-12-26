@@ -174,7 +174,7 @@ Architecture inputs observed before this decision include:
 - `storage-engine-domain/src/main/java/com/example/magrathea/storageengine/domain/valueobject/FailureDomain.java` currently models only rack, host, and disk levels; the YAML device/disk-set catalogs do not yet express the complete concrete parent-linked cluster topology.
 - `pom.xml` and `scripts/run-dependency-check.sh` contain the existing opt-in OWASP Dependency-Check monitoring/fail-closed configuration and machine-readable analysis path.
 - `Dockerfile` runs the JVM image as the `magrathea` user, and `scripts/validate-jvm-container-replacement.sh` checks non-root execution for the existing single-node replacement scenario.
-- Domain research observation: `/home/paperboy/.llm-wiki/wiki/sources/obs-2026-07-12-ep-8-authoritative-cluster-and-supply-chain-research-complet.md`.
+- Domain research observation: `<local-llm-wiki>/wiki/sources/obs-2026-07-12-ep-8-authoritative-cluster-and-supply-chain-research-complet.md`.
 
 These were the original decision inputs. Subsequent ADR 0028 evidence implements the fixed A/B/C Ratis/direct whole-object baseline, ADR 0029 evidence implements bounded current-generation repair, and ADR 0031 evidence implements bounded periodic current-reference discovery for fixed A/B/C. They still do not prove expanded topology, dynamic membership, wider data semantics, anti-entropy beyond current named obligations, rebalance, cleanup, production cluster operation, or a current complete-reactor SBOM/license/hardening packet.
 

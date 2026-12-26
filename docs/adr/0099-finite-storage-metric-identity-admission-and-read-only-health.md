@@ -69,7 +69,7 @@ revision `220346c919361a1edb4459075ed4a81b1f76a137` (tree
   resource.
 
 Checksummed evidence is
-`/home/paperboy/workspace/.tmp/objectstorage-220346c9-health-metrics-evidence`; evidence-manifest and
+`<local-workspace>/.tmp/objectstorage-220346c9-health-metrics-evidence`; evidence-manifest and
 packet SHA-256 are
 `a54018b72945b88fa88c17b4d12e766bf4fb3512d71a832c02c0eef2fadda76a` and
 `355d083ec782ae9db58c8c02bd6731d460a5084f07cf9c8298f6c35e8b5d9bb9`.

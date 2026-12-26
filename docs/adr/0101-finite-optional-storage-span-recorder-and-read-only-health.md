@@ -71,7 +71,7 @@ revision `bee40c3b` is followed by the explicit property binding at exact accept
 The exact source archive SHA-256 is
 `d3f5c5dd79dcb1cebd614ae0a4fac7157e4c3139e5f8610bde5fd65f7880b665`.
 Checksummed evidence is
-`/home/paperboy/workspace/.tmp/objectstorage-c3bf9a22-health-span-recorder-evidence`; evidence-manifest
+`<local-workspace>/.tmp/objectstorage-c3bf9a22-health-span-recorder-evidence`; evidence-manifest
 and packet SHA-256 are
 `c1135e21fe4e1c7c3c234a394179cd0101744be181724fb3c97ce30e7c2377f4` and
 `a37525458763875b7553f43e6e22c965bc23dab36d58915a0639cf7b063f7da9`.

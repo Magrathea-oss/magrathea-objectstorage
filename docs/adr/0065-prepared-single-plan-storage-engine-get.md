@@ -76,7 +76,7 @@ current file and verify its checksum, so deletion and post-cache tampering remai
   from one verified parse, proves repeated aggregate reads reuse the same cached snapshot, and
   retains deletion/tamper failure evidence.
 - Exact clean revision `f798390b68720b41aba5fd30e4c712dd2a0032af` evidence is preserved at
-  `/home/paperboy/workspace/.tmp/objectstorage-f798390b-manifest-snapshot-evidence`; evidence-manifest
+  `<local-workspace>/.tmp/objectstorage-f798390b-manifest-snapshot-evidence`; evidence-manifest
   / packet SHA-256 are `e1aeb653357990811b071633656e31d42b9b69ac9d213708a272d7ece4dd5363`
   / `42af91168f2a37ca6f9af1f22ba64dcd4d7a6d74aa5443cbb6eb656527700c0c`.
 - `FileSystemStorageConsistencyTest` proves filesystem preparation survives removal of the
@@ -97,7 +97,7 @@ current file and verify its checksum, so deletion and post-cache tampering remai
   both modes: WebTestClient receives HTTP 200 with the unchanged ETag and detects corrupt
   body/MD5 mismatch, while AWS CLI rejects the received body with expected-versus-calculated
   checksum evidence and confirms the committed ETag through `head-object`. `REQ-FS-004` retains
-  pre-response manifest rejection. At exact clean revision `25bfb3f5`, focused and complete Phase 2 runners pass in both modes. `REQ-UPLOAD-006` applies the same PLAIN boundary to default, SHA-256, and Content-MD5 upload profiles; focused and complete Phase 1 runners pass all three variants in both modes. Checksummed evidence is preserved at `/home/paperboy/workspace/.tmp/objectstorage-25bfb3f5-plain-integrity-evidence` with evidence-manifest / packet SHA-256 `7bae2775b97bdde5fb94a7eef9f26686c6d68d6b41a8f68f4f5265b858c04400` / `01657b01753de0cbdfcd9550c422a8cb2cc6f93ebea00c3eb8720a37f6d2a627`.
+  pre-response manifest rejection. At exact clean revision `25bfb3f5`, focused and complete Phase 2 runners pass in both modes. `REQ-UPLOAD-006` applies the same PLAIN boundary to default, SHA-256, and Content-MD5 upload profiles; focused and complete Phase 1 runners pass all three variants in both modes. Checksummed evidence is preserved at `<local-workspace>/.tmp/objectstorage-25bfb3f5-plain-integrity-evidence` with evidence-manifest / packet SHA-256 `7bae2775b97bdde5fb94a7eef9f26686c6d68d6b41a8f68f4f5265b858c04400` / `01657b01753de0cbdfcd9550c422a8cb2cc6f93ebea00c3eb8720a37f6d2a627`.
 - The historical 260-execution single-node WebTestClient requirement runner remains evidence only
   for its recorded revision; it is not represented as a current broad green run.
 - Its clean `REQ-PERF-014` packet passed request, integrity, representation, and cleanup

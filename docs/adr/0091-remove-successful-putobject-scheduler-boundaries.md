@@ -98,7 +98,7 @@ static runner is not claimed: exact predecessor `06ccb614` already failed the sa
 stale scenarios retained in the evidence packet.
 
 Checksummed final/predecessor logs, selected Cucumber JSON, environment, source identities, and scope
-are preserved at `/home/paperboy/workspace/.tmp/objectstorage-cbec6351-health-stack-evidence`;
+are preserved at `<local-workspace>/.tmp/objectstorage-cbec6351-health-stack-evidence`;
 evidence-manifest and compressed-packet SHA-256 are
 `42866552a13becc5ce9f7fd2652af1ccd1c25adfef8b2cf43dfeae22cfe374a3` and
 `a68ad33e145fc9a7d0bb758af7e982b250a21e98b1c88aa2f8f15f5fbb65d5c5`.
