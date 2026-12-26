@@ -45,6 +45,7 @@
 
     <properties>
         <cucumber.version>7.34.9</cucumber.version>
+        <magrathea-security.version>0.1.0-SNAPSHOT</magrathea-security.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>21</maven.compiler.release>
         <graalvm.buildtools.version>0.10.6</graalvm.buildtools.version>
@@ -292,6 +293,13 @@
                 <artifactId>cucumber-spring</artifactId>
                 <version>${cucumber.version}</version>
                 <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>works.magrathea.security</groupId>
+                <artifactId>magrathea-security-bom</artifactId>
+                <version>${magrathea-security.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
         </dependencies>
     </dependencyManagement>

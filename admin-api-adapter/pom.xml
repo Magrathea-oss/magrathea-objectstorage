@@ -29,6 +29,22 @@
             <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
         </dependency>
         <dependency>
+            <groupId>works.magrathea.security</groupId>
+            <artifactId>magrathea-security-identity</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>works.magrathea.security</groupId>
+            <artifactId>magrathea-suite-contracts</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>works.magrathea.security</groupId>
+            <artifactId>magrathea-security-reactive-ports</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>works.magrathea.security</groupId>
+            <artifactId>magrathea-security-spring-webflux</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
