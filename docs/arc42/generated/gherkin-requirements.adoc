@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 57
-* Scenarios discovered: 974
+* Feature files scanned: 58
+* Scenarios discovered: 981
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -28,7 +28,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |69
-|`@implemented-and-validated` |594
+|`@implemented-and-validated` |601
 |`@implemented-not-e2e-validated` |18
 |`@not-implemented` |29
 |`@partial` |132
@@ -84,7 +84,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@tracing-inspection-required` |2
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
-|`@webclient-required` |446
+|`@webclient-required` |453
 |`unknown/not-tagged` |263
 |===
 
@@ -93,8 +93,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |745
-|`@non-functional-requirement` |526
+|`@functional-requirement` |752
+|`@non-functional-requirement` |533
 |`unknown/not-tagged` |120
 |===
 
@@ -10099,6 +10099,209 @@ readable with byte-exact content after the rejected deletion.
   Then the response status is 409
   And the service error code is "BucketNotEmpty"
   Then object "records/preserved.txt" in bucket "delete-nonempty-bucket" remains readable with body "retain-this-object"
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature
+
+* Feature title: Business Need: S3 bucket, policy, Object Lock, and extended configuration operations enforce real semantics and survive restart
+* Feature tags: `@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`
+* Feature description:
++
+----
+As an S3 client and storage operator,
+I want Object Lock enforcement, policy status, public access blocks, bucket configuration families,
+and extended object operations to behave truthfully, enforce real protections, and survive full server restarts
+on the durable storage-engine backend.
+----
+
+===== REQ-S3-G07-001
+
+====== Scenario: PutObjectLegalHold, GetObjectLegalHold, PutObjectRetention, and GetObjectRetention enforce real delete protection across full restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature:9`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@security`, `@object-lock`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@REQ-S3-G07-001`, `@functional-requirement`, `@non-functional-requirement`, `@security`, `@object-lock`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for G07 semantic compatibility
+  When the client applies PutObjectLegalHold ON and PutObjectRetention in COMPLIANCE and GOVERNANCE modes and restarts the server
+  Then GetObjectLegalHold and GetObjectRetention return the persisted protections after restart
+  And deletion of a legal-held or COMPLIANCE-retained object is rejected with AccessDenied while GOVERNANCE deletion succeeds only with the bypass header
+----
+
+===== REQ-S3-G07-002
+
+====== Scenario: PutBucketPolicy, DeleteBucketPolicy, GetBucketPolicyStatus, PutPublicAccessBlock, GetPublicAccessBlock, and DeletePublicAccessBlock enforce public-access rules across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature:16`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-002`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@security`, `@policy`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@REQ-S3-G07-002`, `@functional-requirement`, `@non-functional-requirement`, `@security`, `@policy`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for G07 semantic compatibility
+  When the client configures PutBucketPolicy, inspects GetBucketPolicyStatus, applies PutPublicAccessBlock, and restarts the server
+  Then GetPublicAccessBlock and GetBucketPolicyStatus reflect the enforced restriction and block subsequent public policies with AccessDenied
+  And DeleteBucketPolicy and DeletePublicAccessBlock cleanly remove the configurations and return 404 thereafter
+----
+
+===== REQ-S3-G07-003
+
+====== Scenario: PutBucketEncryption, GetBucketEncryption, DeleteBucketEncryption, PutBucketAcl, GetBucketAcl, PutObjectAcl, PutBucketOwnershipControls, GetBucketOwnershipControls, and DeleteBucketOwnershipControls persist and enforce rules across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature:23`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-003`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@REQ-S3-G07-003`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for G07 semantic compatibility
+  When the client configures PutBucketEncryption, PutBucketAcl, PutObjectAcl, and PutBucketOwnershipControls and restarts the server
+  Then GetBucketEncryption, GetBucketAcl, and GetBucketOwnershipControls return the persisted values and reject BucketOwnerEnforced reversion with OwnershipControlsNotReversible
+  And DeleteBucketEncryption and DeleteBucketOwnershipControls remove those configurations
+----
+
+===== REQ-S3-G07-004
+
+====== Scenario: PutBucketLogging, GetBucketLogging, PutBucketAccelerateConfiguration, GetBucketAccelerateConfiguration, PutBucketRequestPayment, GetBucketRequestPayment, PutBucketReplication, GetBucketReplication, DeleteBucketReplication, PutBucketNotification, GetBucketNotification, and PutBucketNotificationConfiguration persist across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature:30`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-004`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@REQ-S3-G07-004`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for G07 semantic compatibility
+  When the client persists logging, accelerate, request payment, replication, and notification configurations and restarts the server
+  Then GetBucketLogging, GetBucketAccelerateConfiguration, GetBucketRequestPayment, GetBucketReplication, and GetBucketNotification return the exact stored documents after restart
+  And DeleteBucketReplication removes replication configuration
+----
+
+===== REQ-S3-G07-005
+
+====== Scenario: Analytics, Inventory, Metrics, and IntelligentTiering configuration families support Put, Get, List, and Delete across restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature:37`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-005`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@REQ-S3-G07-005`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for G07 semantic compatibility
+  When the client executes PutBucketAnalyticsConfiguration, PutBucketInventoryConfiguration, PutBucketMetricsConfiguration, and PutBucketIntelligentTieringConfiguration and restarts the server
+  Then GetBucketAnalyticsConfiguration, ListBucketAnalyticsConfigurations, GetBucketInventoryConfiguration, ListBucketInventoryConfigurations, GetBucketMetricsConfiguration, ListBucketMetricsConfigurations, GetBucketIntelligentTieringConfiguration, and ListBucketIntelligentTieringConfigurations return the persisted entries
+  And DeleteBucketAnalyticsConfiguration, DeleteBucketInventoryConfiguration, DeleteBucketMetricsConfiguration, and DeleteBucketIntelligentTieringConfiguration remove them cleanly
+----
+
+===== REQ-S3-G07-006
+
+====== Scenario: PutBucketAbac, GetBucketAbac, CreateBucketMetadataConfiguration, GetBucketMetadataConfiguration, DeleteBucketMetadataConfiguration, CreateBucketMetadataTableConfiguration, GetBucketMetadataTableConfiguration, DeleteBucketMetadataTableConfiguration, UpdateBucketMetadataInventoryTableConfiguration, UpdateBucketMetadataJournalTableConfiguration, RenameObject, RestoreObject, UpdateObjectEncryption, CreateSession, and ListDirectoryBuckets execute with durable outcomes
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature:44`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-006`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@durability`, `@restart-safety`, `@ep2-full-process-restart`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@REQ-S3-G07-006`, `@functional-requirement`, `@non-functional-requirement`, `@durability`, `@restart-safety`, `@webclient-required`, `@ep2-full-process-restart`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for G07 semantic compatibility
+  When the client exercises ABAC, bucket metadata and table configurations, RenameObject, RestoreObject, UpdateObjectEncryption, CreateSession, and ListDirectoryBuckets across a server restart
+  Then GetBucketAbac, GetBucketMetadataConfiguration, GetBucketMetadataTableConfiguration, RenameObject bytes and ETag, RestoreObject state, and UpdateObjectEncryption state all survive restart
+  And DeleteBucketMetadataConfiguration and DeleteBucketMetadataTableConfiguration remove the bucket metadata definitions cleanly
+----
+
+===== REQ-S3-G07-007
+
+====== Scenario: GetObjectTorrent, SelectObjectContent, and WriteGetObjectResponse compute real content-derived responses on storage-engine
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/s3-g07-semantic-compatibility-enforcement.feature:51`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-S3-G07-007`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@business-need`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@integrity`
+|Validation mode tags |`@webclient-required`
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@business-need`, `@requirement`, `@s3-api`, `@single-node`, `@storage-engine`, `@g07`, `@REQ-S3-G07-007`, `@functional-requirement`, `@non-functional-requirement`, `@integrity`, `@webclient-required`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server for G07 semantic compatibility
+  When the client uploads a CSV object and invokes GetObjectTorrent, SelectObjectContent, and WriteGetObjectResponse
+  Then GetObjectTorrent returns a real bencoded BitTorrent v1 metainfo carrying the object length and SHA-1 piece digest
+  And SelectObjectContent returns real projected CSV rows with exact BytesScanned and BytesReturned
+  And WriteGetObjectResponse streams the response payload and returns its computed MD5 ETag and request route
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-bucket-configuration.feature

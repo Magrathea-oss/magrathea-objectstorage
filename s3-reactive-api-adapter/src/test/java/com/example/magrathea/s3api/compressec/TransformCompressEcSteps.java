@@ -68,8 +68,6 @@ public class TransformCompressEcSteps {
         "575f42009c28a230e4326c31b94954d2ec21c1a860cc14f40f045301c06eca45";
     private static final String EXPECTED_ETAG = "6571ec0aad63dcd09f50e76da3cb20cd";
     private static final long EXPECTED_LENGTH = 4194304L;
-    private static final long COMPRESSED_LENGTH = 38528L;
-    private static final long STRIPE0_LOGICAL_LENGTH = 38528L;
     private static final int DATA_BLOCKS = 4;
     private static final int PARITY_BLOCKS = 2;
     private static final long SHARD_SIZE_BYTES = 1024L * 1024;
@@ -252,9 +250,13 @@ public class TransformCompressEcSteps {
             "manifest must record a non-empty policy configuration fingerprint (deviceHash)");
         assertFalse(manifest.getProperty("deviceHash").isBlank(),
             "deviceHash must not be blank");
-        // The EC input is the compressed framed GZIP stream, so totalOriginalSize is the sum
-        // of the EC shard logical lengths (38528), not the plaintext length.
-        assertEquals(String.valueOf(COMPRESSED_LENGTH), manifest.getProperty("totalOriginalSize"),
+        // The EC input is the compressed framed GZIP stream, so totalOriginalSize must equal
+        // compression.encodedLength (and strictly smaller than the 4 MiB plaintext; exact byte
+        // count varies by JDK zlib Deflater implementation, e.g. Temurin vs GraalVM).
+        long compressedLength = Long.parseLong(manifest.getProperty("compression.encodedLength"));
+        assertTrue(compressedLength > 0 && compressedLength < EXPECTED_LENGTH,
+            "compressed encoded length must be strictly between 0 and logical length, got " + compressedLength);
+        assertEquals(String.valueOf(compressedLength), manifest.getProperty("totalOriginalSize"),
             "manifest totalOriginalSize must equal the EC input (compressed) length");
         // Exact ordered forward chain COMPRESS,ERASURE_CODING via the committed policy decisions:
         // COMPRESS must be ENABLED at its exact decision index (1) and ERASURE_CODING at its exact
@@ -272,8 +274,6 @@ public class TransformCompressEcSteps {
         assertEquals("SHA256", manifest.getProperty("compression.decodedChecksum.algorithm"));
         assertEquals(EXPECTED_SHA256, manifest.getProperty("compression.decodedChecksum.value"),
             "descriptor decoded SHA-256 must match the plaintext");
-        assertEquals(String.valueOf(COMPRESSED_LENGTH), manifest.getProperty("compression.encodedLength"),
-            "descriptor encoded length must equal the compressed framed stream length");
         assertNotNull(manifest.getProperty("compression.encodedChecksum.value"),
             "descriptor must record the encoded-side SHA-256");
         assertNotNull(manifest.getProperty("compression.frameDecodedLimit"),
@@ -283,12 +283,11 @@ public class TransformCompressEcSteps {
         assertEquals(String.valueOf(EXPECTED_FRAME_COUNT), manifest.getProperty("compression.frameCount"),
             "descriptor must record the frame count");
         // Non-secret EC geometry: every committed artifact is an EC shard with an explicit 4+2
-        // stripe/shard layout and a committed shard SHA-256. The compressed stream spans 1 stripe:
-        // stripe0 = 38528 bytes (4 data + 2 parity), total 6 shards.
+        // stripe/shard layout and a committed shard SHA-256. The compressed stream spans 1 stripe.
         int artifactCount = manifestArtifactCount(manifest);
         assertEquals(EXPECTED_ARTIFACT_COUNT, artifactCount,
-            "manifest must record exactly 6 EC shards for a 38528-byte compressed stream (1 stripe)");
-        assertEcShardLayout(manifest, artifactCount);
+            "manifest must record exactly 6 EC shards for the compressed stream (1 stripe)");
+        assertEcShardLayout(manifest, artifactCount, compressedLength);
         // The inverse chain EC_REASSEMBLY then DECOMPRESS is driven by these committed descriptors.
         assertTrue(inverseChain.startsWith("EC_REASSEMBLY"),
             "inverse chain must begin with EC_REASSEMBLY for the COMPRESS+EC example");
@@ -296,7 +295,7 @@ public class TransformCompressEcSteps {
             "inverse chain must end with DECOMPRESS for the COMPRESS+EC example");
     }
 
-    private static void assertEcShardLayout(Properties manifest, int artifactCount) {
+    private static void assertEcShardLayout(Properties manifest, int artifactCount, long expectedStripeLength) {
         Map<Long, List<Integer>> stripeDataShards = new TreeMap<>();
         Map<Long, List<Integer>> stripeParityShards = new TreeMap<>();
         for (int i = 0; i < artifactCount; i++) {
@@ -312,8 +311,8 @@ public class TransformCompressEcSteps {
             long stripeLogicalLength = Long.parseLong(manifest.getProperty(prefix + "ecLayout.stripeLogicalLength"));
             assertEquals(0, stripeIndex,
                 "ecLayout stripeIndex must be 0 for the single-stripe compressed stream");
-            assertEquals(STRIPE0_LOGICAL_LENGTH, stripeLogicalLength,
-                "stripe0 stripeLogicalLength must be 38528");
+            assertEquals(expectedStripeLength, stripeLogicalLength,
+                "stripe0 stripeLogicalLength must match compression.encodedLength");
             int shardIndex = Integer.parseInt(manifest.getProperty(prefix + "ecLayout.shardIndex"));
             boolean parity = Boolean.parseBoolean(manifest.getProperty(prefix + "ecLayout.parity"));
             if (parity) {
@@ -381,16 +380,17 @@ public class TransformCompressEcSteps {
         }
         // Reassemble the compressed framed GZIP stream from the systematic data shards in
         // committed order, truncating each shard to the committed stripe logical length.
+        long compressedLength = Long.parseLong(manifest.getProperty("compression.encodedLength"));
         ByteArrayOutputStream compressedFramed = new ByteArrayOutputStream();
-        long stripeLogicalLength = STRIPE0_LOGICAL_LENGTH;
+        long stripeLogicalLength = compressedLength;
         for (byte[] dataShard : dataShards) {
             int take = (int) Math.min(dataShard.length, Math.max(0L, stripeLogicalLength));
             compressedFramed.write(dataShard, 0, take);
             stripeLogicalLength -= take;
         }
         byte[] compressedBytes = compressedFramed.toByteArray();
-        assertEquals(COMPRESSED_LENGTH, compressedBytes.length,
-            "reassembled compressed stream length must be 38528");
+        assertEquals(compressedLength, compressedBytes.length,
+            "reassembled compressed stream length must match compression.encodedLength");
         // Physical COMPRESS proof: the reassembled data-shard stream is the framed GZIP artifact,
         // never the plaintext.
         assertFalse(java.util.Arrays.equals(compressedBytes, fixtureBytes),

@@ -76,6 +76,8 @@ public class S3PathRouter {
             .GET("/{bucket}", queryParam("cors", v -> true),
                 iam("s3:GetBucketCORS", BUCKET, bucketConfig::getBucketCors))
             .GET("/{bucket}", queryParam("lifecycle", v -> true), bucketConfig::getBucketLifecycle)
+            .GET("/{bucket}", queryParam("policyStatus", v -> true),
+                iam("s3:GetBucketPolicyStatus", BUCKET, bucketConfig::getBucketPolicyStatus))
             .GET("/{bucket}", queryParam("policy", v -> true),
                 iam("s3:GetBucketPolicy", BUCKET, bucketConfig::getBucketPolicy))
             .GET("/{bucket}", queryParam("encryption", v -> true), bucketConfig::getBucketEncryption)
@@ -91,8 +93,10 @@ public class S3PathRouter {
             .GET("/{bucket}", queryParam("analytics", v -> true).and(queryParam("list-type", v -> true)), bucketConfig::listBucketAnalyticsConfigurations)
             .GET("/{bucket}", queryParam("inventory", v -> true).and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketInventory)
             .GET("/{bucket}", queryParam("inventory", v -> true).and(queryParam("list-type", v -> true)), bucketConfig::listBucketInventoryConfigurations)
-            .GET("/{bucket}", queryParam("metrics", v -> true), bucketConfig::getBucketMetrics)
-            .GET("/{bucket}", queryParam("intelligent-tiering", v -> true), bucketConfig::getBucketIntelligentTiering)
+            .GET("/{bucket}", queryParam("metrics", v -> true).and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketMetrics)
+            .GET("/{bucket}", queryParam("metrics", v -> true).and(queryParam("list-type", v -> true)), bucketConfig::listBucketMetricsConfigurations)
+            .GET("/{bucket}", queryParam("intelligent-tiering", v -> true).and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketIntelligentTiering)
+            .GET("/{bucket}", queryParam("intelligent-tiering", v -> true).and(queryParam("list-type", v -> true)), bucketConfig::listBucketIntelligentTieringConfigurations)
             .GET("/{bucket}", queryParam("uploads", v -> true),
                 iam("s3:ListBucketMultipartUploads", BUCKET, multipartHandler::listMultipartUploads))
             .GET("/{bucket}", queryParam("object-lock", v -> true), bucketConfig::getObjectLockConfiguration)

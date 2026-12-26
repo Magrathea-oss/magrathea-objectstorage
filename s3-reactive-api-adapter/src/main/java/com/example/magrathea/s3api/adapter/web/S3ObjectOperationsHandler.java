@@ -282,6 +282,8 @@ public class S3ObjectOperationsHandler {
     public Mono<ServerResponse> deleteObjects(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
+        boolean bypassGovernance = "true".equalsIgnoreCase(
+            request.headers().firstHeader("x-amz-bypass-governance-retention"));
         return xmlRequest.bodyToMono(DeleteObjectsCommand.class)
             .flatMap(cmd -> {
                 var versionlessObjects = cmd.objects().stream()
@@ -290,27 +292,41 @@ public class S3ObjectOperationsHandler {
                 var selectedVersions = cmd.objects().stream()
                     .filter(obj -> obj.versionId() != null)
                     .toList();
-                var deleted = cmd.quiet()
-                    ? List.<DeleteResultQuery.DeletedEntry>of()
-                    : versionlessObjects.stream()
-                        .map(obj -> new DeleteResultQuery.DeletedEntry(obj.key()))
-                        .toList();
-                var errors = selectedVersions.stream()
+                var initialErrors = new java.util.ArrayList<DeleteResultQuery.ErrorEntry>(selectedVersions.stream()
                     .map(obj -> new DeleteResultQuery.ErrorEntry(
                         obj.key(), obj.versionId(), "NoSuchVersion",
                         "The specified version does not exist."))
-                    .toList();
-                Mono<Void> deleteAll = Flux.fromIterable(versionlessObjects)
-                    .flatMap(obj -> objectService.deleteObject(
-                        ObjectKey.of(bucket, obj.key())))
-                    .then();
-                var result = new DeleteResultQuery(deleted, errors);
-                return deleteAll.then(Mono.defer(() -> ServerResponse.ok()
-                    .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(result)));
+                    .toList());
+                var deletedEntries = new java.util.ArrayList<DeleteResultQuery.DeletedEntry>();
+
+                return Flux.fromIterable(versionlessObjects)
+                    .concatMap(obj -> {
+                        var key = ObjectKey.of(bucket, obj.key());
+                        return objectLockDenialReason(key, bypassGovernance)
+                            .defaultIfEmpty("")
+                            .flatMap(reason -> {
+                                if (!reason.isEmpty()) {
+                                    initialErrors.add(new DeleteResultQuery.ErrorEntry(
+                                        obj.key(), null, "AccessDenied", reason));
+                                    return Mono.<Void>empty();
+                                }
+                                return objectService.deleteObject(key)
+                                    .doOnSuccess(ignored -> {
+                                        if (!cmd.isQuiet()) {
+                                            deletedEntries.add(new DeleteResultQuery.DeletedEntry(obj.key()));
+                                        }
+                                    });
+                            });
+                    })
+                    .then(Mono.defer(() -> ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(new DeleteResultQuery(List.copyOf(deletedEntries), List.copyOf(initialErrors)))));
             })
+            .onErrorResume(BucketNotFoundException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
             .onErrorResume(Throwable.class,
-                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+                e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MalformedXML",
+                    "The XML you provided was not well-formed: " + e.getMessage()));
     }
 
     // ─────────────────────────────────────────────────────
@@ -478,8 +494,11 @@ public class S3ObjectOperationsHandler {
                         size,
                         metadata != null ? metadata : Map.of(),
                         objectService.getContent(sourceObject.key()))
-                    .then(objectService.deleteObject(sourceKey))
-                    .then(S3ResponseBuilder.okWithEtag("\"\""));
+                    .flatMap(saved -> objectService.deleteObject(sourceKey)
+                        .then(S3ResponseBuilder.okWithEtag(
+                            saved.aggregate() != null && saved.aggregate().etag() != null
+                                ? "\"" + saved.aggregate().etag().replace("\"", "") + "\""
+                                : "\"\"")));
             })
             .switchIfEmpty(S3WebSupport.xmlError(
                 HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
@@ -550,9 +569,38 @@ public class S3ObjectOperationsHandler {
     /** DELETE /{bucket}/{key} -- DeleteObject */
     public Mono<ServerResponse> deleteObject(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
-        return objectService.deleteObject(objectKey)
-            .then(ServerResponse.noContent().build())
-            .onErrorResume(Throwable.class, e -> ServerResponse.noContent().build());
+        boolean bypassGovernance = "true".equalsIgnoreCase(
+            request.headers().firstHeader("x-amz-bypass-governance-retention"));
+        return objectLockDenialReason(objectKey, bypassGovernance)
+            .flatMap(reason -> S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied", reason))
+            .switchIfEmpty(Mono.defer(() -> objectService.deleteObject(objectKey)
+                .then(ServerResponse.noContent().build())
+                .onErrorResume(Throwable.class, e -> ServerResponse.noContent().build())));
+    }
+
+    /**
+     * Checks durable Object Lock protections (Legal Hold ON, active COMPLIANCE retention,
+     * and active GOVERNANCE retention without bypass header) before deleting an object.
+     */
+    private Mono<String> objectLockDenialReason(ObjectKey objectKey, boolean bypassGovernance) {
+        return objectService.getObjectLegalHold(objectKey.bucket(), objectKey)
+            .filter(hold -> hold.status())
+            .map(hold -> "Access Denied: Object is protected by an active Legal Hold")
+            .switchIfEmpty(Mono.defer(() -> objectService.getObjectLockConfiguration(objectKey.bucket(), objectKey)
+                .flatMap(lockConfig -> {
+                    var retainUntil = lockConfig.retention().appliedAt().plus(lockConfig.retention().duration());
+                    if (!retainUntil.isAfter(Instant.now())) {
+                        return Mono.empty();
+                    }
+                    if (lockConfig.mode() == com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration.ObjectLockMode.COMPLIANCE) {
+                        return Mono.just("Access Denied: Object is protected by COMPLIANCE retention until " + retainUntil);
+                    }
+                    if (!bypassGovernance) {
+                        return Mono.just("Access Denied: Object is protected by GOVERNANCE retention until " + retainUntil);
+                    }
+                    return Mono.empty();
+                })))
+            .onErrorResume(Throwable.class, ignored -> Mono.empty());
     }
 
     // ─────────────────────────────────────────────────────
@@ -562,21 +610,107 @@ public class S3ObjectOperationsHandler {
     /** POST /{bucket}/{key}?select -- SelectObjectContent */
     public Mono<ServerResponse> selectObjectContent(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
+        var xmlRequest = S3WebSupport.xmlCommandRequest(request);
         return objectService.getObject(objectKey)
-            .flatMap(obj -> request.bodyToMono(SelectObjectContentCommand.class)
-                .flatMap(cmd -> {
-                    var expression = cmd.expression() != null ? cmd.expression() : "";
-                    return ServerResponse.ok()
+            .flatMap(obj -> xmlRequest.bodyToMono(SelectObjectContentCommand.class)
+                .defaultIfEmpty(new SelectObjectContentCommand("SELECT * FROM S3Object", "SQL", null, null, null))
+                .flatMap(cmd -> org.springframework.core.io.buffer.DataBufferUtils.join(
+                        objectService.getContent(obj.key()), 16 * 1024 * 1024)
+                    .map(buffer -> {
+                        byte[] raw = new byte[buffer.readableByteCount()];
+                        try {
+                            buffer.read(raw);
+                        } finally {
+                            org.springframework.core.io.buffer.DataBufferUtils.release(buffer);
+                        }
+                        return evaluateSelect(raw, cmd);
+                    })
+                    .defaultIfEmpty(SelectObjectContentQuery.of("", 0L, 0L))
+                    .flatMap(result -> ServerResponse.ok()
                         .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(SelectObjectContentQuery.placeholder(expression));
-                })
-                .switchIfEmpty(Mono.defer(() -> ServerResponse.ok()
-                    .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(SelectObjectContentQuery.placeholder("")))))
+                        .bodyValue(result))))
             .switchIfEmpty(S3WebSupport.xmlError(
                 HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
-            .onErrorResume(Throwable.class,
-                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+            .onErrorResume(BucketNotFoundException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
+            .onErrorResume(IllegalArgumentException.class,
+                e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidExpression", e.getMessage()));
+    }
+
+    private static SelectObjectContentQuery evaluateSelect(byte[] raw, SelectObjectContentCommand cmd) {
+        String expression = cmd.expression() == null || cmd.expression().isBlank()
+            ? "SELECT * FROM S3Object"
+            : cmd.expression().trim();
+        String text = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
+        String delimiter = cmd.inputSerialization() != null && cmd.inputSerialization().csv() != null
+                && cmd.inputSerialization().csv().fieldDelimiter() != null
+                && !cmd.inputSerialization().csv().fieldDelimiter().isEmpty()
+            ? cmd.inputSerialization().csv().fieldDelimiter()
+            : ",";
+        boolean skipHeader = cmd.inputSerialization() != null && cmd.inputSerialization().csv() != null
+            && "USE".equalsIgnoreCase(cmd.inputSerialization().csv().fileHeaderInfo());
+
+        String[] rawLines = text.split("\\r?\\n");
+        var lines = new java.util.ArrayList<String>();
+        for (int i = 0; i < rawLines.length; i++) {
+            if (i == 0 && skipHeader) {
+                continue;
+            }
+            if (!rawLines[i].isEmpty()) {
+                lines.add(rawLines[i]);
+            }
+        }
+
+        int limit = Integer.MAX_VALUE;
+        var limitMatcher = Pattern.compile("(?i)\\bLIMIT\\s+(\\d+)\\b").matcher(expression);
+        if (limitMatcher.find()) {
+            limit = Integer.parseInt(limitMatcher.group(1));
+        }
+
+        var colMatcher = Pattern.compile("(?i)^SELECT\\s+(.+?)\\s+FROM\\s+S3Object").matcher(expression);
+        List<Integer> columnIndices = null;
+        if (colMatcher.find()) {
+            String projection = colMatcher.group(1).trim();
+            if (!"*".equals(projection)) {
+                columnIndices = new java.util.ArrayList<>();
+                for (String part : projection.split(",")) {
+                    var idxMatcher = Pattern.compile("(?i)(?:[a-z]+\\.)?_(\\d+)").matcher(part.trim());
+                    if (idxMatcher.find()) {
+                        columnIndices.add(Integer.parseInt(idxMatcher.group(1)) - 1);
+                    }
+                }
+                if (columnIndices.isEmpty()) {
+                    columnIndices = null;
+                }
+            }
+        }
+
+        StringBuilder out = new StringBuilder();
+        int emitted = 0;
+        for (String line : lines) {
+            if (emitted >= limit) {
+                break;
+            }
+            if (columnIndices == null) {
+                out.append(line).append('\n');
+            } else {
+                String[] fields = line.split(Pattern.quote(delimiter), -1);
+                for (int i = 0; i < columnIndices.size(); i++) {
+                    if (i > 0) {
+                        out.append(delimiter);
+                    }
+                    int col = columnIndices.get(i);
+                    if (col >= 0 && col < fields.length) {
+                        out.append(fields[col]);
+                    }
+                }
+                out.append('\n');
+            }
+            emitted++;
+        }
+        String resultText = out.toString();
+        long returnedBytes = resultText.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        return SelectObjectContentQuery.of(resultText, raw.length, returnedBytes);
     }
 
     // ─────────────────────────────────────────────────────
@@ -587,14 +721,40 @@ public class S3ObjectOperationsHandler {
     public Mono<ServerResponse> writeGetObjectResponse(ServerRequest request) {
         var requestId = request.headers().firstHeader(
             S3Header.X_AMZ_REQUEST_ID.headerName());
+        var requestRoute = request.headers().firstHeader("x-amz-request-route");
 
-        return request.bodyToFlux(DataBuffer.class)
-            .then()
-            .then(ServerResponse.ok()
-                .header(S3Header.X_AMZ_REQUEST_ID.headerName(),
-                    requestId != null ? requestId : "")
-                .build())
-            .onErrorResume(Throwable.class,
+        return Mono.defer(() -> {
+            final java.security.MessageDigest md5;
+            try {
+                md5 = java.security.MessageDigest.getInstance("MD5");
+            } catch (Exception ex) {
+                return Mono.error(new IllegalStateException("MD5 unavailable", ex));
+            }
+            long[] totalBytes = new long[]{0L};
+            return request.bodyToFlux(DataBuffer.class)
+                .doOnNext(buffer -> {
+                    try {
+                        byte[] chunk = new byte[buffer.readableByteCount()];
+                        buffer.read(chunk);
+                        md5.update(chunk);
+                        totalBytes[0] += chunk.length;
+                    } finally {
+                        org.springframework.core.io.buffer.DataBufferUtils.release(buffer);
+                    }
+                })
+                .then(Mono.defer(() -> {
+                    String etag = "\"" + java.util.HexFormat.of().formatHex(md5.digest()) + "\"";
+                    var builder = ServerResponse.ok()
+                        .header(S3Header.X_AMZ_REQUEST_ID.headerName(), requestId != null ? requestId : "")
+                        .header("ETag", etag)
+                        .header("x-amz-bytes-written", String.valueOf(totalBytes[0]));
+                    if (requestRoute != null && !requestRoute.isBlank()) {
+                        builder.header("x-amz-request-route", requestRoute);
+                    }
+                    return builder.build();
+                }));
+        })
+            .onErrorResume(BucketNotFoundException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
 }

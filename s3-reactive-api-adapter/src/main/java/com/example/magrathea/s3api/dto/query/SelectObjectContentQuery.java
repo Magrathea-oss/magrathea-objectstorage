@@ -41,19 +41,17 @@ public record SelectObjectContentQuery(
         long bytesReturned
     ) {}
 
-    /**
-     * Factory method for a placeholder select result.
-     *
-     * @param expression the SQL expression that was received
-     * @return a placeholder SelectObjectContentQuery acknowledging the request
-     */
-    public static SelectObjectContentQuery placeholder(String expression) {
+    public static SelectObjectContentQuery of(String content, long bytesScanned, long bytesReturned) {
         return new SelectObjectContentQuery(
             new Payload(
-                new Records("Placeholder: select request acknowledged"),
-                new Stats(0, 0),
-                new Progress(0, 0)
+                new Records(content),
+                new Stats(bytesScanned, bytesReturned),
+                new Progress(bytesScanned, bytesReturned)
             )
         );
+    }
+
+    public static SelectObjectContentQuery placeholder(String expression) {
+        return of("Placeholder: select request acknowledged", 0, 0);
     }
 }

@@ -51,14 +51,17 @@ import com.example.magrathea.s3api.dto.query.BucketAnalyticsListQuery;
 import com.example.magrathea.s3api.dto.query.BucketAnalyticsQuery;
 import com.example.magrathea.s3api.dto.query.BucketCorsQuery;
 import com.example.magrathea.s3api.dto.query.BucketEncryptionQuery;
+import com.example.magrathea.s3api.dto.query.BucketIntelligentTieringListQuery;
 import com.example.magrathea.s3api.dto.query.BucketIntelligentTieringQuery;
 import com.example.magrathea.s3api.dto.query.BucketInventoryListQuery;
 import com.example.magrathea.s3api.dto.query.BucketInventoryQuery;
 import com.example.magrathea.s3api.dto.query.BucketLifecycleQuery;
 import com.example.magrathea.s3api.dto.query.BucketLoggingQuery;
+import com.example.magrathea.s3api.dto.query.BucketMetricsListQuery;
 import com.example.magrathea.s3api.dto.query.BucketMetricsQuery;
 import com.example.magrathea.s3api.dto.query.BucketNotificationQuery;
 import com.example.magrathea.s3api.dto.query.BucketOwnershipControlsQuery;
+import com.example.magrathea.s3api.dto.query.BucketPolicyStatusQuery;
 import com.example.magrathea.s3api.dto.query.BucketReplicationQuery;
 import com.example.magrathea.s3api.dto.query.BucketRequestPaymentQuery;
 import com.example.magrathea.s3api.dto.query.BucketWebsiteQuery;
@@ -199,7 +202,7 @@ public class S3BucketConfigHandler {
                 "NoSuchEncryptionConfiguration", "The encryption configuration does not exist",
                 EncryptionConfigurationCommand.class,
                 (request, bucket) -> bucketConfig(bucket, BucketConfig::getEncryptionConfiguration),
-                (bucket, cmd) -> new BucketEncryptionConfiguration(bucket.name(), cmd.ruleId(), cmd.algorithm(), cmd.kmsKeyId()),
+                (bucket, cmd) -> new BucketEncryptionConfiguration(bucket.name(), cmd.effectiveRuleId(), cmd.effectiveAlgorithm(), cmd.effectiveKmsKeyId()),
                 Bucket::withEncryptionConfiguration,
                 Bucket::withEncryptionConfigurationDeleted,
                 ec -> BucketEncryptionQuery.from(Optional.of(ec))
@@ -208,7 +211,7 @@ public class S3BucketConfigHandler {
                 "NoSuchLoggingConfiguration", "The logging configuration does not exist",
                 LoggingConfigurationCommand.class,
                 (request, bucket) -> bucketConfig(bucket, BucketConfig::getLoggingConfiguration),
-                (bucket, cmd) -> new BucketLoggingConfiguration(bucket.name(), cmd.targetBucket(), cmd.targetPrefix()),
+                (bucket, cmd) -> new BucketLoggingConfiguration(bucket.name(), cmd.effectiveTargetBucket(), cmd.effectiveTargetPrefix()),
                 Bucket::withLoggingConfiguration,
                 Bucket::withLoggingConfigurationDeleted,
                 lc -> BucketLoggingQuery.from(Optional.of(lc))
@@ -390,7 +393,7 @@ public class S3BucketConfigHandler {
             MediaType.APPLICATION_XML,
             (request, bucket) -> bucketConfig(bucket, BucketConfig::getOwnershipControls),
             (request, bucket) -> request.bodyToMono(OwnershipControlsCommand.class)
-                .map(cmd -> new BucketOwnershipControls(bucket.name(), cmd.id(), cmd.ownership())),
+                .map(cmd -> new BucketOwnershipControls(bucket.name(), cmd.effectiveId(), cmd.effectiveOwnership())),
             (bucket, value) -> Mono.just(bucket.withOwnershipControls(value)),
             Bucket::withOwnershipControlsDeleted,
             oc -> BucketOwnershipControlsQuery.from(Optional.of(oc)),
@@ -550,12 +553,31 @@ public class S3BucketConfigHandler {
 
     private BucketNotificationConfiguration toNotificationConfiguration(Bucket bucket,
                                                                           NotificationConfigurationCommand command) {
-        var events = list(command.eventConfigurations()).stream()
-            .map(eventConfig -> new BucketNotificationConfiguration.NotificationEvent(
+        var events = new java.util.ArrayList<BucketNotificationConfiguration.NotificationEvent>();
+        for (var eventConfig : list(command.eventConfigurations())) {
+            events.add(new BucketNotificationConfiguration.NotificationEvent(
                 eventConfig.event(), eventConfig.topicArn(), eventConfig.queueArn(), eventConfig.lambdaArn(),
-                list(eventConfig.filterRules())))
-            .toList();
-        return new BucketNotificationConfiguration(bucket.name(), events);
+                list(eventConfig.filterRules())));
+        }
+        for (var q : list(command.queueConfigurations())) {
+            for (var ev : list(q.events())) {
+                events.add(new BucketNotificationConfiguration.NotificationEvent(
+                    ev, null, q.queue(), null, List.of()));
+            }
+        }
+        for (var t : list(command.topicConfigurations())) {
+            for (var ev : list(t.events())) {
+                events.add(new BucketNotificationConfiguration.NotificationEvent(
+                    ev, t.topic(), null, null, List.of()));
+            }
+        }
+        for (var fn : list(command.cloudFunctionConfigurations())) {
+            for (var ev : list(fn.events())) {
+                events.add(new BucketNotificationConfiguration.NotificationEvent(
+                    ev, null, null, fn.cloudFunction(), List.of()));
+            }
+        }
+        return new BucketNotificationConfiguration(bucket.name(), List.copyOf(events));
     }
 
     private BucketReplicationConfiguration toReplicationConfiguration(Bucket bucket,
@@ -880,6 +902,31 @@ public class S3BucketConfigHandler {
         return deleteConfig(request, ConfigType.POLICY);
     }
 
+    public Mono<ServerResponse> getBucketPolicyStatus(ServerRequest request) {
+        return findBucket(request, bucket -> {
+            var policyOpt = bucketConfig(bucket, BucketConfig::getBucketPolicy)
+                .filter(p -> !p.isBlank());
+            if (policyOpt.isEmpty()) {
+                return S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
+                    "NoSuchBucketPolicy", "The bucket policy does not exist");
+            }
+            boolean isPublic;
+            try {
+                var document = JSON_MAPPER.readTree(policyOpt.get());
+                isPublic = isPublicPolicy(document);
+            } catch (JacksonException e) {
+                return S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "InternalError", "Stored bucket policy could not be parsed");
+            }
+            boolean restrictedByPab = bucketConfig(bucket, BucketConfig::getPublicAccessBlockConfiguration)
+                .map(PublicAccessBlockConfiguration::restrictPublicBuckets)
+                .orElse(false);
+            return ServerResponse.ok()
+                .contentType(MediaType.APPLICATION_XML)
+                .bodyValue(new BucketPolicyStatusQuery(isPublic && !restrictedByPab));
+        });
+    }
+
     public Mono<ServerResponse> getBucketEncryption(ServerRequest request) {
         return getConfig(request, ConfigType.ENCRYPTION);
     }
@@ -1066,6 +1113,18 @@ public class S3BucketConfigHandler {
         return deleteConfig(request, ConfigType.METRICS);
     }
 
+    public Mono<ServerResponse> listBucketMetricsConfigurations(ServerRequest request) {
+        return findBucket(request, bucket -> {
+            var entries = bucketConfig(bucket, BucketConfig::getMetricsConfiguration)
+                .filter(mc -> mc.metricsId() != null && !mc.metricsId().isBlank())
+                .map(mc -> List.of(new BucketMetricsListQuery.MetricsConfigurationEntry(mc.metricsId())))
+                .orElse(List.of());
+            return ServerResponse.ok()
+                .contentType(MediaType.APPLICATION_XML)
+                .bodyValue(new BucketMetricsListQuery(false, entries));
+        });
+    }
+
     public Mono<ServerResponse> getBucketIntelligentTiering(ServerRequest request) {
         return getConfig(request, ConfigType.INTELLIGENT_TIERING);
     }
@@ -1076,6 +1135,20 @@ public class S3BucketConfigHandler {
 
     public Mono<ServerResponse> deleteBucketIntelligentTiering(ServerRequest request) {
         return deleteConfig(request, ConfigType.INTELLIGENT_TIERING);
+    }
+
+    public Mono<ServerResponse> listBucketIntelligentTieringConfigurations(ServerRequest request) {
+        return findBucket(request, bucket -> {
+            var entries = bucketConfig(bucket, BucketConfig::getIntelligentTieringConfiguration)
+                .filter(itc -> itc.tieringId() != null && !itc.tieringId().isBlank())
+                .map(itc -> List.of(new BucketIntelligentTieringListQuery.IntelligentTieringConfigurationEntry(
+                    itc.tieringId(),
+                    itc.autoTieringStatus() != null ? itc.autoTieringStatus() : "Enabled")))
+                .orElse(List.of());
+            return ServerResponse.ok()
+                .contentType(MediaType.APPLICATION_XML)
+                .bodyValue(new BucketIntelligentTieringListQuery(false, entries));
+        });
     }
 
     // ─────────────────────────────────────────────────────

@@ -8,6 +8,7 @@ import java.util.List;
 
 /**
  * Command DTO for DeleteObjects XML body (POST /{bucket}?delete).
+ * {@code <Quiet>} is optional per S3 specification and defaults to {@code false}.
  */
 @JacksonXmlRootElement(
     localName = "Delete",
@@ -24,8 +25,16 @@ public record DeleteObjectsCommand(
     @JacksonXmlProperty(
         localName = "Quiet",
         namespace = "http://s3.amazonaws.com/doc/2006-03-01/")
-    boolean quiet
+    Boolean quiet
 ) {
+    public List<ObjectEntry> objects() {
+        return objects == null ? List.of() : objects;
+    }
+
+    public boolean isQuiet() {
+        return Boolean.TRUE.equals(quiet);
+    }
+
     public record ObjectEntry(
         @JacksonXmlProperty(
             localName = "Key",
