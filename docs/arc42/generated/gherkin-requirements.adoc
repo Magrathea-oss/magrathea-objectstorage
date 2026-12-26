@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 53
-* Scenarios discovered: 970
+* Feature files scanned: 55
+* Scenarios discovered: 972
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -33,7 +33,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@not-implemented` |29
 |`@partial` |132
 |`@placeholder` |5
-|`unknown/not-tagged` |123
+|`unknown/not-tagged` |125
 |===
 
 ==== Validation mode tag counts
@@ -85,7 +85,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |446
-|`unknown/not-tagged` |259
+|`unknown/not-tagged` |261
 |===
 
 ==== Classification tag counts
@@ -95,12 +95,85 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@functional-requirement` |745
 |`@non-functional-requirement` |526
-|`unknown/not-tagged` |116
+|`unknown/not-tagged` |118
 |===
 
 === Scenarios by Stakeholder Audience, Feature, and Requirement ID
 
 Scenario entries are grouped first by ADR 0020 stakeholder audience, then by feature file/title, then by requirement group. When a scenario ID uses a final letter suffix such as `REQ-S3-001-A`, the requirement group is shown as `REQ-S3-001` while the full scenario ID remains listed under requirement IDs.
+
+=== Other executable Gherkin
+
+Feature files that still use the generic `Feature` keyword; review and classify these paths as `Business Need` or `Ability`.
+
+==== s3-reactive-api-adapter/src/test/features/magrathea-g06-signed-durability.feature
+
+* Feature title: Feature: G06 Signed S3 single, multipart, abort, delete, metadata, and process restart verification
+* Feature tags: unknown/not-tagged
+
+===== unknown/not-tagged
+
+====== Scenario: Real SigV4 signed client verifies single and multipart bytes, metadata, retry, abort/delete isolation, and survival across full server restart
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/magrathea-g06-signed-durability.feature:3`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |unknown/not-tagged
+|Classification |unknown/not-tagged
+|Capability area tags |unknown/not-tagged
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |unknown/not-tagged
+|Protocol smoke |`no`
+|All tags |unknown/not-tagged
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a real storage-engine Object Storage server with SigV4 security enabled on a temporary persistent root
+  When a real SigV4 signed client creates a bucket, writes and retries a single object with custom metadata, completes a 2-part multipart upload, aborts a partial multipart upload, and deletes a temporary object
+  Then signed reads verify exact SHA-256 bytes and metadata before restart while aborted and deleted objects return 404
+  When the Object Storage server is fully stopped and restarted on the same storage root
+  Then signed reads after restart verify identical SHA-256 bytes and metadata for both single and multipart objects and aborted or deleted objects remain 404
+----
+
+==== s3-reactive-api-adapter/src/test/features/magrathea-security-g04.feature
+
+* Feature title: Feature: G04 Object Storage unified magrathea-security authorization matrix and standalone developer profile
+* Feature tags: unknown/not-tagged
+
+===== unknown/not-tagged
+
+====== Scenario: S3 SigV4, delegated gateway, federated OIDC, workload, revocation, and Admin enforce unified policies with zero persistence on denial
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/magrathea-security-g04.feature:3`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |unknown/not-tagged
+|Classification |unknown/not-tagged
+|Capability area tags |unknown/not-tagged
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |unknown/not-tagged
+|Protocol smoke |`no`
+|All tags |unknown/not-tagged
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given an Object Storage security setup with SigV4 credentials, bucket policies, explicit deny, and Admin scopes
+  When a native SigV4 client signs a valid GET request for an allowed object
+  Then SigV4 verification succeeds and the unified ObjectStoreApplicationAuthorizer allows the read
+  And an authenticated read-only principal is denied on "s3:PutObject" with zero persistent writes
+  And a delegated Samba VFS gateway ingress and a WebDAV ingress cannot bypass the S3 explicit-deny policy
+  And a workload identity is allowed for authorized bucket writes until revoked, after which writes are denied with zero persistence
+  And an OIDC federated Admin caller with read-only scope can read admin state but is denied admin mutations with zero persistent effects
+  And standalone LAN homelab operation succeeds only when the developer profile is explicitly enabled while default mode fails closed
+----
 
 === Requirements — Business Need
 

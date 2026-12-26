@@ -490,4 +490,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Serve one object store through protocol adapters (S3, WebDAV, Samba)
 |✅ Accepted
 
+|link:../../adr/0122-ack-durability-and-integrity-contract.md[0122]
+|G06 ACK, durability boundaries, streaming integrity, and maintenance separation contract
+|✅ Accepted (2026-12-26, G06)
+
 |===
