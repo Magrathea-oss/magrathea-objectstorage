@@ -23,6 +23,16 @@ const ARC42_DIR = resolve(magratheaRoot, 'docs/arc42');
 const ARC42_TEMPLATE_PATH = resolve(ARC42_DIR, 'arc42-template.adoc');
 const OUTPUT_DIR = resolve(projectRoot, 'src/main/resources/static/docs');
 
+// Reproducible packages use the same source timestamp as their Maven and OCI artifacts.
+const sourceEpoch = process.env.SOURCE_DATE_EPOCH;
+if (sourceEpoch !== undefined && !/^\d+$/.test(sourceEpoch)) {
+  throw new Error('SOURCE_DATE_EPOCH must be a non-negative integer number of seconds');
+}
+const revisionDate = sourceEpoch === undefined ? new Date() : new Date(Number(sourceEpoch) * 1000);
+if (Number.isNaN(revisionDate.getTime())) {
+  throw new Error('SOURCE_DATE_EPOCH is outside the supported date range');
+}
+
 // ──────────────────────────────────────────────────────────────────
 // Main
 // ──────────────────────────────────────────────────────────────────
@@ -42,7 +52,7 @@ const jsonTree = convertFile(ARC42_TEMPLATE_PATH, 'asciidoc', {
     'icons': 'font',
     'sectlinks': true,
     'revnumber': '1.0.0',
-    'revdate': new Date().toISOString().slice(0, 10),
+    'revdate': revisionDate.toISOString().slice(0, 10),
     'revremark': 'Generated from ARC42 template',
   },
 });

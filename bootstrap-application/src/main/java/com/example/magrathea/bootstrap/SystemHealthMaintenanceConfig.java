@@ -69,7 +69,7 @@ public class SystemHealthMaintenanceConfig {
             @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}")
             String storageRoot) {
         return new LocalS3LifecycleExpirationTask(
-                references, buckets, new LifecycleExpirationPolicy(), clock,
+                references, buckets::findByName, new LifecycleExpirationPolicy(), clock,
                 Path.of(storageRoot));
     }
 

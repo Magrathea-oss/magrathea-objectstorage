@@ -6,6 +6,7 @@ on:
   pull_request:
   push:
     branches:
+      - develop
       - main
       - master
     tags:
@@ -85,7 +86,7 @@ jobs:
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7
 
       - name: Run complete root Maven test gate
-        run: mvn -B --no-transfer-progress test
+        run: ./mvnw -B --no-transfer-progress test
 
       - name: Check Git diff whitespace
         run: git diff --check
@@ -116,7 +117,7 @@ jobs:
 
       - name: Validate all packaged S3 and Admin listener combinations
         run: >-
-          mvn -B --no-transfer-progress -pl bootstrap-application -am
+          ./mvnw -B --no-transfer-progress -pl bootstrap-application -am
           -Dtest=PhaseEp7AdminServerBoundaryCucumberTest
           -Dsurefire.failIfNoSpecifiedTests=false verify
 
@@ -150,7 +151,7 @@ jobs:
 
       - name: Validate EP-8 architecture contract
         run: >-
-          mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am
+          ./mvnw -B --no-transfer-progress -pl s3-reactive-api-adapter -am
           -Dsurefire.failIfNoSpecifiedTests=false
           -Dtest=PhaseEp8ArchitectureContractCucumberTest test
 
@@ -198,7 +199,7 @@ jobs:
           set +e
           bash scripts/run-supply-chain-evidence.sh 2>&1 | tee target/ep8-supply-chain-evidence.log
           evidence_status=${PIPESTATUS[0]}
-          mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am \
+          ./mvnw -B --no-transfer-progress -pl s3-reactive-api-adapter -am \
             -Dsurefire.failIfNoSpecifiedTests=false \
             -Dtest=PhaseEp8SupplyChainEvidenceCucumberIT test
           contract_status=$?
@@ -291,7 +292,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p target
-          mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=PhaseEp1SecurityIdentityRequirementsCucumberTest,PhaseEp1SecurityIdentityAwsCliCucumberTest,Ep1SecurityServicesSpecsCucumberTest,PhaseEp2MetadataDurabilityCucumberTest,PhaseEp2MetadataDurabilityFullRestartCucumberTest,Phase3ReactivePipelineStaticArchitectureSpecsCucumberTest,Phase3RuntimeBackpressureSpecsCucumberTest,PhaseEp4SpaceManagementSpecsCucumberTest,PhaseEp4CapacityWebCucumberTest,PhaseEp4CapacityAwsCliCucumberTest,PhaseEp5OperabilityRequirementsCucumberTest,PhaseEp5StorageMigrationSpecsCucumberTest,PhaseEp5DeliverySpecsCucumberTest,PhaseEp7AdminApiRequirementsCucumberTest,S3ApiSemanticCoverageReportSpecsCucumberTest,Phase5S3SemanticCompatibilityRequirementsCucumberTest,Phase5S3SemanticCompatibilityAwsCliCucumberTest,Phase5MultipartFullRestartCucumberTest test | tee target/focused-cucumber.log
+          ./mvnw -B --no-transfer-progress -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=PhaseEp1SecurityIdentityRequirementsCucumberTest,PhaseEp1SecurityIdentityAwsCliCucumberTest,Ep1SecurityServicesSpecsCucumberTest,PhaseEp2MetadataDurabilityCucumberTest,PhaseEp2MetadataDurabilityFullRestartCucumberTest,Phase3ReactivePipelineStaticArchitectureSpecsCucumberTest,Phase3RuntimeBackpressureSpecsCucumberTest,PhaseEp4SpaceManagementSpecsCucumberTest,PhaseEp4CapacityWebCucumberTest,PhaseEp4CapacityAwsCliCucumberTest,PhaseEp5OperabilityRequirementsCucumberTest,PhaseEp5StorageMigrationSpecsCucumberTest,PhaseEp5DeliverySpecsCucumberTest,PhaseEp7AdminApiRequirementsCucumberTest,S3ApiSemanticCoverageReportSpecsCucumberTest,Phase5S3SemanticCompatibilityRequirementsCucumberTest,Phase5S3SemanticCompatibilityAwsCliCucumberTest,Phase5MultipartFullRestartCucumberTest test | tee target/focused-cucumber.log
           if grep -q 'Using generated security password' target/focused-cucumber.log; then
             echo 'Unexpected generated Spring Security password in focused Cucumber log' >&2
             exit 1
@@ -320,7 +321,7 @@ jobs:
           set -o pipefail
           mkdir -p target/ci-req-pipeline-017
           # REQ-PIPELINE-019: 26 scenarios / 303 expanded Gherkin steps (104 Background + 199 scenario).
-          mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am \
+          ./mvnw -B --no-transfer-progress -pl s3-reactive-api-adapter -am \
             -Dsurefire.failIfNoSpecifiedTests=false \
             -Dtest=ReqPipeline017EcReconstructionCucumberTest,ReqPipeline018ParameterizedEcCucumberTest,ReqPipeline019LocalFaultInjectionCucumberTest,Phase3PipelineUnitSpecsCucumberTest test \
             2>&1 | tee target/ci-req-pipeline-017/focused-local-ec.log
@@ -365,7 +366,9 @@ jobs:
         run: |
           set -euo pipefail
           packages=()
-          command -v mvn >/dev/null 2>&1 || packages+=(maven)
+          test -x ./mvnw
+          command -v curl >/dev/null 2>&1 || packages+=(curl)
+          command -v unzip >/dev/null 2>&1 || packages+=(unzip)
           command -v openssl >/dev/null 2>&1 || packages+=(openssl)
           command -v aws >/dev/null 2>&1 || packages+=(awscli)
           if (( ${#packages[@]} > 0 )); then
@@ -375,7 +378,7 @@ jobs:
           java_version="$(java -version 2>&1 | awk -F '"' '/version/ { split($2, parts, "."); print parts[1]; exit }')"
           test "$java_version" = "21"
           java -version
-          mvn --version
+          ./mvnw --version
           openssl version
           aws --version
 
@@ -405,7 +408,7 @@ jobs:
           set +e
           # Shared real-process runners: REQ-CLUSTER-001..005, 019/020, fixed EC reads 030, and parameterized EC reads 036 (26 scenarios, 350 steps).
           timeout --signal=TERM --kill-after=30s 35m \
-            mvn -B --no-transfer-progress -Pep10-cluster-tests \
+            ./mvnw -B --no-transfer-progress -Pep10-cluster-tests \
               -pl bootstrap-application -am \
               -Dsurefire.failIfNoSpecifiedTests=false \
               -Dtest=PhaseEp10CreateBucketRealProcessCucumberTest,ReqCluster036RealProcessCucumberTest test \
@@ -433,7 +436,7 @@ jobs:
           # took 12.938s and 29.00s respectively, so 20 minutes retains bounded headroom for
           # cold GitHub-hosted runners.
           timeout --signal=TERM --kill-after=30s 20m \
-            mvn -B --no-transfer-progress -Pep10-cluster-tests \
+            ./mvnw -B --no-transfer-progress -Pep10-cluster-tests \
               -pl cluster-control-ratis-infrastructure,cluster-data-grpc-infrastructure,s3-reactive-api-adapter -am \
               -Dsurefire.failIfNoSpecifiedTests=false \
               -Dtest=PhaseEp10ControlPlaneCucumberTest,PhaseEp10ControlPlaneTlsCucumberTest,PhaseEp10RepairControlCucumberTest,ReqCluster015DistributedEcCucumberTest,ReqCluster024CucumberTest,ReqCluster027CucumberTest,ReqCluster028CommittedEcFaultCucumberTest,ReqCluster029EcShardHealingCucumberTest,ReqCluster031EcRebalanceCucumberTest,ReqCluster032EcCleanupCucumberTest,ReqCluster033EcGeometryCucumberTest,ReqCluster034ParameterizedEcPublicationCucumberTest,ReqCluster035ParameterizedEcHealingCucumberTest,ReqCluster037ParameterizedEcRebalanceCucumberTest,ReqCluster038ParameterizedEcRetirementCucumberTest,ReqCluster039ParameterizedEcCleanupCucumberTest,ReqCluster040ReplicaFrameFaultCucumberTest,ReqCluster041SplitRoleLifecycleCucumberTest,ReqCluster042ReceiverDeliveryCucumberTest,ReqCluster043DirectionalReplicaDataLossCucumberTest,ReqCluster044CoordinatorIngressLossCucumberTest,ReqCluster045ClusterControlCucumberTest,ReqCluster046LeaderTransitionCucumberTest,ReqCluster047TotalIsolationCucumberTest,ReqCluster048ResponsePathCucumberTest,PhaseEp10DataPlaneCucumberTest,ReqCluster014ArchitectureContractCucumberTest,PhaseEp10ClusterCoordinationCucumberTest test \
@@ -547,13 +550,13 @@ jobs:
           cache: maven
 
       - name: Validate EP-6 object, multipart, timeout, concurrency, and rate limits
-        run: mvn -B --no-transfer-progress -Pep6-performance-capacity-tests -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
+        run: ./mvnw -B --no-transfer-progress -Pep6-performance-capacity-tests -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
 
       - name: Validate EP-6 real TCP connection cap
-        run: mvn -B --no-transfer-progress -Pep6-connection-cap-tests -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
+        run: ./mvnw -B --no-transfer-progress -Pep6-connection-cap-tests -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
 
       - name: Run EP-6 CI load profile
-        run: mvn -B --no-transfer-progress -Pep6-ci -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
+        run: ./mvnw -B --no-transfer-progress -Pep6-ci -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
 
       - name: Upload EP-6 CI evidence
         if: always()
@@ -580,7 +583,7 @@ jobs:
           cache: maven
 
       - name: Run EP-6 soak profile
-        run: mvn -B --no-transfer-progress -Pep6-soak -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
+        run: ./mvnw -B --no-transfer-progress -Pep6-soak -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false test
 
       - name: Upload EP-6 soak evidence
         if: always()
@@ -608,7 +611,7 @@ jobs:
       - name: Validate JVM replacement and immutable local publication
         run: |
           set -o pipefail
-          mvn -B --no-transfer-progress -Pdocker-cucumber-tests -pl s3-reactive-api-adapter -am \
+          ./mvnw -B --no-transfer-progress -Pdocker-cucumber-tests -pl s3-reactive-api-adapter -am \
             -Dsurefire.failIfNoSpecifiedTests=false \
             -Dtest=PhaseEp5JvmContainerReplacementRequirementsCucumberIT,PhaseEp5LocalReleasePublicationCucumberIT test \
             | tee req-ops-025-container-replacement.log
@@ -636,7 +639,7 @@ jobs:
       - name: Run opt-in live alert delivery requirement
         run: |
           set -o pipefail
-          mvn -B --no-transfer-progress -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=PhaseEp5LiveAlertDeliveryRequirementsCucumberTest test | tee live-alert-delivery.log
+          ./mvnw -B --no-transfer-progress -pl s3-reactive-api-adapter -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=PhaseEp5LiveAlertDeliveryRequirementsCucumberTest test | tee live-alert-delivery.log
           if grep -q 'Using generated security password' live-alert-delivery.log; then
             echo 'Unexpected generated Spring Security password in alert-delivery log' >&2
             exit 1

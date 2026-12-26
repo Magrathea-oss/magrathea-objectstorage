@@ -268,9 +268,15 @@ public class PhaseEp10ControlPlaneSteps {
     public void noExternalControlEndpoint() { require(controlSecurityPassed, "Ratis internal boundary was not authenticated"); }
 
     @Given("a fixed A\\/B\\/C Ratis quorum and active multipart upload {string} at revision {int} with no parts")
-    public void activeConsensusMultipart(String uploadId, int revision) {
+    public void activeConsensusMultipart(String uploadId, int revision) throws InterruptedException {
         require(revision == 1, "initial multipart revision must be 1");
         start(List.of(A, B, C));
+        // This Given requires an established quorum before proposing multipart state.
+        for (int attempt = 0; attempt < 100 && cluster.leaderIdentity().isEmpty(); attempt++) {
+            Thread.sleep(50);
+        }
+        require(cluster.runningVoters().equals(Set.of(A, B, C)) && cluster.leaderIdentity().isPresent(),
+                "fixed A/B/C quorum did not elect a leader");
         ClusterMultipartUploadState initial = multipartState(uploadId, List.of(), false,
                 false, revision);
         ClusterMultipartUploadState committed = port.saveMultipart(

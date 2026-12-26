@@ -80,6 +80,7 @@ public final class ReqCluster038Harness implements AutoCloseable {
     boolean lifecycleRejected;
     boolean codecChecked;
     boolean restarted;
+    long req039SnapshotIndex = -1;
     final Map<Path, String> fixtureHashes = new LinkedHashMap<>();
 
     public ReqCluster038Harness() throws Exception {
@@ -107,6 +108,7 @@ public final class ReqCluster038Harness implements AutoCloseable {
             ratisRoots.put(member.identity(), root.resolve("control/" + member.name() + "/ratis"));
         }
         startControl(List.of(A, B, C));
+        awaitInitialControlLeader();
         control.createBucket(BUCKET).block(Duration.ofSeconds(10));
         byte[][] encoded = encodedShards();
         oldShards = seedOldShards(encoded);
@@ -212,6 +214,7 @@ public final class ReqCluster038Harness implements AutoCloseable {
                 "all-voter schema-6 snapshot did not preserve exact V2 lifecycle state "
                         + "and command results; requiredIndex=" + requiredIndex
                         + ", applied=" + applied + ", snapshots=" + snapshots);
+        req039SnapshotIndex = requiredIndex;
     }
 
     public boolean allSnapshotVersions(int version) { return allSnapshotsVersion(version); }
@@ -223,7 +226,23 @@ public final class ReqCluster038Harness implements AutoCloseable {
             throw new IllegalStateException(interrupted);
         }
         startControl(List.of(C, A, B));
-        restarted = true;
+        require(req039SnapshotIndex >= 0, "REQ-CLUSTER-039 snapshot index was not recorded");
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            boolean applied = List.of(A, B, C).stream()
+                    .allMatch(voter -> cluster.lastAppliedIndex(voter) >= req039SnapshotIndex);
+            if (cluster.runningVoters().equals(Set.of(A, B, C))
+                    && cluster.leaderIdentity().isPresent() && applied) {
+                restarted = true;
+                return;
+            }
+            try { Thread.sleep(25); } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted while awaiting restored quorum", interrupted);
+            }
+        }
+        throw new AssertionError("restored quorum did not elect a leader and apply snapshot index "
+                + req039SnapshotIndex);
     }
 
     public Set<NodeIdentity> runningVoters() { return cluster.runningVoters(); }
@@ -1242,6 +1261,19 @@ public final class ReqCluster038Harness implements AutoCloseable {
             }
             sink.publish();
         }
+    }
+
+    private void awaitInitialControlLeader() {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            if (cluster.runningVoters().equals(Set.of(A, B, C))
+                    && cluster.leaderIdentity().isPresent()) return;
+            try { Thread.sleep(25); } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted while awaiting initial quorum", interrupted);
+            }
+        }
+        throw new AssertionError("initial quorum did not elect a leader within 10 seconds");
     }
 
     private void startControl(List<NodeIdentity> order) {

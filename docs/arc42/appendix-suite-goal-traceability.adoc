@@ -1,0 +1,1305 @@
+= Suite Goal Traceability
+:toc:
+
+This cross-reference assigns suite work to the product sources below. The feature
+definitions and domain specifications own the behavior. Status words in this appendix
+are declarations in source. P00 performed static inspection. Runtime evidence and
+validation boundaries are described in Chapter 4 and the existing evidence records.
+Line numbers locate definitions in the recorded P00 baseline.
+
+== bucket-lifecycle.feature
+
+link:../../object-store-reactive-application/src/test/resources/features/bucket-lifecycle.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|source line |G07 |undeclared |5, 11, 16, 21, 26, 32, 37
+|===
+
+* Line 5 — Create a new bucket
+* Line 11 — Create duplicate bucket
+* Line 16 — Find bucket by name
+* Line 21 — Find bucket by name not found
+* Line 26 — Delete a bucket
+* Line 32 — Delete nonexistent bucket
+* Line 37 — Update bucket configuration
+
+== multipart-upload.feature
+
+link:../../object-store-reactive-application/src/test/resources/features/multipart-upload.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|source line |G07 |undeclared |4, 11, 19, 26, 33, 39
+|===
+
+* Line 4 — Initiate multipart upload
+* Line 11 — Add parts to upload
+* Line 19 — Complete multipart upload
+* Line 26 — Abort multipart upload
+* Line 33 — Find upload by ID
+* Line 39 — Find upload not found
+
+== object-lifecycle.feature
+
+link:../../object-store-reactive-application/src/test/resources/features/object-lifecycle.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|source line |G07 |undeclared |4, 12, 18, 24, 31
+|===
+
+* Line 4 — Create object with content descriptor
+* Line 12 — Find object by bucket and key
+* Line 18 — Find object not found
+* Line 24 — Delete object
+* Line 31 — Delete nonexistent object
+
+== phase-1-upload-storage-engine.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-1-upload-storage-engine.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-UPLOAD-001 |G06 |implemented-and-validated |107
+|REQ-UPLOAD-002 |G06 |implemented-and-validated |151
+|REQ-UPLOAD-004 |G06 |implemented-and-validated |184
+|REQ-UPLOAD-005 |G06 |implemented-and-validated |216
+|REQ-UPLOAD-006 |G06 |implemented-and-validated |259
+|===
+
+== phase-5-s3-semantic-compatibility.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-5-s3-semantic-compatibility.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-S3-001-A |G07 |implemented-and-validated |89
+|REQ-S3-001-B |G07 |implemented-and-validated |98
+|REQ-S3-002-A |G07 |implemented-and-validated |112
+|REQ-S3-002-B |G07 |implemented-and-validated |121
+|REQ-S3-002-D |G07 |implemented-and-validated |132
+|REQ-S3-002-F |G07 |implemented-and-validated |145
+|REQ-S3-002-UPLOADPARTCOPY-RANGE-001 |G07 |partial |160
+|REQ-S3-002-UPLOADPARTCOPY-RANGE-002 |G07 |partial |182
+|REQ-S3-002-UPLOADPARTCOPY-RANGE-003 |G07 |partial |204
+|REQ-S3-002-UPLOADPARTCOPY-RANGE-004 |G07 |partial |219
+|REQ-S3-002-UPLOADPARTCOPY-CONDITION-001 |G07 |not-implemented |234
+|REQ-S3-002-G |G07 |implemented-and-validated |259
+|REQ-S3-002-H |G07 |implemented-and-validated |269
+|REQ-S3-002-I |G07 |implemented-and-validated |277
+|REQ-S3-002-J |G07 |implemented-and-validated |286
+|REQ-S3-002-K |G07 |implemented-and-validated |299
+|REQ-S3-002-E |G07 |implemented-and-validated |311
+|REQ-S3-002-UPLOADPARTCOPY-RANGE-RESTART-001 |G07 |partial |322
+|REQ-S3-002-C |G07 |implemented-and-validated |348
+|REQ-S3-003-A |G07 |implemented-and-validated |362
+|REQ-S3-003-B |G07 |implemented-and-validated |371
+|REQ-S3-003-C |G07 |implemented-and-validated |380
+|REQ-S3-003-D |G07 |implemented-and-validated |387
+|REQ-S3-004-A |G07 |implemented-and-validated |398
+|REQ-S3-004-B |G07 |implemented-and-validated |407
+|REQ-S3-004-C |G07 |implemented-and-validated |414
+|REQ-S3-004-D |G07 |implemented-and-validated |422
+|REQ-S3-004-E |G07 |implemented-and-validated |430
+|REQ-S3-004-F |G07 |implemented-and-validated |437
+|REQ-S3-019-A |G07 |implemented-and-validated |446
+|REQ-S3-019-B |G07 |implemented-and-validated |477
+|REQ-S3-019-C |G07 |implemented-and-validated |509
+|REQ-S3-019-D |G07 |implemented-and-validated |536
+|REQ-S3-005-A |G07 |implemented-and-validated |563
+|REQ-S3-005-B |G07 |implemented-and-validated |572
+|REQ-S3-COPY-TAGGING-001 |G07 |partial |590
+|REQ-S3-COPY-TAGGING-002 |G07 |partial |628
+|REQ-S3-COPY-TAGGING-RESTART-001 |G07 |partial |645
+|REQ-S3-COPY-TAGGING-003 |G07 |partial |667
+|REQ-S3-COPY-TAGGING-004 |G07 |partial |698
+|REQ-S3-COPY-TAGGING-REPLACE-RESTART-001 |G07 |partial |728
+|REQ-S3-COPY-TAGGING-005 |G07 |partial |750
+|REQ-S3-COPY-TAGGING-006 |G07 |partial |775
+|REQ-S3-006-A |G07 |implemented-and-validated |808
+|REQ-S3-006-B |G07 |implemented-and-validated |818
+|REQ-S3-006-C |G07 |implemented-and-validated |831
+|REQ-S3-006-D |G07 |partial |845
+|REQ-S3-006-INLINE-VALIDATION-001 |G07 |partial |855
+|REQ-S3-006-G |G07 |implemented-and-validated |882
+|REQ-S3-006-H |G07 |implemented-and-validated |928
+|REQ-S3-006-M |G07 |partial |944
+|REQ-S3-006-N |G07 |partial |967
+|REQ-S3-006-J |G07 |implemented-and-validated |983
+|REQ-S3-006-I |G07 |not-implemented |1002
+|REQ-S3-006-K |G07 |implemented-and-validated |1026
+|REQ-S3-006-E |G07 |implemented-and-validated |1048
+|REQ-S3-006-F |G07 |implemented-and-validated |1081
+|REQ-S3-006-L |G07 |implemented-and-validated |1114
+|REQ-S3-011 |G07 |implemented-and-validated |1147
+|REQ-S3-012 |G07 |implemented-and-validated |1175
+|REQ-S3-013 |G07 |implemented-and-validated |1201
+|REQ-S3-014 |G07 |implemented-and-validated |1226
+|REQ-S3-015 |G07 |partial |1251
+|REQ-S3-016 |G07 |partial |1281
+|REQ-S3-017 |G07 |partial |1311
+|REQ-S3-018 |G07 |partial |1341
+|REQ-S3-007-A |G07 |partial |1373
+|REQ-S3-007-B |G07 |config-only |1380
+|REQ-S3-007-C |G07 |partial |1393, 1400
+|REQ-S3-007-D |G07 |partial |1409
+|REQ-S3-007-E |G07 |partial |1416
+|REQ-S3-010 |G07 |partial |1427, 1460, 1492, 1507
+|REQ-S3-010 |G07 |implemented-and-validated |1446, 1467, 1480
+|===
+
+== phase-ep1-security-identity.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-ep1-security-identity.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SEC-001 |G04 |implemented-and-validated |10
+|REQ-SEC-002 |G04 |implemented-and-validated |19
+|REQ-SEC-002A |G04 |implemented-and-validated |28
+|REQ-SEC-003 |G04 |implemented-and-validated |37
+|REQ-SEC-003A |G04 |implemented-and-validated |52
+|REQ-SEC-004 |G04 |implemented-and-validated |63
+|REQ-SEC-005 |G04 |partial |73
+|REQ-SEC-006 |G04 |partial |84
+|REQ-SEC-007 |G04 |partial |94
+|REQ-SEC-015 |G04 |implemented-and-validated |104
+|REQ-SEC-025 |G04 |partial |119
+|REQ-SEC-024 |G04 |partial |131
+|REQ-SEC-023 |G04 |partial |146
+|REQ-SEC-022 |G04 |partial |168
+|REQ-SEC-021 |G04 |partial |190
+|REQ-SEC-020 |G04 |partial |211
+|REQ-SEC-018 |G04 |partial |228
+|REQ-SEC-019 |G04 |partial |255
+|REQ-SEC-008 |G04 |partial |272
+|REQ-SEC-009 |G08 |partial |281
+|REQ-SEC-017 |G08 |partial |290
+|===
+
+== phase-ep10-admin-expiry-policy.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-admin-expiry-policy.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-CLUSTER-056 |G09 |implemented-and-validated |18, 34
+|===
+
+== phase-ep10-s3-production-ha.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-s3-production-ha.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-CLUSTER-050 |G09 |implemented-and-validated |29
+|REQ-CLUSTER-051 |G09 |implemented-and-validated |66
+|REQ-CLUSTER-052 |G09 |implemented-and-validated |101
+|REQ-CLUSTER-055 |G09 |partial |137
+|===
+
+== phase-ep10-three-node-s3-cluster.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-ep10-three-node-s3-cluster.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-CLUSTER-001 |G09 |implemented-and-validated |38
+|REQ-CLUSTER-002 |G09 |implemented-and-validated |61
+|REQ-CLUSTER-003 |G09 |implemented-and-validated |93
+|REQ-CLUSTER-004 |G09 |implemented-and-validated |116
+|REQ-CLUSTER-005 |G09 |implemented-and-validated |140
+|REQ-CLUSTER-019 |G09 |implemented-and-validated |165
+|REQ-CLUSTER-020 |G09 |implemented-and-validated |199
+|REQ-HEALTH-005 |G09 |implemented-and-validated |242, 284, 330, 381
+|REQ-CLUSTER-057 |G09 |implemented-and-validated |440, 463, 498
+|REQ-CLUSTER-030 |G09 |implemented-and-validated |551, 576
+|REQ-CLUSTER-036 |G09 |implemented-and-validated |601, 633, 660, 689
+|REQ-CLUSTER-006 |G09 |not-implemented |719
+|REQ-CLUSTER-007 |G09 |not-implemented |726
+|===
+
+== phase-ep2-metadata-durability.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-ep2-metadata-durability.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-DUR-001 |G06 |implemented-and-validated |20, 29
+|REQ-DUR-002 |G06 |implemented-and-validated |42, 52
+|REQ-DUR-003 |G06 |implemented-and-validated |65, 73, 81, 89, 97, 105, 113, 121
+|REQ-DUR-004 |G06 |implemented-and-validated |137, 144, 151, 158, 165, 179, 186, 193, 200, 207
+|REQ-DUR-005 |G06 |implemented-and-validated |218
+|===
+
+== phase-ep4-capacity-protection.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-ep4-capacity-protection.feature[Source]
+
+Source labels — EP-4.
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-QUOTA-001 |G08 |implemented-and-validated |14
+|REQ-QUOTA-002 |G08 |implemented-and-validated |36
+|REQ-CAPACITY-001 |G08 |implemented-and-validated |56
+|===
+
+== phase-ep5-operability.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-ep5-operability.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-OPS-001 |G06 |implemented-and-validated |9
+|REQ-OPS-002 |G06 |implemented-and-validated |18
+|REQ-OPS-003 |G06 |implemented-and-validated |32
+|REQ-OPS-004 |G06 |implemented-and-validated |48
+|REQ-OPS-009 |G06 |implemented-and-validated |58
+|REQ-OPS-010 |G06 |implemented-and-validated |70
+|REQ-OPS-011 |G06 |implemented-and-validated |84
+|REQ-OPS-012 |G06 |implemented-and-validated |102
+|REQ-OPS-013 |G06 |implemented-and-validated |116
+|REQ-OPS-014 |G06 |implemented-and-validated |130
+|REQ-OPS-015 |G06 |implemented-and-validated |146
+|REQ-OPS-005 |G06 |implemented-and-validated |172
+|REQ-OPS-006 |G06 |implemented-and-validated |183
+|REQ-OPS-025 |G06 |implemented-and-validated |198
+|REQ-OPS-008 |G06 |implemented-and-validated |217
+|REQ-OPS-021 |G06 |implemented-and-validated |245
+|===
+
+== phase-ep6-performance-capacity.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-ep6-performance-capacity.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-PERF-001 |G29 |implemented-and-validated |13
+|REQ-PERF-002 |G29 |implemented-and-validated |23
+|REQ-PERF-003 |G29 |implemented-and-validated |32
+|REQ-PERF-004 |G29 |implemented-and-validated |42
+|REQ-PERF-005 |G29 |implemented-and-validated |58
+|REQ-PERF-006 |G29 |implemented-and-validated |67
+|REQ-PERF-007 |G29 |implemented-and-validated |76
+|REQ-PERF-008 |G29 |implemented-and-validated |84
+|===
+
+== phase-ep7-admin-panel.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/phase-ep7-admin-panel.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-ADMIN-023 |G28 |implemented-and-validated |18
+|REQ-ADMIN-024 |G28 |implemented-and-validated |47
+|REQ-ADMIN-050 |G28 |implemented-and-validated |67
+|REQ-ADMIN-051 |G28 |implemented-and-validated |77
+|REQ-ADMIN-052 |G28 |implemented-and-validated |90
+|REQ-ADMIN-025 |G28 |implemented-and-validated |101
+|REQ-ADMIN-026 |G28 |implemented-and-validated |113
+|REQ-ADMIN-027 |G28 |implemented-and-validated |124
+|REQ-ADMIN-028 |G28 |implemented-and-validated |139
+|REQ-ADMIN-029 |G28 |implemented-and-validated |156
+|REQ-ADMIN-030 |G28 |implemented-and-validated |171
+|REQ-ADMIN-031 |G28 |implemented-and-validated |182
+|REQ-ADMIN-045 |G28 |implemented-and-validated |215, 229
+|REQ-ADMIN-038 |G28 |implemented-and-validated |249
+|REQ-ADMIN-041 |G28 |implemented-and-validated |257
+|REQ-ADMIN-043 |G28 |implemented-and-validated |265
+|REQ-ADMIN-044 |G28 |partial |273
+|REQ-ADMIN-039 |G28 |implemented-and-validated |283
+|REQ-ADMIN-040 |G28 |implemented-and-validated |294
+|REQ-ADMIN-046 |G28 |implemented-and-validated |310
+|REQ-ADMIN-042 |G28 |implemented-and-validated |324
+|REQ-ADMIN-001 |G28 |implemented-and-validated |334
+|REQ-ADMIN-002 |G28 |implemented-and-validated |344
+|REQ-ADMIN-003 |G28 |implemented-and-validated |356
+|REQ-ADMIN-004 |G28 |implemented-and-validated |366
+|REQ-ADMIN-005 |G28 |implemented-and-validated |376
+|REQ-ADMIN-006 |G28 |implemented-and-validated |387
+|REQ-ADMIN-007 |G28 |implemented-and-validated |396
+|REQ-ADMIN-008 |G28 |implemented-and-validated |406
+|REQ-ADMIN-009 |G28 |implemented-and-validated |414
+|REQ-ADMIN-010 |G28 |implemented-and-validated |422
+|REQ-ADMIN-011 |G28 |implemented-and-validated |432
+|REQ-ADMIN-012 |G28 |implemented-and-validated |444
+|REQ-ADMIN-013 |G28 |implemented-and-validated |459
+|REQ-ADMIN-032 |G28 |implemented-and-validated |478
+|REQ-ADMIN-033 |G28 |implemented-and-validated |489
+|REQ-ADMIN-034 |G28 |implemented-and-validated |500
+|REQ-ADMIN-035 |G28 |implemented-and-validated |509
+|REQ-ADMIN-049 |G28 |partial |525
+|REQ-ADMIN-036 |G28 |implemented-and-validated |536
+|REQ-ADMIN-047 |G28 |implemented-and-validated |545, 556
+|REQ-ADMIN-048 |G28 |implemented-and-validated |566, 574, 585, 595
+|REQ-ADMIN-037 |G28 |implemented-and-validated |602
+|===
+
+== s3-bucket-cors-compatibility.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/s3-bucket-cors-compatibility.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-S3-009-A |G07 |implemented-and-validated |12
+|REQ-S3-009-L |G07 |implemented-and-validated |29
+|REQ-S3-009-B |G07 |implemented-and-validated |38
+|REQ-S3-009-C |G07 |implemented-and-validated |65
+|REQ-S3-009-D |G07 |implemented-and-validated |90
+|REQ-S3-009-E |G07 |implemented-and-validated |116
+|REQ-S3-009-H |G07 |implemented-and-validated |138
+|REQ-S3-009-I |G07 |implemented-and-validated |156
+|REQ-S3-009-J |G07 |implemented-and-validated |181
+|REQ-S3-009-K |G07 |implemented-and-validated |204
+|REQ-S3-009-G |G07 |implemented-and-validated |234
+|REQ-S3-009-F |G07 |implemented-and-validated |265
+|REQ-S3-009-N |G07 |implemented-and-validated |296
+|REQ-S3-009-O |G07 |implemented-and-validated |323
+|REQ-S3-009-M |G07 |partial |351
+|===
+
+== s3-bucket-lifecycle-enforcement.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/s3-bucket-lifecycle-enforcement.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-S3-007-F |G07 |partial |15
+|REQ-S3-007-G |G07 |partial |44
+|REQ-S3-007-H |G07 |partial |77
+|===
+
+== s3-bucket-lifecycle.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/s3-bucket-lifecycle.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-S3-008-A |G07 |implemented-and-validated |15
+|REQ-S3-008-B |G07 |implemented-and-validated |23
+|===
+
+== single-node-backend-bucket-configuration.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-bucket-configuration.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SINGLENODE-BUCKETCFG-CORS-001 |G07 |config-only |49
+|REQ-SINGLENODE-BUCKETCFG-CORS-002 |G07 |config-only |54
+|REQ-SINGLENODE-BUCKETCFG-CORS-003 |G07 |config-only |64
+|REQ-SINGLENODE-BUCKETCFG-CORS-004 |G07 |protocol-smoke |70
+|REQ-SINGLENODE-BUCKETCFG-CORS-005 |G07 |protocol-smoke |75
+|REQ-SINGLENODE-BUCKETCFG-CORS-006 |G07 |protocol-smoke |80
+|REQ-SINGLENODE-BUCKETCFG-CORS-007 |G07 |protocol-smoke |85
+|REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-001 |G07 |config-only |92
+|REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-002 |G07 |config-only |97
+|REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-003 |G07 |config-only |106
+|REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-004 |G07 |protocol-smoke |112
+|REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-005 |G07 |protocol-smoke |117
+|REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-006 |G07 |protocol-smoke |122
+|REQ-SINGLENODE-BUCKETCFG-LIFECYCLE-007 |G07 |protocol-smoke |127
+|REQ-SINGLENODE-BUCKETCFG-POLICY-001 |G07 |config-only |134
+|REQ-SINGLENODE-BUCKETCFG-POLICY-002 |G07 |config-only |139
+|REQ-SINGLENODE-BUCKETCFG-POLICY-003 |G07 |config-only |146
+|REQ-SINGLENODE-BUCKETCFG-POLICY-004 |G07 |protocol-smoke |152
+|REQ-SINGLENODE-BUCKETCFG-POLICY-005 |G07 |protocol-smoke |157
+|REQ-SINGLENODE-BUCKETCFG-POLICY-006 |G07 |protocol-smoke |162
+|REQ-SINGLENODE-BUCKETCFG-POLICY-007 |G07 |protocol-smoke |167
+|REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-001 |G07 |config-only |174
+|REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-002 |G07 |config-only |179
+|REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-003 |G07 |config-only |187
+|REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-004 |G07 |protocol-smoke |193
+|REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-005 |G07 |protocol-smoke |198
+|REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-006 |G07 |protocol-smoke |203
+|REQ-SINGLENODE-BUCKETCFG-ENCRYPTION-007 |G07 |protocol-smoke |208
+|REQ-SINGLENODE-BUCKETCFG-LOGGING-001 |G07 |config-only |215
+|REQ-SINGLENODE-BUCKETCFG-LOGGING-002 |G07 |config-only |220
+|REQ-SINGLENODE-BUCKETCFG-LOGGING-003 |G07 |config-only |229
+|REQ-SINGLENODE-BUCKETCFG-LOGGING-004 |G07 |protocol-smoke |235
+|REQ-SINGLENODE-BUCKETCFG-LOGGING-005 |G07 |protocol-smoke |240
+|REQ-SINGLENODE-BUCKETCFG-LOGGING-006 |G07 |protocol-smoke |245
+|REQ-SINGLENODE-BUCKETCFG-LOGGING-007 |G07 |protocol-smoke |250
+|REQ-SINGLENODE-BUCKETCFG-WEBSITE-001 |G07 |config-only |257
+|REQ-SINGLENODE-BUCKETCFG-WEBSITE-002 |G07 |config-only |262
+|REQ-SINGLENODE-BUCKETCFG-WEBSITE-003 |G07 |config-only |274
+|REQ-SINGLENODE-BUCKETCFG-WEBSITE-004 |G07 |protocol-smoke |280
+|REQ-SINGLENODE-BUCKETCFG-WEBSITE-005 |G07 |protocol-smoke |285
+|REQ-SINGLENODE-BUCKETCFG-WEBSITE-006 |G07 |protocol-smoke |290
+|REQ-SINGLENODE-BUCKETCFG-WEBSITE-007 |G07 |protocol-smoke |295
+|REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-001 |G07 |config-only |302
+|REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-002 |G07 |config-only |307
+|REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-003 |G07 |config-only |315
+|REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-004 |G07 |protocol-smoke |321
+|REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-005 |G07 |protocol-smoke |326
+|REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-006 |G07 |protocol-smoke |331
+|REQ-SINGLENODE-BUCKETCFG-NOTIFICATION-007 |G07 |protocol-smoke |336
+|REQ-SINGLENODE-BUCKETCFG-REPLICATION-001 |G07 |config-only |343
+|REQ-SINGLENODE-BUCKETCFG-REPLICATION-002 |G07 |config-only |348
+|REQ-SINGLENODE-BUCKETCFG-REPLICATION-003 |G07 |config-only |356
+|REQ-SINGLENODE-BUCKETCFG-REPLICATION-004 |G07 |protocol-smoke |362
+|REQ-SINGLENODE-BUCKETCFG-REPLICATION-005 |G07 |protocol-smoke |367
+|REQ-SINGLENODE-BUCKETCFG-REPLICATION-006 |G07 |protocol-smoke |372
+|REQ-SINGLENODE-BUCKETCFG-REPLICATION-007 |G07 |protocol-smoke |377
+|REQ-SINGLENODE-BUCKETCFG-REQPAY-001 |G07 |config-only |384
+|REQ-SINGLENODE-BUCKETCFG-REQPAY-002 |G07 |config-only |389
+|REQ-SINGLENODE-BUCKETCFG-REQPAY-003 |G07 |config-only |397
+|REQ-SINGLENODE-BUCKETCFG-REQPAY-004 |G07 |protocol-smoke |403
+|REQ-SINGLENODE-BUCKETCFG-REQPAY-005 |G07 |protocol-smoke |408
+|REQ-SINGLENODE-BUCKETCFG-REQPAY-006 |G07 |protocol-smoke |413
+|REQ-SINGLENODE-BUCKETCFG-REQPAY-007 |G07 |protocol-smoke |418
+|REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-001 |G07 |config-only |425
+|REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-002 |G07 |config-only |430
+|REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-003 |G07 |config-only |438
+|REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-004 |G07 |protocol-smoke |444
+|REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-005 |G07 |protocol-smoke |449
+|REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-006 |G07 |protocol-smoke |454
+|REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-007 |G07 |protocol-smoke |459
+|REQ-SINGLENODE-BUCKETCFG-PAB-001 |G07 |config-only |466
+|REQ-SINGLENODE-BUCKETCFG-PAB-002 |G07 |config-only |471
+|REQ-SINGLENODE-BUCKETCFG-PAB-003 |G07 |config-only |479
+|REQ-SINGLENODE-BUCKETCFG-PAB-004 |G07 |protocol-smoke |485
+|REQ-SINGLENODE-BUCKETCFG-PAB-005 |G07 |protocol-smoke |490
+|REQ-SINGLENODE-BUCKETCFG-PAB-006 |G07 |protocol-smoke |495
+|REQ-SINGLENODE-BUCKETCFG-PAB-007 |G07 |protocol-smoke |500
+|REQ-SINGLENODE-BUCKETCFG-ACCELERATE-001 |G07 |config-only |507
+|REQ-SINGLENODE-BUCKETCFG-ACCELERATE-002 |G07 |config-only |512
+|REQ-SINGLENODE-BUCKETCFG-ACCELERATE-003 |G07 |config-only |520
+|REQ-SINGLENODE-BUCKETCFG-ACCELERATE-004 |G07 |protocol-smoke |526
+|REQ-SINGLENODE-BUCKETCFG-ACCELERATE-005 |G07 |protocol-smoke |531
+|REQ-SINGLENODE-BUCKETCFG-ACCELERATE-006 |G07 |protocol-smoke |536
+|REQ-SINGLENODE-BUCKETCFG-ACCELERATE-007 |G07 |protocol-smoke |541
+|REQ-SINGLENODE-BUCKETCFG-ANALYTICS-001 |G07 |config-only |548
+|REQ-SINGLENODE-BUCKETCFG-ANALYTICS-002 |G07 |config-only |553
+|REQ-SINGLENODE-BUCKETCFG-ANALYTICS-003 |G07 |config-only |561
+|REQ-SINGLENODE-BUCKETCFG-ANALYTICS-004 |G07 |config-only |567
+|REQ-SINGLENODE-BUCKETCFG-ANALYTICS-005 |G07 |protocol-smoke |573
+|REQ-SINGLENODE-BUCKETCFG-ANALYTICS-006 |G07 |protocol-smoke |578
+|REQ-SINGLENODE-BUCKETCFG-ANALYTICS-007 |G07 |protocol-smoke |583
+|REQ-SINGLENODE-BUCKETCFG-ANALYTICS-008 |G07 |protocol-smoke |588
+|REQ-SINGLENODE-BUCKETCFG-INVENTORY-001 |G07 |config-only |595
+|REQ-SINGLENODE-BUCKETCFG-INVENTORY-002 |G07 |config-only |600
+|REQ-SINGLENODE-BUCKETCFG-INVENTORY-003 |G07 |config-only |609
+|REQ-SINGLENODE-BUCKETCFG-INVENTORY-004 |G07 |config-only |615
+|REQ-SINGLENODE-BUCKETCFG-INVENTORY-005 |G07 |protocol-smoke |621
+|REQ-SINGLENODE-BUCKETCFG-INVENTORY-006 |G07 |protocol-smoke |626
+|REQ-SINGLENODE-BUCKETCFG-INVENTORY-007 |G07 |protocol-smoke |631
+|REQ-SINGLENODE-BUCKETCFG-INVENTORY-008 |G07 |protocol-smoke |636
+|REQ-SINGLENODE-BUCKETCFG-METRICS-001 |G07 |config-only |643
+|REQ-SINGLENODE-BUCKETCFG-METRICS-002 |G07 |config-only |648
+|REQ-SINGLENODE-BUCKETCFG-METRICS-003 |G07 |config-only |656
+|REQ-SINGLENODE-BUCKETCFG-METRICS-004 |G07 |protocol-smoke |662
+|REQ-SINGLENODE-BUCKETCFG-METRICS-005 |G07 |protocol-smoke |667
+|REQ-SINGLENODE-BUCKETCFG-METRICS-006 |G07 |protocol-smoke |672
+|REQ-SINGLENODE-BUCKETCFG-METRICS-007 |G07 |protocol-smoke |677
+|REQ-SINGLENODE-BUCKETCFG-INTTIERING-001 |G07 |config-only |684
+|REQ-SINGLENODE-BUCKETCFG-INTTIERING-002 |G07 |config-only |689
+|REQ-SINGLENODE-BUCKETCFG-INTTIERING-003 |G07 |config-only |698
+|REQ-SINGLENODE-BUCKETCFG-INTTIERING-004 |G07 |protocol-smoke |704
+|REQ-SINGLENODE-BUCKETCFG-INTTIERING-005 |G07 |protocol-smoke |709
+|REQ-SINGLENODE-BUCKETCFG-INTTIERING-006 |G07 |protocol-smoke |714
+|REQ-SINGLENODE-BUCKETCFG-INTTIERING-007 |G07 |protocol-smoke |719
+|REQ-SINGLENODE-BUCKETCFG-ABAC-001 |G07 |config-only |726
+|REQ-SINGLENODE-BUCKETCFG-ABAC-002 |G07 |config-only |731
+|REQ-SINGLENODE-BUCKETCFG-ABAC-003 |G07 |protocol-smoke |740
+|REQ-SINGLENODE-BUCKETCFG-ABAC-004 |G07 |protocol-smoke |745
+|REQ-SINGLENODE-BUCKETCFG-ABAC-005 |G07 |protocol-smoke |750
+|REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-001 |G07 |config-only |757
+|REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-002 |G07 |config-only |762
+|REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-003 |G07 |protocol-smoke |771
+|REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-004 |G07 |protocol-smoke |776
+|REQ-SINGLENODE-BUCKETCFG-OBJECTLOCKCONFIGURATION-005 |G07 |protocol-smoke |781
+|REQ-SINGLENODE-BUCKETCFG-METACONFIG-001 |G07 |config-only |788
+|REQ-SINGLENODE-BUCKETCFG-METACONFIG-002 |G07 |config-only |793
+|REQ-SINGLENODE-BUCKETCFG-METACONFIG-003 |G07 |config-only |801
+|REQ-SINGLENODE-BUCKETCFG-METACONFIG-004 |G07 |protocol-smoke |807
+|REQ-SINGLENODE-BUCKETCFG-METACONFIG-005 |G07 |protocol-smoke |812
+|REQ-SINGLENODE-BUCKETCFG-METACONFIG-006 |G07 |protocol-smoke |817
+|REQ-SINGLENODE-BUCKETCFG-METACONFIG-007 |G07 |protocol-smoke |822
+|REQ-SINGLENODE-BUCKETCFG-METATABLE-001 |G07 |config-only |829
+|REQ-SINGLENODE-BUCKETCFG-METATABLE-002 |G07 |config-only |834
+|REQ-SINGLENODE-BUCKETCFG-METATABLE-003 |G07 |config-only |843
+|REQ-SINGLENODE-BUCKETCFG-METATABLE-004 |G07 |protocol-smoke |849
+|REQ-SINGLENODE-BUCKETCFG-METATABLE-005 |G07 |protocol-smoke |854
+|REQ-SINGLENODE-BUCKETCFG-METATABLE-006 |G07 |protocol-smoke |859
+|REQ-SINGLENODE-BUCKETCFG-METATABLE-007 |G07 |protocol-smoke |864
+|REQ-SINGLENODE-BUCKETCFG-INVTABLE-001 |G07 |config-only |871
+|REQ-SINGLENODE-BUCKETCFG-INVTABLE-002 |G07 |config-only |876
+|REQ-SINGLENODE-BUCKETCFG-INVTABLE-003 |G07 |protocol-smoke |885
+|REQ-SINGLENODE-BUCKETCFG-INVTABLE-004 |G07 |protocol-smoke |890
+|REQ-SINGLENODE-BUCKETCFG-INVTABLE-005 |G07 |protocol-smoke |895
+|REQ-SINGLENODE-BUCKETCFG-JOURNALTABLE-001 |G07 |config-only |902
+|REQ-SINGLENODE-BUCKETCFG-JOURNALTABLE-002 |G07 |config-only |907
+|REQ-SINGLENODE-BUCKETCFG-JOURNALTABLE-003 |G07 |protocol-smoke |916
+|REQ-SINGLENODE-BUCKETCFG-JOURNALTABLE-004 |G07 |protocol-smoke |921
+|REQ-SINGLENODE-BUCKETCFG-JOURNALTABLE-005 |G07 |protocol-smoke |926
+|===
+
+== single-node-backend-bucket-operations.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-bucket-operations.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SINGLENODE-BUCKET-001 |G07 |implemented-and-validated |37, 47, 54
+|REQ-SINGLENODE-BUCKET-002 |G07 |protocol-smoke |61, 68
+|REQ-SINGLENODE-BUCKET-003 |G07 |protocol-smoke |74, 82
+|REQ-SINGLENODE-BUCKET-004 |G07 |protocol-smoke |88, 95
+|REQ-SINGLENODE-BUCKET-005 |G07 |implemented-and-validated |104, 112
+|REQ-SINGLENODE-BUCKET-010 |G07 |implemented-and-validated |119, 126
+|REQ-SINGLENODE-BUCKET-006 |G07 |partial |136, 144
+|REQ-SINGLENODE-BUCKET-011 |G07 |protocol-smoke |151
+|REQ-SINGLENODE-BUCKET-007 |G07 |config-only |157, 169
+|REQ-SINGLENODE-BUCKET-012 |G07 |protocol-smoke |176
+|REQ-SINGLENODE-BUCKET-008 |G07 |implemented-and-validated |184, 192
+|REQ-SINGLENODE-BUCKET-009 |G07 |protocol-smoke |198, 206
+|===
+
+== single-node-backend-delete-objects.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-delete-objects.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SINGLENODE-EXT-005 |G07 |partial |21, 48, 68
+|REQ-SINGLENODE-EXT-005 |G07 |implemented-and-validated |94, 115, 143
+|===
+
+== single-node-backend-multipart-upload.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-multipart-upload.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SINGLENODE-MULTIPART-001 |G07 |implemented-and-validated |28, 51, 59, 68, 79
+|REQ-SINGLENODE-MULTIPART-004 |G07 |protocol-smoke |92
+|REQ-SINGLENODE-MULTIPART-007 |G07 |implemented-and-validated |101, 113
+|REQ-SINGLENODE-MULTIPART-005 |G07 |protocol-smoke |125
+|REQ-SINGLENODE-MULTIPART-006 |G07 |protocol-smoke |132
+|REQ-SINGLENODE-MULTIPART-002 |G07 |implemented-and-validated |141, 159
+|REQ-SINGLENODE-MULTIPART-003 |G07 |implemented-and-validated |174, 185
+|===
+
+== single-node-backend-object-crud.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-object-crud.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SINGLENODE-CRUD-001 |G07 |implemented-and-validated |31, 43
+|REQ-SINGLENODE-CRUD-002 |G07 |implemented-and-validated |54, 63
+|REQ-SINGLENODE-CRUD-011 |G07 |implemented-and-validated |71
+|REQ-SINGLENODE-CRUD-003 |G07 |implemented-and-validated |80, 89
+|REQ-SINGLENODE-CRUD-012 |G07 |protocol-smoke |98
+|REQ-SINGLENODE-CRUD-004 |G07 |implemented-and-validated |104, 114
+|REQ-SINGLENODE-CRUD-005 |G07 |implemented-and-validated |122, 139
+|REQ-SINGLENODE-CRUD-006 |G07 |implemented-and-validated |157, 166
+|REQ-SINGLENODE-CRUD-007 |G07 |implemented-and-validated |174, 183
+|REQ-SINGLENODE-CRUD-008 |G07 |implemented-and-validated |193, 202
+|REQ-SINGLENODE-CRUD-009 |G07 |implemented-and-validated |209, 220
+|REQ-SINGLENODE-CRUD-010 |G07 |implemented-and-validated |232, 255
+|===
+
+== single-node-backend-object-extended-operations.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-object-extended-operations.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SINGLENODE-EXT-016 |G07 |undeclared |40
+|REQ-SINGLENODE-EXT-001 |G07 |implemented-and-validated |53
+|REQ-SINGLENODE-EXT-002 |G07 |implemented-and-validated |64
+|REQ-SINGLENODE-EXT-003 |G07 |implemented-and-validated |73
+|REQ-SINGLENODE-EXT-COPY-METADATA-001 |G07 |partial |88
+|REQ-SINGLENODE-EXT-COPY-METADATA-003 |G07 |partial |111
+|REQ-SINGLENODE-EXT-COPY-METADATA-002 |G07 |partial |123
+|REQ-SINGLENODE-EXT-COPY-CONDITION-001 |G07 |not-implemented |147
+|REQ-SINGLENODE-EXT-004 |G07 |partial |173
+|REQ-SINGLENODE-EXT-006 |G07 |undeclared |187
+|REQ-SINGLENODE-EXT-007 |G07 |undeclared |196
+|REQ-SINGLENODE-EXT-008 |G07 |protocol-smoke |204
+|REQ-SINGLENODE-EXT-009 |G07 |config-only |213
+|REQ-SINGLENODE-EXT-010 |G07 |config-only |220
+|REQ-SINGLENODE-EXT-011 |G07 |protocol-smoke |227
+|REQ-SINGLENODE-EXT-012 |G07 |placeholder |236
+|REQ-SINGLENODE-EXT-013 |G07 |protocol-smoke |245
+|REQ-SINGLENODE-EXT-014 |G07 |placeholder |253, 263
+|REQ-SINGLENODE-EXT-015 |G07 |protocol-smoke |270
+|===
+
+== single-node-backend-object-metadata-tagging.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-object-metadata-tagging.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SINGLENODE-ACL-001 |G07 |placeholder |34
+|REQ-SINGLENODE-ACL-001 |G07 |undeclared |43
+|REQ-SINGLENODE-ACL-002 |G07 |placeholder |52
+|REQ-SINGLENODE-ACL-002 |G07 |undeclared |62
+|REQ-SINGLENODE-ACL-003 |G07 |protocol-smoke |72
+|REQ-SINGLENODE-ACL-004 |G07 |protocol-smoke |77
+|REQ-SINGLENODE-ACL-005 |G07 |protocol-smoke |82
+|REQ-SINGLENODE-ACL-006 |G07 |protocol-smoke |88
+|REQ-SINGLENODE-TAGGING-001 |G07 |partial |96, 114
+|REQ-SINGLENODE-TAGGING-002 |G07 |implemented-and-validated |133, 149
+|REQ-SINGLENODE-TAGGING-003 |G07 |protocol-smoke |164
+|REQ-SINGLENODE-TAGGING-004 |G07 |protocol-smoke |169
+|REQ-SINGLENODE-TAGGING-005 |G07 |protocol-smoke |174
+|REQ-SINGLENODE-TAGGING-006 |G07 |protocol-smoke |179
+|REQ-SINGLENODE-TAGGING-007 |G07 |protocol-smoke |185
+|REQ-SINGLENODE-TAGGING-008 |G07 |protocol-smoke |191
+|REQ-SINGLENODE-ATTRS-001 |G07 |partial |199, 208
+|===
+
+== single-node-backend-put-object-header-handling.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-put-object-header-handling.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SINGLENODE-PUTHDR-001 |G07 |implemented-and-validated |25, 36
+|REQ-SINGLENODE-PUTHDR-002 |G07 |implemented-and-validated |58, 66
+|REQ-SINGLENODE-PUTHDR-003 |G07 |implemented-and-validated |76
+|REQ-SINGLENODE-PUTHDR-004 |G07 |implemented-and-validated |84
+|REQ-SINGLENODE-PUTHDR-005 |G07 |implemented-and-validated |92
+|REQ-SINGLENODE-PUTHDR-006 |G07 |implemented-and-validated |100
+|REQ-SINGLENODE-PUTHDR-007 |G07 |implemented-and-validated |108
+|REQ-SINGLENODE-PUTHDR-008 |G07 |implemented-and-validated |118, 133
+|REQ-SINGLENODE-PUTHDR-009 |G07 |implemented-and-validated |152
+|REQ-SINGLENODE-PUTHDR-010 |G07 |implemented-and-validated |162
+|REQ-SINGLENODE-PUTHDR-011 |G07 |implemented-and-validated |170
+|REQ-SINGLENODE-PUTHDR-012 |G07 |protocol-smoke |189
+|REQ-SINGLENODE-PUTHDR-013 |G07 |protocol-smoke |204
+|REQ-SINGLENODE-PUTHDR-014 |G07 |implemented-and-validated |218, 226
+|REQ-SINGLENODE-PUTHDR-015 |G07 |protocol-smoke |237
+|REQ-SINGLENODE-PUTHDR-016 |G07 |protocol-smoke |246
+|REQ-SINGLENODE-PUTHDR-017 |G07 |implemented-and-validated |265
+|REQ-SINGLENODE-PUTHDR-018 |G07 |implemented-and-validated |276
+|===
+
+== single-node-backend-runtime-effects.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/single-node-backend-runtime-effects.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SINGLENODE-BUCKETCFG-OWNERSHIP-ENFORCE-001 |G07 |undeclared |25
+|REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-001 |G07 |partial |35
+|REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-002 |G07 |partial |44
+|REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-004 |G07 |partial |62
+|REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-005 |G07 |partial |71
+|REQ-SINGLENODE-BUCKETCFG-POLICY-SIZE-003 |G07 |partial |89
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-009 |G07 |implemented-and-validated |109
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-001 |G07 |implemented-and-validated |127
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-002 |G07 |implemented-and-validated |148
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-003 |G07 |implemented-and-validated |169
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-004 |G07 |implemented-and-validated |190
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-005 |G07 |implemented-and-validated |210
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-006 |G07 |implemented-and-validated |231
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-007 |G07 |implemented-and-validated |261
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-008 |G07 |implemented-and-validated |282
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-010 |G07 |implemented-and-validated |310
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-011 |G07 |implemented-and-validated |340
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-012 |G07 |implemented-and-validated |355
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-013 |G07 |implemented-and-validated |385
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-014 |G07 |implemented-and-validated |400
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-015 |G07 |implemented-and-validated |431
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-016 |G07 |implemented-and-validated |446
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-017 |G07 |partial |475
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-018 |G07 |partial |506
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-019 |G07 |partial |538
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-020 |G07 |partial |569
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-021 |G07 |partial |591
+|REQ-SINGLENODE-BUCKETCFG-POLICY-VALIDATION-022 |G07 |partial |622, 642
+|REQ-SINGLENODE-BUCKETCFG-PAB-ENFORCE-001 |G07 |partial |659
+|REQ-SINGLENODE-BUCKETCFG-PAB-ENFORCE-002 |G07 |implemented-and-validated |669
+|REQ-SINGLENODE-BUCKETCFG-PAB-ENFORCE-003 |G07 |implemented-and-validated |684
+|REQ-SINGLENODE-BUCKETCFG-PAB-ENFORCE-004 |G07 |implemented-and-validated |701
+|===
+
+== storage-policy-transform-round-trip.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/requirements/storage-policy-transform-round-trip.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-TRANSFORM-001 |G08 |partial |61
+|REQ-TRANSFORM-002 |G08 |not-implemented |107
+|REQ-TRANSFORM-003 |G08 |not-implemented |135
+|===
+
+== bucket-policy-input-bounds.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/bucket-policy-input-bounds.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-POLICY-INPUT-002 |G08 |implemented-and-validated |10
+|REQ-POLICY-INPUT-003 |G08 |implemented-and-validated |18
+|REQ-POLICY-INPUT-004 |G08 |implemented-and-validated |26
+|REQ-POLICY-INPUT-001 |G08 |implemented-and-validated |36
+|===
+
+== conditional-write-repository-capability.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/conditional-write-repository-capability.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-REPO-COND-001 |G07 |implemented-and-validated |12
+|===
+
+== ep1-security-services.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/ep1-security-services.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SEC-010 |G04 |implemented-and-validated |11
+|REQ-SEC-011 |G04 |implemented-and-validated |23
+|REQ-SEC-012 |G04 |implemented-and-validated |34
+|REQ-SEC-021 |G04 |implemented-and-validated |45
+|REQ-PERF-038 |G29 |implemented-and-validated |55
+|REQ-SEC-022 |G04 |implemented-and-validated |55
+|REQ-SEC-023 |G04 |implemented-and-validated |66
+|REQ-SEC-013 |G04 |implemented-and-validated |78
+|REQ-SEC-018 |G04 |implemented-and-validated |85, 102
+|REQ-SEC-019 |G04 |implemented-and-validated |110, 123
+|REQ-SEC-020 |G04 |implemented-and-validated |130
+|REQ-SEC-016 |G04 |implemented-and-validated |143
+|REQ-PERF-028 |G29 |implemented-and-validated |157
+|REQ-SEC-014 |G04 |implemented-and-validated |170
+|===
+
+== fs-concurrency.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/fs-concurrency.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|source line |G07 |undeclared |9, 18, 31
+|===
+
+* Line 9 — Concurrent PUTs to same key produce consistent final reference
+* Line 18 — Concurrent PUTs preserve full object metadata
+* Line 31 — Concurrent PUTs survive restart without torn references
+
+== phase-2-filesystem-reliability.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-2-filesystem-reliability.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-FS-001 |G06 |implemented-and-validated |83
+|REQ-FS-002 |G06 |implemented-and-validated |114
+|REQ-FS-003 |G06 |implemented-and-validated |147
+|REQ-FS-004 |G06 |implemented-and-validated |181
+|REQ-FS-005 |G06 |implemented-and-validated |216
+|REQ-FS-006 |G06 |implemented-and-validated |256, 282
+|===
+
+== phase-3-reactive-pipeline.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-3-reactive-pipeline.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-PIPELINE-016 |G05 |implemented-and-validated |89, 97
+|REQ-PIPELINE-014 |G05 |implemented-and-validated |115, 128, 140
+|REQ-PIPELINE-015 |G05 |implemented-and-validated |171
+|REQ-PIPELINE-017 |G05 |implemented-and-validated |201, 231, 248, 267, 287
+|REQ-PIPELINE-018 |G05 |implemented-and-validated |308, 317, 326, 334, 351
+|REQ-PIPELINE-019 |G05 |implemented-and-validated |367, 387, 410, 449, 462, 478, 489, 553, 564
+|REQ-PIPELINE-019 |G05 |partial |433, 501, 521, 528, 535, 541, 547
+|REQ-PIPELINE-001 |G05 |implemented-and-validated |581
+|REQ-PERF-023 |G29 |implemented-and-validated |624
+|REQ-PERF-024 |G29 |implemented-and-validated |640
+|REQ-PERF-025 |G29 |implemented-and-validated |657
+|REQ-PERF-027 |G29 |not-implemented |674
+|REQ-PERF-029 |G29 |implemented-and-validated |690
+|REQ-PERF-030 |G29 |implemented-and-validated |706
+|REQ-PERF-031 |G29 |implemented-and-validated |722
+|REQ-PERF-032 |G29 |implemented-and-validated |740
+|REQ-PERF-033 |G29 |implemented-and-validated |759
+|REQ-PERF-034 |G29 |implemented-and-validated |778
+|REQ-PERF-035 |G29 |implemented-and-validated |801
+|REQ-PERF-043 |G29 |implemented-and-validated |824
+|REQ-PERF-036 |G29 |implemented-and-validated |840
+|REQ-PIPELINE-002 |G05 |implemented-and-validated |859
+|REQ-PIPELINE-007 |G05 |implemented-and-validated |897
+|REQ-PIPELINE-008 |G05 |implemented-and-validated |909
+|REQ-PIPELINE-009 |G05 |implemented-and-validated |926
+|REQ-PIPELINE-010 |G05 |implemented-and-validated |935
+|REQ-PIPELINE-003 |G05 |implemented-and-validated |947, 1122
+|REQ-PERF-016 |G29 |implemented-and-validated |984
+|REQ-PERF-018 |G29 |implemented-and-validated |1003
+|REQ-PERF-019 |G29 |implemented-and-validated |1020
+|REQ-FS-007 |G05 |not-implemented |1039
+|REQ-FS-008 |G05 |not-implemented |1056
+|REQ-PERF-020 |G29 |implemented-and-validated |1074
+|REQ-PERF-037 |G29 |implemented-and-validated |1089
+|REQ-PERF-021 |G29 |implemented-and-validated |1104
+|REQ-PIPELINE-011 |G05 |partial |1156
+|REQ-PIPELINE-012 |G05 |implemented-and-validated |1168
+|REQ-PIPELINE-013 |G05 |implemented-and-validated |1187
+|REQ-PIPELINE-004 |G05 |implemented-and-validated |1204, 1233
+|REQ-PIPELINE-005 |G05 |implemented-and-validated |1254
+|REQ-PIPELINE-006 |G05 |partial |1292, 1313, 1324, 1339
+|===
+
+== phase-4-observability.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-4-observability.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-OBS-001 |G05 |implemented-and-validated |89
+|REQ-OBS-002 |G05 |implemented-and-validated |122, 152
+|REQ-OBS-003 |G05 |implemented-and-validated |169
+|REQ-OBS-004 |G05 |implemented-and-validated |201
+|REQ-OBS-005 |G05 |implemented-and-validated |230
+|REQ-OBS-006 |G05 |implemented-and-validated |259
+|===
+
+== phase-6-distributed-readiness.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-6-distributed-readiness.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-DIST-001 |G09 |implemented-not-e2e-validated |51, 66
+|REQ-DIST-001-A |G09 |implemented-not-e2e-validated |51
+|REQ-DIST-001-B |G09 |implemented-not-e2e-validated |66
+|REQ-DIST-002 |G09 |implemented-not-e2e-validated |84, 97, 110
+|REQ-DIST-002-A |G09 |implemented-not-e2e-validated |84
+|REQ-DIST-002-B |G09 |implemented-not-e2e-validated |97
+|REQ-DIST-002-C |G09 |implemented-not-e2e-validated |110
+|REQ-DIST-003 |G09 |implemented-not-e2e-validated |129, 142, 155
+|REQ-DIST-003-A |G09 |implemented-not-e2e-validated |129
+|REQ-DIST-003-B |G09 |implemented-not-e2e-validated |142
+|REQ-DIST-003-C |G09 |implemented-not-e2e-validated |155
+|REQ-DIST-004 |G09 |implemented-not-e2e-validated |172, 185, 198
+|REQ-DIST-004-A |G09 |implemented-not-e2e-validated |172
+|REQ-DIST-004-B |G09 |implemented-not-e2e-validated |185
+|REQ-DIST-004-C |G09 |implemented-not-e2e-validated |198
+|REQ-DIST-005 |G09 |implemented-not-e2e-validated |215, 228
+|REQ-DIST-005-A |G09 |implemented-not-e2e-validated |215
+|REQ-DIST-005-B |G09 |implemented-not-e2e-validated |228
+|REQ-DIST-006 |G09 |implemented-not-e2e-validated |245, 257
+|REQ-DIST-006-A |G09 |implemented-not-e2e-validated |245
+|REQ-DIST-006-B |G09 |implemented-not-e2e-validated |257
+|===
+
+== phase-ep10-three-node-cluster-mechanisms.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-ep10-three-node-cluster-mechanisms.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-CLUSTER-008 |G09 |implemented-and-validated |56
+|REQ-CLUSTER-009 |G09 |implemented-and-validated |70
+|REQ-CLUSTER-010 |G09 |implemented-and-validated |85
+|REQ-CLUSTER-053 |G09 |implemented-and-validated |106
+|REQ-CLUSTER-057 |G09 |partial |118, 217, 246, 271, 283, 295, 310, 321
+|REQ-CLUSTER-057 |G09 |implemented-and-validated |136, 192
+|REQ-CLUSTER-057 |G09 |not-implemented |158
+|REQ-CLUSTER-011 |G09 |implemented-and-validated |338
+|REQ-CLUSTER-012 |G09 |implemented-and-validated |353
+|REQ-CLUSTER-054 |G09 |implemented-and-validated |372
+|REQ-CLUSTER-013 |G09 |implemented-and-validated |382
+|REQ-CLUSTER-014 |G09 |implemented-and-validated |397
+|REQ-CLUSTER-021 |G09 |implemented-and-validated |435
+|REQ-CLUSTER-022 |G09 |implemented-and-validated |451
+|REQ-HEALTH-005 |G09 |implemented-and-validated |475, 493, 515
+|REQ-CLUSTER-023 |G09 |implemented-and-validated |537
+|REQ-CLUSTER-024 |G09 |implemented-and-validated |555
+|REQ-CLUSTER-025 |G09 |implemented-and-validated |594
+|REQ-CLUSTER-026 |G09 |implemented-and-validated |614
+|REQ-CLUSTER-015 |G09 |implemented-and-validated |638, 649, 666
+|REQ-CLUSTER-016 |G09 |not-implemented |681
+|REQ-CLUSTER-027 |G09 |implemented-and-validated |690, 717
+|REQ-CLUSTER-028 |G09 |implemented-and-validated |739, 748, 759, 770, 787
+|REQ-CLUSTER-029 |G09 |implemented-and-validated |800, 811, 821, 831
+|REQ-CLUSTER-031 |G09 |implemented-and-validated |843, 853, 862, 870
+|REQ-CLUSTER-032 |G09 |implemented-and-validated |881, 890, 898, 906
+|REQ-CLUSTER-033 |G09 |implemented-and-validated |915, 923, 931, 938, 946
+|REQ-CLUSTER-034 |G09 |implemented-and-validated |955, 963, 972, 980, 987
+|REQ-CLUSTER-035 |G09 |partial |996, 1005, 1014, 1021, 1028
+|REQ-CLUSTER-037 |G09 |implemented-and-validated |1042, 1071, 1083, 1102, 1112
+|REQ-CLUSTER-038 |G09 |implemented-and-validated |1131, 1158, 1189, 1202, 1215
+|REQ-CLUSTER-039 |G09 |implemented-and-validated |1235, 1262, 1284, 1303, 1324, 1343, 1362
+|REQ-CLUSTER-040 |G09 |implemented-and-validated |1382, 1399, 1422, 1436, 1463, 1474, 1487, 1508, 1520
+|REQ-CLUSTER-017 |G09 |partial |1531
+|REQ-CLUSTER-041 |G09 |implemented-and-validated |1557, 1568, 1581, 1593, 1608, 1623
+|REQ-CLUSTER-042 |G09 |implemented-and-validated |1651, 1664, 1678, 1691, 1704, 1719, 1739
+|REQ-CLUSTER-043 |G09 |implemented-and-validated |1775, 1787, 1801, 1814, 1828, 1840, 1853
+|REQ-CLUSTER-044 |G09 |implemented-and-validated |1888, 1900, 1914, 1927, 1939, 1951, 1964
+|REQ-CLUSTER-045 |G09 |implemented-and-validated |2005, 2017, 2033, 2048, 2062, 2075
+|REQ-CLUSTER-046 |G09 |implemented-and-validated |2113, 2123, 2137, 2147, 2161
+|REQ-CLUSTER-046 |G09 |partial |2177
+|REQ-CLUSTER-047 |G09 |implemented-and-validated |2218, 2231, 2246, 2265, 2279, 2294
+|REQ-CLUSTER-048 |G09 |implemented-and-validated |2335, 2358, 2375, 2399, 2411, 2429
+|REQ-CLUSTER-018 |G09 |not-implemented |2450
+|===
+
+== phase-ep4-space-management.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-ep4-space-management.feature[Source]
+
+Source labels — EP-4.
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-GC-001 |G08 |implemented-and-validated |19
+|REQ-GC-005 |G08 |implemented-and-validated |30
+|REQ-GC-006 |G08 |implemented-and-validated |45
+|REQ-GC-007 |G08 |implemented-and-validated |63
+|REQ-GC-002 |G08 |implemented-and-validated |74
+|REQ-GC-003 |G08 |implemented-and-validated |88
+|REQ-GC-004 |G08 |implemented-and-validated |102
+|REQ-SCRUB-001 |G08 |implemented-and-validated |115
+|REQ-SCRUB-002 |G08 |implemented-and-validated |132
+|===
+
+== phase-ep5-delivery.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-ep5-delivery.feature[Source]
+
+Source labels — EP-5.
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-OPS-022 |G28 |implemented-and-validated |9
+|REQ-OPS-023 |G28 |implemented-and-validated |20, 29
+|===
+
+== phase-ep5-storage-migration.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-ep5-storage-migration.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-OPS-007 |G06 |implemented-and-validated |9
+|REQ-OPS-016 |G06 |implemented-and-validated |17
+|REQ-OPS-017 |G06 |implemented-and-validated |24
+|REQ-OPS-018 |G06 |implemented-and-validated |31
+|REQ-OPS-019 |G06 |implemented-and-validated |38
+|REQ-OPS-020 |G06 |implemented-and-validated |45
+|REQ-OPS-024 |G06 |implemented-and-validated |52
+|===
+
+== phase-ep6-resource-bounds.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-ep6-resource-bounds.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-PERF-009 |G29 |implemented-and-validated |14
+|REQ-PERF-010 |G29 |implemented-and-validated |31
+|REQ-PERF-014 |G29 |partial |43
+|REQ-PERF-039 |G29 |partial |67, 76
+|REQ-PERF-040 |G29 |implemented-and-validated |96, 107
+|REQ-PERF-042 |G29 |implemented-and-validated |122
+|REQ-PERF-044 |G29 |implemented-and-validated |137
+|REQ-PERF-022 |G29 |implemented-not-e2e-validated |159
+|REQ-PERF-026 |G29 |implemented-and-validated |174
+|REQ-PERF-017 |G29 |implemented-and-validated |186
+|REQ-PERF-015 |G29 |implemented-and-validated |196
+|REQ-PERF-011 |G29 |implemented-and-validated |206
+|REQ-PERF-COMP-001 |G29 |implemented-and-validated |216
+|REQ-PERF-COMP-002 |G29 |implemented-and-validated |223
+|REQ-PERF-COMP-003 |G29 |implemented-and-validated |232
+|REQ-PERF-012 |G29 |implemented-and-validated |246
+|REQ-PERF-013 |G29 |implemented-and-validated |265
+|===
+
+== phase-ep7-product-shell.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-ep7-product-shell.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-ADMIN-014 |G28 |implemented-and-validated |11
+|REQ-ADMIN-015 |G28 |implemented-and-validated |19
+|REQ-ADMIN-016 |G28 |implemented-and-validated |27
+|REQ-ADMIN-017 |G28 |implemented-and-validated |38
+|REQ-ADMIN-018 |G28 |implemented-and-validated |47
+|REQ-ADMIN-019 |G28 |implemented-and-validated |67
+|REQ-ADMIN-020 |G28 |implemented-and-validated |78
+|REQ-ADMIN-021 |G28 |implemented-and-validated |89
+|REQ-ADMIN-022 |G28 |implemented-and-validated |114
+|===
+
+== phase-ep8-cluster-architecture-supply-chain.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-ep8-cluster-architecture-supply-chain.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-HA-001 |G09 |implemented-and-validated |42
+|REQ-HA-002 |G09 |implemented-and-validated |61
+|REQ-HA-003 |G09 |implemented-and-validated |72
+|REQ-HA-004 |G09 |implemented-and-validated |88
+|REQ-HA-005 |G09 |implemented-and-validated |111
+|REQ-HA-006 |G09 |implemented-and-validated |122
+|REQ-HA-007 |G09 |implemented-and-validated |135
+|REQ-SUPPLY-001 |G09 |implemented-not-e2e-validated |152
+|REQ-SUPPLY-001 |G09 |implemented-and-validated |188
+|REQ-SUPPLY-002 |G09 |implemented-and-validated |196
+|REQ-SUPPLY-003 |G09 |implemented-and-validated |211
+|REQ-SUPPLY-004 |G09 |implemented-and-validated |226
+|REQ-SUPPLY-005 |G09 |implemented-and-validated |247
+|REQ-HA-008 |G09 |implemented-and-validated |272
+|REQ-SUPPLY-006 |G09 |implemented-and-validated |272
+|REQ-HA-009 |G09 |implemented-and-validated |289
+|===
+
+== phase-ka5-distribution.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/phase-ka5-distribution.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-PKG-001 |G28 |implemented-and-validated |9
+|REQ-PKG-002 |G28 |implemented-and-validated |19
+|REQ-PKG-005 |G28 |implemented-and-validated |33
+|REQ-PKG-003 |G28 |implemented-and-validated |44
+|REQ-PKG-004 |G28 |implemented-not-e2e-validated |57
+|===
+
+== quality-security-evidence.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/quality-security-evidence.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-QUAL-001 |G04 |implemented-and-validated |15
+|REQ-QUAL-002 |G04 |implemented-and-validated |32
+|REQ-QUAL-003 |G04 |partial |45
+|REQ-QUAL-004 |G04 |partial |59
+|REQ-QUAL-005 |G04 |implemented-and-validated |81
+|===
+
+== ratis-test-fork-diagnostics.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/ratis-test-fork-diagnostics.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-RATIS-TEST-DIAGNOSTICS-001 |G09 |partial |9
+|===
+
+== reactive-execution-inventory.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/reactive-execution-inventory.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-RX-001 |G05 |partial |14
+|REQ-RX-002 |G05 |partial |25
+|REQ-RX-003 |G05 |partial |38
+|REQ-RX-004 |G05 |partial |50
+|REQ-RX-005 |G05 |partial |64
+|REQ-RX-006 |G05 |partial |75
+|REQ-RX-007 |G05 |partial |99
+|REQ-RX-008 |G05 |partial |111
+|REQ-RX-009 |G05 |partial |137
+|REQ-RX-010 |G05 |partial |147
+|===
+
+== reactive-listener-shutdown.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/reactive-listener-shutdown.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-RX-SHUTDOWN-001 |G05 |partial |9
+|===
+
+== reactive-runtime-resources.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/reactive-runtime-resources.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-RX-011 |G05 |partial |75
+|REQ-RX-013 |G05 |partial |93
+|REQ-RX-012 |G05 |partial |103
+|REQ-RX-014 |G05 |partial |132
+|===
+
+== s3-api-semantic-coverage-report.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/s3-api-semantic-coverage-report.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-DOC-001 |G28 |implemented-and-validated |9
+|REQ-DOC-003 |G28 |partial |21
+|REQ-DOC-005 |G28 |implemented-and-validated |29
+|REQ-DOC-002 |G28 |implemented-and-validated |38
+|REQ-DOC-004 |G28 |implemented-and-validated |45
+|===
+
+== s3-lifecycle-reference-maintenance.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/s3-lifecycle-reference-maintenance.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SPEC-LIFECYCLE-001 |G07 |implemented-and-validated |10
+|REQ-SPEC-LIFECYCLE-002 |G07 |implemented-and-validated |22
+|===
+
+== s3-object-reference-listing-pages.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/s3-object-reference-listing-pages.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|source line |G07 |partial |9
+|===
+
+* Line 9 — A prefix page returns its ordered candidates and one lookahead without crossing bucket or cursor boundaries
+
+== sigv4-verifier.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/sigv4-verifier.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-SEC-SPEC-001 |G04 |implemented-and-validated |10
+|REQ-SEC-SPEC-002 |G04 |implemented-and-validated |17
+|REQ-SEC-SPEC-003 |G04 |implemented-and-validated |24
+|REQ-SEC-SPEC-004 |G04 |implemented-and-validated |39
+|REQ-SEC-SPEC-005 |G04 |implemented-and-validated |45
+|===
+
+== storage-policy-transform-composition.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-composition.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-TRANSFORM-004 |G08 |not-implemented |21
+|REQ-TRANSFORM-005 |G08 |not-implemented |48, 60
+|REQ-TRANSFORM-006 |G08 |not-implemented |82, 97
+|REQ-TRANSFORM-007 |G08 |not-implemented |109, 120
+|REQ-TRANSFORM-008 |G08 |not-implemented |135
+|===
+
+== storage-policy-transform-performance.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/storage-policy-transform-performance.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-PERF-041 |G29 |not-implemented |16, 39
+|===
+
+== system-health-maintenance-calendar.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/system-health-maintenance-calendar.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-HEALTH-001 |G05 |partial |18
+|REQ-HEALTH-002 |G05 |implemented-and-validated |44
+|REQ-HEALTH-003 |G05 |not-implemented |75
+|REQ-HEALTH-003 |G05 |implemented-and-validated |103, 132, 158, 188, 210, 243, 260, 287, 304, 334, 350, 376, 410, 452, 493
+|REQ-HEALTH-004 |G05 |implemented-and-validated |530
+|REQ-HEALTH-004 |G05 |partial |564
+|REQ-HEALTH-005 |G05 |not-implemented |594
+|REQ-HEALTH-006 |G05 |not-implemented |607
+|REQ-HEALTH-008 |G05 |implemented-and-validated |618
+|REQ-HEALTH-009 |G05 |implemented-and-validated |635
+|REQ-HEALTH-010 |G05 |partial |649
+|REQ-HEALTH-011 |G05 |implemented-and-validated |677
+|REQ-HEALTH-007 |G05 |not-implemented |692
+|===
+
+== xml-codec-transport.feature
+
+link:../../s3-reactive-api-adapter/src/test/features/specs/xml-codec-transport.feature[Source]
+
+[cols="2,1,2,4",options="header"]
+|===
+|Requirement ID |Goal |Declared status |Definition lines
+|REQ-XML-CODEC-001 |G07 |partial |8
+|===
+
+== Focused specifications
+
+These files retain their domain or mechanism scope. The assigned goal must preserve
+their behavior and reconcile relevant examples with product acceptance at its own gate.
+
+[cols="4,1",options="header"]
+|===
+|Specification |Goal
+|link:../../bootstrap-application/src/javaspec/java/spec/com/example/magrathea/bootstrap/FileMultipartArtifactCleanupCheckpointStoreSpec.java[FileMultipartArtifactCleanupCheckpointStoreSpec] |G07
+|link:../../object-store-domain/src/javaspec/java/spec/com/example/magrathea/objectstore/domain/service/LifecycleExpirationPolicySpec.java[LifecycleExpirationPolicySpec] |G07
+|link:../../object-store-domain/src/javaspec/java/spec/com/example/magrathea/objectstore/domain/valueobject/BucketTaggingConfigurationSpec.java[BucketTaggingConfigurationSpec] |G07
+|link:../../object-store-domain/src/javaspec/java/spec/com/example/magrathea/objectstore/domain/valueobject/ConditionalWritePreconditionSpec.java[ConditionalWritePreconditionSpec] |G07
+|link:../../object-store-domain/src/javaspec/java/spec/com/example/magrathea/objectstore/domain/valueobject/ObjectTaggingConfigurationSpec.java[ObjectTaggingConfigurationSpec] |G07
+|link:../../storage-engine-domain/src/javaspec/java/spec/com/example/magrathea/storageengine/domain/service/EffectivePolicyResolverSpec.java[EffectivePolicyResolverSpec] |G07
+|link:../../storage-engine-domain/src/javaspec/java/spec/com/example/magrathea/storageengine/domain/valueobject/EcShardLayoutSpec.java[EcShardLayoutSpec] |G07
+|link:../../storage-engine-domain/src/javaspec/java/spec/com/example/magrathea/storageengine/domain/valueobject/StorageArtifactReferenceDescriptorSpec.java[StorageArtifactReferenceDescriptorSpec] |G07
+|===

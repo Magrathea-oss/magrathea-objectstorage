@@ -1,6 +1,7 @@
 package com.example.magrathea.bootstrap;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
@@ -29,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and original ETag; a client comparison detects that they no longer match. Periodic
  * at-rest detection and repair is owned by EP-4 scrubbing.
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {

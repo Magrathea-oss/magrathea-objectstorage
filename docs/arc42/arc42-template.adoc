@@ -75,7 +75,9 @@ include::src/12_glossary.adoc[]
 :numbered!:
 include::generated/gherkin-requirements.adoc[]
 
-
+:leveloffset: +1
+include::appendix-suite-goal-traceability.adoc[]
+:leveloffset: -1
 
 <<<<
 :numbered!:

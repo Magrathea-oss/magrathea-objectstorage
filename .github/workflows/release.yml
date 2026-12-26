@@ -52,14 +52,16 @@ jobs:
           VERSION="${TAG#v}"
           MINOR_LINE="${VERSION%.*}"
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
-          CREATED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-          DECLARED_VERSION="$(mvn -q -DforceStdout help:evaluate -Dexpression=project.version)"
+          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")"
+          [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
+          CREATED_AT="$(date -u -d "@$SOURCE_DATE_EPOCH" +'%Y-%m-%dT%H:%M:%SZ')"
+          DECLARED_VERSION="$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)"
           if [[ "$DECLARED_VERSION" != "$VERSION-SNAPSHOT" && "$DECLARED_VERSION" != "$VERSION" ]]; then
             echo "Tag $TAG does not match declared Maven version $DECLARED_VERSION" >&2
             exit 1
           fi
-          mvn -B --no-transfer-progress versions:set -DnewVersion="$VERSION" -DprocessAllModules=true -DgenerateBackupPoms=false
-          ACTUAL_VERSION="$(mvn -q -DforceStdout help:evaluate -Dexpression=project.version)"
+          ./mvnw -B --no-transfer-progress versions:set -DnewVersion="$VERSION" -DprocessAllModules=true -DgenerateBackupPoms=false
+          ACTUAL_VERSION="$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)"
           test "$ACTUAL_VERSION" = "$VERSION"
           python3 - "$VERSION" <<'PY'
           import pathlib
@@ -83,6 +85,7 @@ jobs:
             echo "minor_line=$MINOR_LINE"
             echo "image=$IMAGE"
             echo "created_at=$CREATED_AT"
+            echo "source_date_epoch=$SOURCE_DATE_EPOCH"
           } >> "$GITHUB_OUTPUT"
 
       - name: Check generated Gherkin appendix
@@ -95,7 +98,7 @@ jobs:
         run: bash scripts/check-source-hygiene.sh
 
       - name: Run complete root Maven test gate
-        run: mvn -B --no-transfer-progress test
+        run: ./mvnw -B --no-transfer-progress test
 
       - name: Mandatory JVM replacement and immutable local publication gates
         env:
@@ -104,7 +107,7 @@ jobs:
           REQ_OPS_025_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -o pipefail
-          mvn -B --no-transfer-progress -Pdocker-cucumber-tests -pl s3-reactive-api-adapter -am \
+          ./mvnw -B --no-transfer-progress -Pdocker-cucumber-tests -pl s3-reactive-api-adapter -am \
             -Dsurefire.failIfNoSpecifiedTests=false \
             -Dtest=PhaseEp5JvmContainerReplacementRequirementsCucumberIT,PhaseEp5LocalReleasePublicationCucumberIT test \
             | tee req-ops-025-release-gate.log
@@ -144,7 +147,12 @@ jobs:
         with:
           context: .
           file: Dockerfile
-          push: true
+          outputs: type=image,push=true,rewrite-timestamp=true
+          build-args: |
+            SOURCE_DATE_EPOCH=${{ steps.identity.outputs.source_date_epoch }}
+            OCI_VERSION=${{ steps.identity.outputs.version }}
+            OCI_REVISION=${{ github.sha }}
+            OCI_SOURCE=${{ github.server_url }}/${{ github.repository }}
           tags: |
             ${{ steps.identity.outputs.image }}:${{ steps.identity.outputs.version }}
             ${{ steps.identity.outputs.image }}:${{ steps.identity.outputs.minor_line }}

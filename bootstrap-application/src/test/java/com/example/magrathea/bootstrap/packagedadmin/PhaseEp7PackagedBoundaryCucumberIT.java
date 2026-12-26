@@ -6,6 +6,7 @@ import org.junit.platform.suite.api.Suite;
 
 import static io.cucumber.junit.platform.engine.Constants.FILTER_TAGS_PROPERTY_NAME;
 import static io.cucumber.junit.platform.engine.Constants.GLUE_PROPERTY_NAME;
+import static io.cucumber.junit.platform.engine.Constants.OBJECT_FACTORY_PROPERTY_NAME;
 import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
 
 @Suite
@@ -14,6 +15,8 @@ import static io.cucumber.junit.platform.engine.Constants.PLUGIN_PROPERTY_NAME;
     value = "com.example.magrathea.bootstrap.packagedadmin")
 @ConfigurationParameter(key = FILTER_TAGS_PROPERTY_NAME,
     value = "@packaged-process-required")
+@ConfigurationParameter(key = OBJECT_FACTORY_PROPERTY_NAME,
+    value = "io.cucumber.core.backend.DefaultObjectFactory")
 @ConfigurationParameter(key = PLUGIN_PROPERTY_NAME,
     value = "pretty,json:target/cucumber-json/phase-ep7-packaged-boundary.json")
 public class PhaseEp7PackagedBoundaryCucumberIT {

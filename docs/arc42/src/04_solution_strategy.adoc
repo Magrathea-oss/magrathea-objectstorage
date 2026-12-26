@@ -628,3 +628,84 @@ EC monitoring/self-healing, bounded clustered reads, one two-shard rebalance, an
 - **Testability**: domain tested with pure JUnit (no Spring), integration tested with Cucumber BDD, targeted S3 compatibility verified with AWS CLI; the first AWS CLI object CRUD increment passes, but full S3 scenario parity remains open
 - **Durable backend authority**: Storage Engine is the default and only supported single-node product backend; legacy in-memory adapters remain isolated behind the explicit `legacy-in-memory-test` profile and may be retired separately
 - **Traceability**: ADRs document every architectural decision, ARC42 provides full architecture documentation
+
+[[suite-roadmap]]
+=== Suite roadmap and delivery evidence
+
+The suite targets Spring Boot 4.2.x on Java 21 (D02, G01). The inspected
+P00 revision uses Boot 4.0.9. The boot migration preserves functional WebFlux,
+Reactor Netty, optional HTTP/3 qualification and real S3/Admin listener behavior.
+
+The Object Store owns bucket and object semantics. The Storage Engine owns
+internal layout, transforms and placement behind the existing ACL. S3 HTTP,
+WebDAV and the Samba gateway reach the same authorized application operations.
+Admin owns configuration, topology and diagnostics. The cluster port remains
+the authority for node consensus and its node-to-node data transport.
+
+* G04 preserves native SigV4 and extracts reusable application authorization.
+  Denied calls leave bytes and policy state unchanged. Prove allowed and denied
+  access on each listener. XML and SigV4 remain in the S3 adapter.
+* G05 and G29 qualify reactive execution and capacity. Exercise cancellation,
+  client disconnects, saturation, bounded resources and scheduled maintenance
+  with request-independent lifecycle. Compare cold start, equal work, maximum
+  capacity and declared assigned budgets separately.
+* G06 qualifies single/multipart integrity, exact bytes and metadata, visibility,
+  process restart, exhausted space and failed publication. State the distinct
+  guarantees of normal ACK, restart and power loss. Cluster and optional Registry
+  backends consume the resulting contract.
+* G07 owns every admitted S3 operation in the link:../../api-coverage.md[S3 semantic
+  matrix], including the 95 beyond its 16 explicitly qualified entries. Prove
+  exact WebTestClient and AWS CLI/SDK outcomes on the same features. Retention,
+  lifecycle, versioning, notifications and replication require visible effects.
+* G08 requires policy enforcement through S3, transform round trips, concurrent
+  refcounts, failures and reclamation. Preserve required single/multipart checks,
+  deduplication order and reachable bytes after recovery.
+* G09 owns EP-10 including REQ-CLUSTER-055, with distinct processes, persistent
+  roots, network and mTLS. Node replacement, quorum/fencing, partition, multipart
+  continuation and rolling maintenance require post-recovery S3/Admin evidence.
+  Local trust material is sufficient for development. G27 requires PKI-issued
+  identities and the full suite recovery journey.
+* G10 owns EP-9 WebDAV and HTTP Basic/SPNEGO where appropriate. G11 owns EP-11
+  native C/C++ Samba VFS and dedicated delegated-user gRPC. Both qualify real
+  clients, cross-ingress byte and policy equivalence, locking/rename semantics,
+  bounded cancellation and explicit client limits. G11 also qualifies the
+  supported Samba ABI and native memory ownership.
+* G28 owns EP-7 and KA-5 operator, Admin and packaging work. Preserve INV-5
+  standalone and air-gapped paths. Covered Admin catalogue/configuration routes
+  require separate evidence before claiming enforcement.
+* EP-1 security goes to G04/G08. EP-2/EP-3 durability and streaming go to G06/G07.
+  EP-4 capacity and reclamation go to G08/G29. EP-5 migration and operations
+  go to G06/G28. EP-6 runtime and performance go to G05/G29. EP-8 supply chain
+  and cluster architecture go to G28/G09. INV-3 Admin boundary and KA-1 license
+  evidence go to G28. KA-6 matched comparisons go to G29.
+* KA-2 third-party compatibility belongs to G07. KA-4 federation and PKI trust
+  span G03, G10, G18 and G27. INV-1 reactive execution belongs to G05/G29 and
+  INV-4 single Object Store behavior to G06/G07/G10/G11. G27 owns the real
+  cross-service bootstrap, delivery and recovery gate.
+
+The P00 code contains separate S3/Admin security, a filesystem backend, a
+replicated control plane and internal gRPC. The tracked semantic matrix records
+111 official operation names, 108 mapped routes, 16 with declared semantic
+qualification, 30 partial, 1 config-only and 64 pending evidence. These are
+documented source classifications. Consult link:../../test-report.md[the test
+report] for its exact selections, skips, environments and artifact provenance.
+The link:../../runbooks/local-filesystem-durability.md[durability runbook]
+distinguishes publication guarantees and the profiles that use them. The
+link:../../runbooks/performance-capacity.md[capacity runbook] pins the older
+MinIO ABBA trial to signed 1 MiB PUT, its source/image, concurrency and
+resource conditions. G29 needs raw results and aligned ACK/security guarantees
+for reuse. The reserved HA soak, portable power-loss guarantee and additional
+certification gates remain open.
+
+==== Current work / Resume here
+
+The G01 candidate uses Spring Boot 4.2.0 on Java 21. Run
+`./mvnw -B --no-transfer-progress clean verify` and the canonical Docker build.
+Run fixed-port cluster profiles in sequence or give each reactor its own
+network namespace. EP-10 specifies the exact tracked Git LFS pointer bytes
+for its small cluster fixtures. Use the runner's specified payload for
+the separate large-object capacity profile. The canonical Docker source
+export and the packaged single-node signed S3, anonymous denial and
+restart checks have local evidence. The suite coordination dossier records
+the full reactor receipts and outstanding gates.
+See link:../appendix-suite-goal-traceability.adoc[the executable-source cross-reference].

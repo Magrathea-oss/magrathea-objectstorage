@@ -165,8 +165,24 @@ final class ReqCluster034Harness implements AutoCloseable {
         cluster = new FixedThreeNodeRatisCluster(
                 membership, identityRoots, ratisRoots, tls, tls.get(A));
         cluster.start(List.of(A, B, C)).block(Duration.ofSeconds(15));
+        awaitControlLeader();
         rawControl = cluster.controlPlane();
         countingControl = new CountingControlPlane(rawControl, consensusPublications);
+    }
+
+    private void awaitControlLeader() {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            if (cluster.runningVoters().equals(Set.of(A, B, C))
+                    && cluster.leaderIdentity().isPresent()) return;
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted while awaiting control quorum", interrupted);
+            }
+        }
+        throw new AssertionError("control quorum did not elect a leader within 10 seconds");
     }
 
     private static ClusterMember member(

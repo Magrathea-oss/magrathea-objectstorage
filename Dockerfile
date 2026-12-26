@@ -1,8 +1,10 @@
 # Source-report regeneration without packaging or starting the backend.
 # Export only derivative documents; requirements/contracts remain the inputs.
-FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-21 AS documentation-source-generation
-RUN apt-get update && apt-get install -y --no-install-recommends python3 \
-    && rm -rf /var/lib/apt/lists/*
+FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS documentation-source-generation
+ARG UBUNTU_SNAPSHOT=20261210T120000Z
+COPY scripts/apt-snapshot-install.sh /tmp/apt-snapshot-install.sh
+RUN /bin/sh /tmp/apt-snapshot-install.sh "$UBUNTU_SNAPSHOT" python3 \
+    && rm -f /tmp/apt-snapshot-install.sh
 WORKDIR /source
 COPY . .
 RUN python3 scripts/generate-reactive-method-inventory.py --output-dir /generated && \
@@ -17,10 +19,13 @@ FROM scratch AS documentation-source-export
 COPY --from=documentation-source-generation /generated/ /
 
 # Stage 1: Build with Maven + Node.js
-FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-21 AS build-base
+FROM public.ecr.aws/docker/library/maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS build-base
 
 ARG SOURCE_DATE_EPOCH
+ARG UBUNTU_SNAPSHOT=20261210T120000Z
 ARG NODE_VERSION=26.1.0
+# Override the digest together with any alternate Node version or archive.
+ARG NODE_SHA256=9fc6f21b6c4a62439727123e510e9c39febb2f563738f4927cd3e0b288c9b3c9
 ARG NODE_DIST=node-v${NODE_VERSION}-linux-x64
 ARG NODE_URL=https://nodejs.org/dist/v${NODE_VERSION}/${NODE_DIST}.tar.xz
 
@@ -28,9 +33,11 @@ ENV NODE_HOME=/opt/node
 ENV PATH="${NODE_HOME}/bin:${PATH}"
 ENV SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}"
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl xz-utils ca-certificates libatomic1 python3 \
+COPY scripts/apt-snapshot-install.sh /tmp/apt-snapshot-install.sh
+RUN /bin/sh /tmp/apt-snapshot-install.sh "$UBUNTU_SNAPSHOT" curl xz-utils ca-certificates libatomic1 python3 unzip \
+    && rm -f /tmp/apt-snapshot-install.sh \
     && curl -fsSL "${NODE_URL}" -o /tmp/node.tar.xz \
+    && printf '%s  %s\n' "${NODE_SHA256}" /tmp/node.tar.xz | sha256sum -c - \
     && mkdir -p "${NODE_HOME}" \
     && tar -xJf /tmp/node.tar.xz -C "${NODE_HOME}" --strip-components=1 \
     && ln -sf "${NODE_HOME}/bin/node" /usr/local/bin/node \
@@ -44,6 +51,9 @@ WORKDIR /build
 
 # Copy POMs first for dependency caching
 COPY pom.xml .
+COPY .mvn/magrathea-platform.xml .mvn/magrathea-platform.xml
+COPY .mvn/wrapper/maven-wrapper.properties .mvn/wrapper/maven-wrapper.properties
+COPY mvnw ./mvnw
 
 # All module POMs
 COPY object-store-domain/pom.xml ./object-store-domain/
@@ -80,7 +90,8 @@ RUN npm ci --prefix magrathea-ui && \
     npm ci --prefix bootstrap-application/src/main/scripts
 
 # Download Maven dependencies (skip unavailable plugins)
-RUN mvn -B --no-transfer-progress dependency:go-offline -DskipTests -Dmaven.plugin.skip=true 2>/dev/null || echo 'Warning: some plugins unavailable during cache warm-up, continuing'
+RUN ./mvnw -version && \
+    (./mvnw -B --no-transfer-progress dependency:go-offline -DskipTests -Dmaven.plugin.skip=true 2>/dev/null || echo 'Warning: some plugins unavailable during cache warm-up, continuing')
 
 # Copy all source code
 COPY docs ./docs/
@@ -117,6 +128,9 @@ FROM build-base AS frontend-packaging-validation
 RUN scripts/validate-frontend-packaging.sh
 
 FROM frontend-packaging-validation AS builder
+
+# Normalize this helper before it is copied into a runtime image layer.
+COPY scripts/apt-snapshot-install.sh /build/runtime-apt-snapshot-install.sh
 
 # Regenerate web documentation assets from source docs inside the builder.
 # This intentionally does not copy generated bootstrap static resources from the host context.
@@ -172,27 +186,37 @@ RUN set -eux; \
 # a Docker image is valid only when the bootstrap package actually succeeds.
 ENV NODE_PATH=/build/magrathea-ui/node_modules
 RUN test -n "${SOURCE_DATE_EPOCH}" && case "${SOURCE_DATE_EPOCH}" in *[!0-9]*) exit 2;; esac && \
-    mvn -B --no-transfer-progress clean package -DskipTests -Dproject.build.outputTimestamp="${SOURCE_DATE_EPOCH}" && \
-    cp bootstrap-application/target/*.jar /app.jar
+    ./mvnw -B --no-transfer-progress clean package -DskipTests -Dproject.build.outputTimestamp="${SOURCE_DATE_EPOCH}" && \
+    cp bootstrap-application/target/*.jar /app.jar && \
+    find /app.jar /build/docs \
+      /build/storage-engine-reactive-infrastructure/src/main/resources/storage-policies \
+      /build/storage-engine-reactive-infrastructure/src/main/resources/storage-devices \
+      /build/storage-engine-reactive-infrastructure/src/main/resources/disk-sets \
+      /build/runtime-apt-snapshot-install.sh \
+      -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
 
 # Stage 2: Runtime
-FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre
+FROM public.ecr.aws/docker/library/eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
 
 ARG OCI_VERSION
 ARG OCI_REVISION
 ARG OCI_SOURCE
+ARG UBUNTU_SNAPSHOT=20261210T120000Z
+ARG SOURCE_DATE_EPOCH
 ARG RUNTIME_UID=10001
 ARG RUNTIME_GID=10001
-RUN test -n "${OCI_VERSION}" && test -n "${OCI_REVISION}" && test -n "${OCI_SOURCE}"
+RUN test -n "${OCI_VERSION}" && test -n "${OCI_REVISION}" && test -n "${OCI_SOURCE}" && \
+    test -n "${SOURCE_DATE_EPOCH}" && case "${SOURCE_DATE_EPOCH}" in *[!0-9]*) exit 2;; esac
 LABEL org.opencontainers.image.version="${OCI_VERSION}" \
       org.opencontainers.image.revision="${OCI_REVISION}" \
       org.opencontainers.image.source="${OCI_SOURCE}"
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends wget \
-    && rm -rf /var/lib/apt/lists/* \
+COPY --from=builder /build/runtime-apt-snapshot-install.sh /tmp/apt-snapshot-install.sh
+RUN /bin/sh /tmp/apt-snapshot-install.sh "$UBUNTU_SNAPSHOT" wget \
+    && rm -f /tmp/apt-snapshot-install.sh \
     && addgroup --system --gid "${RUNTIME_GID}" magrathea \
     && adduser --system --uid "${RUNTIME_UID}" --gid "${RUNTIME_GID}" --home /app --no-create-home magrathea \
+    && chage -d "$((SOURCE_DATE_EPOCH / 86400))" magrathea \
     && mkdir -p /app/data/storage-engine /app/config \
     && chown -R magrathea:magrathea /app
 

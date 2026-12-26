@@ -2,6 +2,7 @@ package com.example.magrathea.bootstrap;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
@@ -35,6 +36,7 @@ import java.util.List;
  * the Spring context starts because {@code YamlStoragePolicyCatalog} only handles
  * {@code file:} protocol URLs; it silently skips {@code jar:} URLs from installed JARs.
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {

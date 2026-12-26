@@ -486,4 +486,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Require an object-tagging XML document and TagSet
 |✅ Accepted
 
+|link:../../adr/0121-serve-one-object-store-through-protocol-adapters.md[0121]
+|Serve one object store through protocol adapters (S3, WebDAV, Samba)
+|✅ Accepted
+
 |===

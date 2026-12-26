@@ -36,7 +36,7 @@ public class PhaseEp5DeliverySteps {
     @Then("the workflow executes the complete root Maven test gate without fail-never mode")
     public void workflowExecutesCompleteRootMavenGate() {
         String gate = job(ciWorkflow, "canonical-quality-gate");
-        assertThat(gate).contains("mvn -B --no-transfer-progress test");
+        assertThat(gate).contains("./mvnw -B --no-transfer-progress test");
         assertThat(gate).doesNotContain(" -fn", "--fail-never");
         assertThat(gate).doesNotContain("-pl ", "-Dtest=");
     }
@@ -100,7 +100,7 @@ public class PhaseEp5DeliverySteps {
         assertThat(releaseVersion).isEqualTo(expectedVersion);
         assertThat(read("pom.xml")).contains("<version>0.1.0-SNAPSHOT</version>");
         assertThat(releaseWorkflow).contains(
-            "DECLARED_VERSION=\"$(mvn -q -DforceStdout help:evaluate -Dexpression=project.version)\"",
+            "DECLARED_VERSION=\"$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version)\"",
             "\"$DECLARED_VERSION\" != \"$VERSION-SNAPSHOT\"",
             "versions:set -DnewVersion=\"$VERSION\"",
             "test \"$ACTUAL_VERSION\" = \"$VERSION\"",
@@ -126,7 +126,7 @@ public class PhaseEp5DeliverySteps {
             "${{ steps.identity.outputs.image }}:${{ steps.identity.outputs.version }}",
             "${{ steps.identity.outputs.image }}:${{ steps.identity.outputs.minor_line }}",
             "${{ steps.identity.outputs.image }}:sha-${{ github.sha }}");
-        assertThat(releaseWorkflow).contains("push: true");
+        assertThat(releaseWorkflow).contains("outputs: type=image,push=true,rewrite-timestamp=true");
     }
 
     @Then("the release records the image digest and declares the native image experimental")

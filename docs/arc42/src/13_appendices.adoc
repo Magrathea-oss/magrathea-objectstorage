@@ -33,6 +33,10 @@ architecture documentation.
 |Appendix F
 |link:../../positioning.md[Positioning & Release Policy]
 |Competitive positioning and release policy.
+
+|Appendix G
+|link:../appendix-suite-goal-traceability.adoc[Suite Goal Traceability]
+|Magrathea Suite P00/G01–G30 requirement-to-goal traceability.
 |===
 
 === Additional Top-Level Documents
