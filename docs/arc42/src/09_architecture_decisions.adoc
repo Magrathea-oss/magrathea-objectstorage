@@ -494,4 +494,12 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |G06 ACK, durability boundaries, streaming integrity, and maintenance separation contract
 |✅ Accepted (2026-12-26, G06)
 
+|link:../../adr/0123-webdav-basic-spnego-adapter.md[0123]
+|Reactive WebDAV ingress adapter, Protected Basic, and bounded non-Servlet SPNEGO
+|✅ Accepted (2026-12-26, G10)
+
+|link:../../adr/0124-samba-vfs-grpc-gateway-and-native-adapter.md[0124]
+|Dedicated Samba VFS gRPC gateway protocol, dual-identity delegation, and native C adapter
+|✅ Accepted (2026-12-26, G11)
+
 |===

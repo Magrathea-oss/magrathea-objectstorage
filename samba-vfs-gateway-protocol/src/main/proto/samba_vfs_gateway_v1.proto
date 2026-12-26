@@ -1,0 +1,150 @@
+syntax = "proto3";
+
+package magrathea.storage.samba.v1;
+
+option java_multiple_files = true;
+option java_package = "com.example.magrathea.sambagateway.protocol.v1";
+option java_outer_classname = "SambaVfsGatewayProtocolV1";
+
+// Dedicated versioned Samba VFS gateway protocol (G11, D07, ADR 0124).
+// Intentionally isolated from the internal Ratis/gRPC cluster protocol.
+service SambaVfsGatewayService {
+  rpc Stat(StatRequest) returns (StatResponse);
+  rpc ListDir(ListDirRequest) returns (ListDirResponse);
+  rpc ReadRange(ReadRangeRequest) returns (ReadRangeResponse);
+  rpc WriteObject(WriteObjectRequest) returns (WriteObjectResponse);
+  rpc RenameObject(RenameObjectRequest) returns (RenameObjectResponse);
+  rpc DeleteObject(DeleteObjectRequest) returns (DeleteObjectResponse);
+  rpc AcquireLock(AcquireLockRequest) returns (AcquireLockResponse);
+  rpc ReleaseLock(ReleaseLockRequest) returns (ReleaseLockResponse);
+}
+
+// Separate gateway identity and independently verifiable delegated user proof.
+// A valid gateway credential alone never authorizes arbitrary user impersonation.
+message GatewayDelegationEnvelope {
+  string gateway_principal_id = 1;
+  string gateway_credential = 2;
+  string delegated_subject_id = 3;
+  string delegation_proof_hmac_hex = 4;
+  int64 issued_at_epoch_sec = 5;
+  int64 expires_at_epoch_sec = 6;
+  string nonce = 7;
+  repeated string requested_scopes = 8;
+}
+
+enum EntryKind {
+  ENTRY_KIND_UNSPECIFIED = 0;
+  ENTRY_KIND_FILE = 1;
+  ENTRY_KIND_DIRECTORY = 2;
+}
+
+message StatRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+}
+
+message StatResponse {
+  bool exists = 1;
+  EntryKind kind = 2;
+  int64 size_bytes = 3;
+  int64 mtime_epoch_sec = 4;
+  string etag = 5;
+  map<string, string> user_metadata = 6;
+}
+
+message ListDirRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string prefix = 3;
+  int32 max_entries = 4;
+}
+
+message DirEntry {
+  string name = 1;
+  EntryKind kind = 2;
+  int64 size_bytes = 3;
+  int64 mtime_epoch_sec = 4;
+  string etag = 5;
+}
+
+message ListDirResponse {
+  repeated DirEntry entries = 1;
+  bool truncated = 2;
+}
+
+message ReadRangeRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  int64 offset = 4;
+  int32 length = 5;
+}
+
+message ReadRangeResponse {
+  bytes data = 1;
+  int64 total_size_bytes = 2;
+  bool eof = 3;
+  string etag = 4;
+}
+
+message WriteObjectRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  bytes data = 4;
+  map<string, string> user_metadata = 5;
+  string lock_token = 6;
+}
+
+message WriteObjectResponse {
+  int64 bytes_written = 1;
+  string etag = 2;
+}
+
+message RenameObjectRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string source_key = 3;
+  string destination_key = 4;
+  bool overwrite = 5;
+  string lock_token = 6;
+}
+
+message RenameObjectResponse {
+  bool overwritten = 1;
+}
+
+message DeleteObjectRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string lock_token = 4;
+}
+
+message DeleteObjectResponse {
+  bool deleted = 1;
+}
+
+message AcquireLockRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  int64 ttl_seconds = 4;
+}
+
+message AcquireLockResponse {
+  string lock_token = 1;
+  int64 expires_at_epoch_sec = 2;
+}
+
+message ReleaseLockRequest {
+  GatewayDelegationEnvelope delegation = 1;
+  string bucket = 2;
+  string key = 3;
+  string lock_token = 4;
+}
+
+message ReleaseLockResponse {
+  bool released = 1;
+}

@@ -22,6 +22,18 @@
         </dependency>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>webdav-reactive-api-adapter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>samba-vfs-gateway-protocol</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>samba-vfs-gateway-grpc-adapter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>admin-api-adapter</artifactId>
         </dependency>
         <!-- Dependencies below ensure all module class files are available

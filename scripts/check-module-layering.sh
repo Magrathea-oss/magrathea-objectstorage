@@ -153,6 +153,21 @@ for forbidden in storage-engine-cluster-application 'cluster-*'; do
   check_absent_production_dependency "s3-reactive-api-adapter" "$forbidden"
 done
 
+# G10 & G11 (D07): WebDAV and Samba VFS gateway adapters reuse object-store application
+# services and stay strictly isolated from internal cluster and storage-engine internals.
+for forbidden in storage-engine-cluster-application 'storage-engine-*' 'cluster-*' 'samba-vfs-gateway-*'; do
+  check_absent_production_dependency "webdav-reactive-api-adapter" "$forbidden"
+done
+for forbidden in 'object-store-*' 'storage-engine-*' 'cluster-*' 'spring-*' 'ratis-*' 'testcontainers*'; do
+  check_absent_production_dependency "samba-vfs-gateway-protocol" "$forbidden"
+done
+for forbidden in storage-engine-cluster-application 'storage-engine-*' 'cluster-*'; do
+  check_absent_production_dependency "samba-vfs-gateway-grpc-adapter" "$forbidden"
+done
+check_absent_production_dependency "cluster-protocol" "samba-vfs-gateway-*"
+check_absent_production_dependency "cluster-data-grpc-infrastructure" "samba-vfs-gateway-*"
+check_absent_production_dependency "cluster-control-ratis-infrastructure" "samba-vfs-gateway-*"
+
 for module in object-store-reactive-repository-application storage-engine-reactive-repository-application; do
   for forbidden in \
     object-store-reactive-infrastructure \

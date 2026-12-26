@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 55
-* Scenarios discovered: 972
+* Feature files scanned: 57
+* Scenarios discovered: 974
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -33,7 +33,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@not-implemented` |29
 |`@partial` |132
 |`@placeholder` |5
-|`unknown/not-tagged` |125
+|`unknown/not-tagged` |127
 |===
 
 ==== Validation mode tag counts
@@ -85,7 +85,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |446
-|`unknown/not-tagged` |261
+|`unknown/not-tagged` |263
 |===
 
 ==== Classification tag counts
@@ -95,7 +95,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@functional-requirement` |745
 |`@non-functional-requirement` |526
-|`unknown/not-tagged` |118
+|`unknown/not-tagged` |120
 |===
 
 === Scenarios by Stakeholder Audience, Feature, and Requirement ID
@@ -173,6 +173,84 @@ Feature files that still use the generic `Feature` keyword; review and classify 
   And a workload identity is allowed for authorized bucket writes until revoked, after which writes are denied with zero persistence
   And an OIDC federated Admin caller with read-only scope can read admin state but is denied admin mutations with zero persistent effects
   And standalone LAN homelab operation succeeds only when the developer profile is explicitly enabled while default mode fails closed
+----
+
+==== s3-reactive-api-adapter/src/test/features/samba-vfs-g11-acceptance.feature
+
+* Feature title: Feature: Magrathea Object Storage G11 Samba VFS Dedicated gRPC Gateway and 3-Way Cross-Ingress Parity
+* Feature tags: `@magrathea`, `@g11`, `@samba`, `@grpc`, `@webdav`, `@s3-api`, `@storage-engine`
+
+===== unknown/not-tagged
+
+====== Scenario: Dedicated Samba VFS gRPC gateway enforces dual identity, shared S3 policies, 3-way S3/WebDAV/SMB parity, cross-ingress locking, and restart durability
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/samba-vfs-g11-acceptance.feature:4`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |unknown/not-tagged
+|Classification |unknown/not-tagged
+|Capability area tags |`@magrathea`, `@g11`, `@samba`, `@grpc`, `@webdav`, `@s3-api`, `@storage-engine`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |unknown/not-tagged
+|Protocol smoke |`no`
+|All tags |`@magrathea`, `@g11`, `@samba`, `@grpc`, `@webdav`, `@s3-api`, `@storage-engine`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server with SigV4 S3, WebDAV, and dedicated Samba VFS gRPC gateway enabled
+  When a Samba VFS gRPC client proves native C HMAC delegation parity and writes an object on behalf of alice
+  Then both a real SigV4 S3 client and a real curl WebDAV client read the exact same bytes and metadata
+  When the real curl WebDAV client writes a second object into the shared bucket
+  Then the Samba VFS gRPC client observes it via Stat, ListDir, and ReadRange with exact bytes
+  And an untrusted gateway is rejected with UNAUTHENTICATED and a trusted gateway attempting arbitrary user impersonation is rejected with PERMISSION_DENIED
+  And an S3 explicit-deny policy blocks the restricted prefix across Samba gRPC, WebDAV, and S3 without persisting any side effect
+  When Samba acquires an exclusive advisory lock on an object
+  Then WebDAV writes without the lock token fail with HTTP 423 and succeed once Samba releases the lock
+  When Samba renames an object, deletes another, and the full server and gRPC gateway restart on the same durable root
+  Then a freshly reconnected Samba VFS gRPC client and SigV4 S3 client observe all durable post-restart state with zero parallel storage authority
+----
+
+==== s3-reactive-api-adapter/src/test/features/webdav-g10-acceptance.feature
+
+* Feature title: Feature: Magrathea Object Storage G10 WebDAV, Protected Basic, and Bounded Reactive SPNEGO
+* Feature tags: `@magrathea`, `@g10`, `@webdav`, `@security`, `@s3-api`, `@storage-engine`
+
+===== unknown/not-tagged
+
+====== Scenario: Real curl WebDAV client and SigV4 S3 client share data, metadata, policies, locking, and bounded SPNEGO
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/webdav-g10-acceptance.feature:4`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |unknown/not-tagged
+|Classification |unknown/not-tagged
+|Capability area tags |`@magrathea`, `@g10`, `@webdav`, `@security`, `@s3-api`, `@storage-engine`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |unknown/not-tagged
+|Protocol smoke |`no`
+|All tags |`@magrathea`, `@g10`, `@webdav`, `@security`, `@s3-api`, `@storage-engine`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live storage-engine Object Storage server with SigV4 security, WebDAV, Protected Basic, and bounded reactive SPNEGO enabled
+  When a real curl WebDAV client attempts plaintext Basic authentication without TLS
+  Then the server rejects plaintext Basic with HTTP 401 and a WWW-Authenticate challenge
+  When the real curl WebDAV client executes OPTIONS, MKCOL, PUT, and PROPFIND over protected transport
+  Then a real SigV4 S3 client reads the exact same bytes and custom metadata written through WebDAV
+  When the real SigV4 S3 client writes a second object into the shared bucket
+  Then the real curl WebDAV client lists it via PROPFIND and reads an exact byte slice via HTTP Range
+  And an S3 explicit-deny policy blocks writes and reads to the restricted prefix on both S3 and WebDAV with HTTP 403
+  When the real curl WebDAV client exercises LOCK, un-tokened write conflict, tokened write, UNLOCK, same-bucket MOVE, cross-bucket MOVE conflict, and DELETE
+  Then every WebDAV operation enforces its explicit non-POSIX contract and updates the underlying S3 store
+  And reactive SPNEGO authentication executes strictly on the dedicated bounded worker pool off Netty event loops and fails closed under saturation
 ----
 
 === Requirements — Business Need

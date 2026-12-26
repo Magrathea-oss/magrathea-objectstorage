@@ -18,6 +18,9 @@
     <modules>
         <module>admin-api-adapter</module>
         <module>s3-reactive-api-adapter</module>
+        <module>webdav-reactive-api-adapter</module>
+        <module>samba-vfs-gateway-protocol</module>
+        <module>samba-vfs-gateway-grpc-adapter</module>
 
         <module>object-store-domain</module>
         <module>storage-engine-domain</module>
@@ -194,6 +197,21 @@
             <dependency>
                 <groupId>com.example</groupId>
                 <artifactId>s3-reactive-api-adapter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>webdav-reactive-api-adapter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>samba-vfs-gateway-protocol</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.example</groupId>
+                <artifactId>samba-vfs-gateway-grpc-adapter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
