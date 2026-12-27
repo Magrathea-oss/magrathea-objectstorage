@@ -31,13 +31,22 @@ public final class AwsEventStreamEncoder {
     public static byte[] encodeSelectStream(byte[] recordsPayload, long bytesScanned, long bytesReturned) {
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
         if (recordsPayload != null && recordsPayload.length > 0) {
-            Map<String, String> recordsHeaders = new LinkedHashMap<>();
-            recordsHeaders.put(":message-type", "event");
-            recordsHeaders.put(":event-type", "Records");
-            recordsHeaders.put(":content-type", "application/octet-stream");
-            stream.writeBytes(encodeFrame(recordsHeaders, recordsPayload));
+            stream.writeBytes(encodeRecordsFrame(recordsPayload));
         }
+        stream.writeBytes(encodeStatsFrame(bytesScanned, bytesReturned));
+        stream.writeBytes(encodeEndFrame());
+        return stream.toByteArray();
+    }
 
+    public static byte[] encodeRecordsFrame(byte[] recordsPayload) {
+        Map<String, String> recordsHeaders = new LinkedHashMap<>();
+        recordsHeaders.put(":message-type", "event");
+        recordsHeaders.put(":event-type", "Records");
+        recordsHeaders.put(":content-type", "application/octet-stream");
+        return encodeFrame(recordsHeaders, recordsPayload);
+    }
+
+    public static byte[] encodeStatsFrame(long bytesScanned, long bytesReturned) {
         String statsXml = "<Stats xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
             + "<BytesScanned>" + bytesScanned + "</BytesScanned>"
             + "<BytesProcessed>" + bytesScanned + "</BytesProcessed>"
@@ -47,13 +56,14 @@ public final class AwsEventStreamEncoder {
         statsHeaders.put(":message-type", "event");
         statsHeaders.put(":event-type", "Stats");
         statsHeaders.put(":content-type", "text/xml");
-        stream.writeBytes(encodeFrame(statsHeaders, statsXml.getBytes(StandardCharsets.UTF_8)));
+        return encodeFrame(statsHeaders, statsXml.getBytes(StandardCharsets.UTF_8));
+    }
 
+    public static byte[] encodeEndFrame() {
         Map<String, String> endHeaders = new LinkedHashMap<>();
         endHeaders.put(":message-type", "event");
         endHeaders.put(":event-type", "End");
-        stream.writeBytes(encodeFrame(endHeaders, new byte[0]));
-        return stream.toByteArray();
+        return encodeFrame(endHeaders, new byte[0]);
     }
 
     public static byte[] encodeFrame(Map<String, String> headers, byte[] payload) {

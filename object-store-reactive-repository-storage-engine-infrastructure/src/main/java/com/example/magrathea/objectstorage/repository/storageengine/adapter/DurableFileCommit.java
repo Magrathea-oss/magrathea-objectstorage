@@ -52,8 +52,12 @@ final class DurableFileCommit {
     }
 
     static void forceFile(Path file) throws IOException {
+        forceFile(file, true);
+    }
+
+    static void forceFile(Path file, boolean metaData) throws IOException {
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            channel.force(true);
+            channel.force(metaData);
         }
     }
 

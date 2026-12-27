@@ -105,6 +105,8 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     private final Path manifestsRoot;
     private final FileSystemWriteFaultInjector faultInjector;
     private final ManifestChannelFactory manifestChannelFactory;
+    private final ExecutorService asyncFileExecutor;
+    private final PolicyDurabilityEnforcer durabilityEnforcer = PolicyDurabilityEnforcer.shared();
     private final AtomicReferenceArray<CachedManifestSnapshot> verifiedManifests =
         new AtomicReferenceArray<>(VERIFIED_MANIFEST_CACHE_SIZE);
 
@@ -115,7 +117,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
     public FileSystemManifestRepository(
             Path manifestsRoot, FileSystemWriteFaultInjector faultInjector) {
         this(manifestsRoot, faultInjector,
-            FileSystemManifestRepository::openAsynchronousManifestChannel);
+            FileSystemManifestRepository::openAsynchronousManifestChannel, null);
     }
 
     public FileSystemManifestRepository(
@@ -123,19 +125,29 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             FileSystemWriteFaultInjector faultInjector,
             ExecutorService asyncFileExecutor) {
         this(manifestsRoot, faultInjector,
-            path -> openAsynchronousManifestChannel(path, asyncFileExecutor));
+            path -> openAsynchronousManifestChannel(path, asyncFileExecutor),
+            asyncFileExecutor);
     }
 
     FileSystemManifestRepository(
             Path manifestsRoot,
             FileSystemWriteFaultInjector faultInjector,
             ManifestChannelFactory manifestChannelFactory) {
+        this(manifestsRoot, faultInjector, manifestChannelFactory, null);
+    }
+
+    private FileSystemManifestRepository(
+            Path manifestsRoot,
+            FileSystemWriteFaultInjector faultInjector,
+            ManifestChannelFactory manifestChannelFactory,
+            ExecutorService asyncFileExecutor) {
         this.manifestsRoot = java.util.Objects.requireNonNull(
             manifestsRoot, "manifestsRoot must not be null");
         this.faultInjector = java.util.Objects.requireNonNull(
             faultInjector, "faultInjector must not be null");
         this.manifestChannelFactory = java.util.Objects.requireNonNull(
             manifestChannelFactory, "manifestChannelFactory must not be null");
+        this.asyncFileExecutor = asyncFileExecutor;
         try {
             FileSystemDurability.createDirectoriesDurably(manifestsRoot);
         } catch (IOException e) {
@@ -218,6 +230,83 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                     }
                 });
         });
+    }
+
+    @Override
+    public Mono<Void> save(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<EncryptionDescriptor> encryptionDescriptor,
+            Optional<PolicyIdentity> policyIdentity,
+            com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile durabilityProfile) {
+        if (durabilityProfile == null || !durabilityProfile.requiresSyncBarriers()) {
+            return save(manifest, compressionDescriptor, encryptionDescriptor, policyIdentity);
+        }
+        return Mono.defer(() -> {
+            Path finalPath = manifestsRoot.resolve(
+                manifest.manifestId().value() + ".properties");
+            Path tempPath = manifestsRoot.resolve(
+                manifest.manifestId().value() + ".properties"
+                    + TMP_SUFFIX_FORMAT + UUID.randomUUID());
+            String baseSerialized = serialize(
+                manifest, compressionDescriptor, encryptionDescriptor, policyIdentity);
+            String withDurability = baseSerialized + "durability.profile=" + durabilityProfile.name() + "\n";
+            String finalContent = buildContentWithChecksum(withDurability);
+            byte[] finalBytes = finalContent.getBytes(StandardCharsets.UTF_8);
+
+            return writeTemporaryManifest(tempPath, finalBytes)
+                .flatMap(written -> {
+                    if (written != finalBytes.length) {
+                        return Mono.<Void>error(new IllegalStateException(
+                            "Temporary manifest length mismatch before atomic publication"));
+                    }
+                    try {
+                        faultInjector.afterManifestTempFileWritten(
+                            new FileSystemWriteFaultInjector.ManifestWriteContext(
+                                manifest.manifestId(), tempPath, finalPath,
+                                finalBytes.length));
+                    } catch (Exception failure) {
+                        return Mono.<Void>error(failure);
+                    }
+                    return publishManifestWithProfile(tempPath, finalPath, durabilityProfile)
+                        .doOnSuccess(ignored -> cacheVerifiedSnapshot(
+                            new CommittedManifestSnapshot(
+                                manifest, compressionDescriptor, encryptionDescriptor),
+                            storedChecksum(finalContent)));
+                })
+                .onErrorResume(error -> {
+                    if (!preserveTemporaryArtifacts(error)) {
+                        deleteTemporaryManifest(tempPath);
+                    }
+                    return Mono.error(translateManifestWriteFailure(
+                        error, finalBytes.length));
+                })
+                .doFinally(signal -> {
+                    if (signal == SignalType.CANCEL) {
+                        deleteTemporaryManifest(tempPath);
+                    }
+                });
+        });
+    }
+
+    private Mono<Void> publishManifestWithProfile(
+            Path tempPath,
+            Path finalPath,
+            com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile profile) {
+        if (asyncFileExecutor != null) {
+            return Mono.create(sink -> asyncFileExecutor.execute(() -> {
+                try {
+                    durabilityEnforcer.publishManifestWithProfile(tempPath, finalPath, profile);
+                    sink.success();
+                } catch (Throwable failure) {
+                    sink.error(failure);
+                }
+            }));
+        }
+        return Mono.fromCallable(() -> {
+            durabilityEnforcer.publishManifestWithProfile(tempPath, finalPath, profile);
+            return Boolean.TRUE;
+        }).then();
     }
 
     Mono<Long> writeTemporaryManifest(Path path, byte[] content) {

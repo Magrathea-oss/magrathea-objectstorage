@@ -593,6 +593,47 @@ public class ReactiveObjectService {
                 obj.objectTags()));
     }
 
+    /**
+     * Lists one bounded cursor-paginated page of object versions and delete markers without
+     * materialising the entire bucket in memory.
+     */
+    public Mono<com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPage> listObjectVersionsPage(
+            com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPageQuery query) {
+        if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+            return versionRepo.listVersionsPage(query);
+        }
+        if (query.maxKeys() == 0) {
+            return Mono.just(com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPage.empty());
+        }
+        return queryRepository.findByBucketPage(new S3ObjectListingPageQuery(
+                query.bucket(),
+                query.prefix(),
+                query.keyMarker(),
+                query.maxKeys() + 1,
+                query.excludedKeyPrefixes()))
+            .collectList()
+            .map(candidates -> {
+                boolean truncated = candidates.size() > query.maxKeys();
+                java.util.List<S3Object> page = truncated ? candidates.subList(0, query.maxKeys()) : candidates;
+                java.util.List<ObjectVersionEntry> entries = page.stream()
+                    .map(obj -> ObjectVersionEntry.objectVersion(
+                        obj.key(),
+                        "null",
+                        true,
+                        obj.etag(),
+                        obj.size(),
+                        obj.storageClass(),
+                        obj.createdAt() != null ? obj.createdAt() : ZonedDateTime.ofInstant(clock.instant(), ZoneOffset.UTC),
+                        obj.userMetadata(),
+                        obj.objectTags()))
+                    .toList();
+                String nextKey = truncated && !entries.isEmpty() ? entries.getLast().key().key() : null;
+                String nextVer = truncated && !entries.isEmpty() ? entries.getLast().versionId() : null;
+                return new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPage(
+                    entries, truncated, nextKey, nextVer);
+            });
+    }
+
     /** Reads the isolated tag set for a specific object versionId. */
     public Mono<Map<String, String>> getObjectVersionTags(ObjectKey key, String versionId) {
         return verifyBucketExists(key.bucket()).flatMap(bucket -> {

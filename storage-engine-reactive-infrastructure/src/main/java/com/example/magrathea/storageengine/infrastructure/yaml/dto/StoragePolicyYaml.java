@@ -35,6 +35,13 @@ public class StoragePolicyYaml {
     /** Erasure-coding configuration; {@code null} or {@code enabled: false} means no EC. */
     public ErasureCodingYaml erasureCoding;
 
+    /**
+     * Optional per-policy filesystem durability profile (ADR 0133).
+     * Recognised values: {@code ASYNC_VERIFIED} (default when absent), {@code GROUP_COMMIT_FSYNC},
+     * {@code STRICT_FSYNC}.
+     */
+    public String durabilityProfile;
+
     // -------------------------------------------------------------------------
     // Nested DTOs
     // -------------------------------------------------------------------------

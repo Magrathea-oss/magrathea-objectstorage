@@ -1,7 +1,9 @@
 package com.example.magrathea.s3api.dto.query;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPage;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import tools.jackson.dataformat.xml.annotation.JacksonXmlElementWrapper;
@@ -15,14 +17,25 @@ import java.util.List;
 /**
  * Response for GET /{bucket}?versions (ListObjectVersions).
  * Serializes canonical AWS S3 ListVersionsResult XML containing both {@code <Version>}
- * entries and {@code <DeleteMarker>} entries.
+ * entries, {@code <DeleteMarker>} entries, and bounded cursor markers.
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 @JacksonXmlRootElement(localName = "ListVersionsResult")
 public record ListVersionsQuery(
     @JacksonXmlProperty(localName = "Name")
     String name,
     @JacksonXmlProperty(localName = "Prefix")
     String prefix,
+    @JacksonXmlProperty(localName = "KeyMarker")
+    String keyMarker,
+    @JacksonXmlProperty(localName = "VersionIdMarker")
+    String versionIdMarker,
+    @JacksonXmlProperty(localName = "NextKeyMarker")
+    String nextKeyMarker,
+    @JacksonXmlProperty(localName = "NextVersionIdMarker")
+    String nextVersionIdMarker,
+    @JacksonXmlProperty(localName = "MaxKeys")
+    Integer maxKeys,
     @JacksonXmlProperty(localName = "IsTruncated")
     boolean isTruncated,
     @JacksonXmlElementWrapper(useWrapping = false)
@@ -32,6 +45,15 @@ public record ListVersionsQuery(
     @JacksonXmlProperty(localName = "DeleteMarker")
     List<DeleteMarkerEntry> deleteMarkers
 ) {
+    public ListVersionsQuery(
+            String name,
+            String prefix,
+            boolean isTruncated,
+            List<VersionEntry> versions,
+            List<DeleteMarkerEntry> deleteMarkers) {
+        this(name, prefix, null, null, null, null, null, isTruncated, versions, deleteMarkers);
+    }
+
     public record VersionEntry(
         @JacksonXmlProperty(localName = "Key")
         String key,
@@ -61,42 +83,61 @@ public record ListVersionsQuery(
     ) {}
 
     /**
+     * Builds one bounded cursor-paginated {@link ListVersionsQuery} from a repository
+     * {@link S3ObjectVersionPage}.
+     */
+    public static ListVersionsQuery fromPage(
+            String bucket,
+            String prefix,
+            String keyMarker,
+            String versionIdMarker,
+            int maxKeys,
+            S3ObjectVersionPage page) {
+        List<VersionEntry> versions = new ArrayList<>();
+        List<DeleteMarkerEntry> deleteMarkers = new ArrayList<>();
+        for (ObjectVersionEntry entry : page.entries()) {
+            String lastModified = entry.lastModified() != null
+                ? entry.lastModified().toInstant().toString()
+                : Instant.now().toString();
+            if (entry.deleteMarker()) {
+                deleteMarkers.add(new DeleteMarkerEntry(
+                    entry.key().key(),
+                    entry.versionId(),
+                    entry.latest(),
+                    lastModified));
+            } else {
+                versions.add(new VersionEntry(
+                    entry.key().key(),
+                    entry.versionId(),
+                    entry.latest(),
+                    lastModified,
+                    entry.etag() != null ? entry.etag() : "\"\"",
+                    entry.size(),
+                    entry.storageClass() != null ? entry.storageClass() : "STANDARD"));
+            }
+        }
+        return new ListVersionsQuery(
+            bucket,
+            prefix == null ? "" : prefix,
+            keyMarker == null || keyMarker.isEmpty() ? "" : keyMarker,
+            versionIdMarker == null || versionIdMarker.isEmpty() ? null : versionIdMarker,
+            page.truncated() ? page.nextKeyMarker() : null,
+            page.truncated() ? page.nextVersionIdMarker() : null,
+            maxKeys,
+            page.truncated(),
+            List.copyOf(versions),
+            List.copyOf(deleteMarkers));
+    }
+
+    /**
      * Builds ListVersionsResult reactively from durable {@link ObjectVersionEntry} records,
      * splitting object versions into {@code <Version>} and delete markers into {@code <DeleteMarker>}.
      */
     public static Mono<ListVersionsQuery> fromEntries(
             String bucket, String prefix, Flux<ObjectVersionEntry> entries) {
-        return entries.collectList().map(list -> {
-            List<VersionEntry> versions = new ArrayList<>();
-            List<DeleteMarkerEntry> deleteMarkers = new ArrayList<>();
-            for (ObjectVersionEntry entry : list) {
-                String lastModified = entry.lastModified() != null
-                    ? entry.lastModified().toInstant().toString()
-                    : Instant.now().toString();
-                if (entry.deleteMarker()) {
-                    deleteMarkers.add(new DeleteMarkerEntry(
-                        entry.key().key(),
-                        entry.versionId(),
-                        entry.latest(),
-                        lastModified));
-                } else {
-                    versions.add(new VersionEntry(
-                        entry.key().key(),
-                        entry.versionId(),
-                        entry.latest(),
-                        lastModified,
-                        entry.etag() != null ? entry.etag() : "\"\"",
-                        entry.size(),
-                        entry.storageClass() != null ? entry.storageClass() : "STANDARD"));
-                }
-            }
-            return new ListVersionsQuery(
-                bucket,
-                prefix == null ? "" : prefix,
-                false,
-                List.copyOf(versions),
-                List.copyOf(deleteMarkers));
-        });
+        return entries.collectList().map(list ->
+            fromPage(bucket, prefix, "", "", 1_000,
+                new S3ObjectVersionPage(list, false, null, null)));
     }
 
     /**

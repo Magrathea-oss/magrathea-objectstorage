@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 64
-* Scenarios discovered: 996
+* Feature files scanned: 65
+* Scenarios discovered: 999
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -33,7 +33,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@not-implemented` |25
 |`@partial` |76
 |`@placeholder` |5
-|`unknown/not-tagged` |127
+|`unknown/not-tagged` |130
 |===
 
 ==== Validation mode tag counts
@@ -85,7 +85,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |465
-|`unknown/not-tagged` |266
+|`unknown/not-tagged` |269
 |===
 
 ==== Classification tag counts
@@ -95,7 +95,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@functional-requirement` |767
 |`@non-functional-requirement` |548
-|`unknown/not-tagged` |120
+|`unknown/not-tagged` |123
 |===
 
 === Scenarios by Stakeholder Audience, Feature, and Requirement ID
@@ -173,6 +173,93 @@ Feature files that still use the generic `Feature` keyword; review and classify 
   And a workload identity is allowed for authorized bucket writes until revoked, after which writes are denied with zero persistence
   And an OIDC federated Admin caller with read-only scope can read admin state but is denied admin mutations with zero persistent effects
   And standalone LAN homelab operation succeeds only when the developer profile is explicitly enabled while default mode fails closed
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/core-hardening-pagination-streaming-select-and-durability.feature
+
+* Feature title: Feature: Core Hardening — Cursor-Paginated Listings, Streaming S3 Select, and Opt-In Policy Durability Profiles
+* Feature tags: `@core-hardening`
+* Feature description:
++
+----
+To sustain multi-million-object namespaces, large analytical objects, and regulated crash-consistency policies
+without regressing the default PLAIN hot path (ADR 0109, ADR 0133),
+Magrathea Object Storage executes ListObjects v1 and ListObjectVersions through bounded cursor pages,
+streams SelectObjectContent over Flux<DataBuffer> without whole-object DataBufferUtils.join buffering,
+and enforces opt-in GROUP_COMMIT_FSYNC and STRICT_FSYNC barriers per storage policy.
+Background:
+Given a live storage-engine Object Storage server for core hardening validation
+----
+
+===== unknown/not-tagged
+
+====== Scenario: REQ-HARDEN-001 Cursor-paginated ListObjects v1 and ListObjectVersions walk multi-version namespaces in O(maxKeys) pages
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/core-hardening-pagination-streaming-select-and-durability.feature:13`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |unknown/not-tagged
+|Classification |unknown/not-tagged
+|Capability area tags |`@core-hardening`, `@implemented`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |unknown/not-tagged
+|Protocol smoke |`no`
+|All tags |`@core-hardening`, `@implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  When the client populates versioned and unversioned keys in bucket "harden-bucket" including a delete marker and walks ListObjects v1 and ListObjectVersions with max-keys 2
+  Then ListObjects v1 returns non-overlapping lexicographical pages using marker and NextMarker with exact current keys and ETags, ListObjectVersions traverses every version and delete marker using key-marker and version-id-marker without omission or duplication, and specifying version-id-marker without key-marker fails with HTTP 400 "InvalidArgument"
+----
+
+====== Scenario: REQ-HARDEN-002 Streaming SelectObjectContent evaluates multi-chunk CSV, GZIP CSV, and >200 KiB JSON Lines without whole-object buffering
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/core-hardening-pagination-streaming-select-and-durability.feature:18`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |unknown/not-tagged
+|Classification |unknown/not-tagged
+|Capability area tags |`@core-hardening`, `@implemented`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |unknown/not-tagged
+|Protocol smoke |`no`
+|All tags |`@core-hardening`, `@implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  When the client uploads a multi-chunk CSV object with headers, a GZIP-compressed CSV object, and a 260000-byte JSON Lines object and executes streaming SelectObjectContent queries
+  Then header-projected CSV with LIMIT 2 short-circuits cleanly, GZIP CSV decompresses and projects matching rows incrementally, and the large JSON Lines query emits multiple bounded 64 KiB Records EventStream frames followed by accurate Stats and End frames
+----
+
+====== Scenario: REQ-HARDEN-003 Opt-in GROUP_COMMIT_FSYNC and STRICT_FSYNC storage policies enforce fsync barriers while default PLAIN remains zero-force
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/core-hardening-pagination-streaming-select-and-durability.feature:23`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |unknown/not-tagged
+|Classification |unknown/not-tagged
+|Capability area tags |`@core-hardening`, `@implemented`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |unknown/not-tagged
+|Protocol smoke |`no`
+|All tags |`@core-hardening`, `@implemented`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  When the client uploads objects under "PLAIN", "COMPLIANCE_GROUP", and "COMPLIANCE_STRICT" storage classes and restarts the server
+  Then PolicyDurabilityEnforcer records zero sync forces for "PLAIN", fdatasync plus batched directory force for "COMPLIANCE_GROUP", and full metadata force(true) plus committed manifest durability.profile "STRICT_FSYNC" for "COMPLIANCE_STRICT", and all three objects read back byte-for-byte after restart
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/samba-vfs-g11-acceptance.feature

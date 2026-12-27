@@ -118,15 +118,16 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
                             .build())
                     .switchIfEmpty(Mono.defer(() -> {
                         String dirPrefix = key.endsWith("/") ? key : key + "/";
-                        return objectService.findByBucket(bucket)
-                                .filter(o -> o.key().key().equals(dirPrefix) || o.key().key().startsWith(dirPrefix))
-                                .hasElements()
-                                .map(isDir -> Boolean.TRUE.equals(isDir)
-                                        ? StatResponse.newBuilder()
-                                                .setExists(true)
-                                                .setKind(EntryKind.ENTRY_KIND_DIRECTORY)
-                                                .build()
-                                        : StatResponse.newBuilder().setExists(false).build());
+                        return objectService.findByBucketPage(
+                                new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery(
+                                    bucket, dirPrefix, "", 1, List.of(".magrathea-internal/")))
+                            .hasElements()
+                            .map(isDir -> Boolean.TRUE.equals(isDir)
+                                ? StatResponse.newBuilder()
+                                    .setExists(true)
+                                    .setKind(EntryKind.ENTRY_KIND_DIRECTORY)
+                                    .build()
+                                : StatResponse.newBuilder().setExists(false).build());
                     }));
         }, responseObserver);
     }
@@ -142,11 +143,73 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
         executeGuarded(request.getDelegation(), bucket, prefix, "s3:ListBucket", identity ->
                 bucketService.findByName(bucket)
                         .switchIfEmpty(Mono.error(new BucketNotFoundException(bucket)))
-                        .flatMap(b -> objectService.findByBucket(bucket)
-                                .filter(o -> prefix.isEmpty() || o.key().key().startsWith(prefix))
-                                .collectList()
-                                .map(objects -> buildListDirResponse(prefix, objects, limit))),
+                        .flatMap(b -> scanDirectDirectoryChildrenPaged(bucket, prefix, limit)),
                 responseObserver);
+    }
+
+    private Mono<ListDirResponse> scanDirectDirectoryChildrenPaged(String bucket, String prefix, int limit) {
+        return Mono.defer(() -> {
+            Set<String> dirs = new TreeSet<>();
+            Map<String, S3Object> files = new TreeMap<>();
+            List<String> excludedPrefixes = new ArrayList<>();
+            excludedPrefixes.add(".magrathea-internal/");
+            int pageSize = Math.min(Math.max(limit + 1, 64), 512);
+            return collectDirectoryPage(bucket, prefix, "", pageSize, limit, excludedPrefixes, dirs, files)
+                .then(Mono.fromSupplier(() -> formatListDirResponse(dirs, files, limit)));
+        });
+    }
+
+    private Mono<Void> collectDirectoryPage(
+            String bucket,
+            String prefix,
+            String afterKey,
+            int pageSize,
+            int limit,
+            List<String> excludedPrefixes,
+            Set<String> dirs,
+            Map<String, S3Object> files) {
+        return objectService.findByBucketPage(
+                new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery(
+                    bucket, prefix, afterKey, pageSize, excludedPrefixes))
+            .collectList()
+            .flatMap(batch -> {
+                if (batch.isEmpty()) {
+                    return Mono.empty();
+                }
+                String lastKey = afterKey;
+                boolean newDirAdded = false;
+                for (S3Object obj : batch) {
+                    String key = obj.key().key();
+                    lastKey = key;
+                    if (!prefix.isEmpty() && !key.startsWith(prefix)) {
+                        continue;
+                    }
+                    String rel = key.substring(prefix.length());
+                    if (rel.isEmpty()) {
+                        continue;
+                    }
+                    int slash = rel.indexOf('/');
+                    if (slash >= 0) {
+                        String dirName = rel.substring(0, slash);
+                        if (!dirName.isEmpty() && dirs.add(dirName)) {
+                            // Exclude the entire discovered subdirectory prefix on subsequent pages
+                            // so million-key subdirectories are skipped in O(log N) via prefixSuccessor.
+                            excludedPrefixes.add(prefix + dirName + "/");
+                            newDirAdded = true;
+                        }
+                    } else {
+                        files.put(rel, obj);
+                    }
+                    if (dirs.size() + files.size() > limit && !newDirAdded) {
+                        return Mono.empty();
+                    }
+                }
+                if (dirs.size() + files.size() > limit || (batch.size() < pageSize && !newDirAdded)) {
+                    return Mono.empty();
+                }
+                return collectDirectoryPage(
+                    bucket, prefix, lastKey, pageSize, limit, excludedPrefixes, dirs, files);
+            });
     }
 
     @Override
@@ -418,6 +481,11 @@ public final class SambaVfsGatewayServiceImpl extends SambaVfsGatewayServiceGrpc
                 files.put(rel, obj);
             }
         }
+        return formatListDirResponse(dirs, files, limit);
+    }
+
+    private static ListDirResponse formatListDirResponse(
+            Set<String> dirs, Map<String, S3Object> files, int limit) {
         List<DirEntry> entries = new ArrayList<>();
         boolean truncated = false;
         for (String dir : dirs) {

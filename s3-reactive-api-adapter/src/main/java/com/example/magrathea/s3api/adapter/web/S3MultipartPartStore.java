@@ -111,9 +111,8 @@ public class S3MultipartPartStore {
             Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
             var measuredContent = S3StreamingBody.bounded(content).doOnNext(buffer -> {
                 size.addAndGet(buffer.readableByteCount());
-                ByteBuffer ro = buffer.toByteBuffer().asReadOnlyBuffer();
-                digest.update(ro.duplicate());
-                sha256.update(ro);
+                digest.update(buffer.toByteBuffer().asReadOnlyBuffer());
+                sha256.update(buffer.toByteBuffer().asReadOnlyBuffer());
             });
 
             return Mono.fromRunnable(() -> {

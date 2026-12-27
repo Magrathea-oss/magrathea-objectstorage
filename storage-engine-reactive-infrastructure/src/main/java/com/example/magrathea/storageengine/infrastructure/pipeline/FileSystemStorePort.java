@@ -10,6 +10,7 @@ import com.example.magrathea.storageengine.application.pipeline.TransformBoundar
 import com.example.magrathea.storageengine.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.ContentHash;
 import com.example.magrathea.storageengine.domain.valueobject.ChunkId;
+import com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile;
 import com.example.magrathea.storageengine.domain.valueobject.EcShardLayout;
 import com.example.magrathea.storageengine.domain.valueobject.Fingerprint;
 import com.example.magrathea.storageengine.domain.valueobject.FingerprintAlgorithm;
@@ -18,6 +19,7 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.AtomicChunk
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemCapacityErrors;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteInterruptedException;
+import com.example.magrathea.storageengine.infrastructure.filesystem.PolicyDurabilityEnforcer;
 import com.example.magrathea.storageengine.fault.application.FaultInjectionException;
 import com.example.magrathea.storageengine.fault.application.LocalFaultOutcomeV1;
 import com.example.magrathea.storageengine.fault.application.StorageFaultInjectionPort;
@@ -92,6 +94,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
     private final NodeId nodeId;
     private final LocalPipelineFaultAdapter localFaultAdapter;
     private final ExecutorService asyncFileExecutor;
+    private final PolicyDurabilityEnforcer durabilityEnforcer;
     private final AtomicBoolean activeWriteClaimed = new AtomicBoolean();
 
     /** No-fault-injection constructor (unit tests and non-reliability integration paths). */
@@ -177,6 +180,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 "nodeId must not be null");
         this.localFaultAdapter = localFaultAdapter;
         this.asyncFileExecutor = asyncFileExecutor;
+        this.durabilityEnforcer = PolicyDurabilityEnforcer.shared();
         createWriteRoots();
     }
 
@@ -265,8 +269,7 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 }
             }));
         }
-        return Mono.fromCallable(() -> Optional.of(linkPartToChunksSync(info, part)))
-            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> Optional.of(linkPartToChunksSync(info, part)));
     }
 
     private StorageTrace linkPartToChunksSync(
@@ -286,7 +289,15 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                 throw new IOException("Stitched multipart part size mismatch: expected "
                     + part.size() + " but found " + actualSize);
             }
-            AtomicChunkWriteProtocol.commit(pending, part.sha256Hex());
+            DurabilityProfile profile = info.durabilityProfile();
+            if (!profile.requiresSyncBarriers()) {
+                AtomicChunkWriteProtocol.commit(pending, part.sha256Hex());
+            } else {
+                Files.write(pending.tempChecksum(),
+                    part.sha256Hex().getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                    CREATE_NEW, WRITE);
+                durabilityEnforcer.publishArtifactWithProfile(pending, profile);
+            }
             Fingerprint fingerprint = Fingerprint.of(FingerprintAlgorithm.SHA256, part.sha256Hex());
             return new StorageTrace(
                 info,
@@ -593,25 +604,51 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                         return Mono.error(new CancellationException(
                                 "chunk write cancelled before commit"));
                     }
-                    try {
-                        AtomicChunkWriteProtocol.publishCompleted(pending);
-                    } catch (IOException failure) {
-                        return Mono.error(failure);
-                    }
-                    if (cancelled.get()) {
-                        cleanupCancelledWrite(pending);
-                        return Mono.error(new CancellationException(
-                                "chunk write cancelled during commit"));
-                    }
-                    return Mono.just(new StorageTrace(
-                            unit.info(), kind,
-                            Optional.of(Fingerprint.of(
-                                    FingerprintAlgorithm.SHA256,
-                                    verified.sourceChecksum())),
-                            Optional.of(pending.chunkId().value().toString()),
-                            false, size.get(), verified.stored(),
-                            List.of(nodeId)));
+                    DurabilityProfile profile = unit.info().durabilityProfile();
+                    return publishPendingArtifact(pending, profile)
+                            .flatMap(ignored -> {
+                                if (cancelled.get()) {
+                                    cleanupCancelledWrite(pending);
+                                    return Mono.error(new CancellationException(
+                                            "chunk write cancelled during commit"));
+                                }
+                                return Mono.just(new StorageTrace(
+                                        unit.info(), kind,
+                                        Optional.of(Fingerprint.of(
+                                                FingerprintAlgorithm.SHA256,
+                                                verified.sourceChecksum())),
+                                        Optional.of(pending.chunkId().value().toString()),
+                                        false, size.get(), verified.stored(),
+                                        List.of(nodeId)));
+                            });
                 }));
+    }
+
+    private Mono<Boolean> publishPendingArtifact(
+            AtomicChunkWriteProtocol.PendingWrite pending,
+            DurabilityProfile profile) {
+        if (profile == null || !profile.requiresSyncBarriers()) {
+            try {
+                AtomicChunkWriteProtocol.publishCompleted(pending);
+                return Mono.just(Boolean.TRUE);
+            } catch (IOException failure) {
+                return Mono.error(failure);
+            }
+        }
+        if (asyncFileExecutor != null) {
+            return Mono.create(sink -> asyncFileExecutor.execute(() -> {
+                try {
+                    durabilityEnforcer.publishArtifactWithProfile(pending, profile);
+                    sink.success(Boolean.TRUE);
+                } catch (Throwable failure) {
+                    sink.error(failure);
+                }
+            }));
+        }
+        return Mono.fromCallable(() -> {
+            durabilityEnforcer.publishArtifactWithProfile(pending, profile);
+            return Boolean.TRUE;
+        });
     }
 
     private Mono<Long> writePayloadWithSpring(Flux<DataBuffer> source, Path path) {

@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
@@ -42,10 +43,12 @@ final class S3ObjectVersionStore {
     private static final int CURRENT_SCHEMA_VERSION = 1;
     private static final int LOCK_STRIPES = 64;
     private static final Comparator<String> KEY_ORDER = S3ObjectKeyOrder::compare;
+    private static final Comparator<String> COORDINATE_ORDER = S3ObjectVersionStore::compareCoordinates;
 
     private final Path versionsRoot;
     private final ReentrantLock[] locks;
-    private final ConcurrentHashMap<String, StoredVersionHistory> historiesByCoordinate = new ConcurrentHashMap<>();
+    private final ConcurrentSkipListMap<String, StoredVersionHistory> historiesByCoordinate =
+        new ConcurrentSkipListMap<>(COORDINATE_ORDER);
     private final ConcurrentHashMap<UUID, Integer> liveManifestReferenceCounts = new ConcurrentHashMap<>();
 
     S3ObjectVersionStore(Path versionsRoot) {
@@ -100,8 +103,11 @@ final class S3ObjectVersionStore {
     }
 
     boolean hasVersionsInBucket(String bucket) {
-        for (StoredVersionHistory history : historiesByCoordinate.values()) {
-            if (bucket.equals(history.bucket()) && !history.versions().isEmpty()) {
+        for (StoredVersionHistory history : historiesByCoordinate.tailMap(coordinate(bucket, ""), true).values()) {
+            if (!bucket.equals(history.bucket())) {
+                return false;
+            }
+            if (!history.versions().isEmpty()) {
                 return true;
             }
         }
@@ -322,17 +328,16 @@ final class S3ObjectVersionStore {
     /** Lists all keys with version history in {@code bucket} matching {@code prefix}, keyed by S3 key. */
     Map<String, List<ObjectVersionEntry>> listByBucket(String bucket, String prefix) {
         String effectivePrefix = prefix == null ? "" : prefix;
-        List<StoredVersionHistory> matching = new ArrayList<>();
-        for (StoredVersionHistory history : historiesByCoordinate.values()) {
-            if (bucket.equals(history.bucket())
-                    && history.key().startsWith(effectivePrefix)
-                    && !history.versions().isEmpty()) {
-                matching.add(history);
-            }
-        }
-        matching.sort((a, b) -> KEY_ORDER.compare(a.key(), b.key()));
         Map<String, List<ObjectVersionEntry>> result = new LinkedHashMap<>();
-        for (StoredVersionHistory history : matching) {
+        for (StoredVersionHistory history : historiesByCoordinate
+                .tailMap(coordinate(bucket, effectivePrefix), true)
+                .values()) {
+            if (!bucket.equals(history.bucket()) || !history.key().startsWith(effectivePrefix)) {
+                break;
+            }
+            if (history.versions().isEmpty()) {
+                continue;
+            }
             List<ObjectVersionEntry> entries = new ArrayList<>(history.versions().size());
             ObjectKey objectKey = ObjectKey.of(history.bucket(), history.key());
             for (int i = 0; i < history.versions().size(); i++) {
@@ -341,6 +346,23 @@ final class S3ObjectVersionStore {
             result.put(history.key(), entries);
         }
         return result;
+    }
+
+    /**
+     * Returns a lazily navigable view of version histories for {@code bucket} starting at
+     * {@code max(prefix, keyMarker)} in UTF-8 key order without copying or scanning the whole bucket.
+     */
+    Iterable<StoredVersionHistory> tailHistories(
+            String bucket, String prefix, String keyMarker, boolean inclusiveLowerBound) {
+        String effectivePrefix = prefix == null ? "" : prefix;
+        String effectiveKeyMarker = keyMarker == null ? "" : keyMarker;
+        int cmp = S3ObjectKeyOrder.compare(effectiveKeyMarker, effectivePrefix);
+        if (cmp >= 0 && !effectiveKeyMarker.startsWith(effectivePrefix)) {
+            return List.of();
+        }
+        String lowerBound = cmp < 0 ? effectivePrefix : effectiveKeyMarker;
+        boolean inclusive = cmp < 0 || inclusiveLowerBound;
+        return historiesByCoordinate.tailMap(coordinate(bucket, lowerBound), inclusive).values();
     }
 
     /** Snapshot of all manifest UUIDs currently referenced by any live version entry. */
@@ -443,6 +465,20 @@ final class S3ObjectVersionStore {
 
     private static String coordinate(String bucket, String key) {
         return bucket + "\0" + key;
+    }
+
+    private static int compareCoordinates(String left, String right) {
+        int leftSep = left.indexOf('\0');
+        int rightSep = right.indexOf('\0');
+        String leftBucket = leftSep < 0 ? left : left.substring(0, leftSep);
+        String rightBucket = rightSep < 0 ? right : right.substring(0, rightSep);
+        int bucketCmp = S3ObjectKeyOrder.compare(leftBucket, rightBucket);
+        if (bucketCmp != 0) {
+            return bucketCmp;
+        }
+        String leftKey = leftSep < 0 ? "" : left.substring(leftSep + 1);
+        String rightKey = rightSep < 0 ? "" : right.substring(rightSep + 1);
+        return S3ObjectKeyOrder.compare(leftKey, rightKey);
     }
 
     // ── Durable JSON DTOs ──

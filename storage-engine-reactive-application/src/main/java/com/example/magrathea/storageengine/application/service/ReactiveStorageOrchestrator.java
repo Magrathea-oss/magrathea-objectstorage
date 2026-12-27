@@ -263,7 +263,8 @@ public class ReactiveStorageOrchestrator {
                     buildDataProcessingSpec(plan.effectivePolicy()));
                 long totalSize = command.context().contentDescriptor().objectSize();
                 StorageUnitInfo info = StorageUnitInfo.of(
-                    command.context(), totalSize, plan.deviceHash());
+                    command.context(), totalSize, plan.deviceHash(),
+                    plan.effectivePolicy().durabilityProfile());
                 return Mono.usingWhen(
                     Mono.fromSupplier(PersistedTraceState::new),
                     state -> Flux.fromIterable(parts)
@@ -448,7 +449,8 @@ public class ReactiveStorageOrchestrator {
                         ? storagePolicyCatalog.findBy(fallbackStandardId)
                             .map(std -> StoragePolicy.of(
                                 requestedClassId, std.dedup(), std.compression(),
-                                std.encryption(), std.erasureCoding(), std.replication()))
+                                std.encryption(), std.erasureCoding(), std.replication(),
+                                std.durabilityProfile()))
                         : Mono.empty()));
         Mono<PolicyIdentity> identityMono = storagePolicyCatalog.findIdentityBy(requestedClassId)
                 .switchIfEmpty(Mono.defer(() -> AWS_STANDARD_FALLBACK_STORAGE_CLASSES.contains(requestedClassId.value())
@@ -547,7 +549,8 @@ public class ReactiveStorageOrchestrator {
         CompleteUploadCommand command = context.command().orElseThrow();
         long contentLength = command.context().contentDescriptor().objectSize();
         StorageUnitInfo info = StorageUnitInfo.of(
-                command.context(), contentLength, plan.deviceHash());
+                command.context(), contentLength, plan.deviceHash(),
+                effectivePolicy.durabilityProfile());
         StorageUnit.FileUnit fileUnit = new StorageUnit.FileUnit(
                 context.uploadData().orElseThrow(), info);
 
@@ -885,6 +888,8 @@ public class ReactiveStorageOrchestrator {
                             command.context().storageClassId(),
                             context.device().orElseThrow());
                     storedObject.attachManifest(manifestId);
+                    storedObject.withDurabilityProfile(
+                            context.plan().orElseThrow().effectivePolicy().durabilityProfile());
 
                     return context
                             .withChunkDescriptors(descriptors)
@@ -896,7 +901,8 @@ public class ReactiveStorageOrchestrator {
                                 prepared.manifest().orElseThrow(),
                                 prepared.compressionDescriptor(),
                                 prepared.encryptionDescriptor(),
-                                prepared.policyIdentity())
+                                prepared.policyIdentity(),
+                                prepared.plan().orElseThrow().effectivePolicy().durabilityProfile())
                         .thenReturn(prepared
                                 .withStageDecision("manifest-persistence", "manifest-committed")
                                 .addCleanupHandle(StorageCleanupHandle.named("manifest-persistence", Mono.empty()))));

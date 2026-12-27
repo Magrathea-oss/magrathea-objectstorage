@@ -125,19 +125,41 @@ public final class LocalS3VersionedLifecycleTask implements SystemHealthTask {
             AtomicLong skipped,
             AtomicLong failed,
             int maxDeletions) {
-        return objectService.listObjectVersions(bucket.name(), "")
-            .collectList()
-            .flatMap(allEntries -> {
-                Map<String, List<ObjectVersionEntry>> byKey = new LinkedHashMap<>();
-                for (ObjectVersionEntry entry : allEntries) {
-                    byKey.computeIfAbsent(entry.key().key(), k -> new ArrayList<>()).add(entry);
-                }
-                return Flux.fromIterable(byKey.entrySet())
-                    .concatMap(e -> processKeyHistory(
-                        bucket, e.getKey(), e.getValue(), rules, now,
-                        scanned, deleted, skipped, failed, maxDeletions))
-                    .then();
-            });
+        // Stream version entries in bounded pages via listObjectVersions (backed by 1000-entry
+        // cursor pages) and flush each key's history as soon as the key transitions, keeping
+        // lifecycle memory O(versions-of-one-key) instead of O(versions-of-entire-bucket).
+        return Mono.defer(() -> {
+            String[] currentKey = new String[]{null};
+            List<ObjectVersionEntry> currentHistory = new ArrayList<>();
+            return objectService.listObjectVersions(bucket.name(), "")
+                .concatMap(entry -> {
+                    if (deleted.get() >= maxDeletions) {
+                        return Mono.empty();
+                    }
+                    String key = entry.key().key();
+                    if (currentKey[0] == null || currentKey[0].equals(key)) {
+                        currentKey[0] = key;
+                        currentHistory.add(entry);
+                        return Mono.empty();
+                    }
+                    String finishedKey = currentKey[0];
+                    List<ObjectVersionEntry> finishedVersions = List.copyOf(currentHistory);
+                    currentKey[0] = key;
+                    currentHistory.clear();
+                    currentHistory.add(entry);
+                    return processKeyHistory(
+                        bucket, finishedKey, finishedVersions, rules, now,
+                        scanned, deleted, skipped, failed, maxDeletions);
+                })
+                .then(Mono.defer(() -> {
+                    if (currentKey[0] == null || currentHistory.isEmpty() || deleted.get() >= maxDeletions) {
+                        return Mono.empty();
+                    }
+                    return processKeyHistory(
+                        bucket, currentKey[0], List.copyOf(currentHistory), rules, now,
+                        scanned, deleted, skipped, failed, maxDeletions);
+                }));
+        });
     }
 
     private Mono<Void> processKeyHistory(

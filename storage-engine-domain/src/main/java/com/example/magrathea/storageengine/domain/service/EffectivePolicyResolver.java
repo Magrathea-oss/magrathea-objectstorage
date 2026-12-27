@@ -138,6 +138,7 @@ public class EffectivePolicyResolver {
                 compression,
                 encryption,
                 erasureCoding,
-                replication);
+                replication,
+                policy.durabilityProfile());
     }
 }

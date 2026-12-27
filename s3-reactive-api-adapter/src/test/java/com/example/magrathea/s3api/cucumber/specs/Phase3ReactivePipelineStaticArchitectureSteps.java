@@ -2078,13 +2078,17 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("method {string} streams source content or its bounded byte range to multipart part storage")
     public void methodStreamsSourceOrRangeToMultipartPartStorage(String methodName) {
         assertMethodLoaded();
-        assertTrue(inspectedMethodBody.contains("Flux<DataBuffer> content = objectService.getContent(sourceObjectKey)"),
+        String combined = inspectedSource.contains("private Mono<ServerResponse> copyPartFromResolvedSource(")
+            ? inspectedMethodBody + "\n" + methodBody(
+                inspectedSource, "private Mono<ServerResponse> copyPartFromResolvedSource(")
+            : inspectedMethodBody;
+        assertTrue(combined.contains("objectService.getContent(sourceObjectKey)"),
                 methodName + " must obtain the source as a DataBuffer stream");
-        assertTrue(inspectedMethodBody.contains("content = S3StreamingBody.sliceRange(content, range.start(), range.end())"),
+        assertTrue(combined.contains("content = S3StreamingBody.sliceRange(content, range.start(), range.end())"),
                 methodName + " must use the bounded range slicer for ranged copies");
-        assertTrue(inspectedMethodBody.contains("partStore.savePart(upload, targetPartNumber, content)"),
+        assertTrue(combined.contains("partStore.savePart(upload, targetPartNumber, content)"),
                 methodName + " must stream that source or range into multipart part storage");
-        assertFalse(inspectedMethodBody.contains("DataBufferUtils.join("),
+        assertFalse(combined.contains("DataBufferUtils.join("),
                 methodName + " must not aggregate the source body");
     }
 
@@ -2126,10 +2130,11 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
         assertTrue(inspectedMethodBody.contains(
                 "S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class))"),
                 "PutObject must consume the request through the finite-demand DataBuffer boundary");
-        assertTrue(inspectedMethodBody.contains("objectService.saveObjectWithContent("),
+        assertTrue(inspectedMethodBody.contains("objectService.saveObjectWithContent(")
+                || inspectedMethodBody.contains("objectService.saveVersionedObjectWithContent("),
                 "PutObject must delegate body persistence and repository-owned measurement through the object service");
-        assertTrue(inspectedMethodBody.contains(
-                "userMetadata != null ? userMetadata.entries() : Map.of(),\n                content,"),
+        assertTrue(inspectedMethodBody.contains("content,\n                writePrecondition)")
+                || inspectedMethodBody.contains("content,\n                            writePrecondition)"),
                 "PutObject must pass the same bounded content Flux as the repository measurement input before optional write preconditions");
         assertFalse(inspectedMethodBody.contains("UploadDigest"));
         assertFalse(inspectedMethodBody.contains("doOnNext(uploadDigest::update)"));
@@ -2138,8 +2143,9 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("the S3 PutObject response uses the committed repository aggregate without requiring a second full-body aggregation")
     public void putObjectResponseUsesCommittedAggregateWithoutSecondAggregation() {
         assertMethodLoaded();
-        assertTrue(inspectedMethodBody.contains(
-                "persistComputedUploadMeasurements(\n                result.aggregate(), plaintextMeasurements)"),
+        String compactBody = inspectedMethodBody.replaceAll("\\s+", " ");
+        assertTrue(compactBody.contains("persistComputedUploadMeasurements( result.aggregate(), plaintextMeasurements)")
+                || compactBody.contains("persistComputedUploadMeasurements( result.object(), plaintextMeasurements)"),
                 "PutObject must use the repository aggregate and optional SSE plaintext overlay");
         assertTrue(inspectedSource.contains(
                 "if (plaintextMeasurements == null || !(saved instanceof ActiveS3Object active))"));
@@ -2159,18 +2165,19 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("method {string} passes {string} through the shared finite-demand boundary to {string}")
     public void methodPassesSourceThroughBoundedTarget(String methodName, String sourceExpression, String targetExpression) {
         assertMethodLoaded();
-        var expectedCall = targetExpression + "(obj, S3StreamingBody.bounded(" + sourceExpression + "))";
-        assertTrue(inspectedMethodBody.contains(expectedCall),
+        String compactBody = inspectedMethodBody.replaceAll("\\s+", "");
+        String expectedPrefix = (targetExpression + "(obj,S3StreamingBody.bounded(" + sourceExpression + ")").replaceAll("\\s+", "");
+        assertTrue(compactBody.contains(expectedPrefix),
                 methodName + " must pass " + sourceExpression + " through S3StreamingBody.bounded to "
-                + targetExpression + " but expected call was not found: " + expectedCall);
+                + targetExpression + " but expected call prefix was not found: " + expectedPrefix);
     }
 
     @Then("range handling streams through the explicit Range header branch")
     public void rangeHandlingStreamsThroughExplicitRangeHeaderBranch() {
         assertMethodLoaded();
-        int rangeBranch = inspectedMethodBody.indexOf("if (rangeHeader != null && !rangeHeader.isBlank())");
+        int rangeBranch = inspectedMethodBody.lastIndexOf("if (rangeHeader != null && !rangeHeader.isBlank())");
         assertTrue(rangeBranch >= 0, "Expected explicit Range header branch in getObject");
-        int rangeServe = inspectedMethodBody.indexOf("serveRange(obj, oc.content(), rangeHeader)", rangeBranch);
+        int rangeServe = inspectedMethodBody.indexOf("serveRange(obj, oc.content(), rangeHeader", rangeBranch);
         assertTrue(rangeServe > rangeBranch,
                 "Range handling must stream oc.content() through serveRange inside the explicit Range branch");
     }
@@ -2178,10 +2185,10 @@ public class Phase3ReactivePipelineStaticArchitectureSteps {
     @Then("method {string} passes {string} directly to range helper {string}")
     public void methodPassesSourceDirectlyToRangeHelper(String methodName, String sourceExpression, String helperName) {
         assertMethodLoaded();
-        var expectedCall = helperName + "(obj, " + sourceExpression + ", rangeHeader)";
-        assertTrue(inspectedMethodBody.contains(expectedCall),
+        var expectedPrefix = helperName + "(obj, " + sourceExpression + ", rangeHeader";
+        assertTrue(inspectedMethodBody.contains(expectedPrefix),
                 methodName + " must pass " + sourceExpression + " directly to " + helperName
-                + " but expected call was not found: " + expectedCall);
+                + " but expected call was not found: " + expectedPrefix);
     }
 
     @Then("helper {string} accepts streaming content as {string} instead of a collected buffer list")

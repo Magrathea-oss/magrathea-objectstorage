@@ -15,9 +15,13 @@ import java.util.Base64;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Async grpc-java adapter using readiness-gated output and cancellable deadlines; no blocking stub. */
+/** Async grpc-java adapter using readiness-gated output, finite off-callback disk repair writer, and cancellable deadlines; no blocking stub. */
 public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseable {
-    private final ManagedChannel channel; private final ExecutorService producer; private final ReplicaTransferLimits limits;
+    private static final int REPAIR_WRITER_QUEUE_CAPACITY = 64;
+    private final ManagedChannel channel;
+    private final ExecutorService producer;
+    private final ExecutorService repairWriter;
+    private final ReplicaTransferLimits limits;
     private final NodeIdentity expectedServer;
     private final NodeIdentity localIdentity;
     public GrpcReplicaClient(InetSocketAddress address, ReplicaTlsConfig tls, NodeIdentity expectedServer) throws IOException {
@@ -32,6 +36,14 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
         channel=NettyChannelBuilder.forAddress(address).sslContext(ssl).overrideAuthority(expectedServer.toString())
                 .maxInboundMessageSize(limits.maxInboundMessageBytes()).build();
         producer=Executors.newSingleThreadExecutor(Thread.ofPlatform().name("replica-data-producer-",0).factory());
+        repairWriter=new ThreadPoolExecutor(
+                1,
+                1,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(REPAIR_WRITER_QUEUE_CAPACITY),
+                Thread.ofPlatform().name("replica-repair-writer-", 0).factory(),
+                new ThreadPoolExecutor.AbortPolicy());
     }
 
     @Override public CompletionStage<TransferResult> stage(TransferRequest request, LocalArtifactPort.Source source) {
@@ -334,24 +346,164 @@ public final class GrpcReplicaClient implements ReplicaTransferPort, AutoCloseab
         return result;
     }
 
-    /** Receives a server stream with one-message demand issued only after local sink acceptance. */
+    /**
+     * Receives a server stream with manual one-message demand issued strictly after off-callback
+     * disk acceptance on the finite serialized {@code replica-repair-writer} executor.
+     */
     public CompletionStage<TransferResult> read(TransferRequest request, LocalArtifactPort.RepairSink sink) {
-        if(request.deadline().compareTo(limits.maximumRpcDeadline())>0) throw new IllegalArgumentException("RPC deadline exceeds configured finite maximum");
-        CompletableFuture<TransferResult> result=new CompletableFuture<>();
-        var stub=ReplicaTransferServiceGrpc.newStub(channel).withDeadlineAfter(request.deadline().toNanos(),TimeUnit.NANOSECONDS);
-        ClientResponseObserver<ReadReplicaRequest,ReplicaPayloadFrame> observer=new ClientResponseObserver<>() {
-            ClientCallStreamObserver<ReadReplicaRequest> call;
-            public void beforeStart(ClientCallStreamObserver<ReadReplicaRequest> stream){call=stream;stream.disableAutoRequestWithInitial(1);result.whenComplete((v,e)->{if(result.isCancelled())stream.cancel("application cancellation",null);});}
-            public void onNext(ReplicaPayloadFrame frame){try{if(frame.getPayload().size()>limits.maxFrameBytes())throw new IOException("oversize frame");sink.accept(frame.getOffset(),ByteBuffer.wrap(frame.getPayload().toByteArray()));call.request(1);}catch(Throwable e){sink.abort();call.cancel("disk acceptance failed",e);result.completeExceptionally(e);}}
-            public void onError(Throwable failure){sink.abort();result.completeExceptionally(failure);}
-            public void onCompleted(){try{result.complete(sink.verify());}catch(Throwable failure){sink.abort();result.completeExceptionally(failure);}}
+        if (request.deadline().compareTo(limits.maximumRpcDeadline()) > 0) {
+            throw new IllegalArgumentException("RPC deadline exceeds configured finite maximum");
+        }
+        CompletableFuture<TransferResult> result = new CompletableFuture<>();
+        var stub = ReplicaTransferServiceGrpc.newStub(channel)
+                .withDeadlineAfter(request.deadline().toNanos(), TimeUnit.NANOSECONDS);
+        Object callLock = new Object();
+        AtomicBoolean terminated = new AtomicBoolean(false);
+        AtomicBoolean sinkClosed = new AtomicBoolean(false);
+        Runnable abortSinkOnce = () -> {
+            if (sinkClosed.compareAndSet(false, true)) {
+                sink.abort();
+            }
         };
-        stub.read(ReadReplicaRequest.newBuilder().setArtifactId(request.artifactId()).setExpectedLength(request.expectedLength()).setExpectedSha256(ByteString.copyFrom(request.expectedSha256())).build(),observer);
+        ClientResponseObserver<ReadReplicaRequest, ReplicaPayloadFrame> observer = new ClientResponseObserver<>() {
+            ClientCallStreamObserver<ReadReplicaRequest> call;
+
+            @Override
+            public void beforeStart(ClientCallStreamObserver<ReadReplicaRequest> stream) {
+                synchronized (callLock) {
+                    call = stream;
+                    stream.disableAutoRequestWithInitial(1);
+                }
+                result.whenComplete((v, e) -> {
+                    if (result.isCancelled() && terminated.compareAndSet(false, true)) {
+                        synchronized (callLock) {
+                            stream.cancel("application cancellation", null);
+                        }
+                        dispatchRepairTask(abortSinkOnce);
+                    }
+                });
+            }
+
+            @Override
+            public void onNext(ReplicaPayloadFrame frame) {
+                if (terminated.get()) {
+                    return;
+                }
+                if (frame.getPayload().size() > limits.maxFrameBytes()) {
+                    failFromCallback(new IOException("oversize frame"), "disk acceptance failed");
+                    return;
+                }
+                long offset = frame.getOffset();
+                byte[] payloadBytes = frame.getPayload().toByteArray();
+                try {
+                    repairWriter.execute(() -> {
+                        if (terminated.get()) {
+                            return;
+                        }
+                        try {
+                            sink.accept(offset, ByteBuffer.wrap(payloadBytes));
+                            if (!terminated.get()) {
+                                synchronized (callLock) {
+                                    call.request(1);
+                                }
+                            }
+                        } catch (Throwable failure) {
+                            if (terminated.compareAndSet(false, true)) {
+                                try {
+                                    abortSinkOnce.run();
+                                } finally {
+                                    synchronized (callLock) {
+                                        if (call != null) {
+                                            call.cancel("disk acceptance failed", failure);
+                                        }
+                                    }
+                                    result.completeExceptionally(failure);
+                                }
+                            }
+                        }
+                    });
+                } catch (RejectedExecutionException rejected) {
+                    failFromCallback(rejected, "repair writer saturated or closed");
+                }
+            }
+
+            @Override
+            public void onError(Throwable failure) {
+                if (terminated.compareAndSet(false, true)) {
+                    dispatchRepairTask(() -> {
+                        try {
+                            abortSinkOnce.run();
+                        } finally {
+                            result.completeExceptionally(failure);
+                        }
+                    });
+                }
+            }
+
+            @Override
+            public void onCompleted() {
+                if (terminated.get()) {
+                    return;
+                }
+                try {
+                    repairWriter.execute(() -> {
+                        if (!terminated.compareAndSet(false, true)) {
+                            return;
+                        }
+                        try {
+                            TransferResult verified = sink.verify();
+                            sinkClosed.set(true);
+                            result.complete(verified);
+                        } catch (Throwable failure) {
+                            try {
+                                abortSinkOnce.run();
+                            } finally {
+                                result.completeExceptionally(failure);
+                            }
+                        }
+                    });
+                } catch (RejectedExecutionException rejected) {
+                    failFromCallback(rejected, "repair writer saturated or closed");
+                }
+            }
+
+            private void failFromCallback(Throwable failure, String cancelReason) {
+                if (terminated.compareAndSet(false, true)) {
+                    synchronized (callLock) {
+                        if (call != null) {
+                            call.cancel(cancelReason, failure);
+                        }
+                    }
+                    dispatchRepairTask(() -> {
+                        try {
+                            abortSinkOnce.run();
+                        } finally {
+                            result.completeExceptionally(failure);
+                        }
+                    });
+                }
+            }
+        };
+        stub.read(
+                ReadReplicaRequest.newBuilder()
+                        .setArtifactId(request.artifactId())
+                        .setExpectedLength(request.expectedLength())
+                        .setExpectedSha256(ByteString.copyFrom(request.expectedSha256()))
+                        .build(),
+                observer);
         return result;
+    }
+
+    private void dispatchRepairTask(Runnable task) {
+        try {
+            repairWriter.execute(task);
+        } catch (RejectedExecutionException ignored) {
+            task.run();
+        }
     }
 
     private static void awaitReady(ClientCallStreamObserver<?> stream, CompletableFuture<?> result) throws InterruptedException {
         while(!stream.isReady()){if(result.isDone())throw Status.CANCELLED.asRuntimeException();Thread.sleep(1);}
     }
-    @Override public void close(){channel.shutdownNow();try{channel.awaitTermination(5,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}producer.shutdownNow();}
+    @Override public void close(){channel.shutdownNow();try{channel.awaitTermination(5,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}producer.shutdownNow();repairWriter.shutdownNow();}
 }

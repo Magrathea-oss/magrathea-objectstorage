@@ -1,5 +1,6 @@
 package com.example.magrathea.storageengine.application.port;
 
+import com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile;
 import com.example.magrathea.storageengine.domain.valueobject.ManifestId;
 import com.example.magrathea.storageengine.domain.valueobject.ObjectManifest;
 import reactor.core.publisher.Mono;
@@ -43,6 +44,20 @@ public interface ObjectManifestRepository {
             Optional<FramedCompressionDescriptor> compressionDescriptor,
             Optional<EncryptionDescriptor> encryptionDescriptor,
             Optional<PolicyIdentity> policyIdentity);
+
+    /**
+     * Saves the manifest under the policy's declared {@link DurabilityProfile}.
+     * Defaults to the baseline {@link #save(ObjectManifest, Optional, Optional, Optional)} behavior
+     * for non-filesystem adapters or test doubles.
+     */
+    default Mono<Void> save(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<EncryptionDescriptor> encryptionDescriptor,
+            Optional<PolicyIdentity> policyIdentity,
+            DurabilityProfile durabilityProfile) {
+        return save(manifest, compressionDescriptor, encryptionDescriptor, policyIdentity);
+    }
 
     Mono<ObjectManifest> findBy(ManifestId manifestId);
 

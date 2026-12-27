@@ -1,6 +1,7 @@
 package com.example.magrathea.storageengine.domain.aggregate;
 
 import com.example.magrathea.storageengine.domain.valueobject.BucketRef;
+import com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile;
 import com.example.magrathea.storageengine.domain.valueobject.ManifestId;
 import com.example.magrathea.storageengine.domain.valueobject.ObjectId;
 import com.example.magrathea.storageengine.domain.valueobject.StorageClassId;
@@ -20,6 +21,7 @@ public class StoredObject {
     private ObjectState state;
     private ZonedDateTime createdAt;
     private ZonedDateTime lastModified;
+    private DurabilityProfile durabilityProfile = DurabilityProfile.ASYNC_VERIFIED;
 
     private StoredObject(
             ObjectId objectId,
@@ -94,6 +96,15 @@ public class StoredObject {
         this.manifestId = manifestId;
         this.state = ObjectState.STORED;
         this.lastModified = ZonedDateTime.now();
+    }
+
+    public StoredObject withDurabilityProfile(DurabilityProfile profile) {
+        this.durabilityProfile = profile == null ? DurabilityProfile.ASYNC_VERIFIED : profile;
+        return this;
+    }
+
+    public DurabilityProfile durabilityProfile() {
+        return durabilityProfile;
     }
 
     /**

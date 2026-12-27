@@ -60,10 +60,13 @@ import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -104,6 +107,8 @@ public class StorageEngineReactiveS3ObjectRepository
     private static final DataBufferFactory DEFAULT_RESPONSE_BUFFER_FACTORY =
         new DefaultDataBufferFactory();
     private final DataBufferFactory responseBufferFactory;
+    private final Path referencesRoot;
+    private final ExecutorService asyncFileExecutor;
 
     // Durable per-object configuration (legal hold, encryption, lock, retention, restore)
     private final ObjectConfigMetadataStore objectConfigStore;
@@ -161,6 +166,8 @@ public class StorageEngineReactiveS3ObjectRepository
         Path resolvedStorageRoot = resolveStorageRoot(storageRoot);
         Path metadataRoot = resolvedStorageRoot.resolve("metadata");
         Path referencesRoot = metadataRoot.resolve("s3-object-references");
+        this.referencesRoot = referencesRoot;
+        this.asyncFileExecutor = asyncFileExecutor;
         this.referenceStore = asyncFileExecutor == null
             ? new S3ObjectManifestReferenceStore(referencesRoot)
             : new S3ObjectManifestReferenceStore(
@@ -633,6 +640,9 @@ public class StorageEngineReactiveS3ObjectRepository
                                 return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
                                     committed, storedObject.manifestId(), storedObject.versionId()));
                             })
+                            .then(enforceReferenceDurability(
+                                committed.key().bucket(), committed.key().key(),
+                                storedObject.durabilityProfile()))
                             .onErrorResume(error -> {
                                 storeByKey.remove(storeKey);
                                 manifestByKey.remove(storeKey);
@@ -1420,6 +1430,8 @@ public class StorageEngineReactiveS3ObjectRepository
                                         return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
                                             committed, storedObject.manifestId(), storedObject.versionId()));
                                     })
+                                    .then(enforceReferenceDurability(
+                                        bucket, key, storedObject.durabilityProfile()))
                                     .onErrorResume(error -> {
                                         storeByKey.remove(storeKey);
                                         manifestByKey.remove(storeKey);
@@ -1528,6 +1540,8 @@ public class StorageEngineReactiveS3ObjectRepository
                                     return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
                                         committed, storedObject.manifestId(), storedObject.versionId()));
                                 })
+                                .then(enforceReferenceDurability(
+                                    bucket, key, storedObject.durabilityProfile()))
                                 .onErrorResume(error -> {
                                     storeByKey.remove(storeKey);
                                     manifestByKey.remove(storeKey);
@@ -1721,29 +1735,169 @@ public class StorageEngineReactiveS3ObjectRepository
     @Override
     public Flux<ObjectVersionEntry> listVersions(String bucketName, String prefix) {
         String effectivePrefix = prefix == null ? "" : prefix;
-        return Mono.fromCallable(() -> versionStore.listByBucket(bucketName, effectivePrefix))
-            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic())
-            .flatMapMany(versionedByKey -> referenceStore.findByBucket(bucketName)
-                .filter(ref -> ref.key().startsWith(effectivePrefix))
-                .filter(ref -> !versionedByKey.containsKey(ref.key()))
-                .collectList()
-                .flatMapMany(unversionedRefs -> {
-                    var combined = new java.util.TreeMap<String, java.util.List<ObjectVersionEntry>>(
-                        S3ObjectKeyOrder::compare);
-                    combined.putAll(versionedByKey);
-                    for (var ref : unversionedRefs) {
-                        var objKey = com.example.magrathea.objectstore.domain.valueobject.ObjectKey.of(
-                            ref.bucket(), ref.key());
-                        combined.put(ref.key(), java.util.List.of(ObjectVersionEntry.objectVersion(
-                            objKey, "null", true, ref.etag(), ref.size(), ref.storageClass(),
-                            ref.createdAt(), ref.userMetadata(), ref.objectTags())));
-                    }
-                    var flattened = new java.util.ArrayList<ObjectVersionEntry>();
-                    for (var entries : combined.values()) {
-                        flattened.addAll(entries);
-                    }
-                    return Flux.fromIterable(flattened);
-                }));
+        return Flux.defer(() -> {
+            var firstQuery = new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPageQuery(
+                bucketName, effectivePrefix, "", "", 1_000, List.of());
+            return expandVersionPages(firstQuery);
+        });
+    }
+
+    private Flux<ObjectVersionEntry> expandVersionPages(
+            com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPageQuery query) {
+        return listVersionsPage(query).flatMapMany(page -> {
+            if (!page.truncated() || page.nextKeyMarker() == null) {
+                return Flux.fromIterable(page.entries());
+            }
+            var nextQuery = new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPageQuery(
+                query.bucket(),
+                query.prefix(),
+                page.nextKeyMarker(),
+                page.nextVersionIdMarker() == null ? "" : page.nextVersionIdMarker(),
+                query.maxKeys(),
+                query.excludedKeyPrefixes());
+            return Flux.fromIterable(page.entries()).concatWith(expandVersionPages(nextQuery));
+        });
+    }
+
+    @Override
+    public Mono<com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPage> listVersionsPage(
+            com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPageQuery query) {
+        if (query.maxKeys() == 0) {
+            return Mono.just(com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPage.empty());
+        }
+        return Mono.fromSupplier(() -> computeVersionPage(query));
+    }
+
+    private com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPage computeVersionPage(
+            com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPageQuery query) {
+        String bucket = query.bucket();
+        String prefix = query.prefix();
+        String keyMarker = query.keyMarker();
+        String versionIdMarker = query.versionIdMarker();
+        int candidateLimit = query.maxKeys() + 1;
+        List<String> excluded = query.excludedKeyPrefixes();
+
+        boolean includeKeyMarkerInVersionTail = !keyMarker.isEmpty() && !versionIdMarker.isEmpty();
+        var versionIterator = versionStore.tailHistories(
+            bucket, prefix, keyMarker, includeKeyMarkerInVersionTail).iterator();
+
+        // Pull unversioned current references in bounded slices so memory remains O(maxKeys).
+        int refPageSize = Math.min(Math.max(query.maxKeys(), 64), 256);
+        String refCursor = keyMarker;
+        List<S3ObjectManifestReferenceStore.Reference> refBatch = referenceStore.findByBucketPage(
+            bucket, prefix, refCursor, refPageSize, excluded).candidates();
+        int refIdx = 0;
+
+        S3ObjectVersionStore.StoredVersionHistory nextHistory = advanceValidHistory(
+            versionIterator, bucket, prefix, excluded);
+
+        var collected = new java.util.ArrayList<ObjectVersionEntry>(Math.min(candidateLimit, 256));
+
+        while (collected.size() < candidateLimit) {
+            if (refIdx >= refBatch.size() && !refBatch.isEmpty()) {
+                refCursor = refBatch.getLast().key();
+                refBatch = referenceStore.findByBucketPage(
+                    bucket, prefix, refCursor, refPageSize, excluded).candidates();
+                refIdx = 0;
+            }
+            S3ObjectManifestReferenceStore.Reference nextRef =
+                refIdx < refBatch.size() ? refBatch.get(refIdx) : null;
+
+            if (nextHistory == null && nextRef == null) {
+                break;
+            }
+
+            int pick;
+            if (nextHistory == null) {
+                pick = 1;
+            } else if (nextRef == null) {
+                pick = -1;
+            } else {
+                pick = S3ObjectKeyOrder.compare(nextHistory.key(), nextRef.key());
+            }
+
+            if (pick <= 0) {
+                // Versioned history takes precedence; if nextRef has the exact same key, skip nextRef too.
+                var history = nextHistory;
+                nextHistory = advanceValidHistory(versionIterator, bucket, prefix, excluded);
+                if (pick == 0) {
+                    refIdx++;
+                }
+                appendHistoryVersions(history, keyMarker, versionIdMarker, candidateLimit, collected);
+            } else {
+                refIdx++;
+                if (versionStore.hasHistory(bucket, nextRef.key())) {
+                    // Concurrent race guard: key already covered by versionStore.
+                    continue;
+                }
+                var objKey = com.example.magrathea.objectstore.domain.valueobject.ObjectKey.of(
+                    nextRef.bucket(), nextRef.key());
+                collected.add(ObjectVersionEntry.objectVersion(
+                    objKey, "null", true, nextRef.etag(), nextRef.size(), nextRef.storageClass(),
+                    nextRef.createdAt(), nextRef.userMetadata(), nextRef.objectTags()));
+            }
+        }
+
+        boolean truncated = collected.size() > query.maxKeys();
+        List<ObjectVersionEntry> page = truncated
+            ? collected.subList(0, query.maxKeys())
+            : collected;
+        String nextKey = truncated && !page.isEmpty() ? page.getLast().key().key() : null;
+        String nextVer = truncated && !page.isEmpty() ? page.getLast().versionId() : null;
+        return new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPage(
+            page, truncated, nextKey, nextVer);
+    }
+
+    private static S3ObjectVersionStore.StoredVersionHistory advanceValidHistory(
+            java.util.Iterator<S3ObjectVersionStore.StoredVersionHistory> iterator,
+            String bucket,
+            String prefix,
+            List<String> excluded) {
+        while (iterator.hasNext()) {
+            var h = iterator.next();
+            if (!bucket.equals(h.bucket()) || !h.key().startsWith(prefix)) {
+                return null;
+            }
+            if (h.versions().isEmpty()) {
+                continue;
+            }
+            boolean isExcluded = false;
+            for (String ex : excluded) {
+                if (!ex.isEmpty() && h.key().startsWith(ex)) {
+                    isExcluded = true;
+                    break;
+                }
+            }
+            if (!isExcluded) {
+                return h;
+            }
+        }
+        return null;
+    }
+
+    private static void appendHistoryVersions(
+            S3ObjectVersionStore.StoredVersionHistory history,
+            String keyMarker,
+            String versionIdMarker,
+            int candidateLimit,
+            List<ObjectVersionEntry> collected) {
+        var objKey = com.example.magrathea.objectstore.domain.valueobject.ObjectKey.of(
+            history.bucket(), history.key());
+        boolean skipUntilVersionMarker = !keyMarker.isEmpty()
+            && history.key().equals(keyMarker)
+            && !versionIdMarker.isEmpty();
+        boolean markerPassed = !skipUntilVersionMarker;
+        var versions = history.versions();
+        for (int i = 0; i < versions.size() && collected.size() < candidateLimit; i++) {
+            var v = versions.get(i);
+            if (!markerPassed) {
+                if (versionIdMarker.equals(v.versionId())) {
+                    markerPassed = true;
+                }
+                continue;
+            }
+            collected.add(v.toDomainEntry(objKey, i == 0));
+        }
     }
 
     @Override
@@ -1827,5 +1981,58 @@ public class StorageEngineReactiveS3ObjectRepository
     public Mono<Boolean> hasVersionHistory(
             com.example.magrathea.objectstore.domain.valueobject.ObjectKey key) {
         return Mono.fromSupplier(() -> versionStore.hasHistory(key.bucket(), key.key()));
+    }
+
+    private Mono<Void> enforceReferenceDurability(
+            String bucket,
+            String key,
+            com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile profile) {
+        if (profile == null || !profile.requiresSyncBarriers()) {
+            return Mono.empty();
+        }
+        Path refPath = referencesRoot
+            .resolve(java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(bucket.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+            .resolve(java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(key.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                + ".properties");
+        if (asyncFileExecutor != null) {
+            return Mono.create(sink -> asyncFileExecutor.execute(() -> {
+                try {
+                    syncCommittedReferenceFile(refPath, profile);
+                    sink.success();
+                } catch (Exception failure) {
+                    sink.error(new DurableCommitUncertainException(refPath, failure)
+                        .withReplacementVisible(true));
+                }
+            }));
+        }
+        return Mono.fromCallable(() -> {
+            try {
+                syncCommittedReferenceFile(refPath, profile);
+                return Boolean.TRUE;
+            } catch (Exception failure) {
+                throw new DurableCommitUncertainException(refPath, failure)
+                    .withReplacementVisible(true);
+            }
+        }).then();
+    }
+
+    private static void syncCommittedReferenceFile(
+            Path refPath,
+            com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile profile)
+            throws IOException {
+        boolean strict = profile == com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile.STRICT_FSYNC;
+        if (Files.isRegularFile(refPath)) {
+            DurableFileCommit.forceFile(refPath, strict);
+        }
+        Path parent = refPath.toAbsolutePath().normalize().getParent();
+        if (parent != null && Files.isDirectory(parent)) {
+            if (strict) {
+                DurableFileCommit.forceDirectory(parent);
+            } else {
+                DurableFileCommit.forceDirectoryAfterChange(parent);
+            }
+        }
     }
 }

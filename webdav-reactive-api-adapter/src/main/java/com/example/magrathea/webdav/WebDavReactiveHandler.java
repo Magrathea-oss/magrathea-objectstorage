@@ -186,10 +186,9 @@ public final class WebDavReactiveHandler {
                                     xml.append("</D:multistatus>\n");
                                     return multiStatus(xml.toString());
                                 }
-                                return objectService.findByBucket(bucket.name())
-                                        .collectList()
-                                        .flatMap(objects -> multiStatus(buildPrefixMultiStatus(
-                                                bucket.name(), "", objects, true)));
+                                return scanDirectPropfindChildrenPaged(bucket.name(), "", 10_000)
+                                        .flatMap(children -> multiStatus(formatPropfindMultiStatus(
+                                                bucket.name(), "", children.dirs(), children.files(), true)));
                             }));
             case OBJECT -> guard(identity, "s3:ListBucket", target.bucket(), target.key(), () ->
                     bucketService.findByName(target.bucket())
@@ -205,15 +204,23 @@ public final class WebDavReactiveHandler {
                                     }))
                                     .switchIfEmpty(Mono.defer(() -> {
                                         String prefix = target.key().endsWith("/") ? target.key() : target.key() + "/";
-                                        return objectService.findByBucket(target.bucket())
-                                                .filter(o -> o.key().key().equals(prefix) || o.key().key().startsWith(prefix))
-                                                .collectList()
-                                                .flatMap(matching -> {
-                                                    if (matching.isEmpty()) {
+                                        if (!includeChildren) {
+                                            return objectService.findByBucketPage(
+                                                    new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery(
+                                                        target.bucket(), prefix, "", 1, List.of(".magrathea-internal/")))
+                                                .hasElements()
+                                                .flatMap(exists -> Boolean.TRUE.equals(exists)
+                                                    ? multiStatus(formatPropfindMultiStatus(
+                                                        target.bucket(), prefix, Set.of(), Map.of(), false))
+                                                    : textError(HttpStatus.NOT_FOUND, "Resource not found"));
+                                        }
+                                        return scanDirectPropfindChildrenPaged(target.bucket(), prefix, 10_000)
+                                                .flatMap(children -> {
+                                                    if (!children.hasAnyMatch()) {
                                                         return textError(HttpStatus.NOT_FOUND, "Resource not found");
                                                     }
-                                                    return multiStatus(buildPrefixMultiStatus(
-                                                            target.bucket(), prefix, matching, includeChildren));
+                                                    return multiStatus(formatPropfindMultiStatus(
+                                                            target.bucket(), prefix, children.dirs(), children.files(), true));
                                                 });
                                     }))));
         };
@@ -576,6 +583,93 @@ public final class WebDavReactiveHandler {
                 new ObjectStoreApplicationAuthorizer.Target(bucket, key, null, INGRESS_CHANNEL),
                 action,
                 supplier);
+    }
+
+    private record PropfindChildren(Set<String> dirs, Map<String, S3Object> files, boolean hasAnyMatch) {}
+
+    private Mono<PropfindChildren> scanDirectPropfindChildrenPaged(String bucket, String prefix, int maxChildren) {
+        return Mono.defer(() -> {
+            Set<String> childDirs = new TreeSet<>();
+            Map<String, S3Object> childFiles = new TreeMap<>();
+            List<String> excludedPrefixes = new java.util.ArrayList<>();
+            excludedPrefixes.add(".magrathea-internal/");
+            boolean[] sawAny = new boolean[]{false};
+            return collectPropfindPage(bucket, prefix, "", 256, maxChildren, excludedPrefixes, childDirs, childFiles, sawAny)
+                .then(Mono.fromSupplier(() -> new PropfindChildren(childDirs, childFiles, sawAny[0])));
+        });
+    }
+
+    private Mono<Void> collectPropfindPage(
+            String bucket,
+            String prefix,
+            String afterKey,
+            int pageSize,
+            int maxChildren,
+            List<String> excludedPrefixes,
+            Set<String> childDirs,
+            Map<String, S3Object> childFiles,
+            boolean[] sawAny) {
+        return objectService.findByBucketPage(
+                new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery(
+                    bucket, prefix, afterKey, pageSize, excludedPrefixes))
+            .collectList()
+            .flatMap(batch -> {
+                if (batch.isEmpty()) {
+                    return Mono.empty();
+                }
+                sawAny[0] = true;
+                String lastKey = afterKey;
+                boolean newDirAdded = false;
+                for (S3Object obj : batch) {
+                    String key = obj.key().key();
+                    lastKey = key;
+                    if (!prefix.isEmpty() && !key.startsWith(prefix)) {
+                        continue;
+                    }
+                    String relative = key.substring(prefix.length());
+                    if (relative.isEmpty()) {
+                        continue;
+                    }
+                    int slash = relative.indexOf('/');
+                    if (slash >= 0) {
+                        String dirName = relative.substring(0, slash);
+                        String dirPrefix = prefix + dirName + "/";
+                        if (!dirName.isEmpty() && childDirs.add(dirPrefix)) {
+                            excludedPrefixes.add(dirPrefix);
+                            newDirAdded = true;
+                        }
+                    } else {
+                        childFiles.put(key, obj);
+                    }
+                }
+                if (childDirs.size() + childFiles.size() >= maxChildren || (batch.size() < pageSize && !newDirAdded)) {
+                    return Mono.empty();
+                }
+                return collectPropfindPage(
+                    bucket, prefix, lastKey, pageSize, maxChildren, excludedPrefixes, childDirs, childFiles, sawAny);
+            });
+    }
+
+    private String formatPropfindMultiStatus(
+            String bucket,
+            String prefix,
+            Set<String> childDirs,
+            Map<String, S3Object> childFiles,
+            boolean includeChildren) {
+        StringBuilder xml = new StringBuilder();
+        xml.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+        xml.append("<D:multistatus xmlns:D=\"DAV:\">\n");
+        appendCollectionResponse(xml, pathMapper.hrefFor(bucket, prefix, true), Instant.now());
+        if (includeChildren) {
+            for (String dirKey : childDirs) {
+                appendCollectionResponse(xml, pathMapper.hrefFor(bucket, dirKey, true), Instant.now());
+            }
+            for (S3Object file : childFiles.values()) {
+                appendObjectResponse(xml, pathMapper.hrefFor(bucket, file.key().key(), false), file);
+            }
+        }
+        xml.append("</D:multistatus>\n");
+        return xml.toString();
     }
 
     private String buildPrefixMultiStatus(

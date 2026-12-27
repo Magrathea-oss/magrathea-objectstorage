@@ -7,6 +7,7 @@ import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorit
 import com.example.magrathea.storageengine.domain.valueobject.CompressionConfig;
 import com.example.magrathea.storageengine.domain.valueobject.DedupConfig;
 import com.example.magrathea.storageengine.domain.valueobject.DedupScope;
+import com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile;
 import com.example.magrathea.storageengine.domain.valueobject.EncryptionAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.EncryptionPolicy;
 import com.example.magrathea.storageengine.domain.valueobject.ErasureCodingConfig;
@@ -301,7 +302,23 @@ public class YamlStoragePolicyCatalog implements StoragePolicyCatalog {
                 ? ReplicationConfig.of(dto.replication.factor)
                 : ReplicationConfig.of(1);
 
-        return StoragePolicy.of(classId, dedup, compression, encryption, erasureCoding, replication);
+        DurabilityProfile durabilityProfile = parseDurabilityProfile(dto.durabilityProfile, source);
+
+        return StoragePolicy.of(
+                classId, dedup, compression, encryption, erasureCoding, replication, durabilityProfile);
+    }
+
+    private static DurabilityProfile parseDurabilityProfile(String raw, String source) {
+        if (raw == null || raw.isBlank()) {
+            return DurabilityProfile.ASYNC_VERIFIED;
+        }
+        return switch (raw.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "ASYNC_VERIFIED" -> DurabilityProfile.ASYNC_VERIFIED;
+            case "GROUP_COMMIT_FSYNC" -> DurabilityProfile.GROUP_COMMIT_FSYNC;
+            case "STRICT_FSYNC" -> DurabilityProfile.STRICT_FSYNC;
+            default -> throw new IllegalStateException(
+                    "Unknown durabilityProfile '" + raw + "' in " + source);
+        };
     }
 
     private static DedupConfig mapDedup(StoragePolicyYaml.DedupYaml yaml, String source) {

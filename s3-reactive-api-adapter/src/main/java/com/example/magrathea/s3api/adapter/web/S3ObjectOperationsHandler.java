@@ -1082,7 +1082,7 @@ public class S3ObjectOperationsHandler {
     //  SelectObjectContent
     // ─────────────────────────────────────────────────────
 
-    /** POST /{bucket}/{key}?select -- SelectObjectContent (canonical AWS EventStream binary framing) */
+    /** POST /{bucket}/{key}?select -- SelectObjectContent (streaming canonical AWS EventStream binary framing) */
     public Mono<ServerResponse> selectObjectContent(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
@@ -1092,40 +1092,25 @@ public class S3ObjectOperationsHandler {
                 return S3WebSupport.validateDataPlaneAccess(request, bucket)
                     .switchIfEmpty(Mono.defer(() -> objectService.getObject(objectKey)
                         .flatMap(obj -> xmlRequest.bodyToMono(SelectObjectContentCommand.class)
-                            .defaultIfEmpty(new SelectObjectContentCommand("SELECT * FROM S3Object", "SQL", null, null, null))
-                            .flatMap(cmd -> org.springframework.core.io.buffer.DataBufferUtils.join(
-                                    objectService.getContent(obj.key()), 16 * 1024 * 1024)
-                                .map(buffer -> {
-                                    byte[] raw = new byte[buffer.readableByteCount()];
-                                    try {
-                                        buffer.read(raw);
-                                    } finally {
-                                        org.springframework.core.io.buffer.DataBufferUtils.release(buffer);
-                                    }
-                                    return evaluateSelect(raw, cmd);
-                                })
-                                .defaultIfEmpty(SelectObjectContentQuery.of("", 0L, 0L))
-                                .flatMap(result -> {
-                                    var p = result.payload();
-                                    byte[] recordsBytes = (p != null && p.records() != null && p.records().content() != null)
-                                        ? p.records().content().getBytes(java.nio.charset.StandardCharsets.UTF_8)
-                                        : new byte[0];
-                                    long scanned = (p != null && p.stats() != null) ? p.stats().bytesScanned() : 0L;
-                                    long returned = (p != null && p.stats() != null) ? p.stats().bytesReturned() : 0L;
-                                    byte[] eventStreamBytes = AwsEventStreamEncoder.encodeSelectStream(
-                                        recordsBytes, scanned, returned);
-                                    return S3WebSupport.recordServerAccessLog(
-                                            bucket, "REST.POST.SELECT", request, objectKey.key(),
-                                            200, eventStreamBytes.length, bucketService, objectService)
-                                        .then(Mono.defer(() -> {
-                                            var builder = ServerResponse.ok()
-                                                .contentType(MediaType.APPLICATION_OCTET_STREAM);
-                                            if (S3WebSupport.isRequesterCharged(request, bucket)) {
-                                                builder.header("x-amz-request-charged", "requester");
-                                            }
-                                            return builder.bodyValue(eventStreamBytes);
-                                        }));
-                                })))
+                            .defaultIfEmpty(new SelectObjectContentCommand(
+                                "SELECT * FROM S3Object", "SQL", null, null, null))
+                            .flatMap(cmd -> {
+                                var compiledPlan = S3SelectStreamingEvaluator.compile(cmd);
+                                var responseFactory = request.exchange().getResponse().bufferFactory();
+                                Flux<DataBuffer> eventStream = S3SelectStreamingEvaluator.evaluateStream(
+                                    objectService.getContent(obj.key()), compiledPlan, responseFactory);
+                                return S3WebSupport.recordServerAccessLog(
+                                        bucket, "REST.POST.SELECT", request, objectKey.key(),
+                                        200, 0L, bucketService, objectService)
+                                    .then(Mono.defer(() -> {
+                                        var builder = ServerResponse.ok()
+                                            .contentType(MediaType.APPLICATION_OCTET_STREAM);
+                                        if (S3WebSupport.isRequesterCharged(request, bucket)) {
+                                            builder.header("x-amz-request-charged", "requester");
+                                        }
+                                        return builder.body(eventStream, DataBuffer.class);
+                                    }));
+                            }))
                         .switchIfEmpty(S3WebSupport.xmlError(
                             HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
                         .onErrorResume(BucketNotFoundException.class,
@@ -1133,96 +1118,6 @@ public class S3ObjectOperationsHandler {
                         .onErrorResume(IllegalArgumentException.class,
                             e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidExpression", e.getMessage()))));
             });
-    }
-
-    private static SelectObjectContentQuery evaluateSelect(byte[] raw, SelectObjectContentCommand cmd) {
-        String expression = cmd.expression() == null || cmd.expression().isBlank()
-            ? "SELECT * FROM S3Object"
-            : cmd.expression().trim();
-        String text = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
-        String delimiter = cmd.inputSerialization() != null && cmd.inputSerialization().csv() != null
-                && cmd.inputSerialization().csv().fieldDelimiter() != null
-                && !cmd.inputSerialization().csv().fieldDelimiter().isEmpty()
-            ? cmd.inputSerialization().csv().fieldDelimiter()
-            : ",";
-        boolean skipHeader = cmd.inputSerialization() != null && cmd.inputSerialization().csv() != null
-            && "USE".equalsIgnoreCase(cmd.inputSerialization().csv().fileHeaderInfo());
-
-        String[] rawLines = text.split("\\r?\\n");
-        var lines = new java.util.ArrayList<String>();
-        for (int i = 0; i < rawLines.length; i++) {
-            if (i == 0 && skipHeader) {
-                continue;
-            }
-            if (!rawLines[i].isEmpty()) {
-                lines.add(rawLines[i]);
-            }
-        }
-
-        int limit = Integer.MAX_VALUE;
-        var limitMatcher = Pattern.compile("(?i)\\bLIMIT\\s+(\\d+)\\b").matcher(expression);
-        if (limitMatcher.find()) {
-            limit = Integer.parseInt(limitMatcher.group(1));
-        }
-
-        int whereColumnIndex = -1;
-        String whereExpectedValue = null;
-        var whereMatcher = Pattern.compile("(?i)\\bWHERE\\s+(?:[a-z]+\\.)?_(\\d+)\\s*=\\s*'([^']*)'").matcher(expression);
-        if (whereMatcher.find()) {
-            whereColumnIndex = Integer.parseInt(whereMatcher.group(1)) - 1;
-            whereExpectedValue = whereMatcher.group(2);
-        }
-
-        var colMatcher = Pattern.compile("(?i)^SELECT\\s+(.+?)\\s+FROM\\s+S3Object").matcher(expression);
-        List<Integer> columnIndices = null;
-        if (colMatcher.find()) {
-            String projection = colMatcher.group(1).trim();
-            if (!"*".equals(projection)) {
-                columnIndices = new java.util.ArrayList<>();
-                for (String part : projection.split(",")) {
-                    var idxMatcher = Pattern.compile("(?i)(?:[a-z]+\\.)?_(\\d+)").matcher(part.trim());
-                    if (idxMatcher.find()) {
-                        columnIndices.add(Integer.parseInt(idxMatcher.group(1)) - 1);
-                    }
-                }
-                if (columnIndices.isEmpty()) {
-                    columnIndices = null;
-                }
-            }
-        }
-
-        StringBuilder out = new StringBuilder();
-        int emitted = 0;
-        for (String line : lines) {
-            if (emitted >= limit) {
-                break;
-            }
-            String[] fields = line.split(Pattern.quote(delimiter), -1);
-            if (whereColumnIndex >= 0) {
-                String actual = whereColumnIndex < fields.length ? fields[whereColumnIndex] : "";
-                if (!actual.equals(whereExpectedValue)) {
-                    continue;
-                }
-            }
-            if (columnIndices == null) {
-                out.append(line).append('\n');
-            } else {
-                for (int i = 0; i < columnIndices.size(); i++) {
-                    if (i > 0) {
-                        out.append(delimiter);
-                    }
-                    int col = columnIndices.get(i);
-                    if (col >= 0 && col < fields.length) {
-                        out.append(fields[col]);
-                    }
-                }
-                out.append('\n');
-            }
-            emitted++;
-        }
-        String resultText = out.toString();
-        long returnedBytes = resultText.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-        return SelectObjectContentQuery.of(resultText, raw.length, returnedBytes);
     }
 
     // ─────────────────────────────────────────────────────

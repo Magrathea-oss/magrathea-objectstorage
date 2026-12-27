@@ -27,6 +27,8 @@ public record SelectObjectContentCommand(
     ) {}
 
     public record InputSerialization(
+        @JacksonXmlProperty(localName = "CompressionType")
+        String compressionType,
         @JacksonXmlProperty(localName = "CSV")
         CsvInput csv,
         @JacksonXmlProperty(localName = "JSON")
@@ -34,6 +36,9 @@ public record SelectObjectContentCommand(
         @JacksonXmlProperty(localName = "Parquet")
         ParquetInput parquet
     ) {
+        public InputSerialization(CsvInput csv, JsonInput json, ParquetInput parquet) {
+            this(null, csv, json, parquet);
+        }
         public record CsvInput(
             @JacksonXmlProperty(localName = "FileHeaderInfo")
             String fileHeaderInfo,

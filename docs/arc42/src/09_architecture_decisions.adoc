@@ -534,4 +534,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Streaming 64 KiB SSE-S3, zero-copy multipart manifest stitching, physical ZSTD/LZ4 codecs, and container GC ergonomics
 |✅ Accepted (2026-12-27)
 
+|link:../../adr/0133-cursor-paginated-listings-streaming-select-nonblocking-grpc-and-durability-profiles.md[0133]
+|Cursor-paginated listings, streaming S3 Select, off-callback gRPC repair writes, and opt-in policy durability profiles
+|✅ Accepted (2026-12-27)
+
 |===

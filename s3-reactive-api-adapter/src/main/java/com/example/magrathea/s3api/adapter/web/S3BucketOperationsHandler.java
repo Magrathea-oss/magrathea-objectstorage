@@ -175,21 +175,40 @@ public class S3BucketOperationsHandler {
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
     }
 
-    /** GET /{bucket} — ListObjects (XML) */
+    /** GET /{bucket} — ListObjects (XML, bounded cursor pagination) */
     public Mono<ServerResponse> listObjectsXml(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
+        var prefix = request.queryParam("prefix").orElse("");
+        var marker = request.queryParam("marker").orElse("");
+        int maxKeys;
+        try {
+            maxKeys = Integer.parseInt(request.queryParam("max-keys").orElse("1000"));
+        } catch (NumberFormatException invalidMaxKeys) {
+            return listObjectsV2Error("InvalidArgument", "max-keys must be an integer between 0 and 1000");
+        }
+        if (maxKeys < 0 || maxKeys > 1_000) {
+            return listObjectsV2Error("InvalidArgument", "max-keys must be between 0 and 1000");
+        }
+
         return bucketService.findByName(bucket)
             .flatMap(b -> S3WebSupport.validateDataPlaneAccess(request, b)
-                .switchIfEmpty(Mono.defer(() -> ListObjectsQuery.from(bucket, visibleObjects(bucket))
-                    .flatMap(result -> S3WebSupport.recordServerAccessLog(
-                            b, "REST.GET.BUCKET", request, null, 200, 0L, bucketService, objectService)
-                        .then(Mono.defer(() -> {
-                            var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
-                            if (S3WebSupport.isRequesterCharged(request, b)) {
-                                builder.header("x-amz-request-charged", "requester");
-                            }
-                            return builder.bodyValue(result);
-                        }))))))
+                .switchIfEmpty(Mono.defer(() -> {
+                    Flux<S3Object> candidates = maxKeys == 0
+                        ? Flux.empty()
+                        : objectService.findByBucketPage(new S3ObjectListingPageQuery(
+                            bucket, prefix, marker, maxKeys + 1,
+                            List.of(S3InternalObjectKeys.PREFIX)));
+                    return ListObjectsQuery.page(bucket, candidates, prefix, marker, maxKeys)
+                        .flatMap(result -> S3WebSupport.recordServerAccessLog(
+                                b, "REST.GET.BUCKET", request, null, 200, 0L, bucketService, objectService)
+                            .then(Mono.defer(() -> {
+                                var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
+                                if (S3WebSupport.isRequesterCharged(request, b)) {
+                                    builder.header("x-amz-request-charged", "requester");
+                                }
+                                return builder.bodyValue(result);
+                            })));
+                })))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
@@ -254,19 +273,37 @@ public class S3BucketOperationsHandler {
             .bodyValue(ErrorQuery.from(code, message));
     }
 
-    /** GET /{bucket}?versions — ListObjectVersions */
+    /** GET /{bucket}?versions — ListObjectVersions (bounded cursor pagination) */
     public Mono<ServerResponse> listObjectVersions(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
         var prefix = request.queryParam("prefix").orElse("");
+        var keyMarker = request.queryParam("key-marker").orElse("");
+        var versionIdMarker = request.queryParam("version-id-marker").orElse("");
+        if (!versionIdMarker.isEmpty() && keyMarker.isEmpty()) {
+            return listObjectsV2Error("InvalidArgument",
+                "A version-id marker cannot be specified without a key marker.");
+        }
+        int maxKeys;
+        try {
+            maxKeys = Integer.parseInt(request.queryParam("max-keys").orElse("1000"));
+        } catch (NumberFormatException invalidMaxKeys) {
+            return listObjectsV2Error("InvalidArgument", "max-keys must be an integer between 0 and 1000");
+        }
+        if (maxKeys < 0 || maxKeys > 1_000) {
+            return listObjectsV2Error("InvalidArgument", "max-keys must be between 0 and 1000");
+        }
+
         return bucketService.findByName(bucket)
-            .flatMap(b -> ListVersionsQuery.fromEntries(
-                    bucket,
-                    prefix,
-                    objectService.listObjectVersions(bucket, prefix)
-                        .filter(entry -> !S3InternalObjectKeys.isInternal(entry.key())))
-                .flatMap(result -> ServerResponse.ok()
-                    .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(result)))
+            .flatMap(b -> S3WebSupport.validateDataPlaneAccess(request, b)
+                .switchIfEmpty(Mono.defer(() -> objectService.listObjectVersionsPage(
+                        new com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionPageQuery(
+                            bucket, prefix, keyMarker, versionIdMarker, maxKeys,
+                            List.of(S3InternalObjectKeys.PREFIX)))
+                    .map(page -> ListVersionsQuery.fromPage(
+                        bucket, prefix, keyMarker, versionIdMarker, maxKeys, page))
+                    .flatMap(result -> ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(result)))))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));

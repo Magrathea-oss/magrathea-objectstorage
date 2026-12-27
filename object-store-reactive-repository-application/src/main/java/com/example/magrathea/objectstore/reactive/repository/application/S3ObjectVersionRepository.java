@@ -81,6 +81,59 @@ public interface S3ObjectVersionRepository {
      */
     Flux<ObjectVersionEntry> listVersions(String bucketName, String prefix);
 
+    /**
+     * Lists one bounded cursor-paginated page of version entries in {@code O(maxKeys)} retained memory.
+     */
+    default Mono<S3ObjectVersionPage> listVersionsPage(S3ObjectVersionPageQuery query) {
+        if (query.maxKeys() == 0) {
+            return Mono.just(S3ObjectVersionPage.empty());
+        }
+        return Mono.defer(() -> {
+            boolean[] seenVersionMarker = new boolean[]{query.versionIdMarker().isEmpty()};
+            return listVersions(query.bucket(), query.prefix())
+                .filter(entry -> {
+                    String key = entry.key().key();
+                    for (String excluded : query.excludedKeyPrefixes()) {
+                        if (!excluded.isEmpty() && key.startsWith(excluded)) {
+                            return false;
+                        }
+                    }
+                    int cmp = com.example.magrathea.objectstore.domain.valueobject.S3ObjectKeyOrder
+                        .compare(key, query.keyMarker());
+                    if (cmp < 0) {
+                        return false;
+                    }
+                    if (cmp == 0) {
+                        if (query.keyMarker().isEmpty()) {
+                            return true;
+                        }
+                        if (query.versionIdMarker().isEmpty()) {
+                            return false;
+                        }
+                        if (!seenVersionMarker[0]) {
+                            if (query.versionIdMarker().equals(entry.versionId())) {
+                                seenVersionMarker[0] = true;
+                            }
+                            return false;
+                        }
+                        return true;
+                    }
+                    return true;
+                })
+                .take(query.maxKeys() + 1L)
+                .collectList()
+                .map(candidates -> {
+                    boolean truncated = candidates.size() > query.maxKeys();
+                    List<ObjectVersionEntry> page = truncated
+                        ? candidates.subList(0, query.maxKeys())
+                        : candidates;
+                    String nextKey = truncated && !page.isEmpty() ? page.getLast().key().key() : null;
+                    String nextVer = truncated && !page.isEmpty() ? page.getLast().versionId() : null;
+                    return new S3ObjectVersionPage(page, truncated, nextKey, nextVer);
+                });
+        });
+    }
+
     /** Returns the isolated tag map for a specific versionId, or errors with NoSuchVersion / DeleteMarkerMethodNotAllowed. */
     Mono<Map<String, String>> findVersionTags(ObjectKey key, String versionId);
 
