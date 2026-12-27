@@ -7,6 +7,7 @@ import com.example.magrathea.storageengine.application.pipeline.EncryptionDecode
 import com.example.magrathea.storageengine.application.pipeline.EncryptionStep;
 import com.example.magrathea.storageengine.application.pipeline.ErasureCodingStep;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
+import com.example.magrathea.storageengine.application.port.ChunkStorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
 import com.example.magrathea.storageengine.application.port.KeyProvider;
 import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm;
@@ -55,10 +56,6 @@ import java.util.concurrent.ExecutorService;
  * When {@link com.example.magrathea.storageengine.application.port.ContentAddressIndex} is absent
  * (e.g. non-storage-engine profiles or tests without a real cluster), the factory falls back to
  * {@link com.example.magrathea.storageengine.infrastructure.pipeline.NoOpDeduplicationStep} automatically.
- *
- * TODO: Replace remaining NoOp transforms with real Zstd and AES-GCM implementations.
- * TODO (criticality 3): PartUnit storage is not yet implemented.
- * TODO (criticality 4): Cross-cutting cleanup on mid-pipeline failure not yet implemented.
  */
 @Configuration
 public class StorageEnginePipelineConfig {
@@ -160,6 +157,7 @@ public class StorageEnginePipelineConfig {
     @Bean
     public DataProcessingPipelineFactory dataProcessingPipelineFactory(
             ObjectProvider<ContentAddressIndex> contentAddressIndexProvider,
+            ObjectProvider<ChunkStorePort> chunkStorePortProvider,
             CompressionStep compress,
             EncryptionStep encrypt,
             ErasureCodingStep ec,
@@ -170,6 +168,7 @@ public class StorageEnginePipelineConfig {
         // Pass the CRYPT key provider so an enabled Encrypt spec entry becomes a fresh
         // physical {@link AesGcmEncryptionStep}.
         ContentAddressIndex index = contentAddressIndexProvider.getIfAvailable();
-        return new DataProcessingPipelineFactory(index, compress, encrypt, ec, store, cryptKeyProvider);
+        return new DataProcessingPipelineFactory(index, compress, encrypt, ec, store, cryptKeyProvider)
+                .withChunkValidator(chunkStorePortProvider.getIfAvailable());
     }
 }

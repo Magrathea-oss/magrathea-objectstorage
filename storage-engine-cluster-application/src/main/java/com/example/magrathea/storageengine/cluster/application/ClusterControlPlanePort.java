@@ -1,5 +1,8 @@
 package com.example.magrathea.storageengine.cluster.application;
 
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import reactor.core.publisher.Flux;
@@ -11,6 +14,15 @@ public interface ClusterControlPlanePort {
 
     Mono<BucketNamespace> createBucket(String bucket);
 
+    default Mono<BucketNamespace> saveBucket(String bucket, String configJson) {
+        return createBucket(bucket);
+    }
+
+    default Mono<BucketNamespace> deleteBucket(String bucket) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster bucket deletion is not implemented"));
+    }
+
     Mono<BucketNamespace> bucket(String bucket);
 
     default Flux<BucketNamespace> buckets() {
@@ -18,6 +30,107 @@ public interface ClusterControlPlanePort {
     }
 
     Mono<ObjectReferenceGeneration> compareAndPublish(PublicationProposal proposal);
+
+    /**
+     * Linearizably evaluates {@code precondition} and commits a new object reference generation
+     * together with optional S3 object version history in consensus (ADR 0135).
+     */
+    default Mono<ClusterVersionedPublishResult> compareAndPublishVersioned(
+            PublicationProposal proposal,
+            ClusterWritePrecondition precondition,
+            boolean bucketVersioningEnabled,
+            String assignedVersionId) {
+        return Mono.error(new UnsupportedOperationException(
+                "conditional/versioned cluster publication is not implemented"));
+    }
+
+    /** Atomically updates committed S3 metadata/tags/per-object configuration in consensus. */
+    default Mono<ObjectReferenceGeneration> updateObjectMetadata(
+            String bucket,
+            String objectKey,
+            long expectedGeneration,
+            String operationId,
+            ClusterObjectMetadata metadata) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster object metadata update is not implemented"));
+    }
+
+    /** Atomically renames one committed object key within a bucket in consensus. */
+    default Mono<ObjectReferenceGeneration> renameObject(
+            String bucket,
+            String oldKey,
+            String newKey,
+            String operationId,
+            Instant renamedAt) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster object rename is not implemented"));
+    }
+
+    /** Inserts a delete marker (or deletes unversioned key) in consensus. */
+    default Mono<ClusterDeleteVersionResult> createDeleteMarker(
+            String bucket,
+            String objectKey,
+            String versionId,
+            boolean bucketVersioningEnabled,
+            Instant deletedAt) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster delete marker is not implemented"));
+    }
+
+    /** Permanently deletes one specific version or delete marker in consensus. */
+    default Mono<ClusterDeleteVersionResult> deleteObjectVersion(
+            String bucket,
+            String objectKey,
+            String versionId,
+            Instant deletedAt) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster version deletion is not implemented"));
+    }
+
+    /** Replaces the isolated tag set of one specific non-delete-marker version in consensus. */
+    default Mono<String> updateObjectVersionTags(
+            String bucket,
+            String objectKey,
+            String versionId,
+            Map<String, String> tags) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster version tagging is not implemented"));
+    }
+
+    /** Queries the latest version record for a key if version history exists. */
+    default Mono<ClusterObjectVersionRecord> latestObjectVersion(
+            String bucket, String objectKey) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster version query is not implemented"));
+    }
+
+    /** Queries a specific version record for a key. */
+    default Mono<ClusterObjectVersionRecord> objectVersion(
+            String bucket, String objectKey, String versionId) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster version query is not implemented"));
+    }
+
+    /** Lists all version records in a bucket matching prefix (key ASC, recency DESC). */
+    default Mono<List<ClusterObjectVersionRecord>> listObjectVersions(
+            String bucket, String prefix) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster version listing is not implemented"));
+    }
+
+    /** Commits a dynamic voter membership transition and advances topologyEpoch in consensus. */
+    default Mono<MembershipSnapshot> proposeMembershipChange(
+            MembershipChangeProposal proposal) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster dynamic membership reconfiguration is not implemented"));
+    }
+
+    /** Compacts terminal repair history entries older than cutoff to bound snapshot growth. */
+    default Mono<RepairHistoryCompactionResult> compactRepairHistory(
+            RepairHistoryCompactionProposal proposal) {
+        return Mono.error(new UnsupportedOperationException(
+                "cluster repair history compaction is not implemented"));
+    }
 
     /** Publishes one complete bounded EC layout after exact shard evidence validation. */
     default Mono<ObjectReferenceGeneration> compareAndPublishEc(EcPublicationProposal proposal) {

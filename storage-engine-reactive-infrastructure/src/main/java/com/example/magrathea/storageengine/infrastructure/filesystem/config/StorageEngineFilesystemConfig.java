@@ -217,6 +217,7 @@ public class StorageEngineFilesystemConfig {
             CompressionDecoderPort compressionDecoderPort,
             com.example.magrathea.storageengine.application.pipeline.EncryptionDecoderPort encryptionDecoderPort,
             com.example.magrathea.storageengine.application.pipeline.BoundedEcReconstructionPort boundedEcReconstructionPort,
+            ObjectProvider<com.example.magrathea.storageengine.application.port.KeyProvider> cryptKeyProvider,
             ObjectProvider<ReadPipelineObserver> readPipelineObserver) {
         return new ReactiveStorageOrchestrator(
             completeUploadService,
@@ -225,7 +226,7 @@ public class StorageEngineFilesystemConfig {
             virtualDeviceResolver,
             persistencePlanner,
             contentAddressIndex,
-            chunkStorePort,
+            ChunkStorePort.class.cast(chunkStorePort),
             storedObjectRepository,
             objectManifestRepository,
             defaultChunkSizeBytes,
@@ -234,6 +235,7 @@ public class StorageEngineFilesystemConfig {
             compressionDecoderPort,
             encryptionDecoderPort,
             boundedEcReconstructionPort,
-            readPipelineObserver.getIfAvailable(() -> ReadPipelineObserver.NO_OP));
+            readPipelineObserver.getIfAvailable(() -> ReadPipelineObserver.NO_OP))
+            .withCryptKeyProvider(cryptKeyProvider.getIfAvailable());
     }
 }

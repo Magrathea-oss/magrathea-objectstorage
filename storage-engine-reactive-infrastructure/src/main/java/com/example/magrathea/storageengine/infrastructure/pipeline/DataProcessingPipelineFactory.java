@@ -9,6 +9,7 @@ import com.example.magrathea.storageengine.application.pipeline.EncryptionStep;
 import com.example.magrathea.storageengine.application.pipeline.ErasureCodingStep;
 import com.example.magrathea.storageengine.application.pipeline.StorePort;
 import com.example.magrathea.storageengine.application.pipeline.TransformBoundaryEvidence;
+import com.example.magrathea.storageengine.application.port.ChunkStorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
 import com.example.magrathea.storageengine.application.port.KeyProvider;
 import com.example.magrathea.storageengine.domain.pipeline.DataProcessingSpec;
@@ -51,6 +52,12 @@ public class DataProcessingPipelineFactory implements DataProcessingPipelinePort
     private final ErasureCodingStep erasureCodingStep;
     private final StorePort storePort;
     private final KeyProvider keyProvider;
+    private ChunkStorePort chunkValidator;
+
+    public DataProcessingPipelineFactory withChunkValidator(ChunkStorePort validator) {
+        this.chunkValidator = validator;
+        return this;
+    }
 
     /**
      * Primary constructor: creates a {@link FixedWindowDedupStep} per spec invocation,
@@ -122,7 +129,7 @@ public class DataProcessingPipelineFactory implements DataProcessingPipelinePort
                     if (contentAddressIndex != null) {
                         // Create a fresh step per spec so the configured chunk size is honoured.
                         int chunkSize = Math.toIntExact(d.config().chunkSize());
-                        yield new FixedWindowDedupStep(contentAddressIndex, chunkSize);
+                        yield new FixedWindowDedupStep(contentAddressIndex, chunkSize, chunkValidator);
                     } else {
                         yield fallbackDeduplicationStep;
                     }

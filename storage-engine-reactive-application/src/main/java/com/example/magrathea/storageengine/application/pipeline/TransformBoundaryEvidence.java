@@ -35,6 +35,19 @@ public final class TransformBoundaryEvidence {
     private Optional<FramedCompressionDescriptor> compressionDescriptor = Optional.empty();
     private Optional<EncryptionEncode> encryptionEncode = Optional.empty();
     private Optional<EncryptionDescriptor> encryptionDescriptor = Optional.empty();
+    private Optional<String> dedupWindowBinding = Optional.empty();
+
+    public static TransformBoundaryEvidence forDedupWindow(String binding) {
+        TransformBoundaryEvidence evidence = new TransformBoundaryEvidence();
+        if (binding != null && !binding.isBlank()) {
+            evidence.dedupWindowBinding = Optional.of(binding);
+        }
+        return evidence;
+    }
+
+    public Optional<String> dedupWindowBinding() {
+        return dedupWindowBinding;
+    }
 
     /**
      * Records the COMPLETE COMPRESS inverse descriptor computed by the compression step at its

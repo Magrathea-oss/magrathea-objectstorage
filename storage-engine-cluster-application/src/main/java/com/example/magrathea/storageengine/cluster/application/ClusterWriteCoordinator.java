@@ -140,6 +140,37 @@ public final class ClusterWriteCoordinator {
         return prepare(bucket, objectKey, artifact).flatMap(this::publish);
     }
 
+    /**
+     * Stages replicas and linearizably commits one conditional/versioned object publication in
+     * consensus (ADR 0135).
+     */
+    public Mono<ClusterVersionedPublishResult> publishVersioned(
+            String bucket,
+            String objectKey,
+            PreparedArtifact artifact,
+            ClusterWritePrecondition precondition,
+            boolean bucketVersioningEnabled,
+            String assignedVersionId) {
+        Objects.requireNonNull(precondition, "precondition");
+        return prepare(bucket, objectKey, artifact)
+                .flatMap(prepared -> publicationBarrier.await(prepared.proposal())
+                        .then(controlPlane.membership())
+                        .flatMap(latest -> {
+                            if (!latest.equals(prepared.membership())) {
+                                return Mono.error(new ControlPlaneException(
+                                        ControlPlaneException.Code.STALE_TOPOLOGY_EPOCH,
+                                        "committed membership or epochs changed before reference publication"));
+                            }
+                            PublicationProposal validated = ReferencePublicationService.validate(
+                                    prepared.proposal());
+                            return controlPlane.compareAndPublishVersioned(
+                                    validated,
+                                    precondition,
+                                    bucketVersioningEnabled,
+                                    assignedVersionId);
+                        }));
+    }
+
     private Mono<Long> currentGeneration(String bucket, String objectKey) {
         return controlPlane.objectGeneration(bucket, objectKey);
     }
@@ -150,7 +181,8 @@ public final class ClusterWriteCoordinator {
             PreparedArtifact artifact,
             long priorGeneration,
             MembershipSnapshot snapshot) {
-        List<DistributedNode> nodes = snapshot.voters().stream()
+        List<ClusterMember> placementCandidates = snapshot.activePlacementVoters();
+        List<DistributedNode> nodes = placementCandidates.stream()
                 .map(member -> DistributedNode.of(
                         member.identity().toString(),
                         member.failureDomain(),
@@ -170,6 +202,15 @@ public final class ClusterWriteCoordinator {
                 .map(snapshot::member)
                 .sorted(Comparator.comparing(ClusterMember::identity))
                 .toList();
+        if (selected.stream().noneMatch(member -> member.identity().equals(coordinator))
+                && snapshot.voterIdentities().contains(coordinator)
+                && !snapshot.decommissioningVoters().contains(coordinator)) {
+            List<ClusterMember> adjusted = new ArrayList<>(selected.subList(0, REPLICATION_FACTOR - 1));
+            adjusted.add(snapshot.member(coordinator));
+            selected = adjusted.stream()
+                    .sorted(Comparator.comparing(ClusterMember::identity))
+                    .toList();
+        }
         if (selected.stream().map(ClusterMember::identity).distinct().count() != REPLICATION_FACTOR
                 || selected.stream().noneMatch(member -> member.identity().equals(coordinator))) {
             throw new ControlPlaneException(ControlPlaneException.Code.INVALID_MEMBERSHIP,

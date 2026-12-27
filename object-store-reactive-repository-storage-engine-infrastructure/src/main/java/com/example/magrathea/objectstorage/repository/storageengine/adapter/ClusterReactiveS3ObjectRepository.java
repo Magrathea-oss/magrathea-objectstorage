@@ -5,23 +5,38 @@ import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ChecksumAlgorithm;
 import com.example.magrathea.objectstore.domain.valueobject.ChecksumValue;
+import com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition;
+import com.example.magrathea.objectstore.domain.valueobject.DeleteObjectVersionOutcome;
 import com.example.magrathea.objectstore.domain.valueobject.EncryptionConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.LegalHold;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
 import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.S3ObjectKeyOrder;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
+import com.example.magrathea.objectstore.reactive.repository.application.ConditionalS3ObjectWriteRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.DeleteMarkerMethodNotAllowedException;
+import com.example.magrathea.objectstore.reactive.repository.application.NoSuchVersionException;
+import com.example.magrathea.objectstore.reactive.repository.application.ObjectWritePreconditionFailedException;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectCommandRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectNotFoundException;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectUnavailableException;
 import com.example.magrathea.storageengine.cluster.application.ClusterControlPlanePort;
+import com.example.magrathea.storageengine.cluster.application.ClusterDeleteVersionResult;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcObjectReader;
 import com.example.magrathea.storageengine.cluster.application.ClusterEcReadException;
 import com.example.magrathea.storageengine.cluster.application.ClusterObjectMetadata;
+import com.example.magrathea.storageengine.cluster.application.ClusterObjectVersionRecord;
+import com.example.magrathea.storageengine.cluster.application.ClusterVersionedPublishResult;
 import com.example.magrathea.storageengine.cluster.application.ClusterWriteCoordinator;
+import com.example.magrathea.storageengine.cluster.application.ClusterWritePrecondition;
 import com.example.magrathea.storageengine.cluster.application.ControlPlaneException;
 import com.example.magrathea.storageengine.cluster.application.LocalArtifactPort;
 import com.example.magrathea.storageengine.cluster.application.ObjectDeleteProposal;
@@ -51,13 +66,25 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.UnaryOperator;
 
-/** Cluster-profile repository for bounded whole-object writes and current-generation reads. */
+/**
+ * Consensus-backed S3 object repository for the distributed cluster profile (ADR 0135).
+ *
+ * <p>Provides linearizable conditional writes ({@code If-Match} / {@code If-None-Match}),
+ * multi-version object history and delete markers, consensus metadata/tagging/lock/retention/legal-hold
+ * updates, bounded cursor listing, and atomic object rename while preserving EP-10 verified local
+ * replica and distributed EC read contracts.</p>
+ */
 @Repository
 @Profile("storage-engine & cluster")
 public final class ClusterReactiveS3ObjectRepository
-        implements S3ObjectCommandRepository, S3ObjectQueryRepository {
+        implements S3ObjectCommandRepository,
+        ConditionalS3ObjectWriteRepository,
+        S3ObjectQueryRepository,
+        S3ObjectVersionRepository {
     private static final int FRAME_BYTES = 65_536;
+    private static final int MAX_STALE_RETRIES = 4;
     private static final DefaultDataBufferFactory BUFFERS = new DefaultDataBufferFactory();
 
     private final ClusterControlPlanePort controlPlane;
@@ -79,26 +106,31 @@ public final class ClusterReactiveS3ObjectRepository
 
     @Override
     public Mono<CommandResult<S3Object>> save(S3Object object) {
-        return controlPlane.objectReference(object.key().bucket(), object.key().key())
-                .flatMap(reference -> {
-                    String requested = normalizeEtag(object.etag());
-                    ClusterObjectMetadata committedMetadata = reference.metadata();
-                    boolean sameMetadata = object.size() == reference.length()
-                            && (requested.isEmpty() || requested.equals(committedMetadata.etag()))
-                            && effectiveStorageClass(object.storageClass(), null)
-                                    .equals(committedMetadata.storageClass())
-                            && object.userMetadata().equals(committedMetadata.userMetadata())
-                            && object.objectTags().equals(committedMetadata.objectTags());
-                    if (!sameMetadata) {
-                        return Mono.error(new UnsupportedOperationException(
-                                "cluster metadata/config update is outside the EP-10 whole-object slice"));
-                    }
-                    S3Object committed = restore(reference);
-                    return Mono.just((CommandResult<S3Object>) new CommandResult.Updated<>(
-                            committed, object.domainEvents(), versions.getAndIncrement()));
+        return updateCommittedMetadataWithRetry(object.key(), 0, reference -> {
+                    String requestedEtag = normalizeEtag(object.etag());
+                    ClusterObjectMetadata currentMeta = reference.metadata();
+                    ClusterObjectConfigEnvelope currentCfg =
+                            parseObjectConfig(currentMeta.objectConfigJson());
+                    Long logicalSizeOverride = object.size() != reference.length()
+                            ? object.size()
+                            : null;
+                    ClusterObjectConfigEnvelope updatedCfg =
+                            currentCfg.withLogicalSizeOverride(logicalSizeOverride);
+                    String serializedCfg = updatedCfg.isEmpty()
+                            ? ""
+                            : serializeObjectConfig(updatedCfg);
+                    return new ClusterObjectMetadata(
+                            effectiveStorageClass(object.storageClass(), currentMeta.storageClass()),
+                            object.userMetadata(),
+                            object.objectTags(),
+                            requestedEtag.isEmpty() ? currentMeta.etag() : requestedEtag,
+                            object.createdAt().toInstant(),
+                            serializedCfg);
                 })
-                .onErrorResume(ClusterReactiveS3ObjectRepository::notFound,
-                        ignored -> unsupported("metadata-only object save"));
+                .map(updatedRef -> (CommandResult<S3Object>) new CommandResult.Updated<>(
+                        restore(updatedRef),
+                        object.domainEvents(),
+                        versions.getAndIncrement()));
     }
 
     @Override
@@ -107,13 +139,14 @@ public final class ClusterReactiveS3ObjectRepository
         ObjectKey key = object.key();
         return requireBucket(key.bucket())
                 .then(stageIncoming(object, content, storageClass))
-                .flatMap(prepared -> writeCoordinator.publish(key.bucket(), key.key(), prepared))
+                .flatMap(prepared -> publishSimpleWithRetry(key.bucket(), key.key(), prepared, 0))
                 .map(reference -> {
                     S3Object committed = restore(reference);
-                    CommandResult<S3Object> result = reference.generation() == 1
-                            ? new CommandResult.Created<>(committed, object.domainEvents(), versions.getAndIncrement())
-                            : new CommandResult.Updated<>(committed, object.domainEvents(), versions.getAndIncrement());
-                    return result;
+                    return reference.generation() == 1
+                            ? new CommandResult.Created<>(
+                                    committed, object.domainEvents(), versions.getAndIncrement())
+                            : new CommandResult.Updated<>(
+                                    committed, object.domainEvents(), versions.getAndIncrement());
                 });
     }
 
@@ -123,6 +156,50 @@ public final class ClusterReactiveS3ObjectRepository
         ActiveS3Object pending = ActiveS3Object.createPending(
                 objectKey, effectiveStorageClass(storageClass, null), Map.of(), null);
         return saveWithContent(pending, content, storageClass);
+    }
+
+    @Override
+    public Mono<CommandResult<S3Object>> saveWithContentIfCondition(
+            S3Object object,
+            Flux<DataBuffer> content,
+            String storageClass,
+            ConditionalWritePrecondition precondition) {
+        return saveVersionedWithContent(object, content, storageClass, precondition, false)
+                .map(result -> (CommandResult<S3Object>) new CommandResult.Created<>(
+                        result.object(), object.domainEvents(), versions.getAndIncrement()));
+    }
+
+    @Override
+    public Mono<VersionedWriteResult> saveVersionedWithContent(
+            S3Object object,
+            Flux<DataBuffer> content,
+            String storageClass,
+            ConditionalWritePrecondition precondition,
+            boolean bucketVersioningEnabled) {
+        ObjectKey key = object.key();
+        ConditionalWritePrecondition effectiveCond = precondition == null
+                ? ConditionalWritePrecondition.unconditional()
+                : precondition;
+        ClusterWritePrecondition clusterCond = new ClusterWritePrecondition(
+                effectiveCond.ifMatch(), effectiveCond.ifNoneMatch());
+        String candidateVersionId = bucketVersioningEnabled
+                ? UUID.randomUUID().toString()
+                : null;
+        return requireBucket(key.bucket())
+                .then(stageIncoming(object, content, storageClass))
+                .flatMap(prepared -> publishVersionedWithRetry(
+                        key.bucket(),
+                        key.key(),
+                        prepared,
+                        clusterCond,
+                        bucketVersioningEnabled,
+                        candidateVersionId,
+                        0))
+                .map(result -> new VersionedWriteResult(
+                        restore(result.reference()),
+                        result.versionId()))
+                .onErrorMap(ClusterReactiveS3ObjectRepository::preconditionFailed,
+                        ignored -> new ObjectWritePreconditionFailedException());
     }
 
     @Override
@@ -151,25 +228,46 @@ public final class ClusterReactiveS3ObjectRepository
     @Override
     public Flux<S3Object> findByBucket(String bucketName) {
         return currentReferences(null)
+                .takeWhile(reference -> reference.bucket().compareTo(bucketName) <= 0)
                 .filter(reference -> reference.bucket().equals(bucketName))
                 .map(ClusterReactiveS3ObjectRepository::restore);
     }
 
     @Override
+    public Flux<S3Object> findByBucketPage(S3ObjectListingPageQuery query) {
+        java.util.Objects.requireNonNull(query, "query must not be null");
+        ReferencePageQuery.Cursor startCursor = query.afterExclusive().isEmpty()
+                ? null
+                : new ReferencePageQuery.Cursor(query.bucket(), query.afterExclusive(), 1L);
+        return currentReferences(startCursor)
+                .takeWhile(reference -> reference.bucket().compareTo(query.bucket()) <= 0)
+                .filter(reference -> reference.bucket().equals(query.bucket()))
+                .filter(reference -> reference.objectKey().startsWith(query.prefix()))
+                .filter(reference -> S3ObjectKeyOrder.compare(
+                        reference.objectKey(), query.afterExclusive()) > 0)
+                .filter(reference -> query.excludedKeyPrefixes().stream()
+                        .noneMatch(reference.objectKey()::startsWith))
+                .take(query.candidateLimit())
+                .map(ClusterReactiveS3ObjectRepository::restore);
+    }
+
+    @Override
+    public Mono<Boolean> hasObjectsInBucket(String bucketName) {
+        return findByBucket(bucketName)
+                .hasElements()
+                .flatMap(hasActive -> hasActive
+                        ? Mono.just(true)
+                        : controlPlane.listObjectVersions(bucketName, "")
+                                .map(versionsList -> !versionsList.isEmpty())
+                                .onErrorResume(
+                                        UnsupportedOperationException.class,
+                                        ignored -> Mono.just(false)));
+    }
+
+    @Override
     public Flux<DataBuffer> getContent(ObjectKey key) {
         return controlPlane.objectReference(key.bucket(), key.key())
-                .flatMapMany(reference -> reference.erasureCoded()
-                        ? reconstructedEcStream(reference)
-                        : verifiedLocalStream(reference)
-                                .onErrorMap(failure ->
-                                        failure instanceof StorageObjectIntegrityException
-                                                ? failure
-                                                : new StorageObjectUnavailableException(
-                                                        "current local replica is unavailable; "
-                                                            + "calendar maintenance owns repair",
-                                                        failure)));
-        // Missing or corrupt local bytes never create or signal repair from this request.
-        // The next admitted system-health cycle discovers the committed obligation.
+                .flatMapMany(this::streamCommittedReference);
     }
 
     @Override
@@ -185,45 +283,122 @@ public final class ClusterReactiveS3ObjectRepository
     @Override
     public Mono<Flux<DataBuffer>> prepareIntegrityVerifiedContent(ObjectKey key) {
         return controlPlane.objectReference(key.bucket(), key.key())
-                .flatMap(reference -> {
-                    if (reference.erasureCoded()) {
-                        return Mono.just(reconstructedEcStream(reference));
-                    }
-                    return Mono.fromCallable(() -> localArtifacts.publishedExists(
-                                    reference.artifactId()))
-                            .subscribeOn(Schedulers.boundedElastic())
-                            .flatMap(exists -> exists
-                                    ? Mono.just(verifiedLocalStream(reference))
-                                    : Mono.error(new StorageObjectUnavailableException(
-                                            "current local replica is unavailable; "
-                                                + "calendar maintenance owns repair",
-                                            null)));
-                });
+                .flatMap(this::prepareCommittedReferenceStream);
     }
+
+    // ── S3ObjectVersionRepository ──
+
+    @Override
+    public Mono<ObjectVersionEntry> findLatestVersionEntry(ObjectKey key) {
+        return controlPlane.latestObjectVersion(key.bucket(), key.key())
+                .map(ClusterReactiveS3ObjectRepository::toVersionEntry)
+                .onErrorResume(ClusterReactiveS3ObjectRepository::notFound, ignored -> Mono.empty());
+    }
+
+    @Override
+    public Mono<ObjectVersionEntry> findVersion(ObjectKey key, String versionId) {
+        return controlPlane.objectVersion(key.bucket(), key.key(), versionId)
+                .map(ClusterReactiveS3ObjectRepository::toVersionEntry)
+                .onErrorResume(ClusterReactiveS3ObjectRepository::notFound, ignored -> Mono.empty());
+    }
+
+    @Override
+    public Mono<Flux<DataBuffer>> prepareVersionContent(ObjectKey key, String versionId) {
+        return controlPlane.objectVersion(key.bucket(), key.key(), versionId)
+                .onErrorMap(ClusterReactiveS3ObjectRepository::notFound,
+                        ignored -> new NoSuchVersionException(key, versionId))
+                .flatMap(record -> record.deleteMarker()
+                        ? Mono.error(new DeleteMarkerMethodNotAllowedException(key, versionId))
+                        : prepareCommittedReferenceStream(record.reference()));
+    }
+
+    @Override
+    public Mono<DeleteObjectVersionOutcome> createDeleteMarker(
+            ObjectKey key, boolean bucketVersioningEnabled) {
+        return controlPlane.createDeleteMarker(
+                        key.bucket(),
+                        key.key(),
+                        UUID.randomUUID().toString(),
+                        bucketVersioningEnabled,
+                        Instant.now())
+                .map(result -> toDeleteOutcome(key, result));
+    }
+
+    @Override
+    public Mono<DeleteObjectVersionOutcome> deleteVersion(ObjectKey key, String versionId) {
+        return controlPlane.deleteObjectVersion(key.bucket(), key.key(), versionId, Instant.now())
+                .map(result -> toDeleteOutcome(key, result))
+                .onErrorMap(ClusterReactiveS3ObjectRepository::notFound,
+                        ignored -> new NoSuchVersionException(key, versionId));
+    }
+
+    @Override
+    public Flux<ObjectVersionEntry> listVersions(String bucketName, String prefix) {
+        return controlPlane.listObjectVersions(bucketName, prefix == null ? "" : prefix)
+                .flatMapMany(Flux::fromIterable)
+                .map(ClusterReactiveS3ObjectRepository::toVersionEntry);
+    }
+
+    @Override
+    public Mono<Map<String, String>> findVersionTags(ObjectKey key, String versionId) {
+        return controlPlane.objectVersion(key.bucket(), key.key(), versionId)
+                .onErrorMap(ClusterReactiveS3ObjectRepository::notFound,
+                        ignored -> new NoSuchVersionException(key, versionId))
+                .flatMap(record -> record.deleteMarker()
+                        ? Mono.error(new DeleteMarkerMethodNotAllowedException(key, versionId))
+                        : Mono.just(record.versionTags()));
+    }
+
+    @Override
+    public Mono<String> updateVersionTags(
+            ObjectKey key, String versionId, Map<String, String> tags) {
+        return controlPlane.updateObjectVersionTags(key.bucket(), key.key(), versionId, tags)
+                .onErrorMap(ClusterReactiveS3ObjectRepository::notFound,
+                        ignored -> new NoSuchVersionException(key, versionId))
+                .onErrorMap(ClusterReactiveS3ObjectRepository::deleteMarkerConflict,
+                        ignored -> new DeleteMarkerMethodNotAllowedException(key, versionId));
+    }
+
+    @Override
+    public Mono<Boolean> hasVersionHistory(ObjectKey key) {
+        return controlPlane.latestObjectVersion(key.bucket(), key.key())
+                .map(ignored -> true)
+                .onErrorResume(ClusterReactiveS3ObjectRepository::notFound,
+                        ignored -> Mono.just(false));
+    }
+
+    // ── Per-Object Configuration & Rename Parity ──
 
     @Override
     public Mono<LegalHold> findLegalHold(String bucketName, ObjectKey key) {
-        return unsupported("cluster legal hold");
+        return loadObjectConfig(key)
+                .flatMap(cfg -> Mono.justOrEmpty(cfg.stored().legalHold()));
     }
 
     @Override
-    public Mono<ObjectLockConfiguration> findObjectLockConfiguration(String bucketName, ObjectKey key) {
-        return unsupported("cluster object lock configuration");
+    public Mono<ObjectLockConfiguration> findObjectLockConfiguration(
+            String bucketName, ObjectKey key) {
+        return loadObjectConfig(key)
+                .flatMap(cfg -> Mono.justOrEmpty(cfg.stored().lockConfiguration()));
     }
 
     @Override
-    public Mono<ObjectLockConfiguration.RetentionPeriod> findRetention(String bucketName, ObjectKey key) {
-        return unsupported("cluster retention");
+    public Mono<ObjectLockConfiguration.RetentionPeriod> findRetention(
+            String bucketName, ObjectKey key) {
+        return loadObjectConfig(key)
+                .flatMap(cfg -> Mono.justOrEmpty(cfg.stored().retention()));
     }
 
     @Override
     public Mono<EncryptionConfiguration> findEncryption(String bucketName, ObjectKey key) {
-        return unsupported("cluster object encryption configuration");
+        return loadObjectConfig(key)
+                .flatMap(cfg -> Mono.justOrEmpty(cfg.stored().encryption()));
     }
 
     @Override
     public Mono<RestoreConfiguration> findRestore(String bucketName, ObjectKey key) {
-        return unsupported("cluster restore");
+        return loadObjectConfig(key)
+                .flatMap(cfg -> Mono.justOrEmpty(cfg.stored().restore()));
     }
 
     @Override
@@ -233,35 +408,152 @@ public final class ClusterReactiveS3ObjectRepository
 
     @Override
     public Mono<Void> saveLegalHold(String bucketName, ObjectKey key, LegalHold hold) {
-        return unsupported("cluster legal hold");
+        return mutateObjectConfig(key, cfg -> cfg.withStored(cfg.stored().withLegalHold(hold)));
     }
 
     @Override
     public Mono<Void> saveObjectLockConfiguration(
             String bucketName, ObjectKey key, ObjectLockConfiguration config) {
-        return unsupported("cluster object lock configuration");
+        return mutateObjectConfig(
+                key, cfg -> cfg.withStored(cfg.stored().withLockConfiguration(config)));
     }
 
     @Override
     public Mono<Void> saveRetention(
             String bucketName, ObjectKey key, ObjectLockConfiguration.RetentionPeriod retention) {
-        return unsupported("cluster retention");
+        return mutateObjectConfig(
+                key, cfg -> cfg.withStored(cfg.stored().withRetention(retention)));
     }
 
     @Override
     public Mono<Void> saveRestore(String bucketName, ObjectKey key, RestoreConfiguration config) {
-        return unsupported("cluster restore");
+        return mutateObjectConfig(
+                key, cfg -> cfg.withStored(cfg.stored().withRestore(config)));
     }
 
     @Override
     public Mono<Void> saveEncryption(
             String bucketName, ObjectKey key, EncryptionConfiguration encryption) {
-        return unsupported("cluster object encryption configuration");
+        return mutateObjectConfig(
+                key, cfg -> cfg.withStored(cfg.stored().withEncryption(encryption)));
     }
 
     @Override
     public Mono<Void> renameObject(String bucketName, ObjectKey oldKey, ObjectKey newKey) {
-        return unsupported("cluster object rename");
+        return controlPlane.renameObject(
+                        bucketName,
+                        oldKey.key(),
+                        newKey.key(),
+                        "rename-" + UUID.randomUUID(),
+                        Instant.now())
+                .onErrorMap(ClusterReactiveS3ObjectRepository::notFound,
+                        ignored -> new S3ObjectNotFoundException(oldKey))
+                .then();
+    }
+
+    private Mono<ClusterObjectConfigEnvelope> loadObjectConfig(ObjectKey key) {
+        return controlPlane.objectReference(key.bucket(), key.key())
+                .map(ref -> parseObjectConfig(ref.metadata().objectConfigJson()))
+                .onErrorResume(ClusterReactiveS3ObjectRepository::notFound, ignored -> Mono.empty());
+    }
+
+    private Mono<Void> mutateObjectConfig(
+            ObjectKey key, UnaryOperator<ClusterObjectConfigEnvelope> mutation) {
+        return updateCommittedMetadataWithRetry(key, 0, reference -> {
+                    ClusterObjectMetadata currentMeta = reference.metadata();
+                    ClusterObjectConfigEnvelope currentCfg =
+                            parseObjectConfig(currentMeta.objectConfigJson());
+                    ClusterObjectConfigEnvelope nextCfg = mutation.apply(currentCfg);
+                    String serialized = nextCfg.isEmpty() ? "" : serializeObjectConfig(nextCfg);
+                    return currentMeta.withObjectConfigJson(serialized);
+                })
+                .then();
+    }
+
+    private Mono<ObjectReferenceGeneration> updateCommittedMetadataWithRetry(
+            ObjectKey key,
+            int attempt,
+            java.util.function.Function<ObjectReferenceGeneration, ClusterObjectMetadata> updater) {
+        return controlPlane.objectReference(key.bucket(), key.key())
+                .onErrorMap(ClusterReactiveS3ObjectRepository::notFound,
+                        ignored -> new S3ObjectNotFoundException(key))
+                .flatMap(reference -> {
+                    ClusterObjectMetadata nextMeta = updater.apply(reference);
+                    if (nextMeta.equals(reference.metadata())) {
+                        return Mono.just(reference);
+                    }
+                    return controlPlane.updateObjectMetadata(
+                            key.bucket(),
+                            key.key(),
+                            reference.generation(),
+                            "meta-" + UUID.randomUUID(),
+                            nextMeta);
+                })
+                .onErrorResume(failure -> staleGeneration(failure) && attempt < MAX_STALE_RETRIES,
+                        ignored -> updateCommittedMetadataWithRetry(key, attempt + 1, updater));
+    }
+
+    private Mono<ObjectReferenceGeneration> publishSimpleWithRetry(
+            String bucket, String key, PreparedArtifact prepared, int attempt) {
+        return writeCoordinator.publish(bucket, key, prepared)
+                .onErrorResume(failure -> staleGeneration(failure) && attempt < MAX_STALE_RETRIES,
+                        ignored -> publishSimpleWithRetry(bucket, key, prepared, attempt + 1));
+    }
+
+    private Mono<ClusterVersionedPublishResult> publishVersionedWithRetry(
+            String bucket,
+            String key,
+            PreparedArtifact prepared,
+            ClusterWritePrecondition precondition,
+            boolean bucketVersioningEnabled,
+            String candidateVersionId,
+            int attempt) {
+        return writeCoordinator.publishVersioned(
+                        bucket,
+                        key,
+                        prepared,
+                        precondition,
+                        bucketVersioningEnabled,
+                        candidateVersionId)
+                .onErrorResume(failure -> staleGeneration(failure) && attempt < MAX_STALE_RETRIES,
+                        ignored -> publishVersionedWithRetry(
+                                bucket,
+                                key,
+                                prepared,
+                                precondition,
+                                bucketVersioningEnabled,
+                                candidateVersionId,
+                                attempt + 1));
+    }
+
+    private Flux<DataBuffer> streamCommittedReference(ObjectReferenceGeneration reference) {
+        // Missing or corrupt local bytes never create or signal repair from this request.
+        // The next admitted system-health cycle discovers the committed obligation.
+        return reference.erasureCoded()
+                ? reconstructedEcStream(reference)
+                : verifiedLocalStream(reference)
+                        .onErrorMap(failure ->
+                                failure instanceof StorageObjectIntegrityException
+                                        ? failure
+                                        : new StorageObjectUnavailableException(
+                                                "current local replica is unavailable; "
+                                                    + "calendar maintenance owns repair",
+                                                failure));
+    }
+
+    private Mono<Flux<DataBuffer>> prepareCommittedReferenceStream(
+            ObjectReferenceGeneration reference) {
+        if (reference.erasureCoded()) {
+            return Mono.just(reconstructedEcStream(reference));
+        }
+        return Mono.fromCallable(() -> localArtifacts.publishedExists(reference.artifactId()))
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMap(exists -> exists
+                        ? Mono.just(verifiedLocalStream(reference))
+                        : Mono.error(new StorageObjectUnavailableException(
+                                "current local replica is unavailable; "
+                                    + "calendar maintenance owns repair",
+                                null)));
     }
 
     private Flux<ObjectReferenceGeneration> currentReferences(
@@ -368,18 +660,101 @@ public final class ClusterReactiveS3ObjectRepository
         ObjectChecksum checksum = ObjectChecksum.of(Set.of(new ChecksumValue(
                 ChecksumAlgorithm.SHA256, Base64.getEncoder().encodeToString(sha))));
         ClusterObjectMetadata metadata = reference.metadata();
+        ClusterObjectConfigEnvelope cfg = parseObjectConfig(metadata.objectConfigJson());
+        long logicalSize = cfg.logicalSizeOverride() != null
+                ? cfg.logicalSizeOverride()
+                : reference.length();
         ZonedDateTime createdAt = ZonedDateTime.ofInstant(metadata.createdAt(), ZoneOffset.UTC);
         return ActiveS3Object.restoreActive(
                         ObjectKey.of(reference.bucket(), reference.objectKey()),
                         metadata.storageClass(),
                         metadata.userMetadata(),
-                        null,
+                        cfg.stored().encryption(),
                         checksum,
-                        reference.length(),
+                        logicalSize,
                         createdAt,
                         List.of())
                 .withEtag(metadata.etag().isEmpty() ? null : '"' + metadata.etag() + '"')
                 .withObjectTags(metadata.objectTags());
+    }
+
+    private static ObjectVersionEntry toVersionEntry(ClusterObjectVersionRecord record) {
+        ObjectKey key = ObjectKey.of(record.bucket(), record.objectKey());
+        ZonedDateTime lastModified = ZonedDateTime.ofInstant(record.lastModified(), ZoneOffset.UTC);
+        if (record.deleteMarker()) {
+            return ObjectVersionEntry.deleteMarker(
+                    key, record.versionId(), record.latest(), lastModified);
+        }
+        ObjectReferenceGeneration ref = record.reference();
+        ClusterObjectMetadata meta = ref.metadata();
+        ClusterObjectConfigEnvelope cfg = parseObjectConfig(meta.objectConfigJson());
+        long logicalSize = cfg.logicalSizeOverride() != null
+                ? cfg.logicalSizeOverride()
+                : ref.length();
+        String quotedEtag = meta.etag().isEmpty() ? "\"\"" : '"' + meta.etag() + '"';
+        return ObjectVersionEntry.objectVersion(
+                key,
+                record.versionId(),
+                record.latest(),
+                quotedEtag,
+                logicalSize,
+                meta.storageClass(),
+                lastModified,
+                meta.userMetadata(),
+                record.versionTags());
+    }
+
+    private static DeleteObjectVersionOutcome toDeleteOutcome(
+            ObjectKey key, ClusterDeleteVersionResult res) {
+        if (res.deleteMarker()) {
+            if (res.versionId() == null) {
+                return DeleteObjectVersionOutcome.createdDeleteMarker(
+                        key, res.deleteMarkerVersionId());
+            }
+            return DeleteObjectVersionOutcome.removedDeleteMarker(
+                    key, res.deleteMarkerVersionId());
+        }
+        if (res.versionId() != null) {
+            return DeleteObjectVersionOutcome.removedObjectVersion(key, res.versionId());
+        }
+        return DeleteObjectVersionOutcome.removedUnversioned(key);
+    }
+
+    private static ClusterObjectConfigEnvelope parseObjectConfig(String json) {
+        if (json == null || json.isBlank()) {
+            return ClusterObjectConfigEnvelope.EMPTY;
+        }
+        return DurableJson.mapper().readValue(json, ClusterObjectConfigEnvelope.class);
+    }
+
+    private static String serializeObjectConfig(ClusterObjectConfigEnvelope envelope) {
+        return DurableJson.mapper().writeValueAsString(envelope);
+    }
+
+    record ClusterObjectConfigEnvelope(
+            ObjectConfigMetadataStore.StoredObjectConfig stored,
+            Long logicalSizeOverride) {
+        static final ClusterObjectConfigEnvelope EMPTY = new ClusterObjectConfigEnvelope(
+                ObjectConfigMetadataStore.StoredObjectConfig.EMPTY, null);
+
+        ClusterObjectConfigEnvelope {
+            if (stored == null) {
+                stored = ObjectConfigMetadataStore.StoredObjectConfig.EMPTY;
+            }
+        }
+
+        boolean isEmpty() {
+            return ObjectConfigMetadataStore.StoredObjectConfig.EMPTY.equals(stored)
+                    && logicalSizeOverride == null;
+        }
+
+        ClusterObjectConfigEnvelope withStored(ObjectConfigMetadataStore.StoredObjectConfig next) {
+            return new ClusterObjectConfigEnvelope(next, logicalSizeOverride);
+        }
+
+        ClusterObjectConfigEnvelope withLogicalSizeOverride(Long nextSize) {
+            return new ClusterObjectConfigEnvelope(stored, nextSize);
+        }
     }
 
     private static Mono<Void> closeIncoming(
@@ -411,8 +786,19 @@ public final class ClusterReactiveS3ObjectRepository
                 && exception.code() == ControlPlaneException.Code.NOT_FOUND;
     }
 
-    private static <T> Mono<T> unsupported(String capability) {
-        return Mono.error(unsupportedFailure(capability));
+    private static boolean staleGeneration(Throwable failure) {
+        return failure instanceof ControlPlaneException exception
+                && exception.code() == ControlPlaneException.Code.STALE_GENERATION;
+    }
+
+    private static boolean preconditionFailed(Throwable failure) {
+        return failure instanceof ControlPlaneException exception
+                && exception.code() == ControlPlaneException.Code.PRECONDITION_FAILED;
+    }
+
+    private static boolean deleteMarkerConflict(Throwable failure) {
+        return failure instanceof ControlPlaneException exception
+                && exception.code() == ControlPlaneException.Code.DELETE_MARKER_CONFLICT;
     }
 
     private static UnsupportedOperationException unsupportedFailure(String capability) {

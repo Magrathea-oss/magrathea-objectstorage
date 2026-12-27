@@ -1,10 +1,14 @@
 package com.example.magrathea.storageengine.cluster.infrastructure.control.ratis;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.apache.ratis.client.RaftClient;
 import org.apache.ratis.conf.Parameters;
 import org.apache.ratis.conf.RaftProperties;
@@ -34,6 +38,12 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
     @Override public Mono<BucketNamespace> createBucket(String bucket) {
         return write(ControlPlaneCodec.createBucket(bucket)).map(this::bucketResult);
     }
+    @Override public Mono<BucketNamespace> saveBucket(String bucket, String configJson) {
+        return write(ControlPlaneCodec.saveBucket(bucket, configJson)).map(this::bucketResult);
+    }
+    @Override public Mono<BucketNamespace> deleteBucket(String bucket) {
+        return write(ControlPlaneCodec.deleteBucket(bucket)).map(this::bucketResult);
+    }
     @Override public Mono<BucketNamespace> bucket(String bucket) {
         return query(ControlPlaneCodec.queryBucket(bucket)).map(this::bucketResult);
     }
@@ -43,6 +53,96 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
     }
     @Override public Mono<ObjectReferenceGeneration> compareAndPublish(PublicationProposal proposal) {
         return Mono.defer(() -> write(ControlPlaneCodec.publish(proposal)).map(this::referenceResult));
+    }
+    @Override public Mono<ClusterVersionedPublishResult> compareAndPublishVersioned(
+            PublicationProposal proposal,
+            ClusterWritePrecondition precondition,
+            boolean bucketVersioningEnabled,
+            String assignedVersionId) {
+        return Mono.defer(() -> write(ControlPlaneCodec.publishVersioned(
+                        proposal, precondition, bucketVersioningEnabled, assignedVersionId))
+                .map(result -> ControlPlaneCodec.decodeVersionedPublishResult(
+                        success(result, "VR"))));
+    }
+    @Override public Mono<ObjectReferenceGeneration> updateObjectMetadata(
+            String bucket,
+            String objectKey,
+            long expectedGeneration,
+            String operationId,
+            ClusterObjectMetadata metadata) {
+        return Mono.defer(() -> write(ControlPlaneCodec.updateObjectMetadata(
+                        bucket, objectKey, expectedGeneration, operationId, metadata))
+                .map(this::referenceResult));
+    }
+    @Override public Mono<ObjectReferenceGeneration> renameObject(
+            String bucket,
+            String oldKey,
+            String newKey,
+            String operationId,
+            Instant renamedAt) {
+        return Mono.defer(() -> write(ControlPlaneCodec.renameObject(
+                        bucket, oldKey, newKey, operationId, renamedAt))
+                .map(this::referenceResult));
+    }
+    @Override public Mono<ClusterDeleteVersionResult> createDeleteMarker(
+            String bucket,
+            String objectKey,
+            String versionId,
+            boolean bucketVersioningEnabled,
+            Instant deletedAt) {
+        return Mono.defer(() -> write(ControlPlaneCodec.createDeleteMarker(
+                        bucket, objectKey, versionId, bucketVersioningEnabled, deletedAt))
+                .map(result -> ControlPlaneCodec.decodeDeleteVersionResult(
+                        success(result, "VD"))));
+    }
+    @Override public Mono<ClusterDeleteVersionResult> deleteObjectVersion(
+            String bucket,
+            String objectKey,
+            String versionId,
+            Instant deletedAt) {
+        return Mono.defer(() -> write(ControlPlaneCodec.deleteObjectVersion(
+                        bucket, objectKey, versionId, deletedAt))
+                .map(result -> ControlPlaneCodec.decodeDeleteVersionResult(
+                        success(result, "VD"))));
+    }
+    @Override public Mono<String> updateObjectVersionTags(
+            String bucket,
+            String objectKey,
+            String versionId,
+            Map<String, String> tags) {
+        return Mono.defer(() -> write(ControlPlaneCodec.updateObjectVersionTags(
+                        bucket, objectKey, versionId, tags))
+                .map(result -> success(result, "VT")));
+    }
+    @Override public Mono<ClusterObjectVersionRecord> latestObjectVersion(
+            String bucket, String objectKey) {
+        return query(ControlPlaneCodec.queryLatestObjectVersion(bucket, objectKey))
+                .map(result -> ControlPlaneCodec.decodeObjectVersionRecord(
+                        success(result, "VV")));
+    }
+    @Override public Mono<ClusterObjectVersionRecord> objectVersion(
+            String bucket, String objectKey, String versionId) {
+        return query(ControlPlaneCodec.queryObjectVersion(bucket, objectKey, versionId))
+                .map(result -> ControlPlaneCodec.decodeObjectVersionRecord(
+                        success(result, "VV")));
+    }
+    @Override public Mono<List<ClusterObjectVersionRecord>> listObjectVersions(
+            String bucket, String prefix) {
+        return query(ControlPlaneCodec.queryObjectVersions(bucket, prefix))
+                .map(result -> ControlPlaneCodec.decodeObjectVersionRecords(
+                        success(result, "VL")));
+    }
+    @Override public Mono<MembershipSnapshot> proposeMembershipChange(
+            MembershipChangeProposal proposal) {
+        return Mono.defer(() -> write(ControlPlaneCodec.proposeMembershipChange(proposal))
+                .map(result -> ControlPlaneCodec.decodeMembershipSnapshot(
+                        success(result, "MC"))));
+    }
+    @Override public Mono<RepairHistoryCompactionResult> compactRepairHistory(
+            RepairHistoryCompactionProposal proposal) {
+        return Mono.defer(() -> write(ControlPlaneCodec.compactRepairHistory(proposal))
+                .map(result -> ControlPlaneCodec.decodeRepairCompactionResult(
+                        success(result, "RC"))));
     }
     @Override public Mono<ObjectReferenceGeneration> compareAndPublishEc(EcPublicationProposal proposal) {
         return Mono.defer(() -> write(ControlPlaneCodec.publishEc(proposal)).map(this::referenceResult));
@@ -230,7 +330,7 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
     private BucketNamespace bucketResult(String result) { String payload = success(result, "B"); return ControlPlaneCodec.decodeBucket(payload); }
     private ObjectReferenceGeneration referenceResult(String result) { return ControlPlaneCodec.decodeReference(success(result, "R")); }
     private MembershipSnapshot membershipResult(String result) {
-        String payload = success(result, "M"); String[] fields = payload.split("\\t", 3);
+        String payload = success(result, "M"); String[] fields = payload.split("\\t", 4);
         List<ClusterMember> voters = Arrays.stream(fields[2].split(";")).map(member -> {
             String[] f = member.split(",", -1);
             if (f.length == 4) {
@@ -243,7 +343,12 @@ public final class RatisControlPlaneAdapter implements ClusterControlPlanePort {
             return new ClusterMember(f[0], NodeIdentity.parse(f[1]), f[2], Integer.parseInt(f[3]),
                     f[4], Integer.parseInt(f[5]), f[6]);
         }).toList();
-        return new MembershipSnapshot(voters, fields[0], fields[1]);
+        Set<NodeIdentity> decommissioning = fields.length >= 4 && !fields[3].isBlank()
+                ? Arrays.stream(fields[3].split(","))
+                        .map(NodeIdentity::parse)
+                        .collect(Collectors.toUnmodifiableSet())
+                : Set.of();
+        return new MembershipSnapshot(voters, fields[0], fields[1], decommissioning);
     }
     private static String success(String result, String expectedType) {
         String[] fields = result.split("\\t", 3);

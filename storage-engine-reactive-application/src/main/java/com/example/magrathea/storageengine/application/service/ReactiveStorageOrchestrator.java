@@ -2,6 +2,10 @@ package com.example.magrathea.storageengine.application.service;
 
 import com.example.magrathea.storageengine.application.port.ChunkStorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
+import com.example.magrathea.storageengine.application.port.DedupArtifactPinRegistry;
+import com.example.magrathea.storageengine.application.port.DedupTransformWindowDescriptor;
+import com.example.magrathea.storageengine.application.port.DedupTransformedWindowRecipe;
+import com.example.magrathea.storageengine.application.port.KeyProvider;
 import com.example.magrathea.storageengine.application.port.ObjectManifestRepository;
 import com.example.magrathea.storageengine.application.port.PolicyIdentity;
 import com.example.magrathea.storageengine.application.port.StoragePolicyCatalog;
@@ -10,6 +14,7 @@ import com.example.magrathea.storageengine.application.exception.UnsupportedTran
 import com.example.magrathea.storageengine.application.pipeline.CompressionDecoderPort;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipeline;
 import com.example.magrathea.storageengine.application.pipeline.DataProcessingPipelinePort;
+import com.example.magrathea.storageengine.application.pipeline.TransformBoundaryEvidence;
 import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.pipeline.StorageCleanupHandle;
 import com.example.magrathea.storageengine.application.pipeline.StorageContext;
@@ -75,10 +80,14 @@ import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -131,6 +140,9 @@ public class ReactiveStorageOrchestrator {
 
     /** Required bounded EC_REASSEMBLY port used to invert a committed ERASURE_CODING boundary on reads. */
     private final BoundedEcReconstructionPort ecReconstructionPort;
+
+    private final DedupArtifactPinRegistry dedupPinRegistry = DedupArtifactPinRegistry.shared();
+    private KeyProvider cryptKeyProvider;
 
     private final int defaultChunkSizeBytes;
 
@@ -217,6 +229,17 @@ public class ReactiveStorageOrchestrator {
         this.pipelineExecutor = new StoragePipelineExecutor(eventPublisher);
     }
 
+    public ReactiveStorageOrchestrator withCryptKeyProvider(KeyProvider provider) {
+        this.cryptKeyProvider = provider;
+        return this;
+    }
+
+    private boolean hasPhysicalTransformDecoders() {
+        return compressionDecoderPort != null
+                || encryptionDecoderPort != null
+                || ecReconstructionPort != null;
+    }
+
     /**
      * Stores an object by completing the upload, resolving policy, planning persistence,
      * chunking the data, running the per-chunk persistence pipeline, building the manifest,
@@ -227,9 +250,16 @@ public class ReactiveStorageOrchestrator {
      * @return the stored StoredObject
      */
     public Mono<StoredObject> store(CompleteUploadCommand command, Flux<DataBuffer> data) {
-        return pipelineExecutor.execute(StorageContext.write(command, data), writePipelineStages())
-                .map(context -> context.storedObject()
-                        .orElseThrow(() -> new IllegalStateException("Write pipeline completed without a stored object")));
+        return Mono.defer(() -> {
+            DedupArtifactPinRegistry.WritePinScope pinScope = dedupPinRegistry.openWriteScope();
+            return pipelineExecutor.execute(StorageContext.write(command, data), writePipelineStages())
+                    .map(context -> context.storedObject()
+                            .orElseThrow(() -> new IllegalStateException(
+                                    "Write pipeline completed without a stored object")))
+                    .contextWrite(ctx -> ctx.put(
+                            DedupArtifactPinRegistry.WRITE_SCOPE_CONTEXT_KEY, pinScope))
+                    .doFinally(signal -> pinScope.close());
+        });
     }
 
     /**
@@ -380,8 +410,13 @@ public class ReactiveStorageOrchestrator {
     public Mono<Void> validateReadable(ManifestId manifestId, String bucket, String objectKey) {
         String correlationId = UUID.randomUUID().toString();
         Instant startedAt = Instant.now();
-        return objectManifestRepository.findBy(manifestId)
-                .flatMapMany(manifest -> Flux.fromIterable(manifest.artifacts()))
+        return objectManifestRepository.findCommittedSnapshot(manifestId)
+                .doOnNext(snapshot -> {
+                    if (hasPhysicalTransformDecoders() || !snapshot.dedupWindows().isEmpty()) {
+                        ManifestTransformPlanValidator.validateSnapshot(snapshot, null);
+                    }
+                })
+                .flatMapMany(snapshot -> Flux.fromIterable(snapshot.manifest().artifacts()))
                 .concatMap(chunkStorePort::validateMetadata, 1)
                 .then()
                 .onErrorResume(error -> storageEventPublisher.publish(new StorageEvent.StageFailed(
@@ -523,8 +558,434 @@ public class ReactiveStorageOrchestrator {
 
     private Mono<StorageContext> persistChunks(StorageContext context) {
         PersistencePlan plan = context.plan().orElseThrow();
-        // All uploads go through DataProcessingPipeline (both dedup and non-dedup).
+        if (isWindowedDedupTransformPlan(plan)) {
+            return persistWindowedTransformChunks(context, plan);
+        }
+        // All uploads go through DataProcessingPipeline (both dedup-only and non-dedup).
         return persistChunksViaPipeline(context, plan);
+    }
+
+    private static boolean isWindowedDedupTransformPlan(PersistencePlan plan) {
+        return stepIsExecuted(plan, StepId.DEDUP)
+                && (stepIsExecuted(plan, StepId.COMPRESS)
+                        || stepIsExecuted(plan, StepId.CRYPT)
+                        || stepIsExecuted(plan, StepId.ERASURE_CODING));
+    }
+
+    /**
+     * Windowed transform composition ({@code PARANOID_MODE} v2 / {@code REQ-TRANSFORM-008}):
+     * segments the upload stream into bounded {@code dedup.chunkSize} windows, computes each
+     * window's plaintext SHA-256 fingerprint, looks up reusable transformed artifacts under an
+     * exact workflow compatibility key, pins reused or newly written artifacts in
+     * {@link DedupArtifactPinRegistry} against concurrent GC, and executes the remaining
+     * {@code COMPRESS -> CRYPT -> ERASURE_CODING} sub-pipeline only on cache misses.
+     */
+    private Mono<StorageContext> persistWindowedTransformChunks(
+            StorageContext context, PersistencePlan plan) {
+        EffectiveStoragePolicy effectivePolicy = plan.effectivePolicy();
+        int windowSize = Math.toIntExact(effectivePolicy.dedup()
+                .map(DedupConfig::chunkSize)
+                .orElse((long) defaultChunkSizeBytes));
+        String workflowKey = buildWorkflowCompatibilityKey(context, plan);
+        DataProcessingSpec windowSubSpec = buildWindowTransformSubSpec(effectivePolicy);
+        DataProcessingPipeline windowPipeline = dataPipelinePort.build(windowSubSpec);
+        CompleteUploadCommand command = context.command().orElseThrow();
+
+        return Mono.deferContextual(ctxView -> {
+            DedupArtifactPinRegistry.WritePinScope pinScope = ctxView.getOrDefault(
+                    DedupArtifactPinRegistry.WRITE_SCOPE_CONTEXT_KEY, null);
+            return Mono.usingWhen(
+                    Mono.fromSupplier(PersistedTraceState::new),
+                    state -> {
+                        Map<Fingerprint, DedupTransformedWindowRecipe> inFlightRecipes =
+                                new LinkedHashMap<>();
+                        List<DedupTransformedWindowRecipe> newRecipes = new ArrayList<>();
+                        List<ChunkPersistenceTrace> allChunkTraces = new ArrayList<>();
+                        List<StorageArtifactReferenceDescriptor> allDescriptors = new ArrayList<>();
+                        List<DedupTransformWindowDescriptor> windowDescriptors = new ArrayList<>();
+
+                        return splitStreamIntoBoundedWindows(
+                                        context.uploadData().orElseThrow(), windowSize)
+                                .index()
+                                .concatMap(indexed -> {
+                                    int windowOrdinal = Math.toIntExact(indexed.getT1());
+                                    byte[] windowBytes = indexed.getT2();
+                                    Fingerprint plainFp = Fingerprint.of(
+                                            FingerprintAlgorithm.SHA256, sha256Hex(windowBytes));
+
+                                    DedupTransformedWindowRecipe inFlightHit =
+                                            inFlightRecipes.get(plainFp);
+                                    if (inFlightHit != null) {
+                                        recordReusedWindow(
+                                                windowOrdinal,
+                                                inFlightHit,
+                                                plan,
+                                                allChunkTraces,
+                                                allDescriptors,
+                                                windowDescriptors);
+                                        return Mono.just(Boolean.TRUE);
+                                    }
+
+                                    return contentAddressIndex.findTransformedWindow(
+                                                    workflowKey, plainFp)
+                                            .flatMap(optRecipe -> {
+                                                if (optRecipe.isPresent()) {
+                                                    DedupTransformedWindowRecipe committedRecipe =
+                                                            optRecipe.get();
+                                                    List<UUID> ids = committedRecipe.artifacts()
+                                                            .stream()
+                                                            .map(a -> a.chunkId().value())
+                                                            .toList();
+                                                    DedupArtifactPinRegistry.PinHandle handle =
+                                                            pinScope != null ? pinScope.pin(ids) : null;
+                                                    return validateAllArtifactsExist(
+                                                                    committedRecipe.artifacts())
+                                                            .then(Mono.fromCallable(() -> {
+                                                                inFlightRecipes.put(
+                                                                        plainFp, committedRecipe);
+                                                                recordReusedWindow(
+                                                                        windowOrdinal,
+                                                                        committedRecipe,
+                                                                        plan,
+                                                                        allChunkTraces,
+                                                                        allDescriptors,
+                                                                        windowDescriptors);
+                                                                return Boolean.TRUE;
+                                                            }))
+                                                            .onErrorResume(stale -> {
+                                                                if (handle != null) {
+                                                                    handle.close();
+                                                                }
+                                                                return transformAndPersistFreshWindow(
+                                                                        context,
+                                                                        plan,
+                                                                        command,
+                                                                        windowPipeline,
+                                                                        workflowKey,
+                                                                        windowOrdinal,
+                                                                        windowBytes,
+                                                                        plainFp,
+                                                                        pinScope,
+                                                                        state,
+                                                                        inFlightRecipes,
+                                                                        newRecipes,
+                                                                        allChunkTraces,
+                                                                        allDescriptors,
+                                                                        windowDescriptors);
+                                                            });
+                                                }
+                                                return transformAndPersistFreshWindow(
+                                                        context,
+                                                        plan,
+                                                        command,
+                                                        windowPipeline,
+                                                        workflowKey,
+                                                        windowOrdinal,
+                                                        windowBytes,
+                                                        plainFp,
+                                                        pinScope,
+                                                        state,
+                                                        inFlightRecipes,
+                                                        newRecipes,
+                                                        allChunkTraces,
+                                                        allDescriptors,
+                                                        windowDescriptors);
+                                            });
+                                }, 1)
+                                .then(Mono.fromCallable(() -> context
+                                        .withChunkTraces(allChunkTraces)
+                                        .withChunkDescriptors(allDescriptors)
+                                        .withDedupWindows(windowDescriptors, newRecipes)
+                                        .withStageDecision("chunk-persistence",
+                                                "windowed-dedup-transform-windows="
+                                                        + windowDescriptors.size()
+                                                        + ",chunk-trace-count="
+                                                        + allChunkTraces.size())
+                                        .addCleanupHandle(StorageCleanupHandle.named(
+                                                "chunk-persistence",
+                                                cleanupPersistedArtifacts(
+                                                        context, allChunkTraces)))));
+                    },
+                    ignored -> Mono.empty(),
+                    (state, error) -> cleanupPersistedStorageTraces(context, state.traces()),
+                    state -> cleanupPersistedStorageTraces(context, state.traces()));
+        });
+    }
+
+    private Mono<Boolean> transformAndPersistFreshWindow(
+            StorageContext context,
+            PersistencePlan plan,
+            CompleteUploadCommand command,
+            DataProcessingPipeline windowPipeline,
+            String workflowKey,
+            int windowOrdinal,
+            byte[] windowBytes,
+            Fingerprint plainFp,
+            DedupArtifactPinRegistry.WritePinScope pinScope,
+            PersistedTraceState state,
+            Map<Fingerprint, DedupTransformedWindowRecipe> inFlightRecipes,
+            List<DedupTransformedWindowRecipe> newRecipes,
+            List<ChunkPersistenceTrace> allChunkTraces,
+            List<StorageArtifactReferenceDescriptor> allDescriptors,
+            List<DedupTransformWindowDescriptor> windowDescriptors) {
+        EffectiveStoragePolicy effectivePolicy = plan.effectivePolicy();
+        StorageUnitInfo windowInfo = StorageUnitInfo.of(
+                command.context(),
+                windowBytes.length,
+                plan.deviceHash(),
+                effectivePolicy.durabilityProfile());
+        StorageUnit.FileUnit windowUnit = new StorageUnit.FileUnit(
+                Flux.just(DEFAULT_READ_BUFFER_FACTORY.wrap(windowBytes)),
+                windowInfo);
+        String cryptBinding = buildWindowCryptBinding(workflowKey, plainFp, effectivePolicy);
+        TransformBoundaryEvidence evidence =
+                TransformBoundaryEvidence.forDedupWindow(cryptBinding);
+
+        return windowPipeline.execute(windowUnit, evidence)
+                .doOnNext(trace -> {
+                    state.traces().add(trace);
+                    if (pinScope != null && trace.storageRef().isPresent()) {
+                        pinScope.pin(List.of(UUID.fromString(trace.storageRef().get())));
+                    }
+                })
+                .collectList()
+                .map(windowTraces -> {
+                    List<PersistedArtifactTrace> persistedWindow = windowTraces.stream()
+                            .map(trace -> toPersistedArtifactTrace(trace, plan))
+                            .toList();
+                    Optional<FramedCompressionDescriptor> windowComp = evidence.compressionDescriptor()
+                            .or(() -> windowTraces.stream()
+                                    .flatMap(t -> t.compressionDescriptor().stream())
+                                    .findFirst());
+                    Optional<com.example.magrathea.storageengine.application.port.EncryptionDescriptor>
+                            windowEnc = evidence.encryptionDescriptor()
+                            .or(() -> windowTraces.stream()
+                                    .flatMap(t -> t.encryptionDescriptor().stream())
+                                    .findFirst());
+                    long windowEcInputLength = windowEnc
+                            .map(com.example.magrathea.storageengine.application.port
+                                    .EncryptionDescriptor::encodedLength)
+                            .orElseGet(() -> windowComp
+                                    .map(FramedCompressionDescriptor::encodedLength)
+                                    .orElse((long) windowBytes.length));
+                    List<StorageArtifactReferenceDescriptor> windowArtifacts =
+                            buildDescriptors(context, persistedWindow, windowEcInputLength);
+
+                    int startOrdinal = allDescriptors.size();
+                    for (PersistedArtifactTrace pat : persistedWindow) {
+                        allChunkTraces.add(pat.persistenceTrace());
+                    }
+                    allDescriptors.addAll(windowArtifacts);
+
+                    DedupTransformWindowDescriptor windowDesc = new DedupTransformWindowDescriptor(
+                            windowOrdinal,
+                            plainFp,
+                            windowBytes.length,
+                            workflowKey,
+                            startOrdinal,
+                            windowArtifacts.size(),
+                            windowComp,
+                            windowEnc);
+                    windowDescriptors.add(windowDesc);
+
+                    DedupTransformedWindowRecipe recipe = new DedupTransformedWindowRecipe(
+                            workflowKey,
+                            plainFp,
+                            windowBytes.length,
+                            windowArtifacts,
+                            windowComp,
+                            windowEnc);
+                    inFlightRecipes.put(plainFp, recipe);
+                    newRecipes.add(recipe);
+                    return Boolean.TRUE;
+                });
+    }
+
+    private void recordReusedWindow(
+            int windowOrdinal,
+            DedupTransformedWindowRecipe recipe,
+            PersistencePlan plan,
+            List<ChunkPersistenceTrace> allChunkTraces,
+            List<StorageArtifactReferenceDescriptor> allDescriptors,
+            List<DedupTransformWindowDescriptor> windowDescriptors) {
+        int startOrdinal = allDescriptors.size();
+        for (StorageArtifactReferenceDescriptor existing : recipe.artifacts()) {
+            allChunkTraces.add(toReusedWindowChunkTrace(existing, plan));
+            allDescriptors.add(existing);
+        }
+        windowDescriptors.add(new DedupTransformWindowDescriptor(
+                windowOrdinal,
+                recipe.plaintextFingerprint(),
+                recipe.logicalLength(),
+                recipe.workflowCompatibilityKey(),
+                startOrdinal,
+                recipe.artifacts().size(),
+                recipe.compressionDescriptor(),
+                recipe.encryptionDescriptor()));
+    }
+
+    private ChunkPersistenceTrace toReusedWindowChunkTrace(
+            StorageArtifactReferenceDescriptor existing, PersistencePlan plan) {
+        ContentHash contentHash = ContentHash.of(
+                ChecksumAlgorithm.SHA256, existing.fingerprint().value());
+        List<StepExecutionRecord> steps = new ArrayList<>(plan.steps().size());
+        for (StepPlan stepPlan : plan.steps()) {
+            StepId stepId = stepPlan.stepId();
+            if (stepId == StepId.DEDUP) {
+                steps.add(new StepExecutionRecord(
+                        StepId.DEDUP,
+                        StepExecutionStatus.EXECUTED,
+                        Optional.of(new StepOutcome.DedupOutcome(
+                                true, Optional.of(existing.chunkId()))),
+                        Optional.of(ChecksumCalculationResult.of(contentHash)),
+                        Optional.of(AlterationResult.notApplied()),
+                        Optional.of(ChecksumVerificationResult.verified()),
+                        Optional.empty(),
+                        Optional.of(contentHash),
+                        Optional.of(contentHash)));
+            } else if (stepPlan.expectedStatus() == StepExecutionStatus.EXECUTED) {
+                steps.add(buildExecutedStep(
+                        stepId,
+                        noOpOutcomeForDedupReuse(stepPlan, plan, existing.locations()),
+                        contentHash,
+                        contentHash));
+            } else {
+                steps.add(buildSkippedStep(stepId, contentHash));
+            }
+        }
+        return new ChunkPersistenceTrace(
+                existing.artifactKind(),
+                existing.chunkId(),
+                existing.fingerprint(),
+                existing.originalSize(),
+                steps);
+    }
+
+    private Mono<Void> validateAllArtifactsExist(
+            List<StorageArtifactReferenceDescriptor> artifacts) {
+        return Flux.fromIterable(artifacts)
+                .concatMap(chunkStorePort::validateMetadata, 1)
+                .then();
+    }
+
+    private String buildWorkflowCompatibilityKey(
+            StorageContext context, PersistencePlan plan) {
+        EffectiveStoragePolicy policy = plan.effectivePolicy();
+        String policyPart = context.policyIdentity()
+                .map(id -> id.policyId() + "@" + id.version())
+                .orElse(policy.storageClassId().value() + "@0");
+        String devicePart = plan.deviceHash().value();
+        String dedupPart = policy.dedup()
+                .map(d -> d.algorithm().name() + ":" + d.chunkSize() + ":" + d.scope().name())
+                .orElse("NONE");
+        String compressPart = policy.compression()
+                .map(c -> c.algorithm().name() + ":" + c.level())
+                .orElse("NONE");
+        String cryptPart = policy.encryption()
+                .filter(ep -> ep.algorithm() == EncryptionAlgorithm.AES_GCM
+                        && ep.defaultKeyReference().isPresent())
+                .map(ep -> {
+                    String keyId = ep.defaultKeyReference().orElseThrow().keyId();
+                    int generation = cryptKeyProvider != null
+                            ? cryptKeyProvider.resolveCurrent(keyId).generation()
+                            : 1;
+                    return ep.algorithm().name() + ":" + keyId + ":gen" + generation;
+                })
+                .orElse("NONE");
+        String ecPart = policy.erasureCoding()
+                .map(ec -> "RS:" + ec.dataBlocks() + "+" + ec.parityBlocks())
+                .orElse("NONE");
+        return "wf-v1|policy=" + policyPart
+                + "|device=" + devicePart
+                + "|dedup=" + dedupPart
+                + "|compress=" + compressPart
+                + "|crypt=" + cryptPart
+                + "|ec=" + ecPart;
+    }
+
+    private static String buildWindowCryptBinding(
+            String workflowKey,
+            Fingerprint plainFp,
+            EffectiveStoragePolicy policy) {
+        String keyId = policy.encryption()
+                .flatMap(EncryptionPolicy::defaultKeyReference)
+                .map(com.example.magrathea.storageengine.domain.valueobject.KeyReference::keyId)
+                .orElse("");
+        return "envelopeVersion=1;algorithm=AES_GCM;tagSize=128;workflow="
+                + workflowKey
+                + ";windowSha256=" + plainFp.value()
+                + ";unit=dedup-window;keyId=" + keyId;
+    }
+
+    private static DataProcessingSpec buildWindowTransformSubSpec(
+            EffectiveStoragePolicy effectivePolicy) {
+        List<StepSpec> steps = new ArrayList<>(3);
+        effectivePolicy.compression().ifPresent(c -> steps.add(new StepSpec.Compress(c)));
+        effectivePolicy.encryption().ifPresent(ep -> {
+            if (ep.algorithm() == EncryptionAlgorithm.AES_GCM
+                    && ep.defaultKeyReference().isPresent()) {
+                steps.add(new StepSpec.Encrypt(
+                        new EncryptionConfig(ep.algorithm(), ep.defaultKeyReference())));
+            }
+        });
+        effectivePolicy.erasureCoding().ifPresent(ec -> steps.add(new StepSpec.EC(ec)));
+        return new DataProcessingSpec(steps);
+    }
+
+    private static Flux<byte[]> splitStreamIntoBoundedWindows(
+            Flux<DataBuffer> input, int windowSize) {
+        return Flux.defer(() -> {
+            BoundedWindowSplitter splitter = new BoundedWindowSplitter(windowSize);
+            return input
+                    .concatMap(buffer -> Flux.fromIterable(splitter.append(buffer)), 1)
+                    .concatWith(Mono.defer(splitter::finish))
+                    .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+        });
+    }
+
+    private static final class BoundedWindowSplitter {
+        private final byte[] current;
+        private int length;
+
+        private BoundedWindowSplitter(int windowSize) {
+            this.current = new byte[windowSize];
+        }
+
+        private List<byte[]> append(DataBuffer buffer) {
+            List<byte[]> completed = new ArrayList<>();
+            try {
+                while (buffer.readableByteCount() > 0) {
+                    int toRead = Math.min(current.length - length, buffer.readableByteCount());
+                    buffer.read(current, length, toRead);
+                    length += toRead;
+                    if (length == current.length) {
+                        completed.add(Arrays.copyOf(current, length));
+                        length = 0;
+                    }
+                }
+                return completed;
+            } finally {
+                DataBufferUtils.release(buffer);
+            }
+        }
+
+        private Mono<byte[]> finish() {
+            if (length == 0) {
+                return Mono.empty();
+            }
+            byte[] tail = Arrays.copyOf(current, length);
+            length = 0;
+            return Mono.just(tail);
+        }
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(md.digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     /**
@@ -631,10 +1092,9 @@ public class ReactiveStorageOrchestrator {
 
     private Mono<Void> cleanupPersistedArtifacts(
             StorageContext context, List<ChunkPersistenceTrace> traces) {
-        StorageArtifactKind artifactKind = artifactKindFor(context);
         return Flux.fromIterable(traces)
                 .filter(trace -> !isDeduplicatedReuse(trace))
-                .concatMap(trace -> chunkStorePort.delete(artifactKind, trace.chunkId()))
+                .concatMap(trace -> chunkStorePort.delete(trace.artifactKind(), trace.chunkId()))
                 .then();
     }
 
@@ -648,9 +1108,8 @@ public class ReactiveStorageOrchestrator {
             return Mono.empty();
         }
         Instant startedAt = Instant.now();
-        StorageArtifactKind artifactKind = artifactKindFor(context);
         return Flux.fromIterable(owned)
-                .concatMap(trace -> chunkStorePort.delete(artifactKind,
+                .concatMap(trace -> chunkStorePort.delete(artifactKindFor(trace),
                         ChunkId.of(UUID.fromString(trace.storageRef().orElseThrow()))))
                 .then(storageEventPublisher.publish(
                         new com.example.magrathea.storageengine.application.pipeline.StorageEvent.CleanupCompleted(
@@ -853,9 +1312,13 @@ public class ReactiveStorageOrchestrator {
                         throw new IllegalStateException(
                                 "Persisted artifact descriptors do not match persistence traces");
                     }
-                    long totalOriginalSize = descriptors.stream()
-                            .mapToLong(StorageArtifactReferenceDescriptor::originalSize)
-                            .sum();
+                    long totalOriginalSize = !context.dedupWindows().isEmpty()
+                            ? context.dedupWindows().stream()
+                                    .mapToLong(DedupTransformWindowDescriptor::logicalLength)
+                                    .sum()
+                            : descriptors.stream()
+                                    .mapToLong(StorageArtifactReferenceDescriptor::originalSize)
+                                    .sum();
                     long totalStoredSize = descriptors.stream()
                             .mapToLong(StorageArtifactReferenceDescriptor::storedSize)
                             .sum();
@@ -901,6 +1364,7 @@ public class ReactiveStorageOrchestrator {
                                 prepared.manifest().orElseThrow(),
                                 prepared.compressionDescriptor(),
                                 prepared.encryptionDescriptor(),
+                                prepared.dedupWindows(),
                                 prepared.policyIdentity(),
                                 prepared.plan().orElseThrow().effectivePolicy().durabilityProfile())
                         .thenReturn(prepared
@@ -924,11 +1388,18 @@ public class ReactiveStorageOrchestrator {
         if (!stepIsExecuted(plan, StepId.DEDUP)) {
             return Mono.empty();
         }
-        return Flux.fromIterable(context.chunkTraces())
-                .filter(trace -> !isDeduplicatedReuse(trace))
-                .concatMap(trace -> contentAddressIndex.record(
-                        plan.deviceHash(), trace.fingerprint(), trace.chunkId()))
-                .then()
+        Mono<Void> publication = !context.newDedupWindowRecipes().isEmpty()
+                ? Flux.fromIterable(context.newDedupWindowRecipes())
+                        .concatMap(contentAddressIndex::recordTransformedWindow, 1)
+                        .then()
+                : isWindowedDedupTransformPlan(plan)
+                        ? Mono.empty()
+                        : Flux.fromIterable(context.chunkTraces())
+                                .filter(trace -> !isDeduplicatedReuse(trace))
+                                .concatMap(trace -> contentAddressIndex.record(
+                                        plan.deviceHash(), trace.fingerprint(), trace.chunkId()))
+                                .then();
+        return publication
                 .onErrorResume(error -> {
                     // The object and manifest are already committed. A missing dedup entry reduces
                     // future reuse but must not turn a durable object into a failed PutObject.
@@ -974,6 +1445,9 @@ public class ReactiveStorageOrchestrator {
         // and carried into the response-streaming stage to invert the framed artifact stream.
         return objectManifestRepository.findCommittedSnapshot(manifestId)
                 .map(snapshot -> {
+                    if (hasPhysicalTransformDecoders() || !snapshot.dedupWindows().isEmpty()) {
+                        ManifestTransformPlanValidator.validateSnapshot(snapshot, null);
+                    }
                     ObjectManifest manifest = snapshot.manifest();
                     java.util.Optional<FramedCompressionDescriptor> descriptor =
                             snapshot.compressionDescriptor();
@@ -984,8 +1458,10 @@ public class ReactiveStorageOrchestrator {
                             .withChunkDescriptors(manifest.chunks())
                             .withCompressionDescriptor(descriptor)
                             .withEncryptionDescriptor(encryption)
+                            .withDedupWindows(snapshot.dedupWindows(), List.of())
                             .withStageDecision("read-planning",
                                     "manifest-chunk-count=" + manifest.chunks().size()
+                                            + ",dedup-windows=" + snapshot.dedupWindows().size()
                                             + ",compress-boundary=" + descriptor.isPresent()
                                             + ",crypt-boundary=" + encryption.isPresent());
                 });
@@ -993,6 +1469,9 @@ public class ReactiveStorageOrchestrator {
 
     private Mono<StorageContext> prepareChunkReading(
             StorageContext context, DataBufferFactory responseBufferFactory) {
+        if (!context.dedupWindows().isEmpty()) {
+            return prepareWindowedTransformReading(context, responseBufferFactory);
+        }
         // A committed ERASURE_CODING boundary is inverted by EC_REASSEMBLY: every stripe is
         // reconstructed from k checksum-valid survivors driven by the committed manifest
         // descriptor (never the current catalog), before any DECRYPT/DECOMPRESS. Non-EC reads
@@ -1001,6 +1480,171 @@ public class ReactiveStorageOrchestrator {
             return prepareEcChunkReading(context, responseBufferFactory);
         }
         return prepareOrdinaryChunkReading(context, responseBufferFactory);
+    }
+
+    /**
+     * Inverts a committed Schema-4 windowed {@code DEDUP + COMPRESS/CRYPT/EC} manifest:
+     * processes one window at a time in exact inverse order
+     * ({@code EC_REASSEMBLY -> DECRYPT -> DECOMPRESS -> DEDUP_REASSEMBLY}) and verifies each
+     * reconstructed window's plaintext length and SHA-256 fingerprint against its committed
+     * {@link DedupTransformWindowDescriptor}.
+     */
+    private Mono<StorageContext> prepareWindowedTransformReading(
+            StorageContext context, DataBufferFactory responseBufferFactory) {
+        List<StorageArtifactReferenceDescriptor> allArtifacts = context.chunkDescriptors();
+        Flux<DataBuffer> assembled = Flux.fromIterable(context.dedupWindows())
+                .concatMap(window -> Flux.defer(() -> {
+                    List<StorageArtifactReferenceDescriptor> windowArtifacts = allArtifacts.subList(
+                            window.artifactStartOrdinal(),
+                            window.artifactStartOrdinal() + window.artifactCount());
+                    Flux<DataBuffer> windowStream = isEcManifest(windowArtifacts)
+                            ? buildEcStripeStream(context, windowArtifacts, responseBufferFactory)
+                            : buildOrdinaryArtifactStream(
+                                    context, windowArtifacts, responseBufferFactory);
+                    if (window.encryptionDescriptor().isPresent()) {
+                        if (encryptionDecoderPort == null) {
+                            return Flux.error(new IllegalStateException(
+                                    "Committed windowed CRYPT descriptor requires an encryption decoder (wiring error)"));
+                        }
+                        windowStream = encryptionDecoderPort.decode(
+                                windowStream, window.encryptionDescriptor().get());
+                    }
+                    if (window.compressionDescriptor().isPresent()) {
+                        if (compressionDecoderPort == null) {
+                            return Flux.error(new IllegalStateException(
+                                    "Committed windowed COMPRESS descriptor requires a compression decoder (wiring error)"));
+                        }
+                        FramedCompressionDescriptor comp = window.compressionDescriptor().get();
+                        windowStream = compressionDecoderPort.decode(
+                                windowStream,
+                                comp.algorithm(),
+                                comp.decodedLength(),
+                                comp.maxExpansionBytes(),
+                                comp.frameDecodedLimit());
+                    }
+                    return verifyReassembledWindowStream(window, windowStream);
+                }), 1)
+                .doOnRequest(requested -> readPipelineObserver.downstreamRequested(
+                        context.correlationId(), requested));
+
+        return Mono.just(context
+                .withResponseContent(assembled)
+                .withStageDecision("chunk-reading",
+                        "windowed-dedup-reassembly-windows=" + context.dedupWindows().size()
+                                + ",manifest-schema-4-driven=true"));
+    }
+
+    private Flux<DataBuffer> buildOrdinaryArtifactStream(
+            StorageContext context,
+            List<StorageArtifactReferenceDescriptor> artifacts,
+            DataBufferFactory responseBufferFactory) {
+        return Flux.fromIterable(artifacts)
+                .filter(artifact -> artifact.artifactKind() != StorageArtifactKind.EC_PARITY_SHARD)
+                .index()
+                .concatMap(indexed -> {
+                    int ordinal = Math.toIntExact(indexed.getT1());
+                    StorageArtifactReferenceDescriptor artifact = indexed.getT2();
+                    return chunkStorePort.prepareReadBufferStream(artifact, responseBufferFactory)
+                            .flatMapMany(content -> {
+                                readPipelineObserver.chunkReadRequested(
+                                        context.correlationId(), ordinal, artifact.chunkId());
+                                java.util.concurrent.atomic.AtomicBoolean firstBlock =
+                                        new java.util.concurrent.atomic.AtomicBoolean();
+                                return limitArtifactBuffers(content, artifact)
+                                        .doOnComplete(() -> readPipelineObserver.chunkVerified(
+                                                context.correlationId(), ordinal, artifact.chunkId()))
+                                        .doOnNext(ignored -> {
+                                            if (firstBlock.compareAndSet(false, true)) {
+                                                readPipelineObserver.responseChunkEmitted(
+                                                        context.correlationId(), ordinal, artifact.chunkId());
+                                            }
+                                        });
+                            });
+                }, 1);
+    }
+
+    private Flux<DataBuffer> buildEcStripeStream(
+            StorageContext context,
+            List<StorageArtifactReferenceDescriptor> descriptors,
+            DataBufferFactory responseBufferFactory) {
+        Map<Long, List<StorageArtifactReferenceDescriptor>> byStripe = new LinkedHashMap<>();
+        Set<Long> stripeIndices = new HashSet<>();
+        for (StorageArtifactReferenceDescriptor artifact : descriptors) {
+            if (!isEcShard(artifact)) {
+                throw new IllegalStateException(
+                        "EC read requires every manifest artifact to be a shard: "
+                                + artifact.artifactKind());
+            }
+            EcShardLayout layout = artifact.ecShardLayout().orElseThrow(() ->
+                    new IllegalStateException(
+                            "EC read requires explicit layout; artifact order is not inferred"));
+            stripeIndices.add(layout.stripeIndex());
+            byStripe.computeIfAbsent(layout.stripeIndex(), ignored -> new ArrayList<>())
+                    .add(artifact);
+        }
+        List<Long> orderedStripes = stripeIndices.stream().sorted().toList();
+        return Flux.fromIterable(orderedStripes)
+                .concatMap(stripeIndex -> {
+                    List<StorageArtifactReferenceDescriptor> stripe = byStripe.get(stripeIndex);
+                    ChunkId firstChunk = stripe.get(0).chunkId();
+                    int ordinal = Math.toIntExact(stripeIndex);
+                    readPipelineObserver.chunkReadRequested(
+                            context.correlationId(), ordinal, firstChunk);
+                    java.util.concurrent.atomic.AtomicBoolean firstBlock =
+                            new java.util.concurrent.atomic.AtomicBoolean();
+                    return reconstructStripe(context, stripeIndex, stripe)
+                            .flatMapMany(result -> Flux.fromIterable(
+                                    bufferForVerifiedStripe(responseBufferFactory, result)))
+                            .doOnNext(ignored -> {
+                                if (firstBlock.compareAndSet(false, true)) {
+                                    readPipelineObserver.responseChunkEmitted(
+                                            context.correlationId(), ordinal, firstChunk);
+                                }
+                            })
+                            .doOnComplete(() -> readPipelineObserver.chunkVerified(
+                                    context.correlationId(), ordinal, firstChunk));
+                }, 1);
+    }
+
+    private static Flux<DataBuffer> verifyReassembledWindowStream(
+            DedupTransformWindowDescriptor window, Flux<DataBuffer> decodedStream) {
+        return Flux.defer(() -> {
+            MessageDigest digest;
+            try {
+                digest = MessageDigest.getInstance("SHA-256");
+            } catch (NoSuchAlgorithmException e) {
+                return Flux.error(new IllegalStateException("SHA-256 unavailable", e));
+            }
+            java.util.concurrent.atomic.AtomicLong emittedLength =
+                    new java.util.concurrent.atomic.AtomicLong();
+            return decodedStream
+                    .doOnNext(buffer -> {
+                        emittedLength.addAndGet(buffer.readableByteCount());
+                        try (DataBuffer.ByteBufferIterator it = buffer.readableByteBuffers()) {
+                            while (it.hasNext()) {
+                                digest.update(it.next());
+                            }
+                        }
+                    })
+                    .concatWith(Mono.defer(() -> {
+                        long actualLength = emittedLength.get();
+                        if (actualLength != window.logicalLength()) {
+                            return Mono.error(new IllegalStateException(
+                                    "DEDUP_REASSEMBLY length mismatch on window "
+                                            + window.windowOrdinal()
+                                            + ": expected " + window.logicalLength()
+                                            + " but decoded " + actualLength));
+                        }
+                        String actualHex = HexFormat.of().formatHex(digest.digest());
+                        if (!actualHex.equals(window.plaintextFingerprint().value())) {
+                            return Mono.error(new IllegalStateException(
+                                    "DEDUP_REASSEMBLY SHA-256 mismatch on window "
+                                            + window.windowOrdinal()));
+                        }
+                        return Mono.empty();
+                    }))
+                    .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+        });
     }
 
     private Mono<StorageContext> prepareOrdinaryChunkReading(
@@ -1216,6 +1860,17 @@ public class ReactiveStorageOrchestrator {
         // stream is decoded before response emission; logical length and plaintext ETag remain
         // distinct from the stored encoded length.
         Flux<DataBuffer> stream = context.responseContent().orElseThrow();
+        if (!context.dedupWindows().isEmpty()) {
+            Flux<DataBuffer> observedWindowed = stream
+                    .onErrorResume(error -> storageEventPublisher.publish(
+                                    lazyReadFailed(context, error))
+                            .thenMany(Flux.error(error)));
+            return Mono.just(context
+                    .withResponseContent(observedWindowed)
+                    .withStageDecision("response-streaming",
+                            "deferred-flux,windowed-dedup-reassembly="
+                                    + context.dedupWindows().size()));
+        }
         // Inverse CRYPT (ADR 0095 §5): authenticated decryption precedes decompression, driven
         // by the committed encryption descriptor (never the current catalog). A committed CRYPT
         // descriptor with a missing decoder fails loudly as a wiring error.
@@ -1605,7 +2260,18 @@ public class ReactiveStorageOrchestrator {
             switch (step.expectedStatus()) {
                 case EXECUTED -> {
                     status = PolicyDecisionStatus.ENABLED;
-                    reason = PolicyDecisionReason.of("ENABLED", "Feature is enabled in policy");
+                    boolean s3EnvelopeSseOnly = step.stepId() == StepId.CRYPT
+                            && step.config()
+                                    .filter(StepConfig.CryptStepConfig.class::isInstance)
+                                    .map(StepConfig.CryptStepConfig.class::cast)
+                                    .map(c -> c.config().algorithm() != EncryptionAlgorithm.AES_GCM
+                                            || c.config().keyReference().isEmpty())
+                                    .orElse(false);
+                    reason = s3EnvelopeSseOnly
+                            ? PolicyDecisionReason.of(
+                                    "S3_SSE_DELEGATED",
+                                    "S3 envelope encryption applied outside storage-policy CRYPT")
+                            : PolicyDecisionReason.of("ENABLED", "Feature is enabled in policy");
                 }
                 case SKIPPED -> {
                     status = PolicyDecisionStatus.DISABLED;

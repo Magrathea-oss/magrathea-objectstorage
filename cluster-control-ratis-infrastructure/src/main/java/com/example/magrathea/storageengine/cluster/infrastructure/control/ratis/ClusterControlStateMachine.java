@@ -31,7 +31,10 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private static final int SNAPSHOT_VERSION_8 = 8;
     private static final int SNAPSHOT_VERSION_9 = 9;
     private static final int SNAPSHOT_VERSION_10 = 10;
-    private final MembershipSnapshot membership;
+    private static final int SNAPSHOT_VERSION_11 = 11;
+    private final MembershipSnapshot initialBootstrapMembership;
+    private MembershipSnapshot membership;
+    private boolean dynamicMembershipCommitted;
     private final ControlSnapshotCheckpoint snapshotCheckpoint;
     private final Function<MaintenanceTimeProof, MaintenanceTimeEvidence>
             maintenanceTimeVerifier;
@@ -58,6 +61,12 @@ final class ClusterControlStateMachine extends BaseStateMachine {
     private final NavigableMap<String, MultipartExpiryReplay>
             multipartExpiryResults = new TreeMap<>();
     private MultipartExpiryPolicy multipartExpiryPolicy;
+    private final NavigableMap<String, List<ClusterObjectVersionRecord>> versionStacks =
+            new TreeMap<>();
+    private final NavigableMap<String, MembershipSnapshot> membershipChangeReplays =
+            new TreeMap<>();
+    private final NavigableMap<String, RepairHistoryCompactionResult> repairCompactionReplays =
+            new TreeMap<>();
 
     ClusterControlStateMachine(MembershipSnapshot membership) {
         this(membership, ControlSnapshotCheckpoint.open(), proof -> {
@@ -93,7 +102,8 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     maintenanceTimeVerifier,
             Function<MaintenanceTimeProofV2, MaintenanceTimeEvidence>
                     maintenanceTimeVerifierV2) {
-        this.membership = Objects.requireNonNull(membership, "membership");
+        this.initialBootstrapMembership = Objects.requireNonNull(membership, "membership");
+        this.membership = this.initialBootstrapMembership;
         this.snapshotCheckpoint = Objects.requireNonNull(
                 snapshotCheckpoint, "snapshotCheckpoint");
         this.maintenanceTimeVerifier = Objects.requireNonNull(
@@ -130,6 +140,67 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         if (command instanceof ControlPlaneCodec.CreateBucket create) {
             BucketNamespace bucket = buckets.computeIfAbsent(create.bucket(), name -> new BucketNamespace(name, 1));
             return "OK\tB\t" + ControlPlaneCodec.encode(bucket);
+        }
+        if (command instanceof ControlPlaneCodec.SaveBucket saveBucket) {
+            String normalizedConfig = saveBucket.configJson() == null ? "" : saveBucket.configJson();
+            BucketNamespace existing = buckets.get(saveBucket.bucket());
+            BucketNamespace updated;
+            if (existing == null) {
+                updated = new BucketNamespace(saveBucket.bucket(), 1, normalizedConfig);
+            } else if (existing.configJson().equals(normalizedConfig)) {
+                updated = existing;
+            } else {
+                updated = new BucketNamespace(
+                        saveBucket.bucket(), existing.generation() + 1, normalizedConfig);
+            }
+            buckets.put(saveBucket.bucket(), updated);
+            return "OK\tB\t" + ControlPlaneCodec.encode(updated);
+        }
+        if (command instanceof ControlPlaneCodec.DeleteBucket deleteBucket) {
+            BucketNamespace existing = buckets.get(deleteBucket.bucket());
+            if (existing == null) {
+                return error(ControlPlaneException.Code.NOT_FOUND, "bucket not found");
+            }
+            String prefix = deleteBucket.bucket() + "\u0000";
+            boolean hasLiveReferences = references.tailMap(prefix, true).keySet().stream()
+                    .takeWhile(k -> k.startsWith(prefix))
+                    .findFirst().isPresent();
+            boolean hasVersions = versionStacks.tailMap(prefix, true).entrySet().stream()
+                    .takeWhile(e -> e.getKey().startsWith(prefix))
+                    .anyMatch(e -> !e.getValue().isEmpty());
+            if (hasLiveReferences || hasVersions) {
+                return error(ControlPlaneException.Code.BUCKET_NOT_EMPTY,
+                        "bucket still contains committed object references or versions");
+            }
+            buckets.remove(deleteBucket.bucket());
+            tombstones.keySet().removeIf(k -> k.startsWith(prefix));
+            versionStacks.keySet().removeIf(k -> k.startsWith(prefix));
+            return "OK\tB\t" + ControlPlaneCodec.encode(existing);
+        }
+        if (command instanceof ControlPlaneCodec.PublishVersioned publishVer) {
+            return applyPublishVersioned(publishVer);
+        }
+        if (command instanceof ControlPlaneCodec.UpdateObjectMetadata updateMeta) {
+            return applyUpdateObjectMetadata(updateMeta);
+        }
+        if (command instanceof ControlPlaneCodec.RenameObject renameObj) {
+            return applyRenameObject(renameObj);
+        }
+        if (command instanceof ControlPlaneCodec.CreateDeleteMarker createDm) {
+            return applyCreateDeleteMarker(createDm);
+        }
+        if (command instanceof ControlPlaneCodec.DeleteObjectVersion deleteVer) {
+            return applyDeleteObjectVersion(deleteVer);
+        }
+        if (command instanceof ControlPlaneCodec.UpdateObjectVersionTags updateTags) {
+            return applyUpdateObjectVersionTags(updateTags);
+        }
+        if (command instanceof ControlPlaneCodec.ProposeMembershipChange membershipChange) {
+            return applyMembershipChange(membershipChange.proposal());
+        }
+        if (command instanceof ControlPlaneCodec.CompactRepairHistory compactRepair) {
+            return "OK\tRC\t" + ControlPlaneCodec.encodeRepairCompactionResult(
+                    applyCompactRepairHistory(compactRepair.proposal()));
         }
         if (command instanceof ControlPlaneCodec.Publish publish) {
             String key = publish.bucket() + "\u0000" + publish.key();
@@ -451,11 +522,31 @@ final class ClusterControlStateMachine extends BaseStateMachine {
 
     private String query(ControlPlaneCodec.Command command) {
         if (command instanceof ControlPlaneCodec.QueryMembership) {
-            return "OK\tM\t" + membership.topologyEpoch() + "\t" + membership.policyEpoch() + "\t"
+            String base = "OK\tM\t" + membership.topologyEpoch() + "\t" + membership.policyEpoch() + "\t"
                     + membership.voters().stream().map(v -> String.join(",",
                             v.name(), v.identity().toString(), v.host(), Integer.toString(v.controlPort()),
                             v.dataHost(), Integer.toString(v.dataPort()), v.failureDomain()))
                     .reduce((a,b) -> a + ";" + b).orElse("");
+            if (membership.decommissioningVoters().isEmpty()) {
+                return base;
+            }
+            String decom = membership.decommissioningVoters().stream()
+                    .sorted()
+                    .map(NodeIdentity::toString)
+                    .reduce((a, b) -> a + "," + b)
+                    .orElse("");
+            return base + "\t" + decom;
+        }
+        if (command instanceof ControlPlaneCodec.QueryLatestObjectVersion queryLatestVer) {
+            return queryLatestObjectVersion(queryLatestVer.bucket(), queryLatestVer.key());
+        }
+        if (command instanceof ControlPlaneCodec.QueryObjectVersion queryVer) {
+            return querySpecificObjectVersion(
+                    queryVer.bucket(), queryVer.key(), queryVer.versionId());
+        }
+        if (command instanceof ControlPlaneCodec.QueryObjectVersions queryVers) {
+            return "OK\tVL\t" + ControlPlaneCodec.encodeObjectVersionRecords(
+                    collectObjectVersions(queryVers.bucket(), queryVers.prefix()));
         }
         if (command instanceof ControlPlaneCodec.QueryBucket query) {
             BucketNamespace value = buckets.get(query.bucket());
@@ -962,7 +1053,15 @@ final class ClusterControlStateMachine extends BaseStateMachine {
         boolean hasV1ExpiryReplay = multipartExpiryResults.values().stream()
                 .anyMatch(replay -> replay.command()
                         instanceof MultipartExpiryCommands.Expire);
-        int snapshotVersion = multipartExpiryPolicy != null
+        boolean hasWave3State = dynamicMembershipCommitted
+                || !versionStacks.isEmpty()
+                || !membershipChangeReplays.isEmpty()
+                || !repairCompactionReplays.isEmpty()
+                || buckets.values().stream().anyMatch(b -> !b.configJson().isEmpty())
+                || references.values().stream()
+                        .anyMatch(r -> !r.metadata().objectConfigJson().isEmpty());
+        int snapshotVersion = hasWave3State ? SNAPSHOT_VERSION_11
+                : multipartExpiryPolicy != null
                 || hasV2ExpiryReplay ? SNAPSHOT_VERSION_10
                 : !maintenanceCycleLeases.isEmpty()
                 || !maintenanceCycleResults.isEmpty()
@@ -974,7 +1073,9 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                 : parameterizedEc ? SNAPSHOT_VERSION_4
                 : cleanupJobs.isEmpty() ? SNAPSHOT_VERSION_2 : SNAPSHOT_VERSION_3;
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(temporary)))) {
-            out.writeInt(snapshotVersion); out.writeUTF(membership.topologyEpoch()); out.writeUTF(membership.policyEpoch());
+            out.writeInt(snapshotVersion);
+            out.writeUTF(initialBootstrapMembership.topologyEpoch());
+            out.writeUTF(initialBootstrapMembership.policyEpoch());
             out.writeInt(buckets.size()); for (BucketNamespace bucket : buckets.values()) { out.writeUTF(bucket.bucket()); out.writeLong(bucket.generation()); }
             out.writeInt(references.size()); for (ObjectReferenceGeneration reference : references.values()) out.writeUTF(ControlPlaneCodec.encode(reference));
             out.writeInt(repairJobs.size()); for (MutableRepairJob job : repairJobs.values()) ControlPlaneCodec.writeRepairJob(out, view(job));
@@ -1072,6 +1173,40 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     out.writeUTF(ControlPlaneCodec.encode(replay.result()));
                 }
             }
+            if (snapshotVersion >= SNAPSHOT_VERSION_11) {
+                out.writeBoolean(dynamicMembershipCommitted);
+                if (dynamicMembershipCommitted) {
+                    ControlPlaneCodec.writeMembershipSnapshot(out, membership);
+                }
+                List<BucketNamespace> configuredBuckets = buckets.values().stream()
+                        .filter(b -> !b.configJson().isEmpty())
+                        .toList();
+                out.writeInt(configuredBuckets.size());
+                for (BucketNamespace b : configuredBuckets) {
+                    out.writeUTF(b.bucket());
+                    out.writeLong(b.generation());
+                    out.writeUTF(b.configJson());
+                }
+                out.writeInt(versionStacks.size());
+                for (Map.Entry<String, List<ClusterObjectVersionRecord>> entry
+                        : versionStacks.entrySet()) {
+                    out.writeUTF(entry.getKey());
+                    out.writeInt(entry.getValue().size());
+                    for (ClusterObjectVersionRecord rec : entry.getValue()) {
+                        ControlPlaneCodec.writeObjectVersionRecord(out, rec);
+                    }
+                }
+                out.writeInt(membershipChangeReplays.size());
+                for (Map.Entry<String, MembershipSnapshot> entry
+                        : membershipChangeReplays.entrySet()) {
+                    out.writeUTF(entry.getKey());
+                    ControlPlaneCodec.writeMembershipSnapshot(out, entry.getValue());
+                }
+                out.writeInt(repairCompactionReplays.size());
+                for (RepairHistoryCompactionResult result : repairCompactionReplays.values()) {
+                    ControlPlaneCodec.writeRepairCompactionResult(out, result);
+                }
+            }
         }
         snapshotCheckpoint.versionedStateWritten(temporary.toPath());
         Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -1091,10 +1226,19 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                     && version != SNAPSHOT_VERSION_7
                     && version != SNAPSHOT_VERSION_8
                     && version != SNAPSHOT_VERSION_9
-                    && version != SNAPSHOT_VERSION_10) {
+                    && version != SNAPSHOT_VERSION_10
+                    && version != SNAPSHOT_VERSION_11) {
                 throw new IOException("unsupported control snapshot version " + version);
             }
-            if (!membership.topologyEpoch().equals(in.readUTF()) || !membership.policyEpoch().equals(in.readUTF())) throw new IOException("bootstrap epochs cannot rewrite persisted state");
+            if (!initialBootstrapMembership.topologyEpoch().equals(in.readUTF())
+                    || !initialBootstrapMembership.policyEpoch().equals(in.readUTF())) {
+                throw new IOException("bootstrap epochs cannot rewrite persisted state");
+            }
+            membership = initialBootstrapMembership;
+            dynamicMembershipCommitted = false;
+            versionStacks.clear();
+            membershipChangeReplays.clear();
+            repairCompactionReplays.clear();
             buckets.clear(); int bucketCount = readCount(in, "bucket"); for (int i=0;i<bucketCount;i++) { BucketNamespace b = new BucketNamespace(in.readUTF(), in.readLong()); buckets.put(b.bucket(), b); }
             references.clear(); int referenceCount = readCount(in, "reference"); for (int i=0;i<referenceCount;i++) { ObjectReferenceGeneration r = ControlPlaneCodec.decodeReference(in.readUTF()); references.put(r.namespaceKey(), r); }
             tombstones.clear();
@@ -1326,6 +1470,40 @@ final class ClusterControlStateMachine extends BaseStateMachine {
                         throw new IOException(
                                 "invalid multipart expiry v2 command result");
                     }
+                }
+            }
+            if (version >= SNAPSHOT_VERSION_11) {
+                dynamicMembershipCommitted = in.readBoolean();
+                if (dynamicMembershipCommitted) {
+                    membership = ControlPlaneCodec.readMembershipSnapshot(in);
+                }
+                int configuredBucketCount = readCount(in, "configured bucket");
+                for (int i = 0; i < configuredBucketCount; i++) {
+                    String name = in.readUTF();
+                    long gen = in.readLong();
+                    String cfg = in.readUTF();
+                    buckets.put(name, new BucketNamespace(name, gen, cfg));
+                }
+                int stackCount = readCount(in, "object version stack");
+                for (int i = 0; i < stackCount; i++) {
+                    String key = in.readUTF();
+                    int entryCount = readCount(in, "object version entry");
+                    List<ClusterObjectVersionRecord> entries = new ArrayList<>(entryCount);
+                    for (int j = 0; j < entryCount; j++) {
+                        entries.add(ControlPlaneCodec.readObjectVersionRecord(in));
+                    }
+                    versionStacks.put(key, entries);
+                }
+                int mcReplayCount = readCount(in, "membership change replay");
+                for (int i = 0; i < mcReplayCount; i++) {
+                    membershipChangeReplays.put(
+                            in.readUTF(), ControlPlaneCodec.readMembershipSnapshot(in));
+                }
+                int rcReplayCount = readCount(in, "repair compaction replay");
+                for (int i = 0; i < rcReplayCount; i++) {
+                    RepairHistoryCompactionResult res =
+                            ControlPlaneCodec.readRepairCompactionResult(in);
+                    repairCompactionReplays.put(res.commandId(), res);
                 }
             }
             if (in.read() != -1) throw new IOException("trailing control snapshot data");
@@ -2488,6 +2666,710 @@ final class ClusterControlStateMachine extends BaseStateMachine {
             this.reason = restored.reason(); this.createdAt = restored.createdAt(); this.updatedAt = restored.updatedAt();
             this.history = new ArrayList<>(restored.history());
         }
+    }
+
+    private String applyPublishVersioned(ControlPlaneCodec.PublishVersioned publish) {
+        String key = publish.bucket() + "\u0000" + publish.key();
+        ObjectReferenceGeneration current = references.get(key);
+        if (current != null
+                && current.generation() == publish.priorGeneration() + 1
+                && current.operationId().equals(publish.operationId())
+                && current.artifactId().equals(publish.artifactId())
+                && current.length() == publish.length()
+                && current.sha256().equals(publish.sha256())
+                && current.topologyEpoch().equals(publish.topologyEpoch())
+                && current.policyEpoch().equals(publish.policyEpoch())
+                && current.metadata().equals(publish.metadata())
+                && current.replicas().equals(publish.replicas())) {
+            String replayVersionId = findCommittedVersionIdForReference(key, current);
+            return "OK\tVR\t" + ControlPlaneCodec.encodeVersionedPublishResult(
+                    new ClusterVersionedPublishResult(current, replayVersionId));
+        }
+        if (!publish.precondition().isUnconditional()) {
+            Optional<String> currentRawEtag = current == null
+                    ? Optional.empty()
+                    : Optional.of(current.metadata().etag());
+            if (!publish.precondition().allows(currentRawEtag)) {
+                return error(ControlPlaneException.Code.PRECONDITION_FAILED,
+                        "conditional write precondition failed against committed ETag");
+            }
+        }
+        long actual = latestGeneration(key);
+        if (publish.priorGeneration() != actual) {
+            return error(ControlPlaneException.Code.STALE_GENERATION, "expected " + actual);
+        }
+        if (!membership.topologyEpoch().equals(publish.topologyEpoch())) {
+            return error(ControlPlaneException.Code.STALE_TOPOLOGY_EPOCH, "topology epoch changed");
+        }
+        if (!membership.policyEpoch().equals(publish.policyEpoch())) {
+            return error(ControlPlaneException.Code.STALE_POLICY_EPOCH, "policy epoch changed");
+        }
+        if (publish.replicas().size() < 2
+                || !membership.voterIdentities().containsAll(publish.replicas())) {
+            return error(ControlPlaneException.Code.INVALID_ACKNOWLEDGEMENT,
+                    "replicas are not unique committed voters");
+        }
+        if (publish.replicas().stream().anyMatch(node ->
+                isRetiredPair(publish.artifactId(), node))) {
+            return error(ControlPlaneException.Code.REACHABLE_ARTIFACT,
+                    "whole-object publication targets a retired artifact location");
+        }
+        ObjectReferenceGeneration next = new ObjectReferenceGeneration(
+                publish.bucket(), publish.key(), actual + 1,
+                publish.operationId(), publish.artifactId(), publish.length(), publish.sha256(),
+                publish.topologyEpoch(), publish.policyEpoch(), publish.replicas(),
+                publish.metadata());
+        references.put(key, next);
+        tombstones.remove(key);
+        obsoleteSupersededJobs(
+                next, "publish-ver:" + publish.operationId(), publish.metadata().createdAt());
+
+        List<ClusterObjectVersionRecord> existingStack = versionStacks.get(key);
+        String effectiveVersionId = null;
+        if (publish.bucketVersioningEnabled()) {
+            effectiveVersionId = (publish.versionId() == null || publish.versionId().isBlank())
+                    ? UUID.randomUUID().toString()
+                    : publish.versionId();
+            List<ClusterObjectVersionRecord> updatedStack = new ArrayList<>();
+            updatedStack.add(new ClusterObjectVersionRecord(
+                    publish.bucket(),
+                    publish.key(),
+                    effectiveVersionId,
+                    false,
+                    true,
+                    publish.metadata().createdAt(),
+                    next,
+                    publish.metadata().objectTags()));
+            if (existingStack != null) {
+                for (ClusterObjectVersionRecord prev : existingStack) {
+                    updatedStack.add(prev.withLatest(false));
+                }
+            }
+            versionStacks.put(key, updatedStack);
+        } else if (existingStack != null && !existingStack.isEmpty()) {
+            List<ClusterObjectVersionRecord> updatedStack = new ArrayList<>();
+            updatedStack.add(new ClusterObjectVersionRecord(
+                    publish.bucket(),
+                    publish.key(),
+                    "null",
+                    false,
+                    true,
+                    publish.metadata().createdAt(),
+                    next,
+                    publish.metadata().objectTags()));
+            for (ClusterObjectVersionRecord prev : existingStack) {
+                if (!"null".equals(prev.versionId())) {
+                    updatedStack.add(prev.withLatest(false));
+                }
+            }
+            versionStacks.put(key, updatedStack);
+            effectiveVersionId = "null";
+        }
+        return "OK\tVR\t" + ControlPlaneCodec.encodeVersionedPublishResult(
+                new ClusterVersionedPublishResult(next, effectiveVersionId));
+    }
+
+    private String findCommittedVersionIdForReference(
+            String key, ObjectReferenceGeneration reference) {
+        List<ClusterObjectVersionRecord> stack = versionStacks.get(key);
+        if (stack == null) {
+            return null;
+        }
+        for (ClusterObjectVersionRecord rec : stack) {
+            if (!rec.deleteMarker()
+                    && rec.reference() != null
+                    && rec.reference().generation() == reference.generation()) {
+                return rec.versionId();
+            }
+        }
+        return null;
+    }
+
+    private String applyUpdateObjectMetadata(ControlPlaneCodec.UpdateObjectMetadata update) {
+        String key = update.bucket() + "\u0000" + update.key();
+        ObjectReferenceGeneration current = references.get(key);
+        if (current == null) {
+            return error(ControlPlaneException.Code.NOT_FOUND, "reference not found");
+        }
+        if (current.operationId().equals(update.operationId())
+                && current.metadata().equals(update.metadata())) {
+            return "OK\tR\t" + ControlPlaneCodec.encode(current);
+        }
+        if (update.expectedGeneration() != current.generation()) {
+            return error(ControlPlaneException.Code.STALE_GENERATION,
+                    "expected " + current.generation());
+        }
+        long nextGen = latestGeneration(key) + 1;
+        ObjectReferenceGeneration updated = new ObjectReferenceGeneration(
+                current.bucket(),
+                current.objectKey(),
+                nextGen,
+                update.operationId(),
+                current.artifactId(),
+                current.length(),
+                current.sha256(),
+                current.topologyEpoch(),
+                current.policyEpoch(),
+                current.replicas(),
+                update.metadata(),
+                current.storageLayout(),
+                current.ecShards());
+        references.put(key, updated);
+        List<ClusterObjectVersionRecord> stack = versionStacks.get(key);
+        if (stack != null && !stack.isEmpty() && !stack.get(0).deleteMarker()) {
+            List<ClusterObjectVersionRecord> nextStack = new ArrayList<>(stack);
+            nextStack.set(0, stack.get(0).withReference(updated));
+            versionStacks.put(key, nextStack);
+        }
+        return "OK\tR\t" + ControlPlaneCodec.encode(updated);
+    }
+
+    private String applyRenameObject(ControlPlaneCodec.RenameObject rename) {
+        String oldNsKey = rename.bucket() + "\u0000" + rename.oldKey();
+        String newNsKey = rename.bucket() + "\u0000" + rename.newKey();
+        ObjectReferenceGeneration existingTarget = references.get(newNsKey);
+        if (existingTarget != null && existingTarget.operationId().equals(rename.operationId())) {
+            return "OK\tR\t" + ControlPlaneCodec.encode(existingTarget);
+        }
+        ObjectReferenceGeneration source = references.get(oldNsKey);
+        if (source == null) {
+            return error(ControlPlaneException.Code.NOT_FOUND, "source object not found");
+        }
+        if (oldNsKey.equals(newNsKey)) {
+            return "OK\tR\t" + ControlPlaneCodec.encode(source);
+        }
+        long nextTargetGen = latestGeneration(newNsKey) + 1;
+        ObjectReferenceGeneration targetRef = new ObjectReferenceGeneration(
+                rename.bucket(),
+                rename.newKey(),
+                nextTargetGen,
+                rename.operationId(),
+                source.artifactId(),
+                source.length(),
+                source.sha256(),
+                source.topologyEpoch(),
+                source.policyEpoch(),
+                source.replicas(),
+                source.metadata(),
+                source.storageLayout(),
+                source.ecShards());
+        references.put(newNsKey, targetRef);
+        tombstones.remove(newNsKey);
+        obsoleteSupersededJobs(targetRef, "rename-dst:" + rename.operationId(), rename.renamedAt());
+
+        ObjectDeletionTombstone tombstone = new ObjectDeletionTombstone(
+                source.bucket(),
+                source.objectKey(),
+                source.generation() + 1,
+                rename.operationId(),
+                source.artifactId(),
+                source.length(),
+                source.sha256(),
+                rename.renamedAt());
+        references.remove(oldNsKey);
+        tombstones.put(oldNsKey, tombstone);
+        obsoleteDeletedJobs(oldNsKey, "rename-src:" + rename.operationId(), rename.renamedAt());
+
+        List<ClusterObjectVersionRecord> oldStack = versionStacks.remove(oldNsKey);
+        if (oldStack != null && !oldStack.isEmpty()) {
+            List<ClusterObjectVersionRecord> migrated = new ArrayList<>(oldStack.size());
+            for (int i = 0; i < oldStack.size(); i++) {
+                ClusterObjectVersionRecord rec = oldStack.get(i);
+                ObjectReferenceGeneration migratedRef = rec.deleteMarker()
+                        ? null
+                        : (i == 0 ? targetRef
+                                : new ObjectReferenceGeneration(
+                                        rename.bucket(),
+                                        rename.newKey(),
+                                        rec.reference().generation(),
+                                        rec.reference().operationId(),
+                                        rec.reference().artifactId(),
+                                        rec.reference().length(),
+                                        rec.reference().sha256(),
+                                        rec.reference().topologyEpoch(),
+                                        rec.reference().policyEpoch(),
+                                        rec.reference().replicas(),
+                                        rec.reference().metadata(),
+                                        rec.reference().storageLayout(),
+                                        rec.reference().ecShards()));
+                migrated.add(new ClusterObjectVersionRecord(
+                        rename.bucket(),
+                        rename.newKey(),
+                        rec.versionId(),
+                        rec.deleteMarker(),
+                        rec.latest(),
+                        rec.lastModified(),
+                        migratedRef,
+                        rec.versionTags()));
+            }
+            versionStacks.put(newNsKey, migrated);
+        }
+        return "OK\tR\t" + ControlPlaneCodec.encode(targetRef);
+    }
+
+    private String applyCreateDeleteMarker(ControlPlaneCodec.CreateDeleteMarker dm) {
+        String key = dm.bucket() + "\u0000" + dm.key();
+        List<ClusterObjectVersionRecord> existingStack = versionStacks.get(key);
+        ObjectReferenceGeneration current = references.get(key);
+        boolean trackVersion = dm.bucketVersioningEnabled()
+                || (existingStack != null && !existingStack.isEmpty());
+        if (!trackVersion) {
+            if (current != null) {
+                ObjectDeletionTombstone tombstone = new ObjectDeletionTombstone(
+                        current.bucket(),
+                        current.objectKey(),
+                        current.generation() + 1,
+                        "dm-unver-" + dm.deletedAt().toEpochMilli(),
+                        current.artifactId(),
+                        current.length(),
+                        current.sha256(),
+                        dm.deletedAt());
+                references.remove(key);
+                tombstones.put(key, tombstone);
+                obsoleteDeletedJobs(key, "delete-unver", dm.deletedAt());
+            }
+            return "OK\tVD\t" + ControlPlaneCodec.encodeDeleteVersionResult(
+                    new ClusterDeleteVersionResult(dm.bucket(), dm.key(), null, false, null));
+        }
+
+        String dmVersionId = dm.bucketVersioningEnabled()
+                ? ((dm.versionId() == null || dm.versionId().isBlank())
+                        ? UUID.randomUUID().toString()
+                        : dm.versionId())
+                : "null";
+        if (existingStack != null && !existingStack.isEmpty()
+                && existingStack.get(0).deleteMarker()
+                && existingStack.get(0).versionId().equals(dmVersionId)
+                && dm.bucketVersioningEnabled()) {
+            return "OK\tVD\t" + ControlPlaneCodec.encodeDeleteVersionResult(
+                    new ClusterDeleteVersionResult(
+                            dm.bucket(), dm.key(), null, true, dmVersionId));
+        }
+
+        List<ClusterObjectVersionRecord> updatedStack = new ArrayList<>();
+        updatedStack.add(new ClusterObjectVersionRecord(
+                dm.bucket(), dm.key(), dmVersionId, true, true, dm.deletedAt(), null, Map.of()));
+        if (existingStack != null) {
+            for (ClusterObjectVersionRecord prev : existingStack) {
+                if (dm.bucketVersioningEnabled() || !"null".equals(prev.versionId())) {
+                    updatedStack.add(prev.withLatest(false));
+                }
+            }
+        } else if (current != null) {
+            updatedStack.add(new ClusterObjectVersionRecord(
+                    dm.bucket(),
+                    dm.key(),
+                    "null",
+                    false,
+                    false,
+                    current.metadata().createdAt(),
+                    current,
+                    current.metadata().objectTags()));
+        }
+        versionStacks.put(key, updatedStack);
+        if (current != null) {
+            ObjectDeletionTombstone tombstone = new ObjectDeletionTombstone(
+                    current.bucket(),
+                    current.objectKey(),
+                    current.generation() + 1,
+                    "dm-" + dmVersionId,
+                    current.artifactId(),
+                    current.length(),
+                    current.sha256(),
+                    dm.deletedAt());
+            references.remove(key);
+            tombstones.put(key, tombstone);
+            obsoleteDeletedJobs(key, "dm:" + dmVersionId, dm.deletedAt());
+        }
+        return "OK\tVD\t" + ControlPlaneCodec.encodeDeleteVersionResult(
+                new ClusterDeleteVersionResult(dm.bucket(), dm.key(), null, true, dmVersionId));
+    }
+
+    private String applyDeleteObjectVersion(ControlPlaneCodec.DeleteObjectVersion del) {
+        String key = del.bucket() + "\u0000" + del.key();
+        List<ClusterObjectVersionRecord> existingStack = versionStacks.get(key);
+        ObjectReferenceGeneration current = references.get(key);
+        if (existingStack == null || existingStack.isEmpty()) {
+            if ("null".equals(del.versionId()) && current != null) {
+                ObjectDeletionTombstone tombstone = new ObjectDeletionTombstone(
+                        current.bucket(),
+                        current.objectKey(),
+                        current.generation() + 1,
+                        "del-null-" + del.deletedAt().toEpochMilli(),
+                        current.artifactId(),
+                        current.length(),
+                        current.sha256(),
+                        del.deletedAt());
+                references.remove(key);
+                tombstones.put(key, tombstone);
+                obsoleteDeletedJobs(key, "del-null", del.deletedAt());
+                return "OK\tVD\t" + ControlPlaneCodec.encodeDeleteVersionResult(
+                        new ClusterDeleteVersionResult(
+                                del.bucket(), del.key(), "null", false, null));
+            }
+            return error(ControlPlaneException.Code.NOT_FOUND, "version not found");
+        }
+        int matchIdx = -1;
+        for (int i = 0; i < existingStack.size(); i++) {
+            if (existingStack.get(i).versionId().equals(del.versionId())) {
+                matchIdx = i;
+                break;
+            }
+        }
+        if (matchIdx < 0) {
+            return error(ControlPlaneException.Code.NOT_FOUND, "version not found");
+        }
+        ClusterObjectVersionRecord removed = existingStack.get(matchIdx);
+        List<ClusterObjectVersionRecord> remaining = new ArrayList<>(existingStack.size() - 1);
+        for (int i = 0; i < existingStack.size(); i++) {
+            if (i != matchIdx) {
+                remaining.add(existingStack.get(i));
+            }
+        }
+        if (remaining.isEmpty()) {
+            versionStacks.remove(key);
+            if (current != null) {
+                ObjectDeletionTombstone tombstone = new ObjectDeletionTombstone(
+                        current.bucket(),
+                        current.objectKey(),
+                        current.generation() + 1,
+                        "del-ver-" + del.versionId(),
+                        current.artifactId(),
+                        current.length(),
+                        current.sha256(),
+                        del.deletedAt());
+                references.remove(key);
+                tombstones.put(key, tombstone);
+                obsoleteDeletedJobs(key, "del-ver:" + del.versionId(), del.deletedAt());
+            }
+        } else {
+            ClusterObjectVersionRecord newTop = remaining.get(0).withLatest(true);
+            remaining.set(0, newTop);
+            for (int i = 1; i < remaining.size(); i++) {
+                remaining.set(i, remaining.get(i).withLatest(false));
+            }
+            if (newTop.deleteMarker()) {
+                versionStacks.put(key, remaining);
+                if (current != null) {
+                    ObjectDeletionTombstone tombstone = new ObjectDeletionTombstone(
+                            current.bucket(),
+                            current.objectKey(),
+                            current.generation() + 1,
+                            "del-ver-dm-" + del.versionId(),
+                            current.artifactId(),
+                            current.length(),
+                            current.sha256(),
+                            del.deletedAt());
+                    references.remove(key);
+                    tombstones.put(key, tombstone);
+                    obsoleteDeletedJobs(key, "del-ver-dm:" + del.versionId(), del.deletedAt());
+                }
+            } else {
+                ObjectReferenceGeneration baseRef = newTop.reference();
+                long promotedGen = Math.max(latestGeneration(key) + 1, baseRef.generation());
+                ObjectReferenceGeneration promoted = new ObjectReferenceGeneration(
+                        baseRef.bucket(),
+                        baseRef.objectKey(),
+                        promotedGen,
+                        "promote-" + newTop.versionId() + "-" + promotedGen,
+                        baseRef.artifactId(),
+                        baseRef.length(),
+                        baseRef.sha256(),
+                        baseRef.topologyEpoch(),
+                        baseRef.policyEpoch(),
+                        baseRef.replicas(),
+                        baseRef.metadata(),
+                        baseRef.storageLayout(),
+                        baseRef.ecShards());
+                remaining.set(0, newTop.withReference(promoted).withLatest(true));
+                versionStacks.put(key, remaining);
+                references.put(key, promoted);
+                tombstones.remove(key);
+            }
+        }
+        return "OK\tVD\t" + ControlPlaneCodec.encodeDeleteVersionResult(
+                new ClusterDeleteVersionResult(
+                        del.bucket(),
+                        del.key(),
+                        removed.versionId(),
+                        removed.deleteMarker(),
+                        removed.deleteMarker() ? removed.versionId() : null));
+    }
+
+    private String applyUpdateObjectVersionTags(ControlPlaneCodec.UpdateObjectVersionTags cmd) {
+        String key = cmd.bucket() + "\u0000" + cmd.key();
+        List<ClusterObjectVersionRecord> existingStack = versionStacks.get(key);
+        ObjectReferenceGeneration current = references.get(key);
+        if (existingStack == null || existingStack.isEmpty()) {
+            if ("null".equals(cmd.versionId()) && current != null) {
+                ClusterObjectMetadata nextMeta = current.metadata().withObjectTags(cmd.tags());
+                ObjectReferenceGeneration updated = new ObjectReferenceGeneration(
+                        current.bucket(),
+                        current.objectKey(),
+                        latestGeneration(key) + 1,
+                        "ver-tag-null-" + (latestGeneration(key) + 1),
+                        current.artifactId(),
+                        current.length(),
+                        current.sha256(),
+                        current.topologyEpoch(),
+                        current.policyEpoch(),
+                        current.replicas(),
+                        nextMeta,
+                        current.storageLayout(),
+                        current.ecShards());
+                references.put(key, updated);
+                return "OK\tVT\t" + cmd.versionId();
+            }
+            return error(ControlPlaneException.Code.NOT_FOUND, "version not found");
+        }
+        int matchIdx = -1;
+        for (int i = 0; i < existingStack.size(); i++) {
+            if (existingStack.get(i).versionId().equals(cmd.versionId())) {
+                matchIdx = i;
+                break;
+            }
+        }
+        if (matchIdx < 0) {
+            return error(ControlPlaneException.Code.NOT_FOUND, "version not found");
+        }
+        ClusterObjectVersionRecord target = existingStack.get(matchIdx);
+        if (target.deleteMarker()) {
+            return error(ControlPlaneException.Code.DELETE_MARKER_CONFLICT,
+                    "cannot tag a delete marker");
+        }
+        ClusterObjectVersionRecord updatedEntry = target.withVersionTags(cmd.tags());
+        List<ClusterObjectVersionRecord> updatedStack = new ArrayList<>(existingStack);
+        updatedStack.set(matchIdx, updatedEntry);
+        versionStacks.put(key, updatedStack);
+        if (matchIdx == 0 && current != null) {
+            ObjectReferenceGeneration nextCurrent = new ObjectReferenceGeneration(
+                    current.bucket(),
+                    current.objectKey(),
+                    latestGeneration(key) + 1,
+                    "ver-tag-" + cmd.versionId() + "-" + (latestGeneration(key) + 1),
+                    current.artifactId(),
+                    current.length(),
+                    current.sha256(),
+                    current.topologyEpoch(),
+                    current.policyEpoch(),
+                    current.replicas(),
+                    current.metadata().withObjectTags(cmd.tags()),
+                    current.storageLayout(),
+                    current.ecShards());
+            references.put(key, nextCurrent);
+            updatedStack.set(0, updatedEntry.withReference(nextCurrent).withLatest(true));
+        }
+        return "OK\tVT\t" + cmd.versionId();
+    }
+
+    private String queryLatestObjectVersion(String bucket, String objectKey) {
+        String key = bucket + "\u0000" + objectKey;
+        List<ClusterObjectVersionRecord> stack = versionStacks.get(key);
+        if (stack == null || stack.isEmpty()) {
+            return error(ControlPlaneException.Code.NOT_FOUND, "no version history");
+        }
+        return "OK\tVV\t" + ControlPlaneCodec.encodeObjectVersionRecord(stack.get(0));
+    }
+
+    private String querySpecificObjectVersion(String bucket, String objectKey, String versionId) {
+        String key = bucket + "\u0000" + objectKey;
+        List<ClusterObjectVersionRecord> stack = versionStacks.get(key);
+        if (stack != null) {
+            for (ClusterObjectVersionRecord rec : stack) {
+                if (rec.versionId().equals(versionId)) {
+                    return "OK\tVV\t" + ControlPlaneCodec.encodeObjectVersionRecord(rec);
+                }
+            }
+        }
+        if ("null".equals(versionId)) {
+            ObjectReferenceGeneration current = references.get(key);
+            if (current != null && (stack == null || stack.isEmpty())) {
+                ClusterObjectVersionRecord synthetic = new ClusterObjectVersionRecord(
+                        bucket,
+                        objectKey,
+                        "null",
+                        false,
+                        true,
+                        current.metadata().createdAt(),
+                        current,
+                        current.metadata().objectTags());
+                return "OK\tVV\t" + ControlPlaneCodec.encodeObjectVersionRecord(synthetic);
+            }
+        }
+        return error(ControlPlaneException.Code.NOT_FOUND, "version not found");
+    }
+
+    private List<ClusterObjectVersionRecord> collectObjectVersions(String bucket, String prefix) {
+        String nsPrefix = bucket + "\u0000" + (prefix == null ? "" : prefix);
+        String bucketPrefix = bucket + "\u0000";
+        NavigableSet<String> allKeys = new TreeSet<>();
+        versionStacks.tailMap(nsPrefix, true).keySet().stream()
+                .takeWhile(k -> k.startsWith(bucketPrefix))
+                .filter(k -> k.substring(bucketPrefix.length())
+                        .startsWith(prefix == null ? "" : prefix))
+                .forEach(allKeys::add);
+        references.tailMap(nsPrefix, true).keySet().stream()
+                .takeWhile(k -> k.startsWith(bucketPrefix))
+                .filter(k -> k.substring(bucketPrefix.length())
+                        .startsWith(prefix == null ? "" : prefix))
+                .forEach(allKeys::add);
+
+        List<ClusterObjectVersionRecord> out = new ArrayList<>();
+        for (String nsKey : allKeys) {
+            List<ClusterObjectVersionRecord> stack = versionStacks.get(nsKey);
+            if (stack != null && !stack.isEmpty()) {
+                out.addAll(stack);
+            } else {
+                ObjectReferenceGeneration ref = references.get(nsKey);
+                if (ref != null) {
+                    out.add(new ClusterObjectVersionRecord(
+                            ref.bucket(),
+                            ref.objectKey(),
+                            "null",
+                            false,
+                            true,
+                            ref.metadata().createdAt(),
+                            ref,
+                            ref.metadata().objectTags()));
+                }
+            }
+        }
+        return out;
+    }
+
+    private String applyMembershipChange(MembershipChangeProposal proposal) {
+        MembershipSnapshot replay = membershipChangeReplays.get(proposal.commandId());
+        if (replay != null) {
+            return "OK\tMC\t" + ControlPlaneCodec.encodeMembershipSnapshot(replay);
+        }
+        if (!membership.topologyEpoch().equals(proposal.expectedTopologyEpoch())) {
+            return error(ControlPlaneException.Code.STALE_TOPOLOGY_EPOCH,
+                    "expected topology epoch " + membership.topologyEpoch());
+        }
+        List<ClusterMember> nextVoters = new ArrayList<>(membership.voters());
+        Set<NodeIdentity> nextDecom = new LinkedHashSet<>(membership.decommissioningVoters());
+        try {
+            switch (proposal.action()) {
+                case JOIN_VOTER -> {
+                    ClusterMember joining = proposal.member();
+                    boolean duplicate = nextVoters.stream().anyMatch(v ->
+                            v.identity().equals(joining.identity())
+                                    || v.name().equals(joining.name()));
+                    if (duplicate) {
+                        return error(ControlPlaneException.Code.IDENTITY_CONFLICT,
+                                "joining voter identity or name already exists");
+                    }
+                    nextVoters.add(joining);
+                }
+                case DECOMMISSION_VOTER -> {
+                    NodeIdentity target = proposal.targetIdentity();
+                    if (!membership.voterIdentities().contains(target)) {
+                        return error(ControlPlaneException.Code.INVALID_MEMBERSHIP,
+                                "target voter does not belong to committed membership");
+                    }
+                    nextDecom.add(target);
+                    if (nextVoters.size() - nextDecom.size() < 3) {
+                        return error(ControlPlaneException.Code.INVALID_MEMBERSHIP,
+                                "cannot decommission voter when fewer than three active voters remain");
+                    }
+                }
+                case REMOVE_VOTER -> {
+                    NodeIdentity target = proposal.targetIdentity();
+                    boolean removed = nextVoters.removeIf(v -> v.identity().equals(target));
+                    if (!removed) {
+                        return error(ControlPlaneException.Code.INVALID_MEMBERSHIP,
+                                "voter to remove is not in committed membership");
+                    }
+                    nextDecom.remove(target);
+                    if (nextVoters.size() - nextDecom.size() < 3) {
+                        return error(ControlPlaneException.Code.INVALID_MEMBERSHIP,
+                                "cannot remove voter below minimum three-voter quorum");
+                    }
+                }
+                case REPLACE_VOTER -> {
+                    NodeIdentity departing = proposal.targetIdentity();
+                    ClusterMember arriving = proposal.member();
+                    boolean removed = nextVoters.removeIf(v -> v.identity().equals(departing));
+                    if (!removed) {
+                        return error(ControlPlaneException.Code.INVALID_MEMBERSHIP,
+                                "departing voter is not in committed membership");
+                    }
+                    nextDecom.remove(departing);
+                    boolean duplicate = nextVoters.stream().anyMatch(v ->
+                            v.identity().equals(arriving.identity())
+                                    || v.name().equals(arriving.name()));
+                    if (duplicate) {
+                        return error(ControlPlaneException.Code.IDENTITY_CONFLICT,
+                                "arriving voter conflicts with existing voter");
+                    }
+                    nextVoters.add(arriving);
+                }
+            }
+            MembershipSnapshot updated = new MembershipSnapshot(
+                    nextVoters,
+                    proposal.nextTopologyEpoch(),
+                    membership.policyEpoch(),
+                    nextDecom);
+            this.membership = updated;
+            this.dynamicMembershipCommitted = true;
+            this.membershipChangeReplays.put(proposal.commandId(), updated);
+            return "OK\tMC\t" + ControlPlaneCodec.encodeMembershipSnapshot(updated);
+        } catch (IllegalArgumentException invalid) {
+            return error(ControlPlaneException.Code.INVALID_MEMBERSHIP, invalid.getMessage());
+        }
+    }
+
+    private RepairHistoryCompactionResult applyCompactRepairHistory(
+            RepairHistoryCompactionProposal proposal) {
+        RepairHistoryCompactionResult replay = repairCompactionReplays.get(proposal.commandId());
+        if (replay != null) {
+            return replay;
+        }
+        List<MutableRepairJob> allTerminals = new ArrayList<>();
+        int activeUntouched = 0;
+        for (MutableRepairJob job : repairJobs.values()) {
+            if (job.state == RepairState.SUCCEEDED || job.state == RepairState.OBSOLETE) {
+                allTerminals.add(job);
+            } else {
+                activeUntouched++;
+            }
+        }
+        allTerminals.sort(Comparator.comparing((MutableRepairJob j) -> j.updatedAt)
+                .thenComparing(j -> j.specification.jobId()));
+
+        int maxToCompact = Math.max(0, allTerminals.size() - proposal.maxRetainedTerminalJobs());
+        Set<RepairJobId> compactedIds = new LinkedHashSet<>();
+        for (MutableRepairJob terminal : allTerminals) {
+            if (compactedIds.size() >= maxToCompact) {
+                break;
+            }
+            if (!terminal.updatedAt.isAfter(proposal.completedBefore())) {
+                compactedIds.add(terminal.specification.jobId());
+            }
+        }
+        for (RepairJobId id : compactedIds) {
+            repairJobs.remove(id);
+        }
+        int removedResults = 0;
+        if (!compactedIds.isEmpty()) {
+            Iterator<Map.Entry<String, RepairCommandResult>> it =
+                    commandResults.entrySet().iterator();
+            while (it.hasNext()) {
+                if (compactedIds.contains(it.next().getValue().jobId())) {
+                    it.remove();
+                    removedResults++;
+                }
+            }
+        }
+        int remainingTerminals = allTerminals.size() - compactedIds.size();
+        RepairHistoryCompactionResult outcome = new RepairHistoryCompactionResult(
+                proposal.commandId(),
+                compactedIds.size(),
+                removedResults,
+                remainingTerminals,
+                activeUntouched);
+        repairCompactionReplays.put(proposal.commandId(), outcome);
+        return outcome;
     }
 
     private static String error(ControlPlaneException.Code code, String message) { return "ERR\t" + code + "\t" + message; }

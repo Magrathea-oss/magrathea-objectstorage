@@ -5,6 +5,7 @@ import com.example.magrathea.storageengine.domain.valueobject.ManifestId;
 import com.example.magrathea.storageengine.domain.valueobject.ObjectManifest;
 import reactor.core.publisher.Mono;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -57,6 +58,21 @@ public interface ObjectManifestRepository {
             Optional<PolicyIdentity> policyIdentity,
             DurabilityProfile durabilityProfile) {
         return save(manifest, compressionDescriptor, encryptionDescriptor, policyIdentity);
+    }
+
+    /**
+     * Saves a Schema-4 manifest carrying per-window transform descriptors when {@code DEDUP} is
+     * composed with {@code COMPRESS}, {@code CRYPT}, and/or {@code ERASURE_CODING}.
+     */
+    default Mono<Void> save(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<EncryptionDescriptor> encryptionDescriptor,
+            List<DedupTransformWindowDescriptor> dedupWindows,
+            Optional<PolicyIdentity> policyIdentity,
+            DurabilityProfile durabilityProfile) {
+        return save(manifest, compressionDescriptor, encryptionDescriptor,
+            policyIdentity, durabilityProfile);
     }
 
     Mono<ObjectManifest> findBy(ManifestId manifestId);

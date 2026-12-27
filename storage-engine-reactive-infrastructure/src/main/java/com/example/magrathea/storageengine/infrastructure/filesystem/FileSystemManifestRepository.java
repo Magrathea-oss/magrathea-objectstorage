@@ -2,6 +2,7 @@ package com.example.magrathea.storageengine.infrastructure.filesystem;
 
 import com.example.magrathea.storageengine.application.exception.ManifestIntegrityException;
 import com.example.magrathea.storageengine.application.port.CommittedManifestSnapshot;
+import com.example.magrathea.storageengine.application.port.DedupTransformWindowDescriptor;
 import com.example.magrathea.storageengine.application.port.FramedCompressionDescriptor;
 import com.example.magrathea.storageengine.application.port.EncryptionDescriptor;
 import com.example.magrathea.storageengine.application.port.PolicyIdentity;
@@ -83,6 +84,8 @@ import static java.nio.file.StandardOpenOption.WRITE;
  */
 public class FileSystemManifestRepository implements ObjectManifestRepository {
 
+    /** Windowed transform schema (DEDUP + COMPRESS/CRYPT/EC, ADR 0135 / REQ-TRANSFORM-008). */
+    static final int WINDOWED_TRANSFORM_SCHEMA_VERSION = 4;
     /** Current schema with explicit EC reconstruction layout. */
     static final int CURRENT_SCHEMA_VERSION = 3;
     /** Typed artifact schema retained for non-EC writes and compatibility reads. */
@@ -239,8 +242,67 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             Optional<EncryptionDescriptor> encryptionDescriptor,
             Optional<PolicyIdentity> policyIdentity,
             com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile durabilityProfile) {
+        return save(manifest, compressionDescriptor, encryptionDescriptor,
+            List.of(), policyIdentity, durabilityProfile);
+    }
+
+    @Override
+    public Mono<Void> save(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<EncryptionDescriptor> encryptionDescriptor,
+            List<DedupTransformWindowDescriptor> dedupWindows,
+            Optional<PolicyIdentity> policyIdentity,
+            com.example.magrathea.storageengine.domain.valueobject.DurabilityProfile durabilityProfile) {
+        List<DedupTransformWindowDescriptor> windows = dedupWindows == null ? List.of() : List.copyOf(dedupWindows);
         if (durabilityProfile == null || !durabilityProfile.requiresSyncBarriers()) {
-            return save(manifest, compressionDescriptor, encryptionDescriptor, policyIdentity);
+            if (windows.isEmpty()) {
+                return save(manifest, compressionDescriptor, encryptionDescriptor, policyIdentity);
+            }
+            return Mono.defer(() -> {
+                Path finalPath = manifestsRoot.resolve(
+                    manifest.manifestId().value() + ".properties");
+                Path tempPath = manifestsRoot.resolve(
+                    manifest.manifestId().value() + ".properties"
+                        + TMP_SUFFIX_FORMAT + UUID.randomUUID());
+                String finalContent = buildContentWithChecksum(
+                    serialize(manifest, compressionDescriptor, encryptionDescriptor, windows, policyIdentity));
+                byte[] finalBytes = finalContent.getBytes(StandardCharsets.UTF_8);
+
+                return writeTemporaryManifest(tempPath, finalBytes)
+                    .flatMap(written -> {
+                        if (written != finalBytes.length) {
+                            return Mono.<Void>error(new IllegalStateException(
+                                "Temporary manifest length mismatch before atomic publication"));
+                        }
+                        try {
+                            faultInjector.afterManifestTempFileWritten(
+                                new FileSystemWriteFaultInjector.ManifestWriteContext(
+                                    manifest.manifestId(), tempPath, finalPath,
+                                    finalBytes.length));
+                            FileSystemDurability.atomicReplace(tempPath, finalPath);
+                            cacheVerifiedSnapshot(
+                                new CommittedManifestSnapshot(
+                                    manifest, compressionDescriptor, encryptionDescriptor, windows),
+                                storedChecksum(finalContent));
+                            return Mono.<Void>empty();
+                        } catch (Exception failure) {
+                            return Mono.<Void>error(failure);
+                        }
+                    })
+                    .onErrorResume(error -> {
+                        if (!preserveTemporaryArtifacts(error)) {
+                            deleteTemporaryManifest(tempPath);
+                        }
+                        return Mono.error(translateManifestWriteFailure(
+                            error, finalBytes.length));
+                    })
+                    .doFinally(signal -> {
+                        if (signal == SignalType.CANCEL) {
+                            deleteTemporaryManifest(tempPath);
+                        }
+                    });
+            });
         }
         return Mono.defer(() -> {
             Path finalPath = manifestsRoot.resolve(
@@ -249,7 +311,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                 manifest.manifestId().value() + ".properties"
                     + TMP_SUFFIX_FORMAT + UUID.randomUUID());
             String baseSerialized = serialize(
-                manifest, compressionDescriptor, encryptionDescriptor, policyIdentity);
+                manifest, compressionDescriptor, encryptionDescriptor, windows, policyIdentity);
             String withDurability = baseSerialized + "durability.profile=" + durabilityProfile.name() + "\n";
             String finalContent = buildContentWithChecksum(withDurability);
             byte[] finalBytes = finalContent.getBytes(StandardCharsets.UTF_8);
@@ -271,7 +333,7 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                     return publishManifestWithProfile(tempPath, finalPath, durabilityProfile)
                         .doOnSuccess(ignored -> cacheVerifiedSnapshot(
                             new CommittedManifestSnapshot(
-                                manifest, compressionDescriptor, encryptionDescriptor),
+                                manifest, compressionDescriptor, encryptionDescriptor, windows),
                             storedChecksum(finalContent)));
                 })
                 .onErrorResume(error -> {
@@ -390,7 +452,8 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             CommittedManifestSnapshot parsed = new CommittedManifestSnapshot(
                 deserialize(properties),
                 readCompressionDescriptor(properties),
-                readEncryptionDescriptor(properties));
+                readEncryptionDescriptor(properties),
+                readDedupWindowDescriptors(properties));
             cacheVerifiedSnapshot(parsed, verifiedChecksum);
             return parsed;
         });
@@ -633,9 +696,12 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             ObjectManifest manifest,
             Optional<FramedCompressionDescriptor> compressionDescriptor,
             Optional<EncryptionDescriptor> encryptionDescriptor,
+            List<DedupTransformWindowDescriptor> dedupWindows,
             Optional<PolicyIdentity> policyIdentity) {
         Properties properties = new Properties();
-        int schemaVersion = schemaVersionFor(manifest);
+        int schemaVersion = !dedupWindows.isEmpty()
+            ? WINDOWED_TRANSFORM_SCHEMA_VERSION
+            : schemaVersionFor(manifest);
         properties.setProperty(SCHEMA_VERSION_KEY, Integer.toString(schemaVersion));
         properties.setProperty("manifestId", manifest.manifestId().value().toString());
         properties.setProperty("objectId", manifest.objectId().value());
@@ -790,7 +856,33 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
             }
         }
 
+        if (!dedupWindows.isEmpty()) {
+            properties.setProperty("dedupWindowCount", Integer.toString(dedupWindows.size()));
+            for (int w = 0; w < dedupWindows.size(); w++) {
+                DedupTransformWindowDescriptor win = dedupWindows.get(w);
+                String wp = "dedupWindow." + w + ".";
+                properties.setProperty(wp + "ordinal", Integer.toString(win.windowOrdinal()));
+                properties.setProperty(wp + "fingerprint.algorithm", win.plaintextFingerprint().algorithm().name());
+                properties.setProperty(wp + "fingerprint.value", win.plaintextFingerprint().value());
+                properties.setProperty(wp + "logicalLength", Long.toString(win.logicalLength()));
+                properties.setProperty(wp + "workflowCompatibilityKey", win.workflowCompatibilityKey());
+                properties.setProperty(wp + "artifactStartOrdinal", Integer.toString(win.artifactStartOrdinal()));
+                properties.setProperty(wp + "artifactCount", Integer.toString(win.artifactCount()));
+                FileSystemContentAddressIndex.writeCompression(properties, wp, win.compressionDescriptor());
+                FileSystemContentAddressIndex.writeEncryption(properties, wp, win.encryptionDescriptor());
+            }
+        }
+
         return DeterministicProperties.serialize(properties);
+    }
+
+    private String serialize(
+            ObjectManifest manifest,
+            Optional<FramedCompressionDescriptor> compressionDescriptor,
+            Optional<EncryptionDescriptor> encryptionDescriptor,
+            Optional<PolicyIdentity> policyIdentity) {
+        return serialize(
+            manifest, compressionDescriptor, encryptionDescriptor, List.of(), policyIdentity);
     }
 
     private static int schemaVersionFor(ObjectManifest manifest) {
@@ -945,6 +1037,29 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
                 Integer.parseInt(required(properties, "encryption.frameCount"))));
     }
 
+    private List<DedupTransformWindowDescriptor> readDedupWindowDescriptors(Properties properties) {
+        int count = Integer.parseInt(properties.getProperty("dedupWindowCount", "0"));
+        if (count <= 0) {
+            return List.of();
+        }
+        List<DedupTransformWindowDescriptor> windows = new ArrayList<>(count);
+        for (int w = 0; w < count; w++) {
+            String wp = "dedupWindow." + w + ".";
+            windows.add(new DedupTransformWindowDescriptor(
+                Integer.parseInt(required(properties, wp + "ordinal")),
+                Fingerprint.of(
+                    FingerprintAlgorithm.valueOf(required(properties, wp + "fingerprint.algorithm")),
+                    required(properties, wp + "fingerprint.value")),
+                Long.parseLong(required(properties, wp + "logicalLength")),
+                required(properties, wp + "workflowCompatibilityKey"),
+                Integer.parseInt(required(properties, wp + "artifactStartOrdinal")),
+                Integer.parseInt(required(properties, wp + "artifactCount")),
+                FileSystemContentAddressIndex.readCompression(properties, wp),
+                FileSystemContentAddressIndex.readEncryption(properties, wp)));
+        }
+        return List.copyOf(windows);
+    }
+
     private Optional<DeclaredChecksum> readOptionalDeclaredChecksum(Properties properties, String prefix) {
         if (!Boolean.parseBoolean(properties.getProperty(prefix + "present", "false"))) {
             return Optional.empty();
@@ -1050,13 +1165,15 @@ public class FileSystemManifestRepository implements ObjectManifestRepository {
         if (version != LEGACY_SCHEMA_VERSION
                 && version != CHUNK_SCHEMA_VERSION
                 && version != TYPED_ARTIFACT_SCHEMA_VERSION
-                && version != CURRENT_SCHEMA_VERSION) {
+                && version != CURRENT_SCHEMA_VERSION
+                && version != WINDOWED_TRANSFORM_SCHEMA_VERSION) {
             throw new IllegalArgumentException(
                     "Unsupported manifest schema version " + version
                             + " for manifest: " + manifestId.value()
                             + "; supported versions are " + LEGACY_SCHEMA_VERSION + ", "
                             + CHUNK_SCHEMA_VERSION + ", " + TYPED_ARTIFACT_SCHEMA_VERSION
-                            + " and " + CURRENT_SCHEMA_VERSION);
+                            + ", " + CURRENT_SCHEMA_VERSION + " and "
+                            + WINDOWED_TRANSFORM_SCHEMA_VERSION);
         }
         return version;
     }

@@ -9,9 +9,19 @@ public record ClusterObjectMetadata(
         Map<String, String> userMetadata,
         Map<String, String> objectTags,
         String etag,
-        Instant createdAt) {
+        Instant createdAt,
+        String objectConfigJson) {
     public static final ClusterObjectMetadata EMPTY =
-            new ClusterObjectMetadata("STANDARD", Map.of(), Map.of(), "", Instant.EPOCH);
+            new ClusterObjectMetadata("STANDARD", Map.of(), Map.of(), "", Instant.EPOCH, "");
+
+    public ClusterObjectMetadata(
+            String storageClass,
+            Map<String, String> userMetadata,
+            Map<String, String> objectTags,
+            String etag,
+            Instant createdAt) {
+        this(storageClass, userMetadata, objectTags, etag, createdAt, "");
+    }
 
     public ClusterObjectMetadata {
         storageClass = storageClass == null || storageClass.isBlank() ? "STANDARD" : storageClass;
@@ -23,5 +33,16 @@ public record ClusterObjectMetadata(
                     "lowercase single-part or multipart S3 ETag is required");
         }
         if (createdAt == null) createdAt = Instant.EPOCH;
+        if (objectConfigJson == null) objectConfigJson = "";
+    }
+
+    public ClusterObjectMetadata withObjectConfigJson(String configJson) {
+        return new ClusterObjectMetadata(
+                storageClass, userMetadata, objectTags, etag, createdAt, configJson);
+    }
+
+    public ClusterObjectMetadata withObjectTags(Map<String, String> tags) {
+        return new ClusterObjectMetadata(
+                storageClass, userMetadata, tags, etag, createdAt, objectConfigJson);
     }
 }

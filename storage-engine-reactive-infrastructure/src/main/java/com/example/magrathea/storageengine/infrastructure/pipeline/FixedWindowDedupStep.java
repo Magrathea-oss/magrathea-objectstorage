@@ -1,11 +1,14 @@
 package com.example.magrathea.storageengine.infrastructure.pipeline;
 
+import com.example.magrathea.storageengine.application.port.ChunkStorePort;
 import com.example.magrathea.storageengine.application.port.ContentAddressIndex;
+import com.example.magrathea.storageengine.application.port.DedupArtifactPinRegistry;
 import com.example.magrathea.storageengine.application.pipeline.DeduplicationStep;
 import com.example.magrathea.storageengine.application.pipeline.StorageUnit;
 import com.example.magrathea.storageengine.domain.valueobject.Fingerprint;
 import com.example.magrathea.storageengine.domain.valueobject.FingerprintAlgorithm;
 import com.example.magrathea.storageengine.domain.valueobject.DeviceConfigurationHash;
+import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactReferenceDescriptor;
 import org.reactivestreams.Publisher;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferFactory;
@@ -42,17 +45,24 @@ public class FixedWindowDedupStep implements DeduplicationStep {
 
     private final ContentAddressIndex contentAddressIndex;
     private final int chunkSize;
+    private final ChunkStorePort chunkValidator;
 
     public FixedWindowDedupStep(ContentAddressIndex contentAddressIndex) {
-        this(contentAddressIndex, DEFAULT_CHUNK_SIZE);
+        this(contentAddressIndex, DEFAULT_CHUNK_SIZE, null);
     }
 
     public FixedWindowDedupStep(ContentAddressIndex contentAddressIndex, int chunkSize) {
+        this(contentAddressIndex, chunkSize, null);
+    }
+
+    public FixedWindowDedupStep(
+            ContentAddressIndex contentAddressIndex, int chunkSize, ChunkStorePort chunkValidator) {
         if (chunkSize <= 0) {
             throw new IllegalArgumentException("chunkSize must be positive");
         }
         this.contentAddressIndex = contentAddressIndex;
         this.chunkSize = chunkSize;
+        this.chunkValidator = chunkValidator;
     }
 
     @Override
@@ -89,24 +99,51 @@ public class FixedWindowDedupStep implements DeduplicationStep {
             int windowIndex) {
         String hex = sha256Hex(windowBytes);
         Fingerprint fingerprint = Fingerprint.of(FingerprintAlgorithm.SHA256, hex);
-        return contentAddressIndex.find(deviceHash, fingerprint)
-                .map(optDescriptor -> {
-                    if (optDescriptor.isPresent()) {
-                        return (StorageUnit) new StorageUnit.ChunkUnit(
-                                Flux.empty(),
-                                fileUnit.info(),
-                                windowIndex,
-                                Optional.of(fingerprint),
-                                true);
-                    }
-                    Flux<DataBuffer> chunkData = Flux.just(BUF_FACTORY.wrap(windowBytes));
-                    return new StorageUnit.ChunkUnit(
-                            chunkData,
-                            fileUnit.info(),
-                            windowIndex,
-                            Optional.of(fingerprint),
-                            false);
-                });
+        return Mono.deferContextual(ctxView ->
+                contentAddressIndex.find(deviceHash, fingerprint)
+                        .flatMap(optDescriptor -> {
+                            if (optDescriptor.isPresent()) {
+                                StorageArtifactReferenceDescriptor existing = optDescriptor.get();
+                                DedupArtifactPinRegistry.WritePinScope scope = ctxView.getOrDefault(
+                                        DedupArtifactPinRegistry.WRITE_SCOPE_CONTEXT_KEY, null);
+                                DedupArtifactPinRegistry.PinHandle handle = scope != null
+                                        ? scope.pin(List.of(existing.chunkId().value()))
+                                        : null;
+                                if (chunkValidator != null) {
+                                    return chunkValidator.validateMetadata(existing)
+                                            .thenReturn((StorageUnit) new StorageUnit.ChunkUnit(
+                                                    Flux.empty(),
+                                                    fileUnit.info(),
+                                                    windowIndex,
+                                                    Optional.of(fingerprint),
+                                                    true))
+                                            .onErrorResume(stale -> {
+                                                if (handle != null) {
+                                                    handle.close();
+                                                }
+                                                return Mono.just(new StorageUnit.ChunkUnit(
+                                                        Flux.just(BUF_FACTORY.wrap(windowBytes)),
+                                                        fileUnit.info(),
+                                                        windowIndex,
+                                                        Optional.of(fingerprint),
+                                                        false));
+                                            });
+                                }
+                                return Mono.just((StorageUnit) new StorageUnit.ChunkUnit(
+                                        Flux.empty(),
+                                        fileUnit.info(),
+                                        windowIndex,
+                                        Optional.of(fingerprint),
+                                        true));
+                            }
+                            Flux<DataBuffer> chunkData = Flux.just(BUF_FACTORY.wrap(windowBytes));
+                            return Mono.just(new StorageUnit.ChunkUnit(
+                                    chunkData,
+                                    fileUnit.info(),
+                                    windowIndex,
+                                    Optional.of(fingerprint),
+                                    false));
+                        }));
     }
 
     private final class WindowAccumulator {

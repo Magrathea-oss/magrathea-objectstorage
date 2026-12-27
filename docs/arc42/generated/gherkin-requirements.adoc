@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 66
-* Scenarios discovered: 1003
+* Feature files scanned: 67
+* Scenarios discovered: 1007
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -28,7 +28,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |71
-|`@implemented-and-validated` |678
+|`@implemented-and-validated` |682
 |`@implemented-not-e2e-validated` |18
 |`@not-implemented` |25
 |`@partial` |76
@@ -85,7 +85,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |465
-|`unknown/not-tagged` |273
+|`unknown/not-tagged` |277
 |===
 
 ==== Classification tag counts
@@ -95,7 +95,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |Tag |Scenario count
 |`@functional-requirement` |771
 |`@non-functional-requirement` |551
-|`unknown/not-tagged` |123
+|`unknown/not-tagged` |127
 |===
 
 === Scenarios by Stakeholder Audience, Feature, and Requirement ID
@@ -260,6 +260,118 @@ Given a live storage-engine Object Storage server for core hardening validation
 ----
   When the client uploads objects under "PLAIN", "COMPLIANCE_GROUP", and "COMPLIANCE_STRICT" storage classes and restarts the server
   Then PolicyDurabilityEnforcer records zero sync forces for "PLAIN", fdatasync plus batched directory force for "COMPLIANCE_GROUP", and full metadata force(true) plus committed manifest durability.profile "STRICT_FSYNC" for "COMPLIANCE_STRICT", and all three objects read back byte-for-byte after restart
+----
+
+==== s3-reactive-api-adapter/src/test/features/requirements/wave3-paranoid-dedup-gc-and-cluster-parity.feature
+
+* Feature title: Feature: PARANOID_MODE v2 Windowed Transform Composition, Dedup GC Fence, and Distributed Ratis Cluster Parity
+* Feature tags: `@wave3-storage-and-cluster-parity`, `@adr-0135`
+
+===== REQ-WAVE3-001
+
+====== Scenario: S3 HTTP PARANOID_MODE v2 composes DEDUP, COMPRESS, CRYPT, and ERASURE_CODING with Schema-4 manifests and v1 upgrade compatibility
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave3-paranoid-dedup-gc-and-cluster-parity.feature:5`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-WAVE3-001`
+|Classification |unknown/not-tagged
+|Capability area tags |`@wave3-storage-and-cluster-parity`, `@adr-0135`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@wave3-storage-and-cluster-parity`, `@adr-0135`, `@REQ-WAVE3-001`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live S3 server booted with storage-engine and a paranoid-mode-v1 policy catalog
+  When the client uploads a reference object to "wave3-paranoid" under "paranoid-mode-v1" and upgrades the catalog to 4-step "paranoid-mode-v2"
+  And the client uploads two multi-window objects sharing duplicate 64 KiB windows under "paranoid-mode-v2"
+  Then the v2 manifests are persisted at Schema-4 with deduplicated EC shard reuse on disk
+  And both the legacy Schema-3 v1 object and the deduplicated Schema-4 v2 objects download byte-for-byte via HTTP GET
+----
+
+===== REQ-WAVE3-002
+
+====== Scenario: Concurrent deduplicated upload pins shared transformed shards against garbage collection reclamation
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave3-paranoid-dedup-gc-and-cluster-parity.feature:13`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-WAVE3-002`
+|Classification |unknown/not-tagged
+|Capability area tags |`@wave3-storage-and-cluster-parity`, `@adr-0135`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@wave3-storage-and-cluster-parity`, `@adr-0135`, `@REQ-WAVE3-002`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given an obsolete PARANOID_MODE v2 manifest whose transformed EC shards are pinned by an in-flight deduplicating upload
+  When garbage collection executes concurrently while the in-flight upload commits a second referencing manifest
+  Then garbage collection defers deleting the pinned shards during the race and preserves full HTTP GET readability of the committed object
+----
+
+===== REQ-WAVE3-003
+
+====== Scenario: Live 3-voter mTLS Ratis cluster enforces linearizable conditional writes, S3 Bucket and Object Versioning, and bucket deletion guards
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave3-paranoid-dedup-gc-and-cluster-parity.feature:19`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-WAVE3-003`
+|Classification |unknown/not-tagged
+|Capability area tags |`@wave3-storage-and-cluster-parity`, `@adr-0135`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@wave3-storage-and-cluster-parity`, `@adr-0135`, `@REQ-WAVE3-003`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live 3-voter mTLS Ratis S3 cluster booted under "storage-engine,cluster"
+  When the client enables S3 Bucket Versioning on "cluster-parity-bucket" and uploads two conditional object versions followed by a delete marker
+  Then a competing If-None-Match "*" upload and a stale If-Match upload are rejected linearizably with HTTP 412 PreconditionFailed
+  And unversioned GET returns HTTP 404 while versioned GET by historical versionId returns the exact committed payload and DeleteBucket returns HTTP 409 BucketNotEmpty until all versions are removed
+----
+
+===== REQ-WAVE3-004
+
+====== Scenario: Ratis consensus commits dynamic voter membership transitions with topologyEpoch fencing and compacts terminal repair history across snapshots
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave3-paranoid-dedup-gc-and-cluster-parity.feature:26`
+|Rule |unknown/not-tagged
+|Requirement ID(s) |`REQ-WAVE3-004`
+|Classification |unknown/not-tagged
+|Capability area tags |`@wave3-storage-and-cluster-parity`, `@adr-0135`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@wave3-storage-and-cluster-parity`, `@adr-0135`, `@REQ-WAVE3-004`, `@implemented-and-validated`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given the live 3-voter mTLS Ratis control plane with active and terminal repair jobs
+  When consensus commits a dynamic voter join and decommission advancing topologyEpoch and executes terminal repair history compaction followed by a snapshot
+  Then stale-epoch publications are fenced with STALE_TOPOLOGY_EPOCH and terminal SUCCEEDED or OBSOLETE repair jobs are pruned while active obligations survive snapshot reload
 ----
 
 ==== s3-reactive-api-adapter/src/test/features/samba-vfs-g11-acceptance.feature

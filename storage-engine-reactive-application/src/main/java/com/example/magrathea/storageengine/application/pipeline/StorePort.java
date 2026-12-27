@@ -56,4 +56,12 @@ public interface StorePort {
             StorageUnitInfo info, PrepersistedPart part) {
         return Mono.just(Optional.empty());
     }
+
+    /**
+     * Deletes an uncommitted newly written physical artifact and its checksum sidecar when a
+     * multi-unit pipeline execution fails or is cancelled mid-stream before manifest commit.
+     */
+    default Mono<Void> deleteUncommitted(StorageTrace trace) {
+        return Mono.empty();
+    }
 }

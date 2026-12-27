@@ -4,6 +4,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -18,9 +20,9 @@ import java.util.function.Supplier;
  *
  * Lifecycle per unit per step: before() → apply() → after(), with onError() on failure.
  *
- * TODO (criticality 4): No cleanup mechanism for partial disk writes on mid-pipeline
- * failure. Infrastructure implementations must handle their own temp-file cleanup
- * until a cross-cutting cleanup port is added.
+ * Mid-pipeline failure and subscriber cancellation roll back every newly written uncommitted
+ * trace via {@link StorePort#deleteUncommitted(StorageTrace)} so partial shards/chunks never leak
+ * on disk (ADR 0135).
  */
 public class DataProcessingPipeline {
 
@@ -32,12 +34,6 @@ public class DataProcessingPipeline {
         this(steps, storePort, TransformBoundaryEvidence::new);
     }
 
-    /**
-     * Builds the pipeline with a per-write {@link TransformBoundaryEvidence} supplier, wired by
-     * {@code DataProcessingPipelineFactory}. A fresh accumulator is created on every execute
-     * (per write) so transform steps record their own forward-boundary descriptor and the
-     * store completes/reads the boundary evidence without cross-step coupling.
-     */
     public DataProcessingPipeline(
             List<DataProcessingStep> steps,
             StorePort storePort,
@@ -48,28 +44,52 @@ public class DataProcessingPipeline {
                 evidenceFactory, "evidenceFactory must not be null");
     }
 
-    /**
-     * Processes the initial FileUnit through all configured steps, writes each resulting
-     * StorageUnit to the store, and returns the ordered list of StorageTraces.
-     *
-     * @param initial the entry unit — always a FileUnit wrapping the raw upload Flux
-     * @return a Flux of StorageTrace, one per written unit, in pipeline order
-     */
     public Flux<StorageTrace> execute(StorageUnit.FileUnit initial) {
-        TransformBoundaryEvidence evidence = evidenceFactory.get();
-        Flux<StorageUnit> current = Flux.just(initial);
+        return execute(initial, evidenceFactory.get());
+    }
 
-        for (DataProcessingStep step : steps) {
-            current = current.concatMap(unit ->
-                step.before(unit)
-                    .flatMapMany(prepared ->
-                        Flux.from(step.after(prepared, step.apply(prepared, evidence))))
-                    .onErrorResume(e ->
-                        step.onError(unit, e).then(Mono.error(e)))
-            );
+    public Flux<StorageTrace> execute(
+            StorageUnit.FileUnit initial, TransformBoundaryEvidence evidence) {
+        java.util.Objects.requireNonNull(evidence, "evidence must not be null");
+        return Flux.defer(() -> {
+            List<StorageTrace> writtenTraces = new CopyOnWriteArrayList<>();
+            AtomicBoolean completed = new AtomicBoolean(false);
+            AtomicBoolean cleaned = new AtomicBoolean(false);
+
+            Flux<StorageUnit> current = Flux.just(initial);
+            for (DataProcessingStep step : steps) {
+                current = current.concatMap(unit ->
+                    step.before(unit)
+                        .flatMapMany(prepared ->
+                            Flux.from(step.after(prepared, step.apply(prepared, evidence))))
+                        .onErrorResume(e ->
+                            step.onError(unit, e).then(Mono.error(e)))
+                );
+            }
+
+            return current
+                .concatMap(unit -> storePort.write(unit, evidence)
+                    .doOnNext(writtenTraces::add), 1)
+                .doOnComplete(() -> completed.set(true))
+                .onErrorResume(error -> rollbackIfNeeded(writtenTraces, cleaned)
+                    .then(Mono.error(error)))
+                .doOnCancel(() -> {
+                    if (!completed.get()) {
+                        rollbackIfNeeded(writtenTraces, cleaned).subscribe();
+                    }
+                });
+        });
+    }
+
+    private Mono<Void> rollbackIfNeeded(List<StorageTrace> writtenTraces, AtomicBoolean cleaned) {
+        if (!cleaned.compareAndSet(false, true) || writtenTraces.isEmpty()) {
+            return Mono.empty();
         }
-
-        return current.concatMap(unit -> storePort.write(unit, evidence));
+        return Flux.fromIterable(writtenTraces)
+            .filter(trace -> !trace.deduplicatedReuse() && trace.storageRef().isPresent())
+            .concatMap(trace -> storePort.deleteUncommitted(trace)
+                .onErrorResume(ignored -> Mono.empty()), 1)
+            .then();
     }
 
     /**

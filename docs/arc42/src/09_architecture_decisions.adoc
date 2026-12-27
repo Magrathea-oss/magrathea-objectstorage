@@ -542,4 +542,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Dual-profile security posture (`production` fail-closed vs `developer` homelab auto-bootstrap), full AWS IAM/Bucket Policy condition engine, 64 KiB streaming SSE-C, and pluggable Vault Transit KMS port
 |✅ Accepted (2026-12-27)
 
+|link:../../adr/0135-paranoid-mode-v2-concurrent-dedup-gc-and-distributed-cluster-parity.md[0135]
+|`PARANOID_MODE` v2 4-step windowed transform composition (`DEDUP,COMPRESS,CRYPT,ERASURE_CODING`, Schema-4), fail-closed contradiction validator, mid-pipeline shard rollback, concurrent `DedupArtifactPinRegistry` GC fence, and distributed Ratis cluster parity (`SNAPSHOT_VERSION_11`)
+|✅ Accepted (2026-12-27)
+
 |===

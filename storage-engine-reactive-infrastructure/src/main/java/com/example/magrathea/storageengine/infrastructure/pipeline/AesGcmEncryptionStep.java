@@ -130,10 +130,12 @@ public class AesGcmEncryptionStep implements EncryptionStep {
     public Publisher<StorageUnit> apply(
             StorageUnit unit, TransformBoundaryEvidence evidence) {
         if (unit instanceof StorageUnit.FileUnit fileUnit) {
-            return encrypt(fileUnit, bindingOf(fileUnit.info()), evidence);
+            String binding = evidence.dedupWindowBinding().orElseGet(() -> bindingOf(fileUnit.info()));
+            return encrypt(fileUnit, binding, evidence);
         }
         if (unit instanceof StorageUnit.CompressedFileUnit compressed) {
-            return encrypt(compressed, bindingOf(compressed.info()), evidence);
+            String binding = evidence.dedupWindowBinding().orElseGet(() -> bindingOf(compressed.info()));
+            return encrypt(compressed, binding, evidence);
         }
         // Non-whole-object units pass through unchanged (CRYPT is a whole-object step).
         return Mono.just(unit);

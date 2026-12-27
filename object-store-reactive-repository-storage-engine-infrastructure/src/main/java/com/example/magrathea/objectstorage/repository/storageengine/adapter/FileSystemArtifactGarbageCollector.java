@@ -1,5 +1,6 @@
 package com.example.magrathea.objectstorage.repository.storageengine.adapter;
 
+import com.example.magrathea.storageengine.application.port.DedupArtifactPinRegistry;
 import com.example.magrathea.storageengine.domain.valueobject.StorageArtifactKind;
 
 import java.io.IOException;
@@ -34,11 +35,17 @@ public final class FileSystemArtifactGarbageCollector {
     private final Path root;
     private final Path manifestsRoot;
     private final Path pendingRoot;
+    private final DedupArtifactPinRegistry pinRegistry;
     private final ReentrantLock[] manifestLocks = new ReentrantLock[64];
     private final ReentrantReadWriteLock manifestLifecycle = new ReentrantReadWriteLock(true);
 
     public FileSystemArtifactGarbageCollector(Path root) {
+        this(root, DedupArtifactPinRegistry.shared());
+    }
+
+    public FileSystemArtifactGarbageCollector(Path root, DedupArtifactPinRegistry pinRegistry) {
         this.root = java.util.Objects.requireNonNull(root, "root must not be null");
+        this.pinRegistry = java.util.Objects.requireNonNull(pinRegistry, "pinRegistry must not be null");
         this.manifestsRoot = root.resolve("metadata/manifests");
         this.pendingRoot = root.resolve("metadata/gc/pending");
         for (int index = 0; index < manifestLocks.length; index++) {
@@ -82,8 +89,9 @@ public final class FileSystemArtifactGarbageCollector {
                         0, 0, 0, 0, marker.deleted(), marker.complete());
             }
             ManifestArtifacts obsolete = readArtifacts(manifest);
-            boolean uniquelyOwnedWholeObject = obsolete.artifacts().stream()
-                    .allMatch(artifact -> artifact.kind() == StorageArtifactKind.WHOLE_OBJECT);
+            boolean uniquelyOwnedWholeObject = !obsolete.shareable()
+                    && obsolete.artifacts().stream()
+                            .allMatch(artifact -> artifact.kind() == StorageArtifactKind.WHOLE_OBJECT);
             var lifecycle = uniquelyOwnedWholeObject
                     ? manifestLifecycle.readLock() : manifestLifecycle.writeLock();
             lifecycle.lock();
@@ -96,6 +104,18 @@ public final class FileSystemArtifactGarbageCollector {
                 Set<UUID> referencedElsewhere = uniquelyOwnedWholeObject
                         ? Set.of()
                         : referencedArtifactsExcept(manifestId);
+                // Concurrent dedup upload fence (ADR 0135): if any artifact of this obsolete
+                // manifest is currently pinned by an in-flight upload whose new manifest is not
+                // yet committed to disk, defer reclamation of this manifest so the obsolete
+                // manifest remains the crash-safe durable anchor until the new manifest commits.
+                if (!uniquelyOwnedWholeObject) {
+                    for (Artifact artifact : obsolete.artifacts()) {
+                        if (!referencedElsewhere.contains(artifact.id())
+                                && pinRegistry.isPinned(artifact.id())) {
+                            return ReclamationReport.notReclaimed();
+                        }
+                    }
+                }
                 int artifactsDeleted = 0;
                 int sidecarsDeleted = 0;
                 int indexEntriesDeleted = 0;
@@ -112,7 +132,10 @@ public final class FileSystemArtifactGarbageCollector {
                                 artifactsDeleted, sidecarsDeleted,
                                 indexEntriesDeleted, 0, 0, false);
                     }
-                    if (artifact.kind() == StorageArtifactKind.DEDUP_CHUNK) {
+                    if (obsolete.shareable()
+                            || artifact.kind() == StorageArtifactKind.DEDUP_CHUNK
+                            || artifact.kind() == StorageArtifactKind.EC_DATA_SHARD
+                            || artifact.kind() == StorageArtifactKind.EC_PARITY_SHARD) {
                         EntryDeletion indexDeletion =
                                 deleteContentAddressEntries(artifact.id(), deletionBudget);
                         indexEntriesDeleted += indexDeletion.deleted();
@@ -240,6 +263,8 @@ public final class FileSystemArtifactGarbageCollector {
             Properties properties = new Properties();
             properties.load(new StringReader(Files.readString(path)));
             int schema = Integer.parseInt(properties.getProperty("manifest.schemaVersion", "0"));
+            boolean shareable = schema >= 4
+                    || "ENABLED".equals(properties.getProperty("decision.0.status", ""));
             String countKey = schema >= 2 ? "artifactCount" : "chunkCount";
             int count = Integer.parseInt(properties.getProperty(countKey, "0"));
             List<Artifact> artifacts = new ArrayList<>(count);
@@ -251,7 +276,7 @@ public final class FileSystemArtifactGarbageCollector {
                         : StorageArtifactKind.LEGACY_CHUNK;
                 artifacts.add(new Artifact(kind, UUID.fromString(required(properties, prefix + idKey))));
             }
-            return new ManifestArtifacts(List.copyOf(artifacts));
+            return new ManifestArtifacts(List.copyOf(artifacts), shareable);
         } catch (IOException error) {
             throw new UncheckedIOException("Failed to read manifest for reclamation: " + path, error);
         }
@@ -297,8 +322,13 @@ public final class FileSystemArtifactGarbageCollector {
         }
         int deleted = 0;
         try (var paths = Files.walk(indexRoot)) {
+            String targetUuid = artifactId.toString();
             for (Path entry : paths.filter(Files::isRegularFile).toList()) {
-                if (Files.readString(entry).trim().equals(artifactId.toString())) {
+                String text = Files.readString(entry).trim();
+                boolean matchesPlainEntry = text.equals(targetUuid);
+                boolean matchesRecipeEntry = entry.getFileName().toString().endsWith(".properties")
+                        && text.contains("artifactId=" + targetUuid);
+                if (matchesPlainEntry || matchesRecipeEntry) {
                     EntryDeletion entryDeletion = deleteEntry(entry, deletionBudget);
                     deleted += entryDeletion.deleted();
                     if (!entryDeletion.complete()) {
@@ -399,7 +429,7 @@ public final class FileSystemArtifactGarbageCollector {
     }
 
     private record Artifact(StorageArtifactKind kind, UUID id) { }
-    private record ManifestArtifacts(List<Artifact> artifacts) { }
+    private record ManifestArtifacts(List<Artifact> artifacts, boolean shareable) { }
     private record ArtifactDeletion(int artifacts, int sidecars, boolean complete) { }
     private record EntryDeletion(int deleted, boolean complete) {
         private static EntryDeletion complete(int deleted) {

@@ -475,6 +475,11 @@ public final class ClusterNodeRuntime implements SmartLifecycle, AutoCloseable {
         voter.transferLeadership(newLeader);
     }
 
+    /** Forces an immediate Ratis state-machine snapshot on this local voter. */
+    public synchronized long snapshotLocalVoter() {
+        return voter.snapshot();
+    }
+
     public synchronized boolean dataServerRunning() {
         return dataServer != null;
     }

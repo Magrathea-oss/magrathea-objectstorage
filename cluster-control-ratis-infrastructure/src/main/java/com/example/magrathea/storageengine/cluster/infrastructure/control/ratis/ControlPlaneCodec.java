@@ -27,6 +27,164 @@ final class ControlPlaneCodec {
     private ControlPlaneCodec() {}
 
     static byte[] createBucket(String bucket) { return write(out -> { out.writeByte(1); out.writeUTF(bucket); }); }
+    static byte[] saveBucket(String bucket, String configJson) {
+        return write(out -> {
+            out.writeByte(80);
+            out.writeUTF(bucket);
+            out.writeUTF(configJson == null ? "" : configJson);
+        });
+    }
+    static byte[] deleteBucket(String bucket) {
+        return write(out -> { out.writeByte(81); out.writeUTF(bucket); });
+    }
+    static byte[] publishVersioned(
+            PublicationProposal proposal,
+            ClusterWritePrecondition precondition,
+            boolean bucketVersioningEnabled,
+            String assignedVersionId) {
+        PublicationProposal p = ReferencePublicationService.validate(proposal);
+        ClusterWritePrecondition cond = precondition == null
+                ? ClusterWritePrecondition.UNCONDITIONAL : precondition;
+        return write(out -> {
+            out.writeByte(82);
+            out.writeUTF(p.bucket());
+            out.writeUTF(p.objectKey());
+            out.writeLong(p.priorGeneration());
+            out.writeUTF(p.operationId());
+            out.writeUTF(p.artifactId());
+            out.writeLong(p.length());
+            out.writeUTF(p.sha256());
+            out.writeUTF(p.topologyEpoch());
+            out.writeUTF(p.policyEpoch());
+            List<NodeIdentity> replicas = p.acknowledgements().stream()
+                    .map(ReplicaAcknowledgement::node).distinct().sorted().toList();
+            out.writeInt(replicas.size());
+            for (NodeIdentity replica : replicas) out.writeUTF(replica.toString());
+            writeMetadata(out, p.metadata());
+            out.writeUTF(p.metadata().objectConfigJson());
+            writeNullableText(out, cond.ifMatch());
+            writeNullableText(out, cond.ifNoneMatch());
+            out.writeBoolean(bucketVersioningEnabled);
+            writeNullableText(out, assignedVersionId);
+        });
+    }
+    static byte[] updateObjectMetadata(
+            String bucket,
+            String objectKey,
+            long expectedGeneration,
+            String operationId,
+            ClusterObjectMetadata metadata) {
+        return write(out -> {
+            out.writeByte(83);
+            out.writeUTF(bucket);
+            out.writeUTF(objectKey);
+            out.writeLong(expectedGeneration);
+            out.writeUTF(operationId);
+            ClusterObjectMetadata m = metadata == null ? ClusterObjectMetadata.EMPTY : metadata;
+            writeMetadata(out, m);
+            out.writeUTF(m.objectConfigJson());
+        });
+    }
+    static byte[] renameObject(
+            String bucket,
+            String oldKey,
+            String newKey,
+            String operationId,
+            Instant renamedAt) {
+        return write(out -> {
+            out.writeByte(84);
+            out.writeUTF(bucket);
+            out.writeUTF(oldKey);
+            out.writeUTF(newKey);
+            out.writeUTF(operationId);
+            writeInstant(out, renamedAt);
+        });
+    }
+    static byte[] createDeleteMarker(
+            String bucket,
+            String objectKey,
+            String versionId,
+            boolean bucketVersioningEnabled,
+            Instant deletedAt) {
+        return write(out -> {
+            out.writeByte(85);
+            out.writeUTF(bucket);
+            out.writeUTF(objectKey);
+            writeNullableText(out, versionId);
+            out.writeBoolean(bucketVersioningEnabled);
+            writeInstant(out, deletedAt);
+        });
+    }
+    static byte[] deleteObjectVersion(
+            String bucket,
+            String objectKey,
+            String versionId,
+            Instant deletedAt) {
+        return write(out -> {
+            out.writeByte(86);
+            out.writeUTF(bucket);
+            out.writeUTF(objectKey);
+            out.writeUTF(versionId);
+            writeInstant(out, deletedAt);
+        });
+    }
+    static byte[] updateObjectVersionTags(
+            String bucket,
+            String objectKey,
+            String versionId,
+            Map<String, String> tags) {
+        return write(out -> {
+            out.writeByte(87);
+            out.writeUTF(bucket);
+            out.writeUTF(objectKey);
+            out.writeUTF(versionId);
+            writeMap(out, tags == null ? Map.of() : tags);
+        });
+    }
+    static byte[] queryLatestObjectVersion(String bucket, String objectKey) {
+        return write(out -> {
+            out.writeByte(88);
+            out.writeUTF(bucket);
+            out.writeUTF(objectKey);
+        });
+    }
+    static byte[] queryObjectVersion(String bucket, String objectKey, String versionId) {
+        return write(out -> {
+            out.writeByte(89);
+            out.writeUTF(bucket);
+            out.writeUTF(objectKey);
+            out.writeUTF(versionId);
+        });
+    }
+    static byte[] queryObjectVersions(String bucket, String prefix) {
+        return write(out -> {
+            out.writeByte(90);
+            out.writeUTF(bucket);
+            out.writeUTF(prefix == null ? "" : prefix);
+        });
+    }
+    static byte[] proposeMembershipChange(MembershipChangeProposal proposal) {
+        return write(out -> {
+            out.writeByte(91);
+            out.writeUTF(proposal.commandId());
+            out.writeUTF(proposal.action().name());
+            out.writeBoolean(proposal.member() != null);
+            if (proposal.member() != null) {
+                writeClusterMember(out, proposal.member());
+            }
+            writeNullableIdentity(out, proposal.targetIdentity());
+            out.writeUTF(proposal.expectedTopologyEpoch());
+            out.writeUTF(proposal.nextTopologyEpoch());
+        });
+    }
+    static byte[] compactRepairHistory(RepairHistoryCompactionProposal proposal) {
+        return write(out -> {
+            out.writeByte(92);
+            out.writeUTF(proposal.commandId());
+            writeInstant(out, proposal.completedBefore());
+            out.writeInt(proposal.maxRetainedTerminalJobs());
+        });
+    }
     static byte[] publish(PublicationProposal proposal) {
         PublicationProposal p = ReferencePublicationService.validate(proposal);
         return write(out -> {
@@ -742,6 +900,75 @@ final class ControlPlaneCodec {
             if (type == 71) {
                 return new QueryMultipartExpiryPolicy();
             }
+            if (type == 80) {
+                return new SaveBucket(in.readUTF(), in.readUTF());
+            }
+            if (type == 81) {
+                return new DeleteBucket(in.readUTF());
+            }
+            if (type == 82) {
+                String bucket = in.readUTF(), key = in.readUTF();
+                long prior = in.readLong();
+                String operation = in.readUTF(), artifact = in.readUTF();
+                long length = in.readLong();
+                String sha = in.readUTF(), topology = in.readUTF(), policy = in.readUTF();
+                int count = readCount(in, "replica");
+                List<NodeIdentity> replicas = new ArrayList<>(count);
+                for (int i = 0; i < count; i++) replicas.add(NodeIdentity.parse(in.readUTF()));
+                ClusterObjectMetadata metadata = readMetadata(in).withObjectConfigJson(in.readUTF());
+                ClusterWritePrecondition precondition = new ClusterWritePrecondition(
+                        readNullableText(in), readNullableText(in));
+                boolean versioningEnabled = in.readBoolean();
+                String versionId = readNullableText(in);
+                return new PublishVersioned(bucket, key, prior, operation, artifact, length,
+                        sha, topology, policy, replicas, metadata, precondition,
+                        versioningEnabled, versionId);
+            }
+            if (type == 83) {
+                String bucket = in.readUTF(), key = in.readUTF();
+                long expectedGen = in.readLong();
+                String operationId = in.readUTF();
+                ClusterObjectMetadata metadata = readMetadata(in).withObjectConfigJson(in.readUTF());
+                return new UpdateObjectMetadata(bucket, key, expectedGen, operationId, metadata);
+            }
+            if (type == 84) {
+                return new RenameObject(in.readUTF(), in.readUTF(), in.readUTF(),
+                        in.readUTF(), readInstant(in));
+            }
+            if (type == 85) {
+                return new CreateDeleteMarker(in.readUTF(), in.readUTF(),
+                        readNullableText(in), in.readBoolean(), readInstant(in));
+            }
+            if (type == 86) {
+                return new DeleteObjectVersion(in.readUTF(), in.readUTF(),
+                        in.readUTF(), readInstant(in));
+            }
+            if (type == 87) {
+                return new UpdateObjectVersionTags(in.readUTF(), in.readUTF(),
+                        in.readUTF(), readMap(in));
+            }
+            if (type == 88) {
+                return new QueryLatestObjectVersion(in.readUTF(), in.readUTF());
+            }
+            if (type == 89) {
+                return new QueryObjectVersion(in.readUTF(), in.readUTF(), in.readUTF());
+            }
+            if (type == 90) {
+                return new QueryObjectVersions(in.readUTF(), in.readUTF());
+            }
+            if (type == 91) {
+                String cmdId = in.readUTF();
+                MembershipChangeProposal.Action action =
+                        MembershipChangeProposal.Action.valueOf(in.readUTF());
+                ClusterMember member = in.readBoolean() ? readClusterMember(in) : null;
+                NodeIdentity target = readNullableIdentity(in);
+                return new ProposeMembershipChange(new MembershipChangeProposal(
+                        cmdId, action, member, target, in.readUTF(), in.readUTF()));
+            }
+            if (type == 92) {
+                return new CompactRepairHistory(new RepairHistoryCompactionProposal(
+                        in.readUTF(), readInstant(in), in.readInt()));
+            }
             if (type == 52) {
                 int cleanupVersion = readCleanupQueryVersion(in);
                 NodeIdentity target = NodeIdentity.parse(in.readUTF());
@@ -764,7 +991,14 @@ final class ControlPlaneCodec {
 
     static byte[] result(String value) { return value.getBytes(StandardCharsets.UTF_8); }
     static String text(byte[] bytes) { return new String(bytes, StandardCharsets.UTF_8); }
-    static String encode(BucketNamespace b) { return b.bucket() + "\t" + b.generation(); }
+    static String encode(BucketNamespace b) {
+        if (b.configJson().isEmpty()) {
+            return b.bucket() + "\t" + b.generation();
+        }
+        return b.bucket() + "\t" + b.generation() + "\t"
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(
+                        b.configJson().getBytes(StandardCharsets.UTF_8));
+    }
 
     static String encode(MaintenanceCycleLease lease) {
         return encodeBinary(out -> {
@@ -916,7 +1150,13 @@ final class ControlPlaneCodec {
                     fencingToken, evidence, readInstant(in), in.readUTF());
         });
     }
-    static BucketNamespace decodeBucket(String value) { String[] f = value.split("\\t", -1); return new BucketNamespace(f[0], Long.parseLong(f[1])); }
+    static BucketNamespace decodeBucket(String value) {
+        String[] f = value.split("\\t", -1);
+        String configJson = f.length > 2 && !f[2].isEmpty()
+                ? new String(Base64.getUrlDecoder().decode(f[2]), StandardCharsets.UTF_8)
+                : "";
+        return new BucketNamespace(f[0], Long.parseLong(f[1]), configJson);
+    }
     static String encodeBuckets(List<BucketNamespace> buckets) {
         return buckets.stream().map(ControlPlaneCodec::encode).reduce((left, right) -> left + "\\n" + right).orElse("");
     }
@@ -925,11 +1165,16 @@ final class ControlPlaneCodec {
         return java.util.Arrays.stream(value.split("\\n", -1)).map(ControlPlaneCodec::decodeBucket).toList();
     }
     static String encode(ObjectReferenceGeneration r) {
-        return String.join("\t", r.bucket(), r.objectKey(), Long.toString(r.generation()), r.operationId(), r.artifactId(),
+        String base = String.join("\t", r.bucket(), r.objectKey(), Long.toString(r.generation()), r.operationId(), r.artifactId(),
                 Long.toString(r.length()), r.sha256(), r.topologyEpoch(), r.policyEpoch(),
                 r.replicas().stream().sorted().map(NodeIdentity::toString).reduce((a,b) -> a + "," + b).orElse(""),
                 encodeMetadata(r.metadata()), r.storageLayout().name(),
                 encodeEcShards(r.ecShards(), r.storageLayout()));
+        if (r.metadata().objectConfigJson().isEmpty()) {
+            return base;
+        }
+        return base + "\t" + Base64.getUrlEncoder().withoutPadding().encodeToString(
+                r.metadata().objectConfigJson().getBytes(StandardCharsets.UTF_8));
     }
     static ObjectReferenceGeneration decodeReference(String value) {
         String[] f = value.split("\\t", -1);
@@ -940,8 +1185,180 @@ final class ControlPlaneCodec {
                 ? ClusterStorageLayout.valueOf(f[11]) : ClusterStorageLayout.WHOLE_OBJECT_REPLICATED;
         List<EcShardReference> ecShards = f.length > 12
                 ? decodeEcShards(f[12], layout) : List.of();
+        if (f.length > 13 && !f[13].isEmpty()) {
+            metadata = metadata.withObjectConfigJson(
+                    new String(Base64.getUrlDecoder().decode(f[13]), StandardCharsets.UTF_8));
+        }
         return new ObjectReferenceGeneration(f[0], f[1], Long.parseLong(f[2]), f[3], f[4],
                 Long.parseLong(f[5]), f[6], f[7], f[8], replicas, metadata, layout, ecShards);
+    }
+
+    static String encodeVersionedPublishResult(ClusterVersionedPublishResult result) {
+        return encodeBinary(out -> {
+            out.writeUTF(encode(result.reference()));
+            writeNullableText(out, result.versionId());
+        });
+    }
+
+    static ClusterVersionedPublishResult decodeVersionedPublishResult(String encoded) {
+        return decodeBinary(encoded, in -> new ClusterVersionedPublishResult(
+                decodeReference(in.readUTF()), readNullableText(in)));
+    }
+
+    static String encodeDeleteVersionResult(ClusterDeleteVersionResult result) {
+        return encodeBinary(out -> {
+            out.writeUTF(result.bucket());
+            out.writeUTF(result.objectKey());
+            writeNullableText(out, result.versionId());
+            out.writeBoolean(result.deleteMarker());
+            writeNullableText(out, result.deleteMarkerVersionId());
+        });
+    }
+
+    static ClusterDeleteVersionResult decodeDeleteVersionResult(String encoded) {
+        return decodeBinary(encoded, in -> new ClusterDeleteVersionResult(
+                in.readUTF(), in.readUTF(), readNullableText(in),
+                in.readBoolean(), readNullableText(in)));
+    }
+
+    static void writeObjectVersionRecord(
+            DataOutputStream out, ClusterObjectVersionRecord record) throws IOException {
+        out.writeUTF(record.bucket());
+        out.writeUTF(record.objectKey());
+        out.writeUTF(record.versionId());
+        out.writeBoolean(record.deleteMarker());
+        out.writeBoolean(record.latest());
+        writeInstant(out, record.lastModified());
+        out.writeBoolean(record.reference() != null);
+        if (record.reference() != null) {
+            out.writeUTF(encode(record.reference()));
+        }
+        writeMap(out, record.versionTags());
+    }
+
+    static ClusterObjectVersionRecord readObjectVersionRecord(
+            DataInputStream in) throws IOException {
+        String bucket = in.readUTF();
+        String key = in.readUTF();
+        String versionId = in.readUTF();
+        boolean deleteMarker = in.readBoolean();
+        boolean latest = in.readBoolean();
+        Instant lastModified = readInstant(in);
+        ObjectReferenceGeneration ref = in.readBoolean() ? decodeReference(in.readUTF()) : null;
+        Map<String, String> tags = readMap(in);
+        return new ClusterObjectVersionRecord(
+                bucket, key, versionId, deleteMarker, latest, lastModified, ref, tags);
+    }
+
+    static String encodeObjectVersionRecord(ClusterObjectVersionRecord record) {
+        return encodeBinary(out -> writeObjectVersionRecord(out, record));
+    }
+
+    static ClusterObjectVersionRecord decodeObjectVersionRecord(String encoded) {
+        return decodeBinary(encoded, ControlPlaneCodec::readObjectVersionRecord);
+    }
+
+    static String encodeObjectVersionRecords(List<ClusterObjectVersionRecord> records) {
+        return encodeBinary(out -> {
+            out.writeInt(records.size());
+            for (ClusterObjectVersionRecord record : records) {
+                writeObjectVersionRecord(out, record);
+            }
+        });
+    }
+
+    static List<ClusterObjectVersionRecord> decodeObjectVersionRecords(String encoded) {
+        return decodeBinary(encoded, in -> {
+            int count = readCount(in, "object version record");
+            List<ClusterObjectVersionRecord> list = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                list.add(readObjectVersionRecord(in));
+            }
+            return List.copyOf(list);
+        });
+    }
+
+    static void writeClusterMember(DataOutputStream out, ClusterMember member) throws IOException {
+        out.writeUTF(member.name());
+        out.writeUTF(member.identity().toString());
+        out.writeUTF(member.host());
+        out.writeInt(member.controlPort());
+        out.writeUTF(member.dataHost());
+        out.writeInt(member.dataPort());
+        out.writeUTF(member.failureDomain());
+    }
+
+    static ClusterMember readClusterMember(DataInputStream in) throws IOException {
+        return new ClusterMember(
+                in.readUTF(),
+                NodeIdentity.parse(in.readUTF()),
+                in.readUTF(),
+                in.readInt(),
+                in.readUTF(),
+                in.readInt(),
+                in.readUTF());
+    }
+
+    static void writeMembershipSnapshot(
+            DataOutputStream out, MembershipSnapshot snapshot) throws IOException {
+        out.writeUTF(snapshot.topologyEpoch());
+        out.writeUTF(snapshot.policyEpoch());
+        out.writeInt(snapshot.voters().size());
+        for (ClusterMember member : snapshot.voters()) {
+            writeClusterMember(out, member);
+        }
+        List<NodeIdentity> decom = snapshot.decommissioningVoters().stream().sorted().toList();
+        out.writeInt(decom.size());
+        for (NodeIdentity id : decom) {
+            out.writeUTF(id.toString());
+        }
+    }
+
+    static MembershipSnapshot readMembershipSnapshot(DataInputStream in) throws IOException {
+        String topologyEpoch = in.readUTF();
+        String policyEpoch = in.readUTF();
+        int voterCount = readCount(in, "voter");
+        List<ClusterMember> voters = new ArrayList<>(voterCount);
+        for (int i = 0; i < voterCount; i++) {
+            voters.add(readClusterMember(in));
+        }
+        int decomCount = readCount(in, "decommissioning voter");
+        java.util.Set<NodeIdentity> decom = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < decomCount; i++) {
+            decom.add(NodeIdentity.parse(in.readUTF()));
+        }
+        return new MembershipSnapshot(voters, topologyEpoch, policyEpoch, decom);
+    }
+
+    static String encodeMembershipSnapshot(MembershipSnapshot snapshot) {
+        return encodeBinary(out -> writeMembershipSnapshot(out, snapshot));
+    }
+
+    static MembershipSnapshot decodeMembershipSnapshot(String encoded) {
+        return decodeBinary(encoded, ControlPlaneCodec::readMembershipSnapshot);
+    }
+
+    static void writeRepairCompactionResult(
+            DataOutputStream out, RepairHistoryCompactionResult result) throws IOException {
+        out.writeUTF(result.commandId());
+        out.writeInt(result.compactedJobs());
+        out.writeInt(result.compactedCommandResults());
+        out.writeInt(result.remainingTerminalJobs());
+        out.writeInt(result.activeJobsUntouched());
+    }
+
+    static RepairHistoryCompactionResult readRepairCompactionResult(
+            DataInputStream in) throws IOException {
+        return new RepairHistoryCompactionResult(
+                in.readUTF(), in.readInt(), in.readInt(), in.readInt(), in.readInt());
+    }
+
+    static String encodeRepairCompactionResult(RepairHistoryCompactionResult result) {
+        return encodeBinary(out -> writeRepairCompactionResult(out, result));
+    }
+
+    static RepairHistoryCompactionResult decodeRepairCompactionResult(String encoded) {
+        return decodeBinary(encoded, ControlPlaneCodec::readRepairCompactionResult);
     }
     static String encode(ObjectDeletionTombstone tombstone) {
         return encodeBinary(out -> {
@@ -1761,7 +2178,12 @@ final class ControlPlaneCodec {
     }
     @FunctionalInterface private interface IoWriter { void write(DataOutputStream out) throws IOException; }
     @FunctionalInterface private interface IoReader<T> { T read(DataInputStream in) throws IOException; }
-    sealed interface Command permits CreateBucket, Publish, DeleteObject, SaveMultipart,
+    sealed interface Command permits CreateBucket, SaveBucket, DeleteBucket,
+            Publish, PublishVersioned, UpdateObjectMetadata, RenameObject,
+            CreateDeleteMarker, DeleteObjectVersion, UpdateObjectVersionTags,
+            QueryLatestObjectVersion, QueryObjectVersion, QueryObjectVersions,
+            ProposeMembershipChange, CompactRepairHistory,
+            DeleteObject, SaveMultipart,
             EcPublish, RebalanceEc, RebalanceEcParameterized, QueryMembership, QueryBucket,
             QueryReference, QueryBuckets, QueryReferences, QueryObjectGeneration, QueryTombstone,
             QueryMultipart, QueryMultiparts, QueryMultipartUploads,
@@ -1771,6 +2193,60 @@ final class ControlPlaneCodec {
             MultipartExpiryWrite, MultipartExpiryWriteV2, QueryMultipartExpiry,
             CommitMultipartExpiryPolicy, QueryMultipartExpiryPolicy {}
     record CreateBucket(String bucket) implements Command {}
+    record SaveBucket(String bucket, String configJson) implements Command {}
+    record DeleteBucket(String bucket) implements Command {}
+    record PublishVersioned(
+            String bucket,
+            String key,
+            long priorGeneration,
+            String operationId,
+            String artifactId,
+            long length,
+            String sha256,
+            String topologyEpoch,
+            String policyEpoch,
+            List<NodeIdentity> replicas,
+            ClusterObjectMetadata metadata,
+            ClusterWritePrecondition precondition,
+            boolean bucketVersioningEnabled,
+            String versionId) implements Command {
+        PublishVersioned {
+            replicas = replicas.stream().distinct().sorted(Comparator.naturalOrder()).toList();
+        }
+    }
+    record UpdateObjectMetadata(
+            String bucket,
+            String key,
+            long expectedGeneration,
+            String operationId,
+            ClusterObjectMetadata metadata) implements Command {}
+    record RenameObject(
+            String bucket,
+            String oldKey,
+            String newKey,
+            String operationId,
+            Instant renamedAt) implements Command {}
+    record CreateDeleteMarker(
+            String bucket,
+            String key,
+            String versionId,
+            boolean bucketVersioningEnabled,
+            Instant deletedAt) implements Command {}
+    record DeleteObjectVersion(
+            String bucket,
+            String key,
+            String versionId,
+            Instant deletedAt) implements Command {}
+    record UpdateObjectVersionTags(
+            String bucket,
+            String key,
+            String versionId,
+            Map<String, String> tags) implements Command {}
+    record QueryLatestObjectVersion(String bucket, String key) implements Command {}
+    record QueryObjectVersion(String bucket, String key, String versionId) implements Command {}
+    record QueryObjectVersions(String bucket, String prefix) implements Command {}
+    record ProposeMembershipChange(MembershipChangeProposal proposal) implements Command {}
+    record CompactRepairHistory(RepairHistoryCompactionProposal proposal) implements Command {}
     record DeleteObject(ObjectDeleteProposal proposal) implements Command {}
     record SaveMultipart(MultipartStateProposal proposal) implements Command {}
     record Publish(String bucket, String key, long priorGeneration, String operationId, String artifactId, long length,

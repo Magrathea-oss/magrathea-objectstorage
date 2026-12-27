@@ -70,16 +70,13 @@ import static java.nio.file.StandardOpenOption.WRITE;
  *   FileUnit     → directObjectsRoot / &lt;uuid&gt; (with &lt;uuid&gt;.sha256 sidecar)
  *   ChunkUnit    → chunksRoot / &lt;uuid&gt; (with &lt;uuid&gt;.sha256 sidecar)
  *   ECStripeUnit/ECShardUnit → chunksRoot / &lt;uuid&gt; with a committed node identity
- *   PartUnit     → NOT YET IMPLEMENTED (future multipart support)
+ *   PartUnit     → chunksRoot / &lt;uuid&gt; (zero-copy linked or streamed multipart part)
  *
  * FileUnit naming convention: the file is stored as &lt;uuid&gt; in the dedicated
  * whole-object namespace. The schema-2 manifest labels it {@code WHOLE_OBJECT}; typed
  * reads use that kind to select the namespace. The SHA-256 sidecar preserves the same
- * atomic publication and integrity protocol used by segmented artifacts.
- *
- * TODO (criticality 3): PartUnit storage remains a later multipart slice.
- * TODO (criticality 4): Temp-file cleanup on mid-pipeline failure is per-call only
- *   (handled by onErrorResume below). Cross-cutting cleanup port not yet added.
+ * atomic publication and integrity protocol used by segmented artifacts. Mid-pipeline
+ * error and cancellation rollback deletes uncommitted artifacts via {@link #deleteUncommitted}.
  */
 public class FileSystemStorePort implements StorePort, AutoCloseable {
 
@@ -812,6 +809,27 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
 
     public Optional<LocalPipelineFaultAdapter> localFaultAdapter() {
         return Optional.ofNullable(localFaultAdapter);
+    }
+
+    @Override
+    public Mono<Void> deleteUncommitted(StorageTrace trace) {
+        if (trace == null || trace.deduplicatedReuse() || trace.storageRef().isEmpty()) {
+            return Mono.empty();
+        }
+        return Mono.fromRunnable(() -> {
+            String ref = trace.storageRef().get();
+            Path dir = ("file".equals(trace.unitKind()) || "whole-object".equals(trace.unitKind()))
+                ? directObjectsRoot
+                : chunksRoot;
+            Path payload = dir.resolve(ref);
+            Path sidecar = dir.resolve(ref + ".sha256");
+            try {
+                Files.deleteIfExists(sidecar);
+                Files.deleteIfExists(payload);
+            } catch (IOException ignored) {
+                // Best-effort uncommitted cleanup; orphan reconciliation handles crash residue.
+            }
+        });
     }
 
     @Override
