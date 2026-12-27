@@ -414,7 +414,8 @@ public class StorageEngineReactiveS3ObjectRepository
             return true;
         }
         return object.userMetadata() != null
-            && "1".equals(object.userMetadata().get("x-magrathea-internal-sse"))
+            && ("1".equals(object.userMetadata().get("x-magrathea-internal-sse"))
+                || "1".equals(object.userMetadata().get("x-magrathea-internal-ssec")))
             && committed.createdAt() != null
             && committed.createdAt().equals(object.createdAt());
     }

@@ -48,6 +48,9 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
                     result.errorCode(), result.message())));
         }
 
+        S3AuthenticationToken authenticatedToken = S3AuthenticationToken.authenticated(
+            result.principal(), result.accessKey(), result.principalArn(), result.accountId());
+
         String declaredPayloadHash = exchange.getRequest().getHeaders().getFirst("X-Amz-Content-SHA256");
         if ("STREAMING-UNSIGNED-PAYLOAD-TRAILER".equals(declaredPayloadHash)) {
             try {
@@ -63,7 +66,7 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
                                         "X-Amz-Decoded-Content-Length"),
                                 exchange.getRequest().getHeaders().getFirst("X-Amz-Trailer"));
                 exchange.getAttributes().put(AWS_STREAMING_SPEC_ATTRIBUTE, specification);
-                return Mono.just(S3AuthenticationToken.authenticated(result.principal()));
+                return Mono.just(authenticatedToken);
             } catch (S3StreamingPayloadException malformed) {
                 return Mono.error(new S3AuthenticationException(
                         malformed.errorCode(), malformed.getMessage()));
@@ -73,7 +76,7 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
             if (supportsStorageConsumedExactPutVerification(exchange)) {
                 exchange.getAttributes().put(EXACT_PAYLOAD_SPEC_ATTRIBUTE,
                     new S3ExactPayloadVerifier.Specification(declaredPayloadHash));
-                return Mono.just(S3AuthenticationToken.authenticated(result.principal()));
+                return Mono.just(authenticatedToken);
             }
             return bufferBody(exchange)
                 .flatMap(body -> {
@@ -88,11 +91,11 @@ public final class S3SigV4ServerAuthenticationConverter implements ServerAuthent
                         ));
                     }
                     exchange.getAttributes().put(CACHED_BODY_ATTRIBUTE, body);
-                    return Mono.just(S3AuthenticationToken.authenticated(result.principal()));
+                    return Mono.just(authenticatedToken);
                 });
         }
 
-        return Mono.just(S3AuthenticationToken.authenticated(result.principal()));
+        return Mono.just(authenticatedToken);
     }
 
     private Mono<Void> recordPublicAccessBlockDeny(ServerWebExchange exchange) {

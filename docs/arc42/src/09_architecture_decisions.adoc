@@ -538,4 +538,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Cursor-paginated listings, streaming S3 Select, off-callback gRPC repair writes, and opt-in policy durability profiles
 |✅ Accepted (2026-12-27)
 
+|link:../../adr/0134-dual-profile-security-full-iam-policy-engine-streaming-ssec-and-kms-port.md[0134]
+|Dual-profile security posture (`production` fail-closed vs `developer` homelab auto-bootstrap), full AWS IAM/Bucket Policy condition engine, 64 KiB streaming SSE-C, and pluggable Vault Transit KMS port
+|✅ Accepted (2026-12-27)
+
 |===

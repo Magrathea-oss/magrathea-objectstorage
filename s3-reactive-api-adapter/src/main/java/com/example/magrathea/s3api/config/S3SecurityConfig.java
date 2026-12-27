@@ -1,12 +1,15 @@
 package com.example.magrathea.s3api.config;
 
 import com.example.magrathea.s3api.security.FileS3SecurityAuditSink;
+import com.example.magrathea.s3api.security.HttpVaultTransitS3MasterKeyProvider;
 import com.example.magrathea.s3api.security.InMemoryS3SecurityAuditSink;
 import com.example.magrathea.s3api.security.LocalS3KeyManagementService;
 import com.example.magrathea.s3api.security.S3AccessDeniedHandler;
 import com.example.magrathea.s3api.security.S3AuthenticatedRequestDecorationWebFilter;
 import com.example.magrathea.s3api.security.S3AuthenticationEntryPoint;
 import com.example.magrathea.s3api.security.S3CredentialStore;
+import com.example.magrathea.s3api.security.S3DeveloperBootstrapInitializer;
+import com.example.magrathea.s3api.security.S3MasterKeyProvider;
 import com.example.magrathea.s3api.security.S3ReactiveAuthenticationManager;
 import com.example.magrathea.s3api.security.S3ReactiveAuthorizationManager;
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
@@ -118,26 +121,46 @@ public class S3SecurityConfig {
     }
 
     @Bean
+    @ConditionalOnMissingBean(S3MasterKeyProvider.class)
+    public S3MasterKeyProvider s3MasterKeyProvider(S3SecurityProperties properties) {
+        S3SecurityProperties.Kms kmsCfg = properties.getKms();
+        String provider = kmsCfg.getProvider() == null ? "local" : kmsCfg.getProvider().trim();
+        if ("vault-transit".equalsIgnoreCase(provider)) {
+            return new HttpVaultTransitS3MasterKeyProvider(
+                kmsCfg.getUri(), kmsCfg.getMount(), kmsCfg.getKeyName(), kmsCfg.getToken());
+        }
+        return S3MasterKeyProvider.local();
+    }
+
+    @Bean
     @ConditionalOnMissingBean(LocalS3KeyManagementService.class)
     public LocalS3KeyManagementService s3KeyManagementService(
             S3SecurityProperties properties,
+            S3MasterKeyProvider masterKeyProvider,
             @Value("${s3.security.enabled:false}") boolean securityEnabled,
             @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}") String storageRoot) {
         String keyFile;
         if (properties.getKeyFile() != null && !properties.getKeyFile().isBlank()) {
             keyFile = properties.getKeyFile();
-        } else if (securityEnabled) {
+        } else if (securityEnabled && !properties.isAutoBootstrap()) {
             keyFile = "data/security/s3-local-master.key";
         } else {
             keyFile = Path.of(storageRoot).resolve("metadata/security/s3-local-master.key").toString();
+            if (properties.isAutoBootstrap()) {
+                properties.setKeyFile(keyFile);
+            }
         }
-        return new LocalS3KeyManagementService(Path.of(keyFile));
+        LocalS3KeyManagementService kms = new LocalS3KeyManagementService(Path.of(keyFile), masterKeyProvider);
+        S3DeveloperBootstrapInitializer.ensureBootstrappedIfEnabled(properties, storageRoot, kms);
+        return kms;
     }
 
     @Bean
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
     public S3CredentialStore s3CredentialStore(S3SecurityProperties properties,
-                                               LocalS3KeyManagementService keyManagementService) {
+                                               LocalS3KeyManagementService keyManagementService,
+                                               @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}") String storageRoot) {
+        S3DeveloperBootstrapInitializer.ensureBootstrappedIfEnabled(properties, storageRoot, keyManagementService);
         return new S3CredentialStore(properties, keyManagementService);
     }
 
@@ -150,7 +173,11 @@ public class S3SecurityConfig {
 
     @Bean
     @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
-    public S3SecurityAuthorizer s3SecurityAuthorizer(S3SecurityProperties properties) {
+    public S3SecurityAuthorizer s3SecurityAuthorizer(
+            S3SecurityProperties properties,
+            LocalS3KeyManagementService keyManagementService,
+            @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}") String storageRoot) {
+        S3DeveloperBootstrapInitializer.ensureBootstrappedIfEnabled(properties, storageRoot, keyManagementService);
         return new S3SecurityAuthorizer(properties);
     }
 

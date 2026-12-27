@@ -128,7 +128,7 @@ public final class S3SigV4Verifier {
             return VerificationResult.denied("SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided");
         }
 
-        return VerificationResult.allowed(credentialEntry.get().principal());
+        return VerificationResult.allowed(credentialEntry.get());
     }
 
     private static Map<String, String> parseAuthorization(String value) {
@@ -256,13 +256,35 @@ public final class S3SigV4Verifier {
         }
     }
 
-    public record VerificationResult(boolean allowed, String principal, String errorCode, String message) {
+    public record VerificationResult(
+            boolean allowed,
+            String principal,
+            String accessKey,
+            String principalArn,
+            String accountId,
+            String errorCode,
+            String message) {
+        public VerificationResult(boolean allowed, String principal, String errorCode, String message) {
+            this(allowed, principal, null, null, null, errorCode, message);
+        }
+
         static VerificationResult allowed(String principal) {
-            return new VerificationResult(true, principal, null, null);
+            return new VerificationResult(true, principal, null, null, null, null, null);
+        }
+
+        static VerificationResult allowed(S3CredentialStore.Credential credential) {
+            return new VerificationResult(
+                true,
+                credential.principal(),
+                credential.accessKey(),
+                credential.principalArn(),
+                credential.accountId(),
+                null,
+                null);
         }
 
         static VerificationResult denied(String errorCode, String message) {
-            return new VerificationResult(false, null, errorCode, message);
+            return new VerificationResult(false, null, null, null, null, errorCode, message);
         }
     }
 }

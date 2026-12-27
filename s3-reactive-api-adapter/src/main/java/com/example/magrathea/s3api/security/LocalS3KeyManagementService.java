@@ -58,6 +58,8 @@ public final class LocalS3KeyManagementService {
     static final byte[] STREAM_ENVELOPE_MARKER = "\0STRM1".getBytes(StandardCharsets.US_ASCII);
     static final byte[] OBJECT_STREAM_MAGIC_V1 = "MAGSSE1\0STRM1".getBytes(StandardCharsets.US_ASCII);
     static final byte[] OBJECT_STREAM_MAGIC_V2 = "MAGSSE2\0STRM1".getBytes(StandardCharsets.US_ASCII);
+    public static final byte[] OBJECT_STREAM_MAGIC_SSEC = "MAGSSEC1\0STRM1".getBytes(StandardCharsets.US_ASCII);
+    private static final int SSEC_KEY_MD5_BYTES = 16;
     public static final int STREAM_FRAME_PLAINTEXT_BYTES = 64 * 1024;
     private static final int STREAM_ID_BYTES = 12;
     private static final int STREAM_FRAME_PREFIX_BYTES = Integer.BYTES;
@@ -86,11 +88,17 @@ public final class LocalS3KeyManagementService {
         PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
 
     private final Path keyFile;
+    private final S3MasterKeyProvider masterKeyProvider;
     private volatile KeyRing keyRing;
 
     public LocalS3KeyManagementService(Path keyFile) {
+        this(keyFile, S3MasterKeyProvider.local());
+    }
+
+    public LocalS3KeyManagementService(Path keyFile, S3MasterKeyProvider masterKeyProvider) {
         this.keyFile = keyFile;
-        this.keyRing = loadOrCreateKeyRing(keyFile);
+        this.masterKeyProvider = masterKeyProvider == null ? S3MasterKeyProvider.local() : masterKeyProvider;
+        this.keyRing = loadOrCreateKeyRing(keyFile, this.masterKeyProvider);
     }
 
     public String encryptSecret(String plaintext) {
@@ -237,13 +245,99 @@ public final class LocalS3KeyManagementService {
         });
     }
 
+    /**
+     * Deterministic ciphertext byte length for a known plaintext byte count encoded via
+     * {@link #encryptCustomerObjectStream} ({@code MAGSSEC1\0STRM1} 64 KiB framed SSE-C).
+     */
+    public long encryptedCustomerStreamLength(long plaintextLength) {
+        if (plaintextLength < 0) {
+            return -1L;
+        }
+        int headerLength = OBJECT_STREAM_MAGIC_SSEC.length + SSEC_KEY_MD5_BYTES + STREAM_ID_BYTES;
+        long frameCount = plaintextLength == 0L
+            ? 1L
+            : ((plaintextLength + STREAM_FRAME_PLAINTEXT_BYTES - 1L) / STREAM_FRAME_PLAINTEXT_BYTES);
+        return Math.addExact(
+            headerLength,
+            Math.addExact(Math.multiplyExact(frameCount, STREAM_FRAME_OVERHEAD_BYTES), plaintextLength));
+    }
+
+    /**
+     * Streams plaintext {@link DataBuffer}s through bounded 64 KiB AES-256-GCM frames using a
+     * customer-supplied 256-bit SSE-C key without ever persisting raw customer key material.
+     */
+    public Flux<DataBuffer> encryptCustomerObjectStream(
+            String bucket,
+            String key,
+            SecretKey customerKey,
+            byte[] keyMd5Bytes,
+            Flux<DataBuffer> plaintextStream,
+            DataBufferFactory bufferFactory,
+            Consumer<byte[]> plaintextChunkObserver,
+            Consumer<byte[]> ciphertextChunkObserver) {
+        if (customerKey == null || keyMd5Bytes == null || keyMd5Bytes.length != SSEC_KEY_MD5_BYTES) {
+            return Flux.error(new S3EncryptionException("Invalid SSE-C customer key specification"));
+        }
+        return Flux.defer(() -> {
+            byte[] associatedData = objectAssociatedData(bucket, key);
+            byte[] streamId = new byte[STREAM_ID_BYTES];
+            RANDOM.nextBytes(streamId);
+            byte[] header = ByteBuffer.allocate(
+                    OBJECT_STREAM_MAGIC_SSEC.length + SSEC_KEY_MD5_BYTES + STREAM_ID_BYTES)
+                .put(OBJECT_STREAM_MAGIC_SSEC)
+                .put(keyMd5Bytes)
+                .put(streamId)
+                .array();
+            StreamEncryptAccumulator accumulator = new StreamEncryptAccumulator(
+                customerKey, header, associatedData, plaintextChunkObserver, ciphertextChunkObserver);
+            return plaintextStream
+                .concatMap(buffer -> Flux.fromIterable(accumulator.onNext(buffer))
+                    .map(bufferFactory::wrap), 1)
+                .concatWith(Mono.fromCallable(() -> bufferFactory.wrap(accumulator.onComplete())))
+                .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+        });
+    }
+
+    /**
+     * Authenticates and decrypts an SSE-C ({@code MAGSSEC1\0STRM1}) ciphertext stream in bounded
+     * 64 KiB AES-256-GCM frames using the caller's verified customer key.
+     */
+    public Flux<DataBuffer> decryptCustomerObjectStream(
+            String bucket,
+            String key,
+            SecretKey customerKey,
+            byte[] expectedKeyMd5Bytes,
+            Flux<DataBuffer> ciphertextStream,
+            DataBufferFactory bufferFactory) {
+        if (customerKey == null || expectedKeyMd5Bytes == null
+                || expectedKeyMd5Bytes.length != SSEC_KEY_MD5_BYTES) {
+            return Flux.error(new S3EncryptionException("Invalid SSE-C customer key specification"));
+        }
+        return Flux.defer(() -> {
+            byte[] associatedData = objectAssociatedData(bucket, key);
+            CustomerStreamDecryptParser parser = new CustomerStreamDecryptParser(
+                customerKey, expectedKeyMd5Bytes, associatedData);
+            return ciphertextStream
+                .concatMap(buffer -> Flux.fromIterable(parser.onNext(buffer))
+                    .map(bufferFactory::wrap), 1)
+                .concatWith(Mono.defer(() -> {
+                    parser.onComplete();
+                    return Mono.empty();
+                }))
+                .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+        });
+    }
+
     public Path keyFile() {
         return keyFile;
     }
 
     public KeyStatus status() {
         KeyRing ring = keyRing;
-        return new KeyStatus("local-keyring", "AES-256-GCM", ring.currentKeyId(),
+        String providerName = "local".equals(masterKeyProvider.providerId())
+            ? "local-keyring"
+            : masterKeyProvider.providerId();
+        return new KeyStatus(providerName, "AES-256-GCM", ring.currentKeyId(),
             ring.keys().size(), ring.rotationGeneration(), true);
     }
 
@@ -713,6 +807,133 @@ public final class LocalS3KeyManagementService {
         }
     }
 
+    private static final class CustomerStreamDecryptParser {
+        private static final int HEADER_LEN =
+            OBJECT_STREAM_MAGIC_SSEC.length + SSEC_KEY_MD5_BYTES + STREAM_ID_BYTES;
+        private static final int MAX_FRAME_BODY_BYTES =
+            STREAM_FRAME_BODY_MIN_BYTES + STREAM_FRAME_PLAINTEXT_BYTES;
+
+        private final SecretKey customerKey;
+        private final byte[] expectedKeyMd5;
+        private final byte[] associatedData;
+        private final byte[] window = new byte[STREAM_FRAME_PREFIX_BYTES + MAX_FRAME_BODY_BYTES + 256];
+        private int length;
+        private byte[] streamHeader;
+        private int frameOrdinal;
+        private boolean finalFrameSeen;
+
+        private CustomerStreamDecryptParser(
+                SecretKey customerKey, byte[] expectedKeyMd5, byte[] associatedData) {
+            this.customerKey = customerKey;
+            this.expectedKeyMd5 = expectedKeyMd5;
+            this.associatedData = associatedData;
+        }
+
+        List<byte[]> onNext(DataBuffer buffer) {
+            try {
+                int readable = buffer.readableByteCount();
+                if (readable == 0) {
+                    return List.of();
+                }
+                byte[] chunk = new byte[readable];
+                buffer.read(chunk);
+                List<byte[]> out = new ArrayList<>();
+                int offset = 0;
+                while (offset < chunk.length) {
+                    int space = window.length - length;
+                    if (space <= 0) {
+                        throw new S3EncryptionException("SSE-C ciphertext frame window overflow");
+                    }
+                    int toCopy = Math.min(space, chunk.length - offset);
+                    System.arraycopy(chunk, offset, window, length, toCopy);
+                    length += toCopy;
+                    offset += toCopy;
+                    if (streamHeader == null) {
+                        if (length < HEADER_LEN) {
+                            continue;
+                        }
+                        if (!startsWith(window, OBJECT_STREAM_MAGIC_SSEC)) {
+                            throw new S3EncryptionException("SSE-C ciphertext envelope header is malformed");
+                        }
+                        byte[] headerMd5 = Arrays.copyOfRange(
+                            window,
+                            OBJECT_STREAM_MAGIC_SSEC.length,
+                            OBJECT_STREAM_MAGIC_SSEC.length + SSEC_KEY_MD5_BYTES);
+                        if (!MessageDigest.isEqual(headerMd5, expectedKeyMd5)) {
+                            throw new S3EncryptionException("SSE-C customer key digest mismatch");
+                        }
+                        streamHeader = Arrays.copyOf(window, HEADER_LEN);
+                        consumeWindowPrefix(HEADER_LEN);
+                    }
+                    extractFrames(out);
+                }
+                return out;
+            } finally {
+                DataBufferUtils.release(buffer);
+            }
+        }
+
+        void onComplete() {
+            if (streamHeader == null || !finalFrameSeen || length != 0) {
+                throw new S3EncryptionException("SSE-C authenticated ciphertext stream ended prematurely");
+            }
+        }
+
+        private void extractFrames(List<byte[]> out) {
+            int consumed = 0;
+            while (true) {
+                int remaining = length - consumed;
+                if (remaining == 0) {
+                    break;
+                }
+                if (finalFrameSeen) {
+                    throw new S3EncryptionException(
+                        "SSE-C ciphertext stream has trailing bytes after final frame");
+                }
+                if (remaining < STREAM_FRAME_PREFIX_BYTES) {
+                    break;
+                }
+                int frameBodyLen = ByteBuffer.wrap(window, consumed, STREAM_FRAME_PREFIX_BYTES).getInt();
+                if (frameBodyLen < STREAM_FRAME_BODY_MIN_BYTES || frameBodyLen > MAX_FRAME_BODY_BYTES) {
+                    throw new S3EncryptionException("SSE-C ciphertext stream declares an invalid frame length");
+                }
+                if (remaining < STREAM_FRAME_PREFIX_BYTES + frameBodyLen) {
+                    break;
+                }
+                int bodyStart = consumed + STREAM_FRAME_PREFIX_BYTES;
+                byte finalFlag = window[bodyStart];
+                if (finalFlag != 0 && finalFlag != 1) {
+                    throw new S3EncryptionException("SSE-C ciphertext stream carries an invalid finality flag");
+                }
+                byte[] nonce = Arrays.copyOfRange(
+                    window, bodyStart + 1, bodyStart + 1 + GCM_NONCE_BYTES);
+                byte[] cipherAndTag = Arrays.copyOfRange(
+                    window, bodyStart + 1 + GCM_NONCE_BYTES, bodyStart + frameBodyLen);
+                byte[] aad = authenticatedStreamFrameAad(
+                    streamHeader, associatedData, frameOrdinal++, finalFlag);
+                byte[] plain = decryptGcm(customerKey, nonce, aad, cipherAndTag);
+                if (finalFlag == 1) {
+                    finalFrameSeen = true;
+                }
+                if (plain.length > 0) {
+                    out.add(plain);
+                }
+                consumed += STREAM_FRAME_PREFIX_BYTES + frameBodyLen;
+            }
+            if (consumed > 0) {
+                consumeWindowPrefix(consumed);
+            }
+        }
+
+        private void consumeWindowPrefix(int count) {
+            int remaining = length - count;
+            if (remaining > 0) {
+                System.arraycopy(window, count, window, 0, remaining);
+            }
+            length = remaining;
+        }
+    }
+
     private static byte[] objectAssociatedData(String bucket, String key) {
         byte[] bucketBytes = bucket.getBytes(StandardCharsets.UTF_8);
         byte[] keyBytes = key.getBytes(StandardCharsets.UTF_8);
@@ -733,7 +954,7 @@ public final class LocalS3KeyManagementService {
         return true;
     }
 
-    private static KeyRing loadOrCreateKeyRing(Path keyFile) {
+    private static KeyRing loadOrCreateKeyRing(Path keyFile, S3MasterKeyProvider provider) {
         try {
             Path parent = keyFile.getParent();
             if (parent != null) {
@@ -744,7 +965,7 @@ public final class LocalS3KeyManagementService {
             }
             if (!Files.exists(keyFile)) {
                 byte[] key = randomKey();
-                persistRawKey(keyFile, key);
+                persistRawKey(keyFile, key, provider);
                 String keyId = keyId(key);
                 return new KeyRing(keyId, keyId, 0,
                     Map.of(keyId, new SecretKeySpec(key, AES)), false);
@@ -752,9 +973,9 @@ public final class LocalS3KeyManagementService {
             tightenPermissions(keyFile);
             String content = Files.readString(keyFile, StandardCharsets.UTF_8).trim();
             if (content.startsWith(KEY_RING_MAGIC + "\n")) {
-                return parseKeyRing(content);
+                return parseKeyRing(content, provider);
             }
-            byte[] key = decodeRawKey(content);
+            byte[] key = unwrapKey(content, provider);
             String keyId = keyId(key);
             return new KeyRing(keyId, keyId, 0,
                 Map.of(keyId, new SecretKeySpec(key, AES)), false);
@@ -764,7 +985,7 @@ public final class LocalS3KeyManagementService {
         }
     }
 
-    private static KeyRing parseKeyRing(String content) {
+    private static KeyRing parseKeyRing(String content, S3MasterKeyProvider provider) {
         Map<String, String> fields = new LinkedHashMap<>();
         String[] lines = content.split("\\R");
         for (int index = 1; index < lines.length; index++) {
@@ -796,7 +1017,7 @@ public final class LocalS3KeyManagementService {
             .sorted(Map.Entry.comparingByKey())
             .forEach(entry -> {
                 String id = validKeyId(entry.getKey().substring("key.".length()));
-                byte[] bytes = decodeRawKey(entry.getValue());
+                byte[] bytes = unwrapKey(entry.getValue(), provider);
                 if (!id.equals(keyId(bytes))) {
                     throw new S3EncryptionException("Local S3 key id does not match its key material");
                 }
@@ -831,13 +1052,13 @@ public final class LocalS3KeyManagementService {
         ring.keys().entrySet().stream()
             .sorted(Map.Entry.comparingByKey(Comparator.naturalOrder()))
             .forEach(entry -> content.append("key.").append(entry.getKey()).append('=')
-                .append(Base64.getEncoder().encodeToString(entry.getValue().getEncoded()))
+                .append(masterKeyProvider.wrapKeyMaterial(entry.getValue().getEncoded()))
                 .append('\n'));
         atomicWrite(keyFile, content.toString());
     }
 
-    private static void persistRawKey(Path keyFile, byte[] key) {
-        atomicWrite(keyFile, Base64.getEncoder().encodeToString(key));
+    private static void persistRawKey(Path keyFile, byte[] key, S3MasterKeyProvider provider) {
+        atomicWrite(keyFile, provider.wrapKeyMaterial(key));
     }
 
     private static void atomicWrite(Path target, String content) {
@@ -894,14 +1115,9 @@ public final class LocalS3KeyManagementService {
         }
     }
 
-    private static byte[] decodeRawKey(String encoded) {
-        byte[] key;
-        try {
-            key = Base64.getDecoder().decode(encoded);
-        } catch (IllegalArgumentException malformed) {
-            throw new S3EncryptionException("Local S3 key material is not valid Base64", malformed);
-        }
-        if (key.length != KEY_BYTES) {
+    private static byte[] unwrapKey(String stored, S3MasterKeyProvider provider) {
+        byte[] key = provider.unwrapKeyMaterial(stored);
+        if (key == null || key.length != KEY_BYTES) {
             throw new S3EncryptionException("Local S3 key material must contain 256 bits");
         }
         return key;

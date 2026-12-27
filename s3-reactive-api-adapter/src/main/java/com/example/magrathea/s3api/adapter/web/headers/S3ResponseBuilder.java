@@ -170,10 +170,27 @@ public final class S3ResponseBuilder {
         "GLACIER", "DEEP_ARCHIVE", "GLACIER_IR", "STANDARD_IA",
         "ONEZONE_IA", "REDUCED_REDUNDANCY", "INTELLIGENT_TIERING", "EXPRESS_ONEZONE");
 
+    public static void applyCustomerEncryptionHeadersIfPresent(
+            ServerResponse.HeadersBuilder<?> builder, Map<String, String> userMetadata) {
+        if (userMetadata != null && "1".equals(userMetadata.get("x-magrathea-internal-ssec"))) {
+            builder.header(
+                S3Header.X_AMZ_SERVER_SIDE_ENCRYPTION_CUSTOMER_ALGORITHM.headerName(), "AES256");
+            String ssecMd5 = userMetadata.get("x-magrathea-internal-ssec-key-md5");
+            if (ssecMd5 != null && !ssecMd5.isBlank()) {
+                builder.header(
+                    S3Header.X_AMZ_SERVER_SIDE_ENCRYPTION_CUSTOMER_KEY_MD5.headerName(), ssecMd5);
+            }
+        }
+    }
+
     private static void applyStoredInternalEncryptionHeadersIfNeeded(
             ServerResponse.HeadersBuilder<?> builder,
             EncryptionConfiguration encryption,
             Map<String, String> userMetadata) {
+        if (userMetadata != null && "1".equals(userMetadata.get("x-magrathea-internal-ssec"))) {
+            applyCustomerEncryptionHeadersIfPresent(builder, userMetadata);
+            return;
+        }
         if (encryption != null) {
             applyEncryptionHeaders(builder, encryption);
             return;

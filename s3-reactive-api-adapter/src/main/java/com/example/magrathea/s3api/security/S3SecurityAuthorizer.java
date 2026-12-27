@@ -5,8 +5,10 @@ import org.springframework.http.server.reactive.ServerHttpRequest;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 public final class S3SecurityAuthorizer {
 
@@ -24,6 +26,10 @@ public final class S3SecurityAuthorizer {
         this.policyStore = policyStore;
     }
 
+    public S3SecurityProperties properties() {
+        return properties;
+    }
+
     public AuthorizationResult authorize(String principal, ServerHttpRequest request) {
         RequestResource resource = RequestResource.from(request);
         return authorize(principal,
@@ -34,22 +40,41 @@ public final class S3SecurityAuthorizer {
     public AuthorizationResult authorize(String principal,
                                          S3RouteAuthorization.Resource resource,
                                          String expectedOwner) {
-        S3SecurityProperties.BucketRule bucketRule = properties.bucketRule(resource.bucket());
+        return authorize(
+            S3IamPolicyEngine.PolicyEvalContext.minimal(
+                principal, resource.action(), resource.bucket(), resource.key()),
+            expectedOwner);
+    }
+
+    public AuthorizationResult authorize(S3IamPolicyEngine.PolicyEvalContext evalContext,
+                                         String expectedOwner) {
+        String action = evalContext.action();
+        String bucket = evalContext.bucket();
+        String key = evalContext.key();
+        S3SecurityProperties.BucketRule bucketRule = properties.bucketRule(bucket);
         if (expectedOwner != null && !expectedOwner.isBlank()) {
             if (bucketRule == null || bucketRule.getOwner() == null || bucketRule.getOwner().isBlank()) {
-                return AuthorizationResult.denied(resource.action(), resource.bucket(), resource.key(),
-                    "expected-owner-unavailable");
+                return AuthorizationResult.denied(action, bucket, key, "expected-owner-unavailable");
             }
             if (!expectedOwner.equals(bucketRule.getOwner())) {
-                return AuthorizationResult.denied(resource.action(), resource.bucket(), resource.key(),
-                    "expected-owner-mismatch");
+                return AuthorizationResult.denied(action, bucket, key, "expected-owner-mismatch");
             }
         }
-        return authorize(principal, resource.action(), resource.bucket(), resource.key());
+        return authorizeContext(evalContext);
     }
 
     public AuthorizationResult authorize(String principal, String action, String bucket, String key) {
+        return authorizeContext(
+            S3IamPolicyEngine.PolicyEvalContext.minimal(principal, action, bucket, key));
+    }
+
+    private AuthorizationResult authorizeContext(S3IamPolicyEngine.PolicyEvalContext ctx) {
+        String principal = ctx.principal();
+        String action = ctx.action();
+        String bucket = ctx.bucket();
+        String key = ctx.key();
         List<DurableS3SecurityPolicyStore.PolicyRule> persistedRules = policyRules();
+
         boolean denied = properties.getDenyRules().stream()
             .anyMatch(rule -> rule.matches(principal, action, bucket, key));
         if (!denied) {
@@ -57,10 +82,25 @@ public final class S3SecurityAuthorizer {
                 .filter(DurableS3SecurityPolicyStore.PolicyRule::deny)
                 .anyMatch(rule -> rule.matches(principal, action, bucket, key));
         }
+
+        boolean jsonIamAllowed = false;
+        for (String jsonPolicy : applicablePrincipalPolicies(ctx)) {
+            S3IamPolicyEngine.PolicyDecision decision =
+                S3IamPolicyEngine.evaluateIamPolicy(jsonPolicy, ctx);
+            if (decision == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
+                denied = true;
+                break;
+            }
+            if (decision == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW) {
+                jsonIamAllowed = true;
+            }
+        }
+
         if (denied) {
             return AuthorizationResult.denied(action, bucket, key, "explicit-deny");
         }
-        boolean allowed = properties.getAllowRules().stream()
+
+        boolean allowed = jsonIamAllowed || properties.getAllowRules().stream()
             .anyMatch(rule -> rule.matches(principal, action, bucket, key));
         if (!allowed) {
             allowed = persistedRules.stream()
@@ -71,6 +111,29 @@ public final class S3SecurityAuthorizer {
             return AuthorizationResult.allowed(action, bucket, key);
         }
         return AuthorizationResult.denied(action, bucket, key, "no-allowing-policy");
+    }
+
+    private List<String> applicablePrincipalPolicies(S3IamPolicyEngine.PolicyEvalContext ctx) {
+        Map<String, String> policies = properties.getPrincipalPolicies();
+        if (policies == null || policies.isEmpty()) {
+            return List.of();
+        }
+        List<String> matched = new ArrayList<>(3);
+        String wildcard = policies.get("*");
+        if (wildcard != null && !wildcard.isBlank()) {
+            matched.add(wildcard);
+        }
+        String byPrincipal = policies.get(ctx.principal());
+        if (byPrincipal != null && !byPrincipal.isBlank()) {
+            matched.add(byPrincipal);
+        }
+        if (ctx.principalArn() != null && !ctx.principalArn().equals(ctx.principal())) {
+            String byArn = policies.get(ctx.principalArn());
+            if (byArn != null && !byArn.isBlank()) {
+                matched.add(byArn);
+            }
+        }
+        return matched;
     }
 
     private List<DurableS3SecurityPolicyStore.PolicyRule> policyRules() {

@@ -1,5 +1,7 @@
 package com.example.magrathea.s3api.security;
 
+import com.example.magrathea.objectstore.domain.valueobject.BucketConfig;
+import com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration;
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.codec.HttpMessageReader;
@@ -13,15 +15,9 @@ import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.StreamReadFeature;
-import tools.jackson.core.json.JsonFactory;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
 
 /** Authorizes the exact handler selected by the sole S3 RouterFunction. */
 public final class S3ReactiveAuthorizationManager
@@ -32,8 +28,6 @@ public final class S3ReactiveAuthorizationManager
     private final RouterFunction<ServerResponse> s3Routes;
     private final ReactiveBucketService bucketService;
     private final List<HttpMessageReader<?>> messageReaders;
-    private static final JsonMapper POLICY_MAPPER = JsonMapper.builder(
-        JsonFactory.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build()).build();
 
     public S3ReactiveAuthorizationManager(S3SecurityAuthorizer authorizer,
                                           S3SecurityAuditSink auditSink,
@@ -52,9 +46,9 @@ public final class S3ReactiveAuthorizationManager
         return authentication
             .filter(Authentication::isAuthenticated)
             .filter(S3AuthenticationToken.class::isInstance)
-            .map(Authentication::getName)
-            .flatMap(principal -> selectedResource(context)
-                .flatMap(resource -> authorize(principal, context, resource)))
+            .cast(S3AuthenticationToken.class)
+            .flatMap(authToken -> selectedResource(context)
+                .flatMap(resource -> authorize(authToken, context, resource)))
             .cast(AuthorizationResult.class)
             .defaultIfEmpty(new AuthorizationDecision(false));
     }
@@ -70,131 +64,75 @@ public final class S3ReactiveAuthorizationManager
                 S3RouteAuthorization.NO_MATCHING_ROUTE_ACTION, "", ""));
     }
 
-    private Mono<Boolean> bucketPolicyDenies(S3RouteAuthorization.Resource resource, boolean otherwiseAllowed) {
-        if (!otherwiseAllowed || resource.bucket().isBlank()) {
-            return Mono.just(false);
-        }
-        return bucketService.findByName(resource.bucket())
-            .flatMap(bucket -> bucket.bucketConfig() == null
-                ? Mono.empty()
-                : Mono.justOrEmpty(bucket.bucketConfig().getBucketPolicy()))
-            .map(policy -> policyDenies(policy, resource))
-            .defaultIfEmpty(false);
-    }
-
-    /**
-     * Explicit denies are evaluated conservatively: principal and condition constraints are treated
-     * as potentially matching until their identity and condition evaluators are available. Stored
-     * policy allows do not grant access. Malformed deny data fails closed.
-     */
-    private static boolean policyDenies(String policy, S3RouteAuthorization.Resource resource) {
-        try {
-            JsonNode document = POLICY_MAPPER.readTree(policy);
-            if (document == null || !document.isObject()) {
-                return true;
-            }
-            JsonNode statements = document.path("Statement");
-            if (statements.isObject()) {
-                return statementDenies(statements, resource);
-            }
-            if (!statements.isArray() || statements.isEmpty()) {
-                return true;
-            }
-            for (var statement : statements) {
-                if (statementDenies(statement, resource)) {
-                    return true;
-                }
-            }
-            return false;
-        } catch (JacksonException error) {
-            return true;
-        }
-    }
-
-    private static boolean statementDenies(JsonNode statement, S3RouteAuthorization.Resource resource) {
-        if (!statement.isObject()) {
-            return true;
-        }
-        var effect = statement.path("Effect");
-        if (!effect.isString()) {
-            return true;
-        }
-        if ("Allow".equals(effect.asString())) {
-            return false;
-        }
-        if (!"Deny".equals(effect.asString())) {
-            return true;
-        }
-        String arn = "arn:aws:s3:::" + resource.bucket()
-            + (resource.key().isEmpty() ? "" : "/" + resource.key());
-        Boolean actionMatches = selectorMatches(statement, "Action", "NotAction", resource.action(), true);
-        Boolean resourceMatches = selectorMatches(statement, "Resource", "NotResource", arn, false);
-        return actionMatches == null || resourceMatches == null || (actionMatches && resourceMatches);
-    }
-
-    private static Boolean selectorMatches(JsonNode statement, String direct, String inverse,
-                                           String value, boolean caseInsensitive) {
-        boolean hasDirect = statement.has(direct);
-        boolean hasInverse = statement.has(inverse);
-        if (hasDirect == hasInverse) {
-            return null;
-        }
-        JsonNode selector = statement.path(hasDirect ? direct : inverse);
-        boolean matches = false;
-        if (selector.isString() && !selector.asString().isBlank()) {
-            matches = wildcardMatches(selector.asString(), value, caseInsensitive);
-        } else if (selector.isArray() && !selector.isEmpty()) {
-            for (var element : selector) {
-                if (!element.isString() || element.asString().isBlank()) {
-                    return null;
-                }
-                matches |= wildcardMatches(element.asString(), value, caseInsensitive);
-            }
-        } else {
-            return null;
-        }
-        return hasInverse ? !matches : matches;
-    }
-
-    private static boolean wildcardMatches(String pattern, String value, boolean caseInsensitive) {
-        if (caseInsensitive) {
-            pattern = pattern.toLowerCase(Locale.ROOT);
-            value = value.toLowerCase(Locale.ROOT);
-        }
-        int p = 0;
-        int v = 0;
-        int star = -1;
-        int retry = 0;
-        while (v < value.length()) {
-            if (p < pattern.length() && (pattern.charAt(p) == '?' || pattern.charAt(p) == value.charAt(v))) {
-                p++;
-                v++;
-            } else if (p < pattern.length() && pattern.charAt(p) == '*') {
-                star = p++;
-                retry = v;
-            } else if (star >= 0) {
-                p = star + 1;
-                v = ++retry;
-            } else {
-                return false;
-            }
-        }
-        while (p < pattern.length() && pattern.charAt(p) == '*') {
-            p++;
-        }
-        return p == pattern.length();
-    }
-
-    private Mono<AuthorizationDecision> authorize(String principal, AuthorizationContext context,
+    private Mono<AuthorizationDecision> authorize(S3AuthenticationToken authToken,
+                                                   AuthorizationContext context,
                                                    S3RouteAuthorization.Resource resource) {
-        S3SecurityAuthorizer.AuthorizationResult authorization = authorizer.authorize(principal,
-            resource, context.getExchange().getRequest().getHeaders()
-                .getFirst("x-amz-expected-bucket-owner"));
-        return bucketPolicyDenies(resource, authorization.allowed())
-            .flatMap(denied -> audit(principal, denied
-                ? S3SecurityAuthorizer.AuthorizationResult.denied(resource.action(), resource.bucket(),
-                    resource.key(), "bucket-policy-deny")
-                : authorization));
+        String principal = authToken.getName();
+        String expectedOwner = context.getExchange().getRequest().getHeaders()
+            .getFirst("x-amz-expected-bucket-owner");
+        S3SecurityProperties props = authorizer.properties();
+        S3SecurityProperties.BucketRule bucketRule = props.bucketRule(resource.bucket());
+        String ownerAccount = bucketRule != null ? bucketRule.getOwner() : null;
+
+        return loadBucketSecurityMetadata(resource.bucket())
+            .flatMap(meta -> {
+                S3IamPolicyEngine.PolicyEvalContext evalContext =
+                    S3IamPolicyEngine.PolicyEvalContext.fromExchange(
+                        authToken,
+                        resource,
+                        context.getExchange(),
+                        ownerAccount,
+                        meta.restrictPublicBuckets(),
+                        props.isTrustForwardedFor(),
+                        Instant.now());
+
+                S3SecurityAuthorizer.AuthorizationResult iamResult =
+                    authorizer.authorize(evalContext, expectedOwner);
+
+                // Immediate terminal rejections: expected-owner failure or IAM explicit deny
+                if (!iamResult.allowed() && !"no-allowing-policy".equals(iamResult.reason())) {
+                    return audit(principal, iamResult);
+                }
+
+                // Evaluate S3 Bucket Policy (Explicit Deny > IAM Allow || Bucket Policy Allow > Implicit Deny)
+                if (meta.bucketPolicy() != null && !meta.bucketPolicy().isBlank()) {
+                    S3IamPolicyEngine.PolicyDecision bucketDecision =
+                        S3IamPolicyEngine.evaluateBucketPolicy(meta.bucketPolicy(), evalContext);
+                    if (bucketDecision == S3IamPolicyEngine.PolicyDecision.EXPLICIT_DENY) {
+                        return audit(principal, S3SecurityAuthorizer.AuthorizationResult.denied(
+                            resource.action(), resource.bucket(), resource.key(), "bucket-policy-deny"));
+                    }
+                    if (bucketDecision == S3IamPolicyEngine.PolicyDecision.EXPLICIT_ALLOW) {
+                        return audit(principal, S3SecurityAuthorizer.AuthorizationResult.allowed(
+                            resource.action(), resource.bucket(), resource.key()));
+                    }
+                }
+
+                return audit(principal, iamResult);
+            });
+    }
+
+    private Mono<BucketSecurityMetadata> loadBucketSecurityMetadata(String bucketName) {
+        if (bucketService == null || bucketName == null || bucketName.isBlank()) {
+            return Mono.just(BucketSecurityMetadata.EMPTY);
+        }
+        return bucketService.findByName(bucketName)
+            .map(bucket -> {
+                BucketConfig cfg = bucket.bucketConfig();
+                if (cfg == null) {
+                    return BucketSecurityMetadata.EMPTY;
+                }
+                String policy = cfg.getBucketPolicy().orElse(null);
+                boolean restrictPublic = cfg.getPublicAccessBlockConfiguration()
+                    .map(PublicAccessBlockConfiguration::restrictPublicBuckets)
+                    .orElse(false);
+                return new BucketSecurityMetadata(policy, restrictPublic);
+            })
+            .defaultIfEmpty(BucketSecurityMetadata.EMPTY);
+    }
+
+    private record BucketSecurityMetadata(String bucketPolicy, boolean restrictPublicBuckets) {
+        static final BucketSecurityMetadata EMPTY = new BucketSecurityMetadata(null, false);
     }
 
     private Mono<AuthorizationDecision> audit(String principal,

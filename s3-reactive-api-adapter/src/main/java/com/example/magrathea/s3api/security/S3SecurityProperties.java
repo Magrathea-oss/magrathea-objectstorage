@@ -3,23 +3,34 @@ package com.example.magrathea.s3api.security;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @ConfigurationProperties(prefix = "s3.security")
 public class S3SecurityProperties {
 
     private boolean enabled = false;
+    private boolean failClosedValidation = false;
+    private boolean allowEphemeralRoot = false;
+    private boolean autoBootstrap = false;
+    private boolean trustForwardedFor = false;
+    private String bootstrapReceiptFile;
+    private String bootstrapRootAccessKey;
+    private String bootstrapRootSecretKey;
     private String region = "us-east-1";
     private long allowedClockSkewSeconds = 900;
     private List<Credential> credentials = new ArrayList<>();
     private List<AllowRule> allowRules = new ArrayList<>();
     private List<AllowRule> denyRules = new ArrayList<>();
     private List<BucketRule> bucketRules = new ArrayList<>();
+    private Map<String, String> principalPolicies = new LinkedHashMap<>();
     private String credentialFile;
     private String policyFile;
     private String keyFile;
     private String auditFile;
     private String encryptedInspectionRoot;
+    private Kms kms = new Kms();
 
     public boolean isEnabled() {
         return enabled;
@@ -117,10 +128,132 @@ public class S3SecurityProperties {
         this.encryptedInspectionRoot = encryptedInspectionRoot;
     }
 
+    public boolean isFailClosedValidation() {
+        return failClosedValidation;
+    }
+
+    public void setFailClosedValidation(boolean failClosedValidation) {
+        this.failClosedValidation = failClosedValidation;
+    }
+
+    public boolean isAllowEphemeralRoot() {
+        return allowEphemeralRoot;
+    }
+
+    public void setAllowEphemeralRoot(boolean allowEphemeralRoot) {
+        this.allowEphemeralRoot = allowEphemeralRoot;
+    }
+
+    public boolean isAutoBootstrap() {
+        return autoBootstrap;
+    }
+
+    public void setAutoBootstrap(boolean autoBootstrap) {
+        this.autoBootstrap = autoBootstrap;
+    }
+
+    public boolean isTrustForwardedFor() {
+        return trustForwardedFor;
+    }
+
+    public void setTrustForwardedFor(boolean trustForwardedFor) {
+        this.trustForwardedFor = trustForwardedFor;
+    }
+
+    public String getBootstrapReceiptFile() {
+        return bootstrapReceiptFile;
+    }
+
+    public void setBootstrapReceiptFile(String bootstrapReceiptFile) {
+        this.bootstrapReceiptFile = bootstrapReceiptFile;
+    }
+
+    public String getBootstrapRootAccessKey() {
+        return bootstrapRootAccessKey;
+    }
+
+    public void setBootstrapRootAccessKey(String bootstrapRootAccessKey) {
+        this.bootstrapRootAccessKey = bootstrapRootAccessKey;
+    }
+
+    public String getBootstrapRootSecretKey() {
+        return bootstrapRootSecretKey;
+    }
+
+    public void setBootstrapRootSecretKey(String bootstrapRootSecretKey) {
+        this.bootstrapRootSecretKey = bootstrapRootSecretKey;
+    }
+
+    public Map<String, String> getPrincipalPolicies() {
+        return principalPolicies;
+    }
+
+    public void setPrincipalPolicies(Map<String, String> principalPolicies) {
+        this.principalPolicies = principalPolicies == null ? new LinkedHashMap<>() : principalPolicies;
+    }
+
+    public Kms getKms() {
+        return kms;
+    }
+
+    public void setKms(Kms kms) {
+        this.kms = kms == null ? new Kms() : kms;
+    }
+
+    public static class Kms {
+        private String provider = "local";
+        private String uri;
+        private String mount = "transit";
+        private String keyName = "magrathea-s3-master";
+        private String token;
+
+        public String getProvider() {
+            return provider;
+        }
+
+        public void setProvider(String provider) {
+            this.provider = provider == null || provider.isBlank() ? "local" : provider;
+        }
+
+        public String getUri() {
+            return uri;
+        }
+
+        public void setUri(String uri) {
+            this.uri = uri;
+        }
+
+        public String getMount() {
+            return mount;
+        }
+
+        public void setMount(String mount) {
+            this.mount = mount == null || mount.isBlank() ? "transit" : mount;
+        }
+
+        public String getKeyName() {
+            return keyName;
+        }
+
+        public void setKeyName(String keyName) {
+            this.keyName = keyName == null || keyName.isBlank() ? "magrathea-s3-master" : keyName;
+        }
+
+        public String getToken() {
+            return token;
+        }
+
+        public void setToken(String token) {
+            this.token = token;
+        }
+    }
+
     public static class Credential {
         private String accessKey;
         private String secretKey;
         private String principal;
+        private String principalArn;
+        private String accountId;
         private boolean revoked;
 
         public String getAccessKey() {
@@ -145,6 +278,22 @@ public class S3SecurityProperties {
 
         public void setPrincipal(String principal) {
             this.principal = principal;
+        }
+
+        public String getPrincipalArn() {
+            return principalArn;
+        }
+
+        public void setPrincipalArn(String principalArn) {
+            this.principalArn = principalArn;
+        }
+
+        public String getAccountId() {
+            return accountId;
+        }
+
+        public void setAccountId(String accountId) {
+            this.accountId = accountId;
         }
 
         public boolean isRevoked() {

@@ -16,6 +16,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
@@ -53,16 +55,19 @@ public class WebDavAutoConfiguration {
     public ObjectStoreApplicationAuthorizer objectStoreApplicationAuthorizer(
             ObjectProvider<S3SecurityAuthorizer> s3AuthorizerProvider,
             ObjectProvider<S3SecurityProperties> s3PropertiesProvider,
-            WebDavProperties webDavProperties) {
+            WebDavProperties webDavProperties,
+            Environment environment) {
         S3SecurityAuthorizer s3Authorizer = s3AuthorizerProvider.getIfAvailable(() -> {
             S3SecurityProperties props = s3PropertiesProvider.getIfAvailable(S3SecurityProperties::new);
             return new S3SecurityAuthorizer(props);
         });
+        boolean developerEnabled = webDavProperties.isDeveloperProfileEnabled()
+                || environment.acceptsProfiles(Profiles.of("developer"));
         return new ObjectStoreApplicationAuthorizer(
                 s3Authorizer,
                 works.magrathea.security.ports.TokenRevocationPort.noneRevoked(),
                 works.magrathea.security.ports.SecurityAuditPort.noOp(),
-                webDavProperties.isDeveloperProfileEnabled(),
+                developerEnabled,
                 Clock.systemUTC());
     }
 

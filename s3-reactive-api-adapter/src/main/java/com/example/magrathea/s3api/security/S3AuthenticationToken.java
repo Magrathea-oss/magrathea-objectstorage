@@ -9,15 +9,55 @@ import java.util.List;
 public final class S3AuthenticationToken extends AbstractAuthenticationToken {
 
     private final String principal;
+    private final String accessKey;
+    private final String principalArn;
+    private final String accountId;
 
-    private S3AuthenticationToken(String principal, Collection<? extends GrantedAuthority> authorities) {
+    private S3AuthenticationToken(
+            String principal,
+            String accessKey,
+            String principalArn,
+            String accountId,
+            Collection<? extends GrantedAuthority> authorities) {
         super(authorities);
         this.principal = principal;
+        this.accessKey = accessKey;
+        this.principalArn = principalArn != null && !principalArn.isBlank()
+            ? principalArn
+            : (principal != null && principal.startsWith("arn:") ? principal : null);
+        this.accountId = accountId != null && !accountId.isBlank()
+            ? accountId
+            : extractAccountIdFromArn(this.principalArn);
         setAuthenticated(true);
     }
 
     public static S3AuthenticationToken authenticated(String principal) {
-        return new S3AuthenticationToken(principal, List.of());
+        return new S3AuthenticationToken(principal, null, null, null, List.of());
+    }
+
+    public static S3AuthenticationToken authenticated(
+            String principal, String accessKey, String principalArn, String accountId) {
+        return new S3AuthenticationToken(principal, accessKey, principalArn, accountId, List.of());
+    }
+
+    public String accessKey() {
+        return accessKey;
+    }
+
+    public String principalArn() {
+        return principalArn;
+    }
+
+    public String accountId() {
+        return accountId;
+    }
+
+    private static String extractAccountIdFromArn(String arn) {
+        if (arn == null || !arn.startsWith("arn:")) {
+            return null;
+        }
+        String[] parts = arn.split(":", 6);
+        return parts.length >= 5 && !parts[4].isBlank() ? parts[4] : null;
     }
 
     @Override

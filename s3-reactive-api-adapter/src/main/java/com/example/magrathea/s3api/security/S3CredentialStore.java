@@ -48,10 +48,16 @@ public final class S3CredentialStore {
 
     public synchronized void upsertCredential(String accessKey, String secretKey,
                                                String principal, boolean revoked) {
+        upsertCredential(accessKey, secretKey, principal, null, null, revoked);
+    }
+
+    public synchronized void upsertCredential(String accessKey, String secretKey,
+                                               String principal, String principalArn,
+                                               String accountId, boolean revoked) {
         requireFileBacked();
         List<Credential> credentials = new ArrayList<>(fileCredentials.values());
         credentials.removeIf(existing -> existing.accessKey().equals(accessKey));
-        credentials.add(new Credential(accessKey, secretKey, principal, revoked));
+        credentials.add(new Credential(accessKey, secretKey, principal, revoked, principalArn, accountId));
         writeFileCredentials(credentials);
         fileCredentials = indexByAccessKey(credentials);
         publishSnapshot();
@@ -60,7 +66,8 @@ public final class S3CredentialStore {
     public synchronized void revoke(String accessKey) {
         Credential credential = findIncludingRevoked(accessKey)
             .orElseThrow(() -> new IllegalArgumentException("Unknown access key " + accessKey));
-        upsertCredential(credential.accessKey(), credential.secretKey(), credential.principal(), true);
+        upsertCredential(credential.accessKey(), credential.secretKey(), credential.principal(),
+            credential.principalArn(), credential.accountId(), true);
     }
 
     private List<Credential> readFileCredentials() {
@@ -102,16 +109,26 @@ public final class S3CredentialStore {
         String secret = keyManagementService == null
             ? credential.secretKey()
             : "enc:" + keyManagementService.encryptSecret(credential.secretKey());
+        if ((credential.principalArn() == null || credential.principalArn().isBlank())
+                && (credential.accountId() == null || credential.accountId().isBlank())) {
+            return String.join("\t",
+                encode(credential.accessKey()),
+                encode(secret),
+                encode(credential.principal()),
+                credential.revoked() ? "revoked" : "active");
+        }
         return String.join("\t",
             encode(credential.accessKey()),
             encode(secret),
             encode(credential.principal()),
-            credential.revoked() ? "revoked" : "active");
+            credential.revoked() ? "revoked" : "active",
+            encode(credential.principalArn()),
+            encode(credential.accountId()));
     }
 
     private Credential deserialize(String line) {
         String[] parts = line.split("\t", -1);
-        if (parts.length != 4) {
+        if (parts.length != 4 && parts.length != 6) {
             throw new IllegalStateException("Malformed credential store line");
         }
         String secret = decode(parts[1]);
@@ -121,7 +138,9 @@ public final class S3CredentialStore {
             }
             secret = keyManagementService.decryptSecret(secret.substring("enc:".length()));
         }
-        return new Credential(decode(parts[0]), secret, decode(parts[2]), "revoked".equals(parts[3]));
+        String arn = parts.length == 6 ? blankToNull(decode(parts[4])) : null;
+        String acct = parts.length == 6 ? blankToNull(decode(parts[5])) : null;
+        return new Credential(decode(parts[0]), secret, decode(parts[2]), "revoked".equals(parts[3]), arn, acct);
     }
 
     private void publishSnapshot() {
@@ -139,7 +158,9 @@ public final class S3CredentialStore {
                 c.getAccessKey(), c.getSecretKey(),
                 c.getPrincipal() == null || c.getPrincipal().isBlank()
                     ? c.getAccessKey() : c.getPrincipal(),
-                c.isRevoked())));
+                c.isRevoked(),
+                blankToNull(c.getPrincipalArn()),
+                blankToNull(c.getAccountId()))));
         return Map.copyOf(configured);
     }
 
@@ -163,9 +184,23 @@ public final class S3CredentialStore {
         return new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
     }
 
-    public record Credential(String accessKey, String secretKey, String principal, boolean revoked) {
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    public record Credential(
+            String accessKey,
+            String secretKey,
+            String principal,
+            boolean revoked,
+            String principalArn,
+            String accountId) {
         public Credential(String accessKey, String secretKey, String principal) {
-            this(accessKey, secretKey, principal, false);
+            this(accessKey, secretKey, principal, false, null, null);
+        }
+
+        public Credential(String accessKey, String secretKey, String principal, boolean revoked) {
+            this(accessKey, secretKey, principal, revoked, null, null);
         }
     }
 }

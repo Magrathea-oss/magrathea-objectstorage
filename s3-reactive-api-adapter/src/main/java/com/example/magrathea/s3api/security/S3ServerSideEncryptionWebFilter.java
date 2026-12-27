@@ -5,7 +5,6 @@ import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import org.reactivestreams.Publisher;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
-import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -76,23 +75,68 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         if (resource.bucket().isBlank() || resource.key().isBlank()) {
             return chain.filter(exchange);
         }
+        exchange.getAttributes().put(S3CustomerEncryptionSupport.KMS_SERVICE_ATTRIBUTE, keyManagementService);
+
         String rawQuery = exchange.getRequest().getURI().getRawQuery();
         boolean plainObjectRoute = rawQuery == null;
-        boolean versionedGetRoute = rawQuery != null && rawQuery.startsWith("versionId=") && !rawQuery.contains("&");
+        boolean versionedObjectRoute = rawQuery != null
+            && rawQuery.startsWith("versionId=") && !rawQuery.contains("&");
 
-        if (HttpMethod.PUT.equals(exchange.getRequest().getMethod()) && plainObjectRoute
-                && exchange.getRequest().getHeaders().getFirst("x-amz-copy-source") == null
-                && !selectsStoragePolicyCrypt(exchange)) {
-            return resolveDefaultEncryption(resource.bucket())
-                .flatMap(resolved -> resolved
-                    .map(enc -> encryptPut(exchange, chain, resource, enc))
-                    .orElseGet(() -> chain.filter(exchange)));
+        if (plainObjectRoute || versionedObjectRoute) {
+            S3CustomerEncryptionSupport.HeaderValidationOutcome targetSseC =
+                S3CustomerEncryptionSupport.validateTargetHeaders(exchange, properties.isEnabled());
+            if (targetSseC.hasError()) {
+                return rejectInvalidCustomerEncryption(exchange, targetSseC);
+            }
+            if (targetSseC.key() != null) {
+                exchange.getAttributes().put(
+                    S3CustomerEncryptionSupport.REQUEST_CUSTOMER_KEY_ATTRIBUTE, targetSseC.key());
+            }
+            if (exchange.getRequest().getHeaders().getFirst("x-amz-copy-source") != null) {
+                S3CustomerEncryptionSupport.HeaderValidationOutcome sourceSseC =
+                    S3CustomerEncryptionSupport.validateCopySourceHeaders(exchange);
+                if (sourceSseC.hasError()) {
+                    return rejectInvalidCustomerEncryption(exchange, sourceSseC);
+                }
+                if (sourceSseC.key() != null) {
+                    exchange.getAttributes().put(
+                        S3CustomerEncryptionSupport.COPY_SOURCE_CUSTOMER_KEY_ATTRIBUTE, sourceSseC.key());
+                }
+            }
+
+            if (HttpMethod.PUT.equals(exchange.getRequest().getMethod()) && plainObjectRoute
+                    && exchange.getRequest().getHeaders().getFirst("x-amz-copy-source") == null) {
+                if (targetSseC.key() != null) {
+                    if (selectsStoragePolicyCrypt(exchange)) {
+                        return S3XmlErrorResponse.write(exchange, HttpStatus.BAD_REQUEST,
+                            "InvalidArgument", "SSE-C request combined with storage-policy CRYPT is unsupported");
+                    }
+                    return encryptCustomerPut(exchange, chain, resource, targetSseC.key());
+                }
+                if (!selectsStoragePolicyCrypt(exchange)) {
+                    return resolveDefaultEncryption(resource.bucket())
+                        .flatMap(resolved -> resolved
+                            .map(enc -> encryptPut(exchange, chain, resource, enc))
+                            .orElseGet(() -> chain.filter(exchange)));
+                }
+            }
         }
+
         if (HttpMethod.GET.equals(exchange.getRequest().getMethod())
-                && (plainObjectRoute || versionedGetRoute)) {
+                && (plainObjectRoute || versionedObjectRoute)) {
             return decryptGet(exchange, chain, resource);
         }
         return chain.filter(exchange);
+    }
+
+    private static Mono<Void> rejectInvalidCustomerEncryption(
+            ServerWebExchange exchange, S3CustomerEncryptionSupport.HeaderValidationOutcome outcome) {
+        if (HttpMethod.HEAD.equals(exchange.getRequest().getMethod())) {
+            exchange.getResponse().setStatusCode(HttpStatus.BAD_REQUEST);
+            return exchange.getResponse().setComplete();
+        }
+        return S3XmlErrorResponse.write(
+            exchange, HttpStatus.BAD_REQUEST, outcome.errorCode(), outcome.errorMessage());
     }
 
     private static boolean selectsStoragePolicyCrypt(ServerWebExchange exchange) {
@@ -129,6 +173,55 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
             : "AES256";
         String kmsKeyId = cfg.kmsKeyId() != null && !cfg.kmsKeyId().isBlank() ? cfg.kmsKeyId() : null;
         return new ResolvedEncryption(sseHeader, kmsKeyId);
+    }
+
+    private Mono<Void> encryptCustomerPut(
+            ServerWebExchange exchange,
+            WebFilterChain chain,
+            RequestResource resource,
+            S3CustomerEncryptionSupport.ValidatedCustomerKey customerKey) {
+        PlaintextMeasurements measurements = PlaintextMeasurements.streaming();
+        long declaredPlaintextLength = exchange.getRequest().getHeaders().getContentLength();
+        long encryptedContentLength = declaredPlaintextLength >= 0
+            ? keyManagementService.encryptedCustomerStreamLength(declaredPlaintextLength)
+            : -1L;
+        var requestBuilder = exchange.getRequest().mutate()
+            .headers(headers -> {
+                if (encryptedContentLength >= 0) {
+                    headers.setContentLength(encryptedContentLength);
+                } else {
+                    headers.remove(HttpHeaders.CONTENT_LENGTH);
+                }
+                // Strip raw customer key from mutated downstream request headers so handlers
+                // can never accidentally serialize or log it.
+                headers.remove(S3CustomerEncryptionSupport.HDR_KEY);
+            });
+        var originalRequest = requestBuilder.build();
+        Flux<DataBuffer> plaintextBody = exchange.getRequest().getBody();
+        var decoratedRequest = new ServerHttpRequestDecorator(originalRequest) {
+            @Override
+            public Flux<DataBuffer> getBody() {
+                return Flux.using(
+                    () -> openInspectionChannel(resource),
+                    inspectionChannel -> keyManagementService.encryptCustomerObjectStream(
+                            resource.bucket(),
+                            resource.key(),
+                            customerKey.secretKey(),
+                            customerKey.md5Bytes(),
+                            plaintextBody,
+                            exchange.getResponse().bufferFactory(),
+                            measurements::update,
+                            inspectionChannel == null ? null : chunk -> appendInspectionChunk(inspectionChannel, chunk))
+                        .doOnComplete(measurements::finish),
+                    S3ServerSideEncryptionWebFilter::closeInspectionChannel);
+            }
+        };
+        ServerWebExchange securedExchange = exchange.mutate().request(decoratedRequest).build();
+        securedExchange.getAttributes().put(PLAINTEXT_MEASUREMENTS_ATTRIBUTE, measurements);
+        securedExchange.getAttributes().put(
+            S3CustomerEncryptionSupport.ENCRYPTED_SSEC_KEY_MD5_ATTRIBUTE, customerKey.md5Base64());
+        return chain.filter(securedExchange)
+            .then(recordEncryptionAudit(resource, "SSE-C"));
     }
 
     private Mono<Void> encryptPut(ServerWebExchange exchange, WebFilterChain chain,
@@ -179,7 +272,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         securedExchange.getAttributes().put(PLAINTEXT_MEASUREMENTS_ATTRIBUTE, measurements);
         securedExchange.getAttributes().put(ENCRYPTED_AT_REST_ATTRIBUTE, Boolean.TRUE);
         return chain.filter(securedExchange)
-            .then(recordEncryptionAudit(resource));
+            .then(recordEncryptionAudit(resource, "SSE-S3"));
     }
 
     private Mono<Void> decryptGet(ServerWebExchange exchange, WebFilterChain chain,
@@ -217,7 +310,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
                         "InvalidObjectState", "Encrypted object authentication failed"));
     }
 
-    private Mono<Void> recordEncryptionAudit(RequestResource resource) {
+    private Mono<Void> recordEncryptionAudit(RequestResource resource, String encryptionMode) {
         return ReactiveSecurityContextHolder.getContext()
             .map(SecurityContext::getAuthentication)
             .filter(authentication -> authentication instanceof S3AuthenticationToken)
@@ -233,7 +326,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
                 "allow",
                 "allowing-policy",
                 200,
-                "SSE-S3"
+                encryptionMode
             )))
             .then();
     }
@@ -302,16 +395,16 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
             }
         }
 
-        static PlaintextMeasurements streaming() {
+        public static PlaintextMeasurements streaming() {
             return new PlaintextMeasurements();
         }
 
-        void update(byte[] chunk) {
+        public void update(byte[] chunk) {
             streamedLength.addAndGet(chunk.length);
             md5.update(chunk);
         }
 
-        void finish() {
+        public void finish() {
             if (finished.compareAndSet(false, true)) {
                 finalLength = streamedLength.get();
                 finalEtag = "\"" + HexFormat.of().formatHex(md5.digest()) + "\"";

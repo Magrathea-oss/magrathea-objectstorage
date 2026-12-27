@@ -400,19 +400,20 @@ public final class FastPathStreamingMultipartSseCodecsSteps {
     private void startContext(String profiles) {
         activeContext = new SpringApplicationBuilder(MagratheaApplication.class)
             .profiles(profiles.split(","))
-            .properties(
-                "server.port=0",
-                "admin.api.enabled=false",
-                "storage.health.enabled=false",
-                "storage.engine.integrity.scrub.enabled=false",
-                "s3.security.enabled=false",
-                "s3.security.key-file=" + keyFile.toAbsolutePath(),
-                "s3.security.audit-file=" + auditFile.toAbsolutePath(),
-                "storage.engine.filesystem.root=" + tempRoot.toAbsolutePath(),
-                "storage.engine.policies.dir=" + policiesDir.toAbsolutePath(),
-                "storage.engine.devices.dir=" + devicesDir.toAbsolutePath(),
-                "storage.engine.disksets.dir=" + disksetsDir.toAbsolutePath())
-            .run();
+            .run(
+                "--server.port=0",
+                "--admin.api.enabled=false",
+                "--admin.security.enabled=false",
+                "--storage.health.enabled=false",
+                "--storage.engine.integrity.scrub.enabled=false",
+                "--s3.security.enabled=false",
+                "--s3.security.fail-closed-validation=false",
+                "--s3.security.key-file=" + keyFile.toAbsolutePath(),
+                "--s3.security.audit-file=" + auditFile.toAbsolutePath(),
+                "--storage.engine.filesystem.root=" + tempRoot.toAbsolutePath(),
+                "--storage.engine.policies.dir=" + policiesDir.toAbsolutePath(),
+                "--storage.engine.devices.dir=" + devicesDir.toAbsolutePath(),
+                "--storage.engine.disksets.dir=" + disksetsDir.toAbsolutePath());
         Environment env = activeContext.getEnvironment();
         activePort = Integer.parseInt(env.getRequiredProperty("local.server.port"));
     }

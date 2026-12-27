@@ -26,6 +26,8 @@ import com.example.magrathea.objectstore.reactive.repository.application.Storage
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectStorageCapacityException;
 import com.example.magrathea.objectstore.reactive.repository.application.UnsupportedTransformCompositionException;
 import com.example.magrathea.s3api.dto.command.DeleteObjectsCommand;
+import com.example.magrathea.s3api.security.S3CustomerEncryptionSupport;
+import com.example.magrathea.s3api.security.S3EncryptionException;
 import com.example.magrathea.s3api.security.S3PayloadHashMismatchException;
 import com.example.magrathea.s3api.security.S3ServerSideEncryptionWebFilter;
 import com.example.magrathea.s3api.security.S3StreamingPayloadException;
@@ -138,6 +140,15 @@ public class S3ObjectOperationsHandler {
         if (encryptedAtRest) {
             effectiveMetadata.put(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY, "1");
         }
+        var encryptedSsecKeyMd5 = request.attribute(
+                S3CustomerEncryptionSupport.ENCRYPTED_SSEC_KEY_MD5_ATTRIBUTE)
+            .filter(String.class::isInstance)
+            .map(String.class::cast)
+            .orElse(null);
+        if (encryptedSsecKeyMd5 != null) {
+            effectiveMetadata.put(S3CustomerEncryptionSupport.INTERNAL_SSEC_METADATA_KEY, "1");
+            effectiveMetadata.put(S3CustomerEncryptionSupport.INTERNAL_SSEC_KEY_MD5_METADATA_KEY, encryptedSsecKeyMd5);
+        }
         var plaintextMeasurements = request.attribute(
                 S3ServerSideEncryptionWebFilter.PLAINTEXT_MEASUREMENTS_ATTRIBUTE)
             .filter(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::isInstance)
@@ -146,7 +157,7 @@ public class S3ObjectOperationsHandler {
         var content = S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class));
         var initialLength = request.headers().contentLength().orElseGet(
             () -> plaintextMeasurements != null ? plaintextMeasurements.length() : 0L);
-        var encryption = S3RequestExtractor.extractEncryption(request);
+        var encryption = encryptedSsecKeyMd5 != null ? null : S3RequestExtractor.extractEncryption(request);
         if (encryptedAtRest) {
             String sseAlgo = (encryption != null
                 && encryption.algorithm() == com.example.magrathea.objectstore.domain.valueobject.EncryptionAlgorithm.AWS_KMS)
@@ -355,26 +366,56 @@ public class S3ObjectOperationsHandler {
             return S3WebSupport.xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
                 "The copied object exceeds the configured maximum allowed object size");
         }
+        var sourceAccess = S3CustomerEncryptionSupport.checkCopySourceAccess(
+            request, sourceEntry.userMetadata());
+        if (!sourceAccess.allowed()) {
+            return S3WebSupport.xmlError(
+                sourceAccess.status(), sourceAccess.errorCode(), sourceAccess.message());
+        }
+        var destCustomerKeyOpt = S3CustomerEncryptionSupport.destinationCustomerKey(request);
         var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
-        var metadata = "REPLACE".equals(directive)
+        var baseMetadata = "REPLACE".equals(directive)
             ? S3RequestExtractor.extractUserMetadata(request).entries()
             : sourceEntry.userMetadata();
+        var effectiveMetadata = prepareCopiedMetadata(baseMetadata, destCustomerKeyOpt);
         var effectiveStorageClass = sourceEntry.storageClass() == null || sourceEntry.storageClass().isBlank()
             ? "STANDARD" : sourceEntry.storageClass();
         var resolvedTags = replacementTags.orElseGet(sourceEntry::objectTags);
+        var copyMeasurements = destCustomerKeyOpt.isPresent()
+            ? S3ServerSideEncryptionWebFilter.PlaintextMeasurements.streaming()
+            : null;
+        long storageStreamSize = destCustomerKeyOpt.isPresent()
+            ? S3CustomerEncryptionSupport.encryptedStreamLength(request, size)
+            : size;
         var copiedObject = ActiveS3Object.create(
                 targetKey,
                 effectiveStorageClass,
-                metadata != null ? metadata : Map.of(),
+                effectiveMetadata,
                 null,
                 ObjectChecksum.of(java.util.Set.of()),
-                size)
+                storageStreamSize)
             .withEtag(sourceEntry.etag() != null ? sourceEntry.etag() : "\"\"")
             .withObjectTags(resolvedTags);
 
         return objectService.getIntegrityVerifiedVersionWithContent(sourceEntry.key(), sourceEntry.versionId())
-            .flatMap(vc -> objectService.saveVersionedObjectWithContent(
-                copiedObject, vc.content(), effectiveStorageClass))
+            .flatMap(vc -> {
+                Flux<DataBuffer> stream = vc.content();
+                if (sourceAccess.verifiedKey() != null) {
+                    stream = S3CustomerEncryptionSupport.decryptStream(
+                        request, sourceEntry.key().bucket(), sourceEntry.key().key(),
+                        sourceAccess.verifiedKey(), stream);
+                }
+                if (destCustomerKeyOpt.isPresent()) {
+                    stream = S3CustomerEncryptionSupport.encryptStream(
+                            request, targetKey.bucket(), targetKey.key(),
+                            destCustomerKeyOpt.get(), stream, copyMeasurements)
+                        .doOnComplete(copyMeasurements::finish);
+                }
+                return objectService.saveVersionedObjectWithContent(
+                    copiedObject, stream, effectiveStorageClass);
+            })
+            .flatMap(result -> persistComputedUploadMeasurements(result.object(), copyMeasurements)
+                .map(saved -> new ReactiveObjectService.VersionedObjectResult(saved, result.versionId())))
             .flatMap(result -> {
                 var savedObj = result.object();
                 var etag = savedObj.etag() != null ? savedObj.etag()
@@ -391,6 +432,7 @@ public class S3ObjectOperationsHandler {
                                 .contentType(MediaType.APPLICATION_XML)
                                 .header("ETag", etag)
                                 .header("x-amz-copy-source-version-id", sourceEntry.versionId());
+                            S3ResponseBuilder.applyCustomerEncryptionHeadersIfPresent(builder, effectiveMetadata);
                             if (result.versionId() != null && !result.versionId().isBlank()) {
                                 builder.header("x-amz-version-id", result.versionId());
                             }
@@ -411,30 +453,60 @@ public class S3ObjectOperationsHandler {
             return S3WebSupport.xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
                 "The copied object exceeds the configured maximum allowed object size");
         }
+        var sourceAccess = S3CustomerEncryptionSupport.checkCopySourceAccess(
+            request, sourceObject.userMetadata());
+        if (!sourceAccess.allowed()) {
+            return S3WebSupport.xmlError(
+                sourceAccess.status(), sourceAccess.errorCode(), sourceAccess.message());
+        }
+        var destCustomerKeyOpt = S3CustomerEncryptionSupport.destinationCustomerKey(request);
         var checksum = sourceObject.checksum();
-        var encryption = sourceObject.encryption();
+        var encryption = (sourceAccess.verifiedKey() != null || destCustomerKeyOpt.isPresent())
+            ? null : sourceObject.encryption();
         var directive = request.headers().firstHeader(S3Header.X_AMZ_METADATA_DIRECTIVE.headerName());
-        var metadata = "REPLACE".equals(directive)
+        var baseMetadata = "REPLACE".equals(directive)
             ? S3RequestExtractor.extractUserMetadata(request).entries()
             : sourceObject.userMetadata();
+        var effectiveMetadata = prepareCopiedMetadata(baseMetadata, destCustomerKeyOpt);
         var storageClass = sourceObject.storageClass();
 
         var effectiveStorageClass = storageClass == null || storageClass.isBlank() ? "STANDARD" : storageClass;
         var resolvedTags = replacementTags.orElseGet(sourceObject::objectTags);
+        var copyMeasurements = destCustomerKeyOpt.isPresent()
+            ? S3ServerSideEncryptionWebFilter.PlaintextMeasurements.streaming()
+            : null;
+        long storageStreamSize = destCustomerKeyOpt.isPresent()
+            ? S3CustomerEncryptionSupport.encryptedStreamLength(request, size)
+            : size;
         var copiedObject = ActiveS3Object.create(
                 targetKey,
                 effectiveStorageClass,
-                metadata != null ? metadata : Map.of(),
+                effectiveMetadata,
                 encryption,
                 checksum != null ? checksum : ObjectChecksum.of(java.util.Set.of()),
-                size)
+                storageStreamSize)
             .withEtag(sourceObject.etag() != null ? sourceObject.etag() : "\"\"")
             .withObjectTags(resolvedTags);
 
+        Flux<DataBuffer> copyStream = objectService.getContent(sourceObject.key());
+        if (sourceAccess.verifiedKey() != null) {
+            copyStream = S3CustomerEncryptionSupport.decryptStream(
+                request, sourceObject.key().bucket(), sourceObject.key().key(),
+                sourceAccess.verifiedKey(), copyStream);
+        }
+        if (destCustomerKeyOpt.isPresent()) {
+            copyStream = S3CustomerEncryptionSupport.encryptStream(
+                    request, targetKey.bucket(), targetKey.key(),
+                    destCustomerKeyOpt.get(), copyStream, copyMeasurements)
+                .doOnComplete(copyMeasurements::finish);
+        }
+
         return objectService.saveVersionedObjectWithContent(
                 copiedObject,
-                objectService.getContent(sourceObject.key()),
+                copyStream,
                 effectiveStorageClass)
+            .flatMap(result -> persistComputedUploadMeasurements(result.object(), copyMeasurements)
+                .map(saved -> new ReactiveObjectService.VersionedObjectResult(saved, result.versionId())))
             .flatMap(result -> {
                 var savedObj = result.object();
                 // Use the ETag computed by the repository; fall back to source ETag or empty
@@ -451,6 +523,7 @@ public class S3ObjectOperationsHandler {
                             var builder = ServerResponse.ok()
                                 .contentType(MediaType.APPLICATION_XML)
                                 .header("ETag", etag);
+                            S3ResponseBuilder.applyCustomerEncryptionHeadersIfPresent(builder, effectiveMetadata);
                             if (result.versionId() != null && !result.versionId().isBlank()) {
                                 builder.header("x-amz-version-id", result.versionId());
                             }
@@ -461,6 +534,23 @@ public class S3ObjectOperationsHandler {
                             return builder.bodyValue(CopyObjectResultQuery.from(Instant.now().toString(), etag));
                         })));
             });
+    }
+
+    private static Map<String, String> prepareCopiedMetadata(
+            Map<String, String> baseMetadata,
+            Optional<S3CustomerEncryptionSupport.ValidatedCustomerKey> destCustomerKeyOpt) {
+        var out = new java.util.LinkedHashMap<String, String>(
+            baseMetadata != null ? baseMetadata : Map.of());
+        out.remove(S3CustomerEncryptionSupport.INTERNAL_SSEC_METADATA_KEY);
+        out.remove(S3CustomerEncryptionSupport.INTERNAL_SSEC_KEY_MD5_METADATA_KEY);
+        destCustomerKeyOpt.ifPresent(destKey -> {
+            out.remove(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY);
+            out.remove("x-magrathea-internal-sse-algo");
+            out.remove("x-magrathea-internal-sse-kms-key-id");
+            out.put(S3CustomerEncryptionSupport.INTERNAL_SSEC_METADATA_KEY, "1");
+            out.put(S3CustomerEncryptionSupport.INTERNAL_SSEC_KEY_MD5_METADATA_KEY, destKey.md5Base64());
+        });
+        return out;
     }
 
     // ─────────────────────────────────────────────────────
@@ -552,6 +642,13 @@ public class S3ObjectOperationsHandler {
                             return objectService.getIntegrityVerifiedVersionWithContent(objectKey, versionId)
                                 .flatMap(vc -> {
                                     var entry = vc.version();
+                                    var ssecAccess = S3CustomerEncryptionSupport.checkReadAccess(
+                                        request, entry.userMetadata());
+                                    if (!ssecAccess.allowed()) {
+                                        DataBufferUtilsRelease(vc.content());
+                                        return S3WebSupport.xmlError(
+                                            ssecAccess.status(), ssecAccess.errorCode(), ssecAccess.message());
+                                    }
                                     return checkRestoreState(objectKey, entry.storageClass())
                                         .flatMap(restoreOutcome -> {
                                             if (restoreOutcome.blocked()) {
@@ -560,17 +657,22 @@ public class S3ObjectOperationsHandler {
                                                     "InvalidObjectState",
                                                     "The operation is not valid for the object's storage class");
                                             }
+                                            Flux<DataBuffer> readableContent = ssecAccess.verifiedKey() != null
+                                                ? S3CustomerEncryptionSupport.decryptStream(
+                                                    request, objectKey.bucket(), objectKey.key(),
+                                                    ssecAccess.verifiedKey(), vc.content())
+                                                : vc.content();
                                             return evaluateVersionConditionals(entry, request, () ->
                                                 S3WebSupport.recordServerAccessLog(
                                                         bucket, "REST.GET.OBJECT", request, objectKey.key(),
                                                         200, entry.size(), bucketService, objectService)
                                                     .then(Mono.defer(() -> {
                                                         if (rangeHeader != null && !rangeHeader.isBlank()) {
-                                                            return serveVersionRange(entry, vc.content(), rangeHeader);
+                                                            return serveVersionRange(entry, readableContent, rangeHeader);
                                                         }
                                                         return S3ResponseBuilder.okWithBodyVersion(
                                                             entry,
-                                                            S3StreamingBody.bounded(vc.content()),
+                                                            S3StreamingBody.bounded(readableContent),
                                                             buildExtraHeaders(request, bucket,
                                                                 restoreOutcome.restoreHeader(), null));
                                                     })));
@@ -590,11 +692,22 @@ public class S3ObjectOperationsHandler {
                                 .onErrorResume(StorageObjectIntegrityException.class,
                                     e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
                                         "XAmzChecksumMismatch",
-                                        "Object integrity check failed: " + e.getMessage()));
+                                        "Object integrity check failed: " + e.getMessage()))
+                                .onErrorResume(S3EncryptionException.class,
+                                    e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
+                                        "InvalidObjectState",
+                                        "Encrypted object authentication failed"));
                         }
                         return objectService.getIntegrityVerifiedObjectWithContent(objectKey)
                             .flatMap(oc -> {
                                 var obj = oc.object();
+                                var ssecAccess = S3CustomerEncryptionSupport.checkReadAccess(
+                                    request, obj.userMetadata());
+                                if (!ssecAccess.allowed()) {
+                                    DataBufferUtilsRelease(oc.content());
+                                    return S3WebSupport.xmlError(
+                                        ssecAccess.status(), ssecAccess.errorCode(), ssecAccess.message());
+                                }
                                 return checkRestoreState(objectKey, obj.storageClass())
                                     .flatMap(restoreOutcome -> {
                                         if (restoreOutcome.blocked()) {
@@ -613,6 +726,22 @@ public class S3ObjectOperationsHandler {
                                                             bucket, "REST.GET.OBJECT", request, objectKey.key(),
                                                             200, obj.size(), bucketService, objectService)
                                                         .then(Mono.defer(() -> {
+                                                            if (ssecAccess.verifiedKey() != null) {
+                                                                Flux<DataBuffer> decrypted =
+                                                                    S3CustomerEncryptionSupport.decryptStream(
+                                                                        request, objectKey.bucket(), objectKey.key(),
+                                                                        ssecAccess.verifiedKey(), oc.content());
+                                                                if (rangeHeader != null && !rangeHeader.isBlank()) {
+                                                                    return serveRange(
+                                                                        obj, decrypted, rangeHeader, effectiveVersionId);
+                                                                }
+                                                                return S3ResponseBuilder.okWithBody(
+                                                                    obj,
+                                                                    S3StreamingBody.bounded(decrypted),
+                                                                    effectiveVersionId,
+                                                                    buildExtraHeaders(request, bucket,
+                                                                        restoreOutcome.restoreHeader(), null));
+                                                            }
                                                             if (rangeHeader != null && !rangeHeader.isBlank()) {
                                                                 return serveRange(obj, oc.content(), rangeHeader, effectiveVersionId);
                                                             }
@@ -644,6 +773,10 @@ public class S3ObjectOperationsHandler {
                                 e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
                                     "XAmzChecksumMismatch",
                                     "Object integrity check failed: " + e.getMessage()))
+                            .onErrorResume(S3EncryptionException.class,
+                                e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
+                                    "InvalidObjectState",
+                                    "Encrypted object authentication failed"))
                             .onErrorResume(Throwable.class,
                                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
                     }));
@@ -674,16 +807,16 @@ public class S3ObjectOperationsHandler {
 
     private Mono<ServerResponse> serveRange(S3Object obj,
             Flux<DataBuffer> content, String rangeHeader, String versionId) {
-        return serveRangeBytes(obj.size(), content, rangeHeader, versionId);
+        return serveRangeBytes(obj.size(), content, rangeHeader, versionId, obj.userMetadata());
     }
 
     private Mono<ServerResponse> serveVersionRange(ObjectVersionEntry entry,
             Flux<DataBuffer> content, String rangeHeader) {
-        return serveRangeBytes(entry.size(), content, rangeHeader, entry.versionId());
+        return serveRangeBytes(entry.size(), content, rangeHeader, entry.versionId(), entry.userMetadata());
     }
 
     private Mono<ServerResponse> serveRangeBytes(long total,
-            Flux<DataBuffer> content, String rangeHeader, String versionId) {
+            Flux<DataBuffer> content, String rangeHeader, String versionId, Map<String, String> userMetadata) {
         var matcher = RANGE_PATTERN.matcher(rangeHeader);
         if (!matcher.matches()) {
             return S3WebSupport.xmlError(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
@@ -702,6 +835,7 @@ public class S3ObjectOperationsHandler {
         var builder = ServerResponse.status(HttpStatus.PARTIAL_CONTENT)
             .header("Content-Range", "bytes " + start + "-" + effectiveEnd + "/" + total)
             .header("Content-Length", String.valueOf(rangeLength));
+        S3ResponseBuilder.applyCustomerEncryptionHeadersIfPresent(builder, userMetadata);
         if (versionId != null && !versionId.isBlank()) {
             builder.header("x-amz-version-id", versionId);
         }
@@ -734,6 +868,11 @@ public class S3ObjectOperationsHandler {
                                             .header("x-amz-version-id", entry.versionId())
                                             .build();
                                     }
+                                    var ssecAccess = S3CustomerEncryptionSupport.checkReadAccess(
+                                        request, entry.userMetadata());
+                                    if (!ssecAccess.allowed()) {
+                                        return ServerResponse.status(ssecAccess.status()).build();
+                                    }
                                     return checkRestoreState(objectKey, entry.storageClass())
                                         .flatMap(restoreOutcome -> evaluateVersionConditionals(entry, request,
                                             () -> S3WebSupport.recordServerAccessLog(
@@ -748,22 +887,29 @@ public class S3ObjectOperationsHandler {
                                 .onErrorResume(Throwable.class, e -> ServerResponse.notFound().build());
                         }
                         return objectService.getObject(objectKey)
-                            .flatMap(obj -> checkRestoreState(objectKey, obj.storageClass())
-                                .flatMap(restoreOutcome -> objectService.findLatestVersionEntry(objectKey)
-                                    .map(ObjectVersionEntry::versionId)
-                                    .defaultIfEmpty("")
-                                    .flatMap(latestVersionId -> {
-                                        String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
-                                        return evaluateConditionals(obj, request,
-                                            () -> S3WebSupport.recordServerAccessLog(
-                                                    bucket, "REST.HEAD.OBJECT", request, objectKey.key(),
-                                                    200, 0L, bucketService, objectService)
-                                                .then(S3ResponseBuilder.headObject(
-                                                    obj,
-                                                    effectiveVersionId,
-                                                    buildExtraHeaders(request, bucket,
-                                                        restoreOutcome.restoreHeader(), null))));
-                                    })))
+                            .flatMap(obj -> {
+                                var ssecAccess = S3CustomerEncryptionSupport.checkReadAccess(
+                                    request, obj.userMetadata());
+                                if (!ssecAccess.allowed()) {
+                                    return ServerResponse.status(ssecAccess.status()).build();
+                                }
+                                return checkRestoreState(objectKey, obj.storageClass())
+                                    .flatMap(restoreOutcome -> objectService.findLatestVersionEntry(objectKey)
+                                        .map(ObjectVersionEntry::versionId)
+                                        .defaultIfEmpty("")
+                                        .flatMap(latestVersionId -> {
+                                            String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
+                                            return evaluateConditionals(obj, request,
+                                                () -> S3WebSupport.recordServerAccessLog(
+                                                        bucket, "REST.HEAD.OBJECT", request, objectKey.key(),
+                                                        200, 0L, bucketService, objectService)
+                                                    .then(S3ResponseBuilder.headObject(
+                                                        obj,
+                                                        effectiveVersionId,
+                                                        buildExtraHeaders(request, bucket,
+                                                            restoreOutcome.restoreHeader(), null))));
+                                        }));
+                            })
                             .switchIfEmpty(Mono.defer(() -> objectService.findLatestVersionEntry(objectKey)
                                 .filter(ObjectVersionEntry::deleteMarker)
                                 .flatMap(dm -> ServerResponse.notFound()

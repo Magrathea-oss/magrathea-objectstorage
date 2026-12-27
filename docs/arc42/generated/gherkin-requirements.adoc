@@ -18,8 +18,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 
 === Summary
 
-* Feature files scanned: 65
-* Scenarios discovered: 999
+* Feature files scanned: 66
+* Scenarios discovered: 1003
 * Protocol-smoke scenarios: 116
 
 ==== Status tag counts
@@ -28,7 +28,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |===
 |Tag |Scenario count
 |`@config-only` |71
-|`@implemented-and-validated` |674
+|`@implemented-and-validated` |678
 |`@implemented-not-e2e-validated` |18
 |`@not-implemented` |25
 |`@partial` |76
@@ -85,7 +85,7 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 |`@transform-performance-required` |1
 |`@visual-regression-required` |2
 |`@webclient-required` |465
-|`unknown/not-tagged` |269
+|`unknown/not-tagged` |273
 |===
 
 ==== Classification tag counts
@@ -93,8 +93,8 @@ Generated from `s3-reactive-api-adapter/src/test/features` using `python3 script
 [cols="1,1",options="header"]
 |===
 |Tag |Scenario count
-|`@functional-requirement` |767
-|`@non-functional-requirement` |548
+|`@functional-requirement` |771
+|`@non-functional-requirement` |551
 |`unknown/not-tagged` |123
 |===
 
@@ -20385,6 +20385,122 @@ and decompression enforces the committed output length and configured expansion 
 | awscli | insufficient-survivors | ERASURE_CODING | fewer than k checksum-valid shards survive | EC_REASSEMBLY
 | awscli | combined-inner-damage | COMPRESS,CRYPT,ERASURE_CODING | reconstructed ciphertext fails authentication | DECRYPT
 |===
+
+==== s3-reactive-api-adapter/src/test/features/requirements/wave2-dual-profile-security-iam-ssec-and-kms.feature
+
+* Feature title: Business Need: Dual-profile production and homelab security posture, full AWS IAM and Bucket Policy condition evaluation, 64 KiB streaming SSE-C, and pluggable KMS envelope protection
+* Feature tags: `@requirement`, `@security`, `@iam`, `@bucket-policy`, `@ssec`, `@kms`, `@profiles`
+* Feature description:
++
+----
+As an enterprise platform engineer or standalone LAN homelab operator running Magrathea Object Storage,
+I want the production profile to fail closed on any anonymous, ephemeral, or uncredentialed configuration while the developer profile auto-bootstraps zero-dependency local SigV4 security, full IAM and Bucket Policy conditions, and 64 KiB streaming SSE-C without persisting customer keys,
+So that Magrathea delivers enterprise multi-tenant security and zero-dependency homelab autonomy without regressing its reactive streaming hot path.
+----
+
+===== REQ-SEC-WAVE2-001
+
+====== Scenario: Production profile rejects conflicting developer activation, disabled S3 security, ephemeral storage paths, and empty active credentials
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave2-dual-profile-security-iam-ssec-and-kms.feature:10`
+|Rule |Production profile fails startup closed on insecure posture while developer profile auto-bootstraps durable standalone LAN/homelab security
+|Requirement ID(s) |`REQ-SEC-WAVE2-001`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@security`, `@iam`, `@bucket-policy`, `@ssec`, `@kms`, `@profiles`, `@production`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@security`, `@iam`, `@bucket-policy`, `@ssec`, `@kms`, `@profiles`, `@implemented-and-validated`, `@REQ-SEC-WAVE2-001`, `@functional-requirement`, `@non-functional-requirement`, `@production`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a storage-engine deployment harness for dual-profile security validation
+  When the operator attempts to boot the "production" profile with conflicting "developer" profile, disabled S3 security, an ephemeral storage root, or zero active S3 credentials
+  Then every invalid "production" boot attempt fails closed before opening traffic with an explicit startup validation error
+----
+
+===== REQ-SEC-WAVE2-002
+
+====== Scenario: Developer profile auto-provisions owner-only root SigV4 credentials, local AES-256-GCM keyring, and durable audit store without external IdP or KMS
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave2-dual-profile-security-iam-ssec-and-kms.feature:16`
+|Rule |Production profile fails startup closed on insecure posture while developer profile auto-bootstraps durable standalone LAN/homelab security
+|Requirement ID(s) |`REQ-SEC-WAVE2-002`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@security`, `@iam`, `@bucket-policy`, `@ssec`, `@kms`, `@profiles`, `@developer`, `@homelab`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@security`, `@iam`, `@bucket-policy`, `@ssec`, `@kms`, `@profiles`, `@implemented-and-validated`, `@REQ-SEC-WAVE2-002`, `@functional-requirement`, `@non-functional-requirement`, `@developer`, `@homelab`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a fresh standalone storage directory with zero external OIDC IdP or external KMS configured
+  When the server starts under the "storage-engine,developer" profile, serves signed S3 bucket and object operations using the generated owner-only receipt credentials, and restarts
+  Then unsigned S3 requests are rejected with HTTP 403, the generated owner-only receipt credentials authenticate and persist objects durably across the restart, and the durable hash-chained audit file passes integrity verification
+----
+
+===== REQ-SEC-WAVE2-003
+
+====== Scenario: IAM home-prefix policy variables and Bucket Policy IpAddress and SSE conditions combine with Explicit Deny overriding Allow
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave2-dual-profile-security-iam-ssec-and-kms.feature:24`
+|Rule |S3 Bucket Policies and IAM JSON Policies enforce Principal, policy variables, and typed Condition blocks over live SigV4 HTTP requests
+|Requirement ID(s) |`REQ-SEC-WAVE2-003`
+|Classification |`@functional-requirement`
+|Capability area tags |`@security`, `@iam`, `@bucket-policy`, `@ssec`, `@kms`, `@profiles`, `@authorization`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@security`, `@iam`, `@bucket-policy`, `@ssec`, `@kms`, `@profiles`, `@implemented-and-validated`, `@REQ-SEC-WAVE2-003`, `@functional-requirement`, `@authorization`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live secured storage-engine server with mapped ARN principals "alice" and "bob"
+  When "alice" accesses her "${aws:username}/" prefix via IAM policy and a Bucket Policy grants "bob" access to "shared/" only from CIDR "10.77.0.0/16" while denying unencrypted PutObject uploads without "x-amz-server-side-encryption"
+  Then "alice" can write encrypted objects under "alice/" but is denied under "bob/", "bob" is allowed from "10.77.4.12" when supplying "x-amz-server-side-encryption: AES256" and denied from "192.168.9.9" or when omitting the encryption header
+----
+
+===== REQ-SEC-WAVE2-004
+
+====== Scenario: Multi-frame 190000-byte SSE-C objects stream through 64 KiB MAGSSEC1 frames, reject missing or wrong customer keys, never persist customer keys, and support CopyObject re-encryption
+
+[cols="1h,3",options="header"]
+|===
+|Metadata |Value
+|Source line |`s3-reactive-api-adapter/src/test/features/requirements/wave2-dual-profile-security-iam-ssec-and-kms.feature:32`
+|Rule |Streaming SSE-C encrypts multi-frame objects in bounded 64 KiB AES-256-GCM windows without persisting customer keys
+|Requirement ID(s) |`REQ-SEC-WAVE2-004`
+|Classification |`@functional-requirement`, `@non-functional-requirement`
+|Capability area tags |`@security`, `@iam`, `@bucket-policy`, `@ssec`, `@kms`, `@profiles`, `@s3-api`, `@encryption`, `@streaming`
+|Validation mode tags |unknown/not-tagged
+|Declared/validated status |`@implemented-and-validated`
+|Protocol smoke |`no`
+|All tags |`@requirement`, `@security`, `@iam`, `@bucket-policy`, `@ssec`, `@kms`, `@profiles`, `@implemented-and-validated`, `@REQ-SEC-WAVE2-004`, `@functional-requirement`, `@non-functional-requirement`, `@s3-api`, `@encryption`, `@streaming`
+|===
+
+.Gherkin steps
+[source,gherkin]
+----
+  Given a live secured storage-engine server for streaming SSE-C validation
+  When the client uploads a 190000-byte object "ssec/secret-archive.bin" with a 256-bit SSE-C customer key A, probes HeadObject and GetObject without a key and with wrong key B, reads full and ranged bytes with key A, and copies the object to "ssec/rotated-copy.bin" under customer key B
+  Then the stored disk artifact carries the "MAGSSEC1" streaming header with zero plaintext markers and zero raw customer key bytes anywhere under the storage root, missing-key probes return HTTP 400, wrong-key probes return HTTP 403, full and ranged reads return exact bytes, and "ssec/rotated-copy.bin" decrypts exclusively with customer key B
+----
 
 === Specs — Ability
 
