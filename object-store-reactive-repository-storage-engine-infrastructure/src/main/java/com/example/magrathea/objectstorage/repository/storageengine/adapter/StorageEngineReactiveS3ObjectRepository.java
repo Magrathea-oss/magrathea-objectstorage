@@ -398,9 +398,15 @@ public class StorageEngineReactiveS3ObjectRepository
      */
     private static boolean belongsToCommittedUpload(
             S3ObjectManifestReferenceStore.Reference committed, S3Object object) {
-        return committed.etag() == null
-            || object.etag() == null
-            || committed.etag().equals(object.etag());
+        if (committed.etag() == null
+                || object.etag() == null
+                || committed.etag().equals(object.etag())) {
+            return true;
+        }
+        return object.userMetadata() != null
+            && "1".equals(object.userMetadata().get("x-magrathea-internal-sse"))
+            && committed.createdAt() != null
+            && committed.createdAt().equals(object.createdAt());
     }
 
     @Override

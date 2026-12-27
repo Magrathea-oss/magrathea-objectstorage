@@ -24,19 +24,47 @@ import java.util.Map;
  */
 public class S3BucketMetadataHandler {
 
+    private static final String BUCKET_ACL_SENTINEL_KEY = "__magrathea_bucket_acl__";
+
     private final ReactiveBucketService bucketService;
+    private final S3ObjectAclStore aclStore;
 
     public S3BucketMetadataHandler(ReactiveBucketService bucketService) {
+        this(bucketService, null);
+    }
+
+    public S3BucketMetadataHandler(ReactiveBucketService bucketService, S3ObjectAclStore aclStore) {
         this.bucketService = bucketService;
+        this.aclStore = aclStore;
     }
 
     /** GET /{bucket}?acl — GetBucketAcl */
     public Mono<ServerResponse> getBucketAcl(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
         return bucketService.findByName(bucket)
-            .flatMap(b -> ServerResponse.ok()
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(AccessControlPolicyQuery.canned("private")))
+            .flatMap(b -> {
+                if (aclStore == null || S3WebSupport.isBucketOwnerEnforced(b)) {
+                    return ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(AccessControlPolicyQuery.canned("private"));
+                }
+                var storedOpt = aclStore.find(bucket, BUCKET_ACL_SENTINEL_KEY);
+                if (storedOpt.isEmpty()) {
+                    return ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(AccessControlPolicyQuery.canned("private"));
+                }
+                var stored = storedOpt.get();
+                if (S3WebSupport.shouldIgnorePublicAcls(b)
+                        && S3WebSupport.isPublicGranteeValue(stored.grantee())) {
+                    return ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(AccessControlPolicyQuery.canned("private"));
+                }
+                return ServerResponse.ok()
+                    .contentType(MediaType.APPLICATION_XML)
+                    .bodyValue(AccessControlPolicyQuery.grant(stored.permission(), stored.grantee()));
+            })
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
@@ -46,11 +74,24 @@ public class S3BucketMetadataHandler {
     public Mono<ServerResponse> putBucketAcl(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
         return bucketService.findByName(bucket)
-            .flatMap(b -> {
-                // TODO: ACL persistence postponed → repository
-                var acl = request.headers().firstHeader("x-amz-acl");
-                return ServerResponse.ok().build();
-            })
+            .flatMap(b -> request.bodyToMono(String.class)
+                .defaultIfEmpty("")
+                .flatMap(bodyXml -> S3WebSupport.validateAclMutation(b, request, bodyXml)
+                    .switchIfEmpty(Mono.defer(() -> {
+                        if (aclStore != null) {
+                            var acl = request.headers().firstHeader("x-amz-acl");
+                            var grantFull = request.headers().firstHeader("x-amz-grant-full-control");
+                            var grantRead = request.headers().firstHeader("x-amz-grant-read");
+                            String permission = grantFull != null && !grantFull.isBlank() ? "FULL_CONTROL"
+                                : (grantRead != null && !grantRead.isBlank() ? "READ"
+                                : ("public-read".equals(acl) || "authenticated-read".equals(acl) ? "READ" : "FULL_CONTROL"));
+                            String grantee = grantFull != null && !grantFull.isBlank() ? grantFull
+                                : (grantRead != null && !grantRead.isBlank() ? grantRead
+                                : (acl != null && !acl.isBlank() ? acl : "owner"));
+                            aclStore.save(bucket, BUCKET_ACL_SENTINEL_KEY, permission, grantee);
+                        }
+                        return ServerResponse.ok().build();
+                    }))))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));

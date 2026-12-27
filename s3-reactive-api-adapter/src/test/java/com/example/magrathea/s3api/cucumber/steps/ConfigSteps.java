@@ -1250,8 +1250,11 @@ public class ConfigSteps {
 
     // ── Metrics ──
 
+    private String activeMetricsId = "my-metrics";
+
     @Given("bucket metrics is preset with id {string}")
     public void bucketMetricsPreset(String id) {
+        activeMetricsId = id;
         var body = "<MetricsConfiguration><Id>" + id + "</Id></MetricsConfiguration>";
         webTestClient.put()
             .uri("/test-bucket?metrics&id=" + id)
@@ -1263,6 +1266,7 @@ public class ConfigSteps {
 
     @When("bucket metrics is configured with id {string}")
     public void putBucketMetrics(String id) {
+        activeMetricsId = id;
         var body = "<MetricsConfiguration><Id>" + id + "</Id></MetricsConfiguration>";
         var result = webTestClient.put()
             .uri("/test-bucket?metrics&id=" + id)
@@ -1276,7 +1280,7 @@ public class ConfigSteps {
     @When("bucket metrics configuration is requested")
     public void getBucketMetrics() {
         var result = webTestClient.get()
-            .uri("/test-bucket?metrics")
+            .uri("/test-bucket?metrics&id=" + activeMetricsId)
             .accept(MediaType.APPLICATION_XML)
             .exchange()
             .expectBody(String.class)
@@ -1288,7 +1292,7 @@ public class ConfigSteps {
     @When("bucket metrics configuration is deleted")
     public void deleteBucketMetrics() {
         var status = webTestClient.delete()
-            .uri("/test-bucket?metrics")
+            .uri("/test-bucket?metrics&id=" + activeMetricsId)
             .exchange()
             .returnResult()
             .getStatus();
@@ -1298,7 +1302,7 @@ public class ConfigSteps {
     @When("bucket metrics configuration is requested for {string}")
     public void getBucketMetricsFor(String bucket) {
         var result = webTestClient.get()
-            .uri("/{bucket}?metrics", bucket)
+            .uri("/{bucket}?metrics&id={id}", bucket, activeMetricsId)
             .accept(MediaType.APPLICATION_XML)
             .exchange()
             .expectBody(String.class)
@@ -1309,6 +1313,7 @@ public class ConfigSteps {
 
     @When("bucket metrics is configured for {string} with id {string}")
     public void putBucketMetricsFor(String bucket, String id) {
+        activeMetricsId = id;
         var body = "<MetricsConfiguration><Id>" + id + "</Id></MetricsConfiguration>";
         var result = webTestClient.put()
             .uri("/{bucket}?metrics&id={id}", bucket, id)
@@ -1322,7 +1327,7 @@ public class ConfigSteps {
     @When("bucket metrics configuration is deleted for {string}")
     public void deleteBucketMetricsFor(String bucket) {
         var status = webTestClient.delete()
-            .uri("/{bucket}?metrics", bucket)
+            .uri("/{bucket}?metrics&id={id}", bucket, activeMetricsId)
             .exchange()
             .returnResult()
             .getStatus();
@@ -1331,8 +1336,11 @@ public class ConfigSteps {
 
     // ── Intelligent-Tiering ──
 
+    private String activeIntelligentTieringId = "my-tiering";
+
     @Given("bucket intelligent-tiering is preset with id {string} and status {string}")
     public void bucketIntelligentTieringPreset(String id, String status) {
+        activeIntelligentTieringId = id;
         var body = "<IntelligentTieringConfiguration><Id>" + id + "</Id><AutoTieringStatus>" + status + "</AutoTieringStatus></IntelligentTieringConfiguration>";
         webTestClient.put()
             .uri("/test-bucket?intelligent-tiering&id=" + id)
@@ -1344,6 +1352,7 @@ public class ConfigSteps {
 
     @When("bucket intelligent-tiering is configured with id {string} and status {string}")
     public void putBucketIntelligentTiering(String id, String status) {
+        activeIntelligentTieringId = id;
         var body = "<IntelligentTieringConfiguration><Id>" + id + "</Id><AutoTieringStatus>" + status + "</AutoTieringStatus></IntelligentTieringConfiguration>";
         var result = webTestClient.put()
             .uri("/test-bucket?intelligent-tiering&id=" + id)
@@ -1357,7 +1366,7 @@ public class ConfigSteps {
     @When("bucket intelligent-tiering configuration is requested")
     public void getBucketIntelligentTiering() {
         var result = webTestClient.get()
-            .uri("/test-bucket?intelligent-tiering")
+            .uri("/test-bucket?intelligent-tiering&id=" + activeIntelligentTieringId)
             .accept(MediaType.APPLICATION_XML)
             .exchange()
             .expectBody(String.class)
@@ -1369,7 +1378,7 @@ public class ConfigSteps {
     @When("bucket intelligent-tiering configuration is deleted")
     public void deleteBucketIntelligentTiering() {
         var status = webTestClient.delete()
-            .uri("/test-bucket?intelligent-tiering")
+            .uri("/test-bucket?intelligent-tiering&id=" + activeIntelligentTieringId)
             .exchange()
             .returnResult()
             .getStatus();
@@ -1379,7 +1388,7 @@ public class ConfigSteps {
     @When("bucket intelligent-tiering configuration is requested for {string}")
     public void getBucketIntelligentTieringFor(String bucket) {
         var result = webTestClient.get()
-            .uri("/{bucket}?intelligent-tiering", bucket)
+            .uri("/{bucket}?intelligent-tiering&id={id}", bucket, activeIntelligentTieringId)
             .accept(MediaType.APPLICATION_XML)
             .exchange()
             .expectBody(String.class)
@@ -1390,6 +1399,7 @@ public class ConfigSteps {
 
     @When("bucket intelligent-tiering is configured for {string} with id {string} and status {string}")
     public void putBucketIntelligentTieringFor(String bucket, String id, String status) {
+        activeIntelligentTieringId = id;
         var body = "<IntelligentTieringConfiguration><Id>" + id + "</Id><AutoTieringStatus>" + status + "</AutoTieringStatus></IntelligentTieringConfiguration>";
         var result = webTestClient.put()
             .uri("/{bucket}?intelligent-tiering&id={id}", bucket, id)
@@ -1403,7 +1413,7 @@ public class ConfigSteps {
     @When("bucket intelligent-tiering configuration is deleted for {string}")
     public void deleteBucketIntelligentTieringFor(String bucket) {
         var status = webTestClient.delete()
-            .uri("/{bucket}?intelligent-tiering", bucket)
+            .uri("/{bucket}?intelligent-tiering&id={id}", bucket, activeIntelligentTieringId)
             .exchange()
             .returnResult()
             .getStatus();

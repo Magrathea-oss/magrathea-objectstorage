@@ -1,5 +1,7 @@
 package com.example.magrathea.s3api.security;
 
+import com.example.magrathea.objectstore.domain.valueobject.BucketEncryptionConfiguration;
+import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import org.reactivestreams.Publisher;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
@@ -27,22 +29,36 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.Optional;
 
 public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered {
 
     public static final String PLAINTEXT_MEASUREMENTS_ATTRIBUTE =
         S3ServerSideEncryptionWebFilter.class.getName() + ".plaintextMeasurements";
+    public static final String ENCRYPTED_AT_REST_ATTRIBUTE =
+        S3ServerSideEncryptionWebFilter.class.getName() + ".encryptedAtRest";
+    public static final String INTERNAL_SSE_METADATA_KEY = "x-magrathea-internal-sse";
 
     private final S3SecurityProperties properties;
     private final S3SecurityAuditSink auditSink;
     private final LocalS3KeyManagementService keyManagementService;
+    private final ReactiveBucketService bucketService;
 
     public S3ServerSideEncryptionWebFilter(S3SecurityProperties properties,
                                            S3SecurityAuditSink auditSink,
                                            LocalS3KeyManagementService keyManagementService) {
+        this(properties, auditSink, keyManagementService, null);
+    }
+
+    public S3ServerSideEncryptionWebFilter(S3SecurityProperties properties,
+                                           S3SecurityAuditSink auditSink,
+                                           LocalS3KeyManagementService keyManagementService,
+                                           ReactiveBucketService bucketService) {
         this.properties = properties;
         this.auditSink = auditSink;
         this.keyManagementService = keyManagementService;
+        this.bucketService = bucketService;
     }
 
     @Override
@@ -53,32 +69,88 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         RequestResource resource = RequestResource.from(exchange);
-        if (!isEncryptedBucket(resource.bucket())) {
+        if (resource.bucket().isBlank() || resource.key().isBlank()) {
             return chain.filter(exchange);
         }
-        boolean objectRoute = !resource.key().isBlank()
-            && exchange.getRequest().getURI().getRawQuery() == null;
-        if (HttpMethod.PUT.equals(exchange.getRequest().getMethod()) && objectRoute
-                && exchange.getRequest().getHeaders().getFirst("x-amz-copy-source") == null) {
-            return encryptPut(exchange, chain, resource);
+        String rawQuery = exchange.getRequest().getURI().getRawQuery();
+        boolean plainObjectRoute = rawQuery == null;
+        boolean versionedGetRoute = rawQuery != null && rawQuery.startsWith("versionId=") && !rawQuery.contains("&");
+
+        if (HttpMethod.PUT.equals(exchange.getRequest().getMethod()) && plainObjectRoute
+                && exchange.getRequest().getHeaders().getFirst("x-amz-copy-source") == null
+                && !selectsStoragePolicyCrypt(exchange)) {
+            return resolveDefaultEncryption(resource.bucket())
+                .flatMap(resolved -> resolved
+                    .map(enc -> encryptPut(exchange, chain, resource, enc))
+                    .orElseGet(() -> chain.filter(exchange)));
         }
-        if (HttpMethod.GET.equals(exchange.getRequest().getMethod()) && objectRoute) {
+        if (HttpMethod.GET.equals(exchange.getRequest().getMethod())
+                && (plainObjectRoute || versionedGetRoute)) {
             return decryptGet(exchange, chain, resource);
         }
         return chain.filter(exchange);
     }
 
-    private Mono<Void> encryptPut(ServerWebExchange exchange, WebFilterChain chain, RequestResource resource) {
+    private static boolean selectsStoragePolicyCrypt(ServerWebExchange exchange) {
+        String storageClass = exchange.getRequest().getHeaders().getFirst("x-amz-storage-class");
+        if (storageClass == null || storageClass.isBlank()) {
+            return false;
+        }
+        String upper = storageClass.toUpperCase(Locale.ROOT);
+        return upper.contains("CRYPT") || upper.contains("PARANOID");
+    }
+
+    private Mono<Optional<ResolvedEncryption>> resolveDefaultEncryption(String bucketName) {
+        if (isEncryptedBucket(bucketName)) {
+            return Mono.just(Optional.of(new ResolvedEncryption("AES256", null)));
+        }
+        if (bucketService == null) {
+            return Mono.just(Optional.empty());
+        }
+        return bucketService.findByName(bucketName)
+            .map(bucket -> {
+                if (bucket.bucketConfig() == null) {
+                    return Optional.<ResolvedEncryption>empty();
+                }
+                return bucket.bucketConfig().getEncryptionConfiguration()
+                    .map(S3ServerSideEncryptionWebFilter::toResolvedEncryption);
+            })
+            .defaultIfEmpty(Optional.empty());
+    }
+
+    private static ResolvedEncryption toResolvedEncryption(BucketEncryptionConfiguration cfg) {
+        String rawAlgo = cfg.algorithm();
+        String sseHeader = (rawAlgo != null && ("aws:kms".equalsIgnoreCase(rawAlgo) || "AWS_KMS".equalsIgnoreCase(rawAlgo)))
+            ? "aws:kms"
+            : "AES256";
+        String kmsKeyId = cfg.kmsKeyId() != null && !cfg.kmsKeyId().isBlank() ? cfg.kmsKeyId() : null;
+        return new ResolvedEncryption(sseHeader, kmsKeyId);
+    }
+
+    private Mono<Void> encryptPut(ServerWebExchange exchange, WebFilterChain chain,
+                                  RequestResource resource, ResolvedEncryption resolvedEncryption) {
         return bufferBody(exchange)
             .flatMap(plainBody -> {
                 byte[] encrypted = keyManagementService.encryptObject(resource.bucket(), resource.key(), plainBody);
                 writeInspectionCopy(resource, encrypted);
                 PlaintextMeasurements measurements = new PlaintextMeasurements(
                     plainBody.length, quotedMd5(plainBody));
-                var originalRequest = exchange.getRequest().mutate()
-                    .headers(headers -> headers.setContentLength(encrypted.length))
-                    .header("x-amz-server-side-encryption", "AES256")
-                    .build();
+                String existingSse = exchange.getRequest().getHeaders().getFirst("x-amz-server-side-encryption");
+                String effectiveSse = (existingSse != null && !existingSse.isBlank())
+                    ? existingSse : resolvedEncryption.sseAlgorithm();
+                String existingKms = exchange.getRequest().getHeaders()
+                    .getFirst("x-amz-server-side-encryption-aws-kms-key-id");
+                String effectiveKms = (existingKms != null && !existingKms.isBlank())
+                    ? existingKms : resolvedEncryption.kmsKeyId();
+                var requestBuilder = exchange.getRequest().mutate()
+                    .headers(headers -> {
+                        headers.setContentLength(encrypted.length);
+                        headers.set("x-amz-server-side-encryption", effectiveSse);
+                        if (effectiveKms != null && !effectiveKms.isBlank()) {
+                            headers.set("x-amz-server-side-encryption-aws-kms-key-id", effectiveKms);
+                        }
+                    });
+                var originalRequest = requestBuilder.build();
                 var decoratedRequest = new ServerHttpRequestDecorator(originalRequest) {
                     @Override
                     public Flux<DataBuffer> getBody() {
@@ -87,6 +159,7 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
                 };
                 ServerWebExchange securedExchange = exchange.mutate().request(decoratedRequest).build();
                 securedExchange.getAttributes().put(PLAINTEXT_MEASUREMENTS_ATTRIBUTE, measurements);
+                securedExchange.getAttributes().put(ENCRYPTED_AT_REST_ATTRIBUTE, Boolean.TRUE);
                 return chain.filter(securedExchange)
                     .then(recordEncryptionAudit(resource));
             });
@@ -94,12 +167,20 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
 
     private Mono<Void> decryptGet(ServerWebExchange exchange, WebFilterChain chain,
                                   RequestResource resource) {
+        boolean staticEncryptedBucket = isEncryptedBucket(resource.bucket());
         var decoratedResponse = new ServerHttpResponseDecorator(exchange.getResponse()) {
             @Override
             public Mono<Void> writeWith(Publisher<? extends DataBuffer> body) {
-                if (getStatusCode() == null || !getStatusCode().is2xxSuccessful()
-                        || !"AES256".equalsIgnoreCase(getHeaders().getFirst(
-                            "x-amz-server-side-encryption"))) {
+                String internalMarker = getHeaders().getFirst(INTERNAL_SSE_METADATA_KEY);
+                getHeaders().remove(INTERNAL_SSE_METADATA_KEY);
+                boolean markedAtRestEncrypted = "1".equals(internalMarker);
+                String sseHeader = getHeaders().getFirst("x-amz-server-side-encryption");
+                boolean validSseHeader = "AES256".equalsIgnoreCase(sseHeader)
+                    || "aws:kms".equalsIgnoreCase(sseHeader);
+                if (getStatusCode() == null
+                        || getStatusCode().value() != HttpStatus.OK.value()
+                        || !validSseHeader
+                        || (!staticEncryptedBucket && !markedAtRestEncrypted)) {
                     return super.writeWith(body);
                 }
                 return DataBufferUtils.join(Flux.from(body))
@@ -192,6 +273,9 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
     }
 
     public record PlaintextMeasurements(long length, String etag) {
+    }
+
+    private record ResolvedEncryption(String sseAlgorithm, String kmsKeyId) {
     }
 
     private record RequestResource(String bucket, String key) {

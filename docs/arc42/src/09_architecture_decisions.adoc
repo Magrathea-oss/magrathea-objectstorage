@@ -526,4 +526,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |Fail-closed inverse transform damage verification (REQ-TRANSFORM-003)
 |✅ Accepted (2026-12-27, G08)
 
+|link:../../adr/0131-s3-runtime-enforcement-botocore-uris-and-honest-config-only-classification.md[0131]
+|S3 runtime enforcement, botocore wire contracts, and honest config-only classification
+|✅ Accepted (2026-12-27, G07)
+
 |===

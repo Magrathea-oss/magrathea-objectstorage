@@ -134,14 +134,16 @@ public class S3ApiConfig {
     }
 
     @Bean
-    public S3BucketMetadataHandler s3BucketMetadataHandler(ReactiveBucketService bucketService) {
-        return new S3BucketMetadataHandler(bucketService);
+    public S3BucketMetadataHandler s3BucketMetadataHandler(ReactiveBucketService bucketService,
+                                                           S3ObjectAclStore objectAclStore) {
+        return new S3BucketMetadataHandler(bucketService, objectAclStore);
     }
 
     @Bean
     public S3ObjectOperationsHandler s3ObjectOperationsHandler(ReactiveObjectService objectService,
-                                                               S3CapacityProperties capacityProperties) {
-        return new S3ObjectOperationsHandler(objectService, capacityProperties);
+                                                               S3CapacityProperties capacityProperties,
+                                                               ReactiveBucketService bucketService) {
+        return new S3ObjectOperationsHandler(objectService, capacityProperties, bucketService);
     }
 
     @Bean
@@ -152,8 +154,9 @@ public class S3ApiConfig {
 
     @Bean
     public S3ObjectMetadataHandler s3ObjectMetadataHandler(ReactiveObjectService objectService,
-                                                           S3ObjectAclStore objectAclStore) {
-        return new S3ObjectMetadataHandler(objectService, objectAclStore);
+                                                           S3ObjectAclStore objectAclStore,
+                                                           ReactiveBucketService bucketService) {
+        return new S3ObjectMetadataHandler(objectService, objectAclStore, bucketService);
     }
 
     @Bean
@@ -188,9 +191,10 @@ public class S3ApiConfig {
                                                  ReactiveObjectService objectService,
                                                  S3MultipartPartStore multipartPartStore,
                                                  S3CapacityProperties capacityProperties,
-                                                 MultipartUploadAccessFence multipartUploadAccessFence) {
+                                                 MultipartUploadAccessFence multipartUploadAccessFence,
+                                                 ReactiveBucketService bucketService) {
         return new S3MultipartHandler(multipartUploadService, objectService, multipartPartStore,
-                capacityProperties, multipartUploadAccessFence);
+                capacityProperties, multipartUploadAccessFence, bucketService);
     }
 
     @Bean
@@ -212,22 +216,14 @@ public class S3ApiConfig {
                                         S3BucketConfigHandler bucketConfig,
                                         S3CorsHandler corsHandler,
                                         S3MultipartHandler multipartHandler,
-                                        S3SessionHandler sessionHandler) {
+                                        S3SessionHandler sessionHandler,
+                                        S3WebsiteHandler websiteHandler) {
         return new S3PathRouter(bucketOperations, bucketMetadata, objectOperations, objectMetadata,
-            bucketConfig, corsHandler, multipartHandler, sessionHandler);
+            bucketConfig, corsHandler, multipartHandler, sessionHandler, websiteHandler);
     }
 
     @Bean
-    public RouterFunction<ServerResponse> s3Routes(S3PathRouter router, S3WebsiteHandler websiteHandler) {
-        RouterFunction<ServerResponse> websiteRoutes = org.springframework.web.reactive.function.server.RouterFunctions.route()
-            .route(S3WebsiteHandler.isVirtualHostedWebsiteRequest(), websiteHandler::handleVirtualHosted)
-            .GET("/_website/{bucket}", websiteHandler::handlePathHosted)
-            .HEAD("/_website/{bucket}", websiteHandler::handlePathHosted)
-            .GET("/_website/{bucket}/", websiteHandler::handlePathHosted)
-            .HEAD("/_website/{bucket}/", websiteHandler::handlePathHosted)
-            .GET("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
-            .HEAD("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
-            .build();
-        return new S3RouteSelectionMemoizer(websiteRoutes.and(router.s3Routes()));
+    public RouterFunction<ServerResponse> s3Routes(S3PathRouter router) {
+        return new S3RouteSelectionMemoizer(router.s3Routes());
     }
 }

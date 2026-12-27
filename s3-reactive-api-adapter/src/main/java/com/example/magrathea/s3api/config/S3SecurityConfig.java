@@ -20,7 +20,9 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpMethod;
@@ -116,11 +118,19 @@ public class S3SecurityConfig {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
-    public LocalS3KeyManagementService s3KeyManagementService(S3SecurityProperties properties) {
-        String keyFile = properties.getKeyFile() == null || properties.getKeyFile().isBlank()
-            ? "data/security/s3-local-master.key"
-            : properties.getKeyFile();
+    @ConditionalOnMissingBean(LocalS3KeyManagementService.class)
+    public LocalS3KeyManagementService s3KeyManagementService(
+            S3SecurityProperties properties,
+            @Value("${s3.security.enabled:false}") boolean securityEnabled,
+            @Value("${storage.engine.filesystem.root:${java.io.tmpdir}/magrathea-objectstorage/storage-engine}") String storageRoot) {
+        String keyFile;
+        if (properties.getKeyFile() != null && !properties.getKeyFile().isBlank()) {
+            keyFile = properties.getKeyFile();
+        } else if (securityEnabled) {
+            keyFile = "data/security/s3-local-master.key";
+        } else {
+            keyFile = Path.of(storageRoot).resolve("metadata/security/s3-local-master.key").toString();
+        }
         return new LocalS3KeyManagementService(Path.of(keyFile));
     }
 
@@ -212,10 +222,15 @@ public class S3SecurityConfig {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "s3.security.enabled", havingValue = "true")
-    public S3ServerSideEncryptionWebFilter s3ServerSideEncryptionWebFilter(S3SecurityProperties properties,
-                                                                           S3SecurityAuditSink auditSink,
-                                                                           LocalS3KeyManagementService keyManagementService) {
-        return new S3ServerSideEncryptionWebFilter(properties, auditSink, keyManagementService);
+    public S3ServerSideEncryptionWebFilter s3ServerSideEncryptionWebFilter(
+            S3SecurityProperties properties,
+            ObjectProvider<S3SecurityAuditSink> auditSinkProvider,
+            LocalS3KeyManagementService keyManagementService,
+            ObjectProvider<ReactiveBucketService> bucketServiceProvider) {
+        return new S3ServerSideEncryptionWebFilter(
+            properties,
+            auditSinkProvider.getIfAvailable(InMemoryS3SecurityAuditSink::new),
+            keyManagementService,
+            bucketServiceProvider.getIfAvailable());
     }
 }

@@ -1,11 +1,15 @@
 package com.example.magrathea.objectstore.domain.valueobject;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
 /**
- * BucketConfig — wrapper record holding all 18 specialized config types as nullable fields,
- * plus a bucketPolicy (String) field.
+ * BucketConfig — wrapper record holding all specialized config types as nullable fields,
+ * plus a bucketPolicy (String) field and multi-ID maps for Analytics, Inventory,
+ * Metrics, and Intelligent-Tiering configurations.
  *
  * Each config type has a getter returning {@link Optional} and a with* method returning a new
  * {@link BucketConfig} with that field set.
@@ -35,8 +39,48 @@ public record BucketConfig(
     BucketObjectLockConfiguration objectLockConfiguration,
     BucketInventoryTableConfiguration inventoryTableConfiguration,
     BucketJournalTableConfiguration journalTableConfiguration,
-    BucketTaggingConfiguration bucketTaggingConfiguration
+    BucketTaggingConfiguration bucketTaggingConfiguration,
+    Map<String, BucketAnalyticsConfiguration> analyticsConfigurations,
+    Map<String, BucketInventoryConfiguration> inventoryConfigurations,
+    Map<String, BucketMetricsConfiguration> metricsConfigurations,
+    Map<String, BucketIntelligentTieringConfiguration> intelligentTieringConfigurations
 ) {
+    /** Source-compatible constructor predating multi-ID configuration maps. */
+    public BucketConfig(
+        BucketLoggingConfiguration loggingConfiguration,
+        BucketWebsiteConfiguration websiteConfiguration,
+        BucketNotificationConfiguration notificationConfiguration,
+        BucketAccelerateConfiguration accelerateConfiguration,
+        BucketAnalyticsConfiguration analyticsConfiguration,
+        BucketInventoryConfiguration inventoryConfiguration,
+        BucketMetricsConfiguration metricsConfiguration,
+        BucketIntelligentTieringConfiguration intelligentTieringConfiguration,
+        BucketEncryptionConfiguration encryptionConfiguration,
+        BucketLifecycleConfiguration lifecycleConfiguration,
+        BucketReplicationConfiguration replicationConfiguration,
+        BucketRequestPaymentConfiguration requestPaymentConfiguration,
+        BucketOwnershipControls ownershipControls,
+        PublicAccessBlockConfiguration publicAccessBlockConfiguration,
+        CorsConfiguration corsConfiguration,
+        String bucketPolicy,
+        AbacConfiguration abacConfiguration,
+        BucketMetadataConfiguration metadataConfiguration,
+        BucketMetadataTableConfiguration metadataTableConfiguration,
+        BucketObjectLockConfiguration objectLockConfiguration,
+        BucketInventoryTableConfiguration inventoryTableConfiguration,
+        BucketJournalTableConfiguration journalTableConfiguration,
+        BucketTaggingConfiguration bucketTaggingConfiguration
+    ) {
+        this(loggingConfiguration, websiteConfiguration, notificationConfiguration, accelerateConfiguration,
+            analyticsConfiguration, inventoryConfiguration, metricsConfiguration,
+            intelligentTieringConfiguration, encryptionConfiguration, lifecycleConfiguration,
+            replicationConfiguration, requestPaymentConfiguration, ownershipControls,
+            publicAccessBlockConfiguration, corsConfiguration, bucketPolicy, abacConfiguration,
+            metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            null, null, null, null);
+    }
+
     /** Source-compatible constructor for stored/config callers predating bucket tagging. */
     public BucketConfig(
         BucketLoggingConfiguration loggingConfiguration,
@@ -97,19 +141,111 @@ public record BucketConfig(
     }
 
     public Optional<BucketAnalyticsConfiguration> getAnalyticsConfiguration() {
-        return Optional.ofNullable(analyticsConfiguration);
+        if (analyticsConfiguration != null) {
+            return Optional.of(analyticsConfiguration);
+        }
+        return getAllAnalyticsConfigurations().values().stream().findFirst();
+    }
+
+    public Optional<BucketAnalyticsConfiguration> getAnalyticsConfiguration(String id) {
+        if (id == null || id.isBlank()) {
+            return getAnalyticsConfiguration();
+        }
+        return Optional.ofNullable(getAllAnalyticsConfigurations().get(id));
+    }
+
+    public Map<String, BucketAnalyticsConfiguration> getAllAnalyticsConfigurations() {
+        Map<String, BucketAnalyticsConfiguration> merged = new LinkedHashMap<>();
+        if (analyticsConfigurations != null) {
+            merged.putAll(analyticsConfigurations);
+        }
+        if (analyticsConfiguration != null
+                && analyticsConfiguration.analyticsId() != null
+                && !analyticsConfiguration.analyticsId().isBlank()) {
+            merged.putIfAbsent(analyticsConfiguration.analyticsId(), analyticsConfiguration);
+        }
+        return Collections.unmodifiableMap(merged);
     }
 
     public Optional<BucketInventoryConfiguration> getInventoryConfiguration() {
-        return Optional.ofNullable(inventoryConfiguration);
+        if (inventoryConfiguration != null) {
+            return Optional.of(inventoryConfiguration);
+        }
+        return getAllInventoryConfigurations().values().stream().findFirst();
+    }
+
+    public Optional<BucketInventoryConfiguration> getInventoryConfiguration(String id) {
+        if (id == null || id.isBlank()) {
+            return getInventoryConfiguration();
+        }
+        return Optional.ofNullable(getAllInventoryConfigurations().get(id));
+    }
+
+    public Map<String, BucketInventoryConfiguration> getAllInventoryConfigurations() {
+        Map<String, BucketInventoryConfiguration> merged = new LinkedHashMap<>();
+        if (inventoryConfigurations != null) {
+            merged.putAll(inventoryConfigurations);
+        }
+        if (inventoryConfiguration != null
+                && inventoryConfiguration.inventoryId() != null
+                && !inventoryConfiguration.inventoryId().isBlank()) {
+            merged.putIfAbsent(inventoryConfiguration.inventoryId(), inventoryConfiguration);
+        }
+        return Collections.unmodifiableMap(merged);
     }
 
     public Optional<BucketMetricsConfiguration> getMetricsConfiguration() {
-        return Optional.ofNullable(metricsConfiguration);
+        if (metricsConfiguration != null) {
+            return Optional.of(metricsConfiguration);
+        }
+        return getAllMetricsConfigurations().values().stream().findFirst();
+    }
+
+    public Optional<BucketMetricsConfiguration> getMetricsConfiguration(String id) {
+        if (id == null || id.isBlank()) {
+            return getMetricsConfiguration();
+        }
+        return Optional.ofNullable(getAllMetricsConfigurations().get(id));
+    }
+
+    public Map<String, BucketMetricsConfiguration> getAllMetricsConfigurations() {
+        Map<String, BucketMetricsConfiguration> merged = new LinkedHashMap<>();
+        if (metricsConfigurations != null) {
+            merged.putAll(metricsConfigurations);
+        }
+        if (metricsConfiguration != null
+                && metricsConfiguration.metricsId() != null
+                && !metricsConfiguration.metricsId().isBlank()) {
+            merged.putIfAbsent(metricsConfiguration.metricsId(), metricsConfiguration);
+        }
+        return Collections.unmodifiableMap(merged);
     }
 
     public Optional<BucketIntelligentTieringConfiguration> getIntelligentTieringConfiguration() {
-        return Optional.ofNullable(intelligentTieringConfiguration);
+        if (intelligentTieringConfiguration != null) {
+            return Optional.of(intelligentTieringConfiguration);
+        }
+        return getAllIntelligentTieringConfigurations().values().stream().findFirst();
+    }
+
+    public Optional<BucketIntelligentTieringConfiguration> getIntelligentTieringConfiguration(String id) {
+        if (id == null || id.isBlank()) {
+            return getIntelligentTieringConfiguration();
+        }
+        return Optional.ofNullable(getAllIntelligentTieringConfigurations().get(id));
+    }
+
+    public Map<String, BucketIntelligentTieringConfiguration> getAllIntelligentTieringConfigurations() {
+        Map<String, BucketIntelligentTieringConfiguration> merged = new LinkedHashMap<>();
+        if (intelligentTieringConfigurations != null) {
+            merged.putAll(intelligentTieringConfigurations);
+        }
+        if (intelligentTieringConfiguration != null
+                && intelligentTieringConfiguration.tieringId() != null
+                && !intelligentTieringConfiguration.tieringId().isBlank()) {
+            merged.putIfAbsent(intelligentTieringConfiguration.tieringId(), intelligentTieringConfiguration);
+        }
+        return Collections.unmodifiableMap(merged);
     }
 
     public Optional<BucketEncryptionConfiguration> getEncryptionConfiguration() {
@@ -181,7 +317,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withWebsiteConfiguration(BucketWebsiteConfiguration website) {
@@ -191,7 +328,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withNotificationConfiguration(BucketNotificationConfiguration notification) {
@@ -201,7 +339,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withAccelerateConfiguration(BucketAccelerateConfiguration accelerate) {
@@ -211,47 +350,156 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withAnalyticsConfiguration(BucketAnalyticsConfiguration analytics) {
+        Map<String, BucketAnalyticsConfiguration> nextMap = new LinkedHashMap<>(getAllAnalyticsConfigurations());
+        if (analytics != null && analytics.analyticsId() != null && !analytics.analyticsId().isBlank()) {
+            nextMap.put(analytics.analyticsId(), analytics);
+        } else if (analytics == null) {
+            nextMap.clear();
+        }
         return new BucketConfig(loggingConfiguration, websiteConfiguration, notificationConfiguration,
             accelerateConfiguration, analytics, inventoryConfiguration,
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            nextMap.isEmpty() ? null : Collections.unmodifiableMap(nextMap),
+            inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
+    }
+
+    public BucketConfig withoutAnalyticsConfiguration(String id) {
+        if (id == null || id.isBlank()) {
+            return withAnalyticsConfiguration(null);
+        }
+        Map<String, BucketAnalyticsConfiguration> nextMap = new LinkedHashMap<>(getAllAnalyticsConfigurations());
+        nextMap.remove(id);
+        BucketAnalyticsConfiguration nextPrimary = nextMap.values().stream().findFirst().orElse(null);
+        return new BucketConfig(loggingConfiguration, websiteConfiguration, notificationConfiguration,
+            accelerateConfiguration, nextPrimary, inventoryConfiguration,
+            metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
+            lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
+            ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            nextMap.isEmpty() ? null : Collections.unmodifiableMap(nextMap),
+            inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withInventoryConfiguration(BucketInventoryConfiguration inventory) {
+        Map<String, BucketInventoryConfiguration> nextMap = new LinkedHashMap<>(getAllInventoryConfigurations());
+        if (inventory != null && inventory.inventoryId() != null && !inventory.inventoryId().isBlank()) {
+            nextMap.put(inventory.inventoryId(), inventory);
+        } else if (inventory == null) {
+            nextMap.clear();
+        }
         return new BucketConfig(loggingConfiguration, websiteConfiguration, notificationConfiguration,
             accelerateConfiguration, analyticsConfiguration, inventory,
             metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations,
+            nextMap.isEmpty() ? null : Collections.unmodifiableMap(nextMap),
+            metricsConfigurations, intelligentTieringConfigurations);
+    }
+
+    public BucketConfig withoutInventoryConfiguration(String id) {
+        if (id == null || id.isBlank()) {
+            return withInventoryConfiguration(null);
+        }
+        Map<String, BucketInventoryConfiguration> nextMap = new LinkedHashMap<>(getAllInventoryConfigurations());
+        nextMap.remove(id);
+        BucketInventoryConfiguration nextPrimary = nextMap.values().stream().findFirst().orElse(null);
+        return new BucketConfig(loggingConfiguration, websiteConfiguration, notificationConfiguration,
+            accelerateConfiguration, analyticsConfiguration, nextPrimary,
+            metricsConfiguration, intelligentTieringConfiguration, encryptionConfiguration,
+            lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
+            ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations,
+            nextMap.isEmpty() ? null : Collections.unmodifiableMap(nextMap),
+            metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withMetricsConfiguration(BucketMetricsConfiguration metrics) {
+        Map<String, BucketMetricsConfiguration> nextMap = new LinkedHashMap<>(getAllMetricsConfigurations());
+        if (metrics != null && metrics.metricsId() != null && !metrics.metricsId().isBlank()) {
+            nextMap.put(metrics.metricsId(), metrics);
+        } else if (metrics == null) {
+            nextMap.clear();
+        }
         return new BucketConfig(loggingConfiguration, websiteConfiguration, notificationConfiguration,
             accelerateConfiguration, analyticsConfiguration, inventoryConfiguration,
             metrics, intelligentTieringConfiguration, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations,
+            nextMap.isEmpty() ? null : Collections.unmodifiableMap(nextMap),
+            intelligentTieringConfigurations);
+    }
+
+    public BucketConfig withoutMetricsConfiguration(String id) {
+        if (id == null || id.isBlank()) {
+            return withMetricsConfiguration(null);
+        }
+        Map<String, BucketMetricsConfiguration> nextMap = new LinkedHashMap<>(getAllMetricsConfigurations());
+        nextMap.remove(id);
+        BucketMetricsConfiguration nextPrimary = nextMap.values().stream().findFirst().orElse(null);
+        return new BucketConfig(loggingConfiguration, websiteConfiguration, notificationConfiguration,
+            accelerateConfiguration, analyticsConfiguration, inventoryConfiguration,
+            nextPrimary, intelligentTieringConfiguration, encryptionConfiguration,
+            lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
+            ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations,
+            nextMap.isEmpty() ? null : Collections.unmodifiableMap(nextMap),
+            intelligentTieringConfigurations);
     }
 
     public BucketConfig withIntelligentTieringConfiguration(BucketIntelligentTieringConfiguration tiering) {
+        Map<String, BucketIntelligentTieringConfiguration> nextMap = new LinkedHashMap<>(getAllIntelligentTieringConfigurations());
+        if (tiering != null && tiering.tieringId() != null && !tiering.tieringId().isBlank()) {
+            nextMap.put(tiering.tieringId(), tiering);
+        } else if (tiering == null) {
+            nextMap.clear();
+        }
         return new BucketConfig(loggingConfiguration, websiteConfiguration, notificationConfiguration,
             accelerateConfiguration, analyticsConfiguration, inventoryConfiguration,
             metricsConfiguration, tiering, encryptionConfiguration,
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations,
+            nextMap.isEmpty() ? null : Collections.unmodifiableMap(nextMap));
+    }
+
+    public BucketConfig withoutIntelligentTieringConfiguration(String id) {
+        if (id == null || id.isBlank()) {
+            return withIntelligentTieringConfiguration(null);
+        }
+        Map<String, BucketIntelligentTieringConfiguration> nextMap = new LinkedHashMap<>(getAllIntelligentTieringConfigurations());
+        nextMap.remove(id);
+        BucketIntelligentTieringConfiguration nextPrimary = nextMap.values().stream().findFirst().orElse(null);
+        return new BucketConfig(loggingConfiguration, websiteConfiguration, notificationConfiguration,
+            accelerateConfiguration, analyticsConfiguration, inventoryConfiguration,
+            metricsConfiguration, nextPrimary, encryptionConfiguration,
+            lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
+            ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
+            abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations,
+            nextMap.isEmpty() ? null : Collections.unmodifiableMap(nextMap));
     }
 
     public BucketConfig withEncryptionConfiguration(BucketEncryptionConfiguration encryption) {
@@ -261,7 +509,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withLifecycleConfiguration(BucketLifecycleConfiguration lifecycle) {
@@ -271,7 +520,8 @@ public record BucketConfig(
             lifecycle, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withReplicationConfiguration(BucketReplicationConfiguration replication) {
@@ -281,7 +531,8 @@ public record BucketConfig(
             lifecycleConfiguration, replication, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withRequestPaymentConfiguration(BucketRequestPaymentConfiguration payment) {
@@ -291,7 +542,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, payment,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withOwnershipControls(BucketOwnershipControls ownership) {
@@ -301,7 +553,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownership, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withPublicAccessBlock(PublicAccessBlockConfiguration publicAccessBlock) {
@@ -311,7 +564,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlock, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withCorsConfiguration(CorsConfiguration cors) {
@@ -322,7 +576,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, cors, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withBucketPolicy(String policy) {
@@ -333,7 +588,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, policy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withAbacConfiguration(AbacConfiguration abac) {
@@ -344,7 +600,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abac, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withMetadataConfiguration(BucketMetadataConfiguration metadata) {
@@ -355,7 +612,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadata, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withMetadataTableConfiguration(BucketMetadataTableConfiguration metadataTable) {
@@ -366,7 +624,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTable, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withObjectLockConfiguration(BucketObjectLockConfiguration objectLock) {
@@ -377,7 +636,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLock,
-            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withInventoryTableConfiguration(BucketInventoryTableConfiguration inventoryTable) {
@@ -388,7 +648,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTable, journalTableConfiguration, bucketTaggingConfiguration);
+            inventoryTable, journalTableConfiguration, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withJournalTableConfiguration(BucketJournalTableConfiguration journalTable) {
@@ -399,7 +660,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTable, bucketTaggingConfiguration);
+            inventoryTableConfiguration, journalTable, bucketTaggingConfiguration,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     public BucketConfig withBucketTaggingConfiguration(BucketTaggingConfiguration tagging) {
@@ -410,7 +672,8 @@ public record BucketConfig(
             lifecycleConfiguration, replicationConfiguration, requestPaymentConfiguration,
             ownershipControls, publicAccessBlockConfiguration, corsConfiguration, bucketPolicy,
             abacConfiguration, metadataConfiguration, metadataTableConfiguration, objectLockConfiguration,
-            inventoryTableConfiguration, journalTableConfiguration, tagging);
+            inventoryTableConfiguration, journalTableConfiguration, tagging,
+            analyticsConfigurations, inventoryConfigurations, metricsConfigurations, intelligentTieringConfigurations);
     }
 
     /**

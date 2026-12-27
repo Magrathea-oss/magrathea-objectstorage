@@ -140,7 +140,7 @@ Business Need: EP-2 Complete Metadata Durability
       When the application process is stopped and started again with the same filesystem root
       Then GetBucketCors for bucket "ep2-bucket-config-test" includes the rule allowing origin "https://app.example.com"
 
-    @REQ-DUR-004 @functional-requirement @non-functional-requirement @durability @restart-safety @ep2-full-process-restart @implemented-and-validated
+    @REQ-DUR-004 @functional-requirement @non-functional-requirement @durability @restart-safety @ep2-full-process-restart @config-only
     Scenario: Bucket notification configuration survives restart
       Given the storage-engine profile is active with filesystem root "target/storage-engine-it/REQ-DUR-004-notification"
       And bucket "ep2-bucket-config-test" has a notification configuration with topic destination "arn:aws:sns:eu-west-1:000000000000:ep2-topic"

@@ -7,6 +7,7 @@ import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.PartNumber;
 import com.example.magrathea.objectstore.domain.valueobject.UploadId;
+import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveMultipartUploadService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor;
@@ -60,12 +61,13 @@ public class S3MultipartHandler {
     private final S3MultipartPartStore partStore;
     private final S3CapacityProperties capacityProperties;
     private final MultipartUploadAccessFence accessFence;
+    private final ReactiveBucketService bucketService;
 
     public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
                               ReactiveObjectService objectService,
                               S3MultipartPartStore partStore) {
         this(multipartUploadService, objectService, partStore,
-                new S3CapacityProperties(), new MultipartUploadAccessFence());
+                new S3CapacityProperties(), new MultipartUploadAccessFence(), null);
     }
 
     public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
@@ -73,7 +75,7 @@ public class S3MultipartHandler {
                               S3MultipartPartStore partStore,
                               S3CapacityProperties capacityProperties) {
         this(multipartUploadService, objectService, partStore,
-                capacityProperties, new MultipartUploadAccessFence());
+                capacityProperties, new MultipartUploadAccessFence(), null);
     }
 
     public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
@@ -81,11 +83,22 @@ public class S3MultipartHandler {
                               S3MultipartPartStore partStore,
                               S3CapacityProperties capacityProperties,
                               MultipartUploadAccessFence accessFence) {
+        this(multipartUploadService, objectService, partStore,
+                capacityProperties, accessFence, null);
+    }
+
+    public S3MultipartHandler(ReactiveMultipartUploadService multipartUploadService,
+                              ReactiveObjectService objectService,
+                              S3MultipartPartStore partStore,
+                              S3CapacityProperties capacityProperties,
+                              MultipartUploadAccessFence accessFence,
+                              ReactiveBucketService bucketService) {
         this.multipartUploadService = multipartUploadService;
         this.objectService = objectService;
         this.partStore = partStore;
         this.capacityProperties = capacityProperties;
         this.accessFence = accessFence;
+        this.bucketService = bucketService;
     }
 
     /** POST /{bucket}/{key}?uploads — Initiate multipart upload */
@@ -343,18 +356,36 @@ public class S3MultipartHandler {
                             var completed = upload.withCompleted();
                             var result = CompleteMultipartUploadQuery.from(bucket, key, finalEtag);
 
-                            return objectService.saveVersionedObjectWithContent(
-                                    completedObject, assembledContent, "STANDARD")
-                                .flatMap(saved -> multipartUploadService.saveUpload(completed)
-                                    .then(partStore.deleteUpload(upload))
-                                    .then(Mono.defer(() -> {
-                                        var response = ServerResponse.ok()
-                                            .contentType(MediaType.APPLICATION_XML);
-                                        if (saved.versionId() != null && !saved.versionId().isBlank()) {
-                                            response.header("x-amz-version-id", saved.versionId());
-                                        }
-                                        return response.bodyValue(result);
-                                    })));
+                            final long finalTotalSize = totalSize;
+                            return (bucketService != null
+                                    ? bucketService.findByName(bucket).map(java.util.Optional::of)
+                                        .defaultIfEmpty(java.util.Optional.empty())
+                                    : Mono.just(java.util.Optional.<Bucket>empty()))
+                                .flatMap(bucketOpt -> objectService.saveVersionedObjectWithContent(
+                                        completedObject, assembledContent, "STANDARD")
+                                    .flatMap(saved -> S3WebSupport.applyDefaultOrExplicitObjectRetention(
+                                            bucketOpt.orElse(null), objectKey, request, objectService)
+                                        .then(S3WebSupport.replicateObjectIfConfigured(
+                                            bucketOpt.orElse(null), saved.object(), Map.of(),
+                                            bucketService, objectService))
+                                        .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
+                                                bucketOpt.orElse(null), "REST.POST.UPLOAD", request,
+                                                key, 200, finalTotalSize, bucketService, objectService)
+                                            .then(multipartUploadService.saveUpload(completed))
+                                            .then(partStore.deleteUpload(upload))
+                                            .then(Mono.defer(() -> {
+                                                var response = ServerResponse.ok()
+                                                    .contentType(MediaType.APPLICATION_XML);
+                                                if (saved.versionId() != null && !saved.versionId().isBlank()) {
+                                                    response.header("x-amz-version-id", saved.versionId());
+                                                }
+                                                replStatusOpt.ifPresent(st ->
+                                                    response.header("x-amz-replication-status", st));
+                                                if (S3WebSupport.isRequesterCharged(request, bucketOpt.orElse(null))) {
+                                                    response.header("x-amz-request-charged", "requester");
+                                                }
+                                                return response.bodyValue(result);
+                                            })))));
                         })
                         .switchIfEmpty(xmlError(HttpStatus.NOT_FOUND, "NoSuchUpload", "UploadId not found"));
                 }));

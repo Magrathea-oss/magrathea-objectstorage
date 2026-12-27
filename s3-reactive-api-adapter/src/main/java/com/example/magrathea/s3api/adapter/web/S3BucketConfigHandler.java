@@ -280,26 +280,36 @@ public class S3BucketConfigHandler {
             )),
             Map.entry(ConfigType.ANALYTICS, analyticsStrategy()),
             Map.entry(ConfigType.INVENTORY, inventoryStrategy()),
-            Map.entry(ConfigType.METRICS, xmlStrategy(
-                "NoSuchMetricsConfiguration", "The metrics configuration does not exist",
-                MetricsConfigurationCommand.class,
-                (request, bucket) -> bucketConfig(bucket, BucketConfig::getMetricsConfiguration),
-                (bucket, cmd) -> new BucketMetricsConfiguration(bucket.name(), cmd.id(),
-                    cmd.filter() != null ? cmd.filter().prefix() : null),
-                Bucket::withMetricsConfiguration,
+            Map.entry(ConfigType.METRICS, new ConfigStrategy<>(
+                "NoSuchMetricsConfiguration",
+                "The metrics configuration does not exist",
+                MediaType.APPLICATION_XML,
+                this::extractMetrics,
+                (request, bucket) -> readXmlBody(request, MetricsConfigurationCommand.class)
+                    .map(cmd -> new BucketMetricsConfiguration(bucket.name(),
+                        firstNonBlank(request.queryParam("id").orElse(null), cmd.id()),
+                        cmd.filter() != null ? cmd.filter().prefix() : null)),
+                (bucket, value) -> Mono.just(bucket.withMetricsConfiguration(value)),
                 Bucket::withMetricsConfigurationDeleted,
-                mc -> BucketMetricsQuery.from(Optional.of(mc))
+                mc -> BucketMetricsQuery.from(Optional.of(mc)),
+                value -> value.metricsId() != null && !value.metricsId().isBlank(),
+                this::noConfigRejection
             )),
-            Map.entry(ConfigType.INTELLIGENT_TIERING, xmlStrategy(
-                "NoSuchIntelligentTieringConfiguration", "The intelligent-tiering configuration does not exist",
-                IntelligentTieringConfigurationCommand.class,
-                (request, bucket) -> bucketConfig(bucket, BucketConfig::getIntelligentTieringConfiguration),
-                (bucket, cmd) -> new BucketIntelligentTieringConfiguration(bucket.name(), cmd.id(),
-                    cmd.tieringPolicy() != null ? cmd.tieringPolicy().tieringRule() : null,
-                    cmd.autoTieringStatus()),
-                Bucket::withIntelligentTieringConfiguration,
+            Map.entry(ConfigType.INTELLIGENT_TIERING, new ConfigStrategy<>(
+                "NoSuchIntelligentTieringConfiguration",
+                "The intelligent-tiering configuration does not exist",
+                MediaType.APPLICATION_XML,
+                this::extractIntelligentTiering,
+                (request, bucket) -> readXmlBody(request, IntelligentTieringConfigurationCommand.class)
+                    .map(cmd -> new BucketIntelligentTieringConfiguration(bucket.name(),
+                        firstNonBlank(request.queryParam("id").orElse(null), cmd.id()),
+                        cmd.tieringPolicy() != null ? cmd.tieringPolicy().tieringRule() : null,
+                        cmd.autoTieringStatus())),
+                (bucket, value) -> Mono.just(bucket.withIntelligentTieringConfiguration(value)),
                 Bucket::withIntelligentTieringConfigurationDeleted,
-                itc -> BucketIntelligentTieringQuery.from(Optional.of(itc))
+                itc -> BucketIntelligentTieringQuery.from(Optional.of(itc)),
+                value -> value.tieringId() != null && !value.tieringId().isBlank(),
+                this::noConfigRejection
             ))
         );
     }
@@ -408,9 +418,9 @@ public class S3BucketConfigHandler {
             "The analytics configuration does not exist",
             MediaType.APPLICATION_XML,
             this::extractAnalytics,
-            (request, bucket) -> request.bodyToMono(AnalyticsConfigurationCommand.class)
+            (request, bucket) -> readXmlBody(request, AnalyticsConfigurationCommand.class)
                 .map(cmd -> new BucketAnalyticsConfiguration(bucket.name(),
-                    firstNonBlank(cmd.id(), request.queryParam("analyticsId").orElse(null)),
+                    firstNonBlank(resolveAnalyticsId(request), cmd.id()),
                     cmd.filter() != null ? cmd.filter().prefix() : null)),
             (bucket, value) -> Mono.just(bucket.withAnalyticsConfiguration(value)),
             Bucket::withAnalyticsConfigurationDeleted,
@@ -426,9 +436,9 @@ public class S3BucketConfigHandler {
             "The inventory configuration does not exist",
             MediaType.APPLICATION_XML,
             this::extractInventory,
-            (request, bucket) -> request.bodyToMono(InventoryConfigurationCommand.class)
+            (request, bucket) -> readXmlBody(request, InventoryConfigurationCommand.class)
                 .map(cmd -> new BucketInventoryConfiguration(bucket.name(),
-                    firstNonBlank(cmd.id(), request.queryParam("inventoryId").orElse(null)),
+                    firstNonBlank(resolveInventoryId(request), cmd.id()),
                     cmd.destination() != null ? cmd.destination().format() : null,
                     cmd.schedule() != null ? cmd.schedule().frequency() : null,
                     "Enabled".equals(cmd.enabled()) || "true".equalsIgnoreCase(cmd.enabled()))),
@@ -585,28 +595,48 @@ public class S3BucketConfigHandler {
                                                                        ReplicationConfigurationCommand command) {
         var replicationRules = list(command.rules()).stream()
             .map(rule -> new BucketReplicationConfiguration.ReplicationRule(
-                rule.id(), rule.status(), rule.prefix(), rule.destinationBucket(),
-                rule.destinationStorageClass(), false, false))
+                rule.id(), rule.status(), rule.effectivePrefix(), rule.effectiveDestinationBucket(),
+                rule.effectiveDestinationStorageClass(), false, false))
             .toList();
         return new BucketReplicationConfiguration(bucket.name(), command.role(), replicationRules);
     }
 
+    private static String resolveAnalyticsId(ServerRequest request) {
+        return firstNonBlank(request.queryParam("id").orElse(null),
+            request.queryParam("analyticsId").orElse(null));
+    }
+
+    private static String resolveInventoryId(ServerRequest request) {
+        return firstNonBlank(request.queryParam("id").orElse(null),
+            request.queryParam("inventoryId").orElse(null));
+    }
+
     private Optional<BucketAnalyticsConfiguration> extractAnalytics(ServerRequest request, Bucket bucket) {
-        var configured = bucketConfig(bucket, BucketConfig::getAnalyticsConfiguration);
-        var requestedId = request.queryParam("analyticsId").orElse(null);
-        if (requestedId == null || requestedId.isBlank()) {
-            return configured;
+        if (bucket.bucketConfig() == null) {
+            return Optional.empty();
         }
-        return configured.filter(value -> requestedId.equals(value.analyticsId()));
+        return bucket.bucketConfig().getAnalyticsConfiguration(resolveAnalyticsId(request));
     }
 
     private Optional<BucketInventoryConfiguration> extractInventory(ServerRequest request, Bucket bucket) {
-        var configured = bucketConfig(bucket, BucketConfig::getInventoryConfiguration);
-        var requestedId = request.queryParam("inventoryId").orElse(null);
-        if (requestedId == null || requestedId.isBlank()) {
-            return configured;
+        if (bucket.bucketConfig() == null) {
+            return Optional.empty();
         }
-        return configured.filter(value -> requestedId.equals(value.inventoryId()));
+        return bucket.bucketConfig().getInventoryConfiguration(resolveInventoryId(request));
+    }
+
+    private Optional<BucketMetricsConfiguration> extractMetrics(ServerRequest request, Bucket bucket) {
+        if (bucket.bucketConfig() == null) {
+            return Optional.empty();
+        }
+        return bucket.bucketConfig().getMetricsConfiguration(request.queryParam("id").orElse(null));
+    }
+
+    private Optional<BucketIntelligentTieringConfiguration> extractIntelligentTiering(ServerRequest request, Bucket bucket) {
+        if (bucket.bucketConfig() == null) {
+            return Optional.empty();
+        }
+        return bucket.bucketConfig().getIntelligentTieringConfiguration(request.queryParam("id").orElse(null));
     }
 
     private Mono<String> readPolicyBody(ServerRequest request, Bucket bucket) {
@@ -1041,32 +1071,35 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketAnalytics(ServerRequest request) {
-        var analyticsId = request.queryParam("analyticsId").orElse(null);
+        var analyticsId = resolveAnalyticsId(request);
         if (analyticsId == null || analyticsId.isBlank()) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MissingAnalyticsId",
-                "The analyticsId query parameter is required");
+                "The id query parameter is required");
         }
         return putConfig(request, ConfigType.ANALYTICS);
     }
 
     public Mono<ServerResponse> deleteBucketAnalytics(ServerRequest request) {
-        var analyticsId = request.queryParam("analyticsId").orElse(null);
+        var analyticsId = resolveAnalyticsId(request);
         if (analyticsId == null || analyticsId.isBlank()) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MissingAnalyticsId",
-                "The analyticsId query parameter is required");
+                "The id query parameter is required");
         }
-        return deleteConfig(request, ConfigType.ANALYTICS);
+        return findBucket(request, bucket ->
+            bucketService.updateBucket(bucket.withAnalyticsConfigurationDeleted(analyticsId))
+                .then(ServerResponse.noContent().build()));
     }
 
     public Mono<ServerResponse> listBucketAnalyticsConfigurations(ServerRequest request) {
-        return findBucket(request, bucket -> bucketConfig(bucket, BucketConfig::getAnalyticsConfiguration)
-            .filter(ac -> ac.analyticsId() != null && !ac.analyticsId().isBlank())
-            .map(ac -> ServerResponse.ok()
+        return findBucket(request, bucket -> {
+            var entries = bucket.bucketConfig() == null ? List.<BucketAnalyticsListQuery.AnalyticsConfigurationEntry>of()
+                : bucket.bucketConfig().getAllAnalyticsConfigurations().values().stream()
+                    .map(ac -> new BucketAnalyticsListQuery.AnalyticsConfigurationEntry(ac.analyticsId()))
+                    .toList();
+            return ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(new BucketAnalyticsListQuery(
-                    List.of(new BucketAnalyticsListQuery.AnalyticsConfigurationEntry(ac.analyticsId())))))
-            .orElseGet(() -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
-                "NoSuchAnalyticsConfiguration", "No analytics configurations exist")));
+                .bodyValue(new BucketAnalyticsListQuery(entries));
+        });
     }
 
     public Mono<ServerResponse> getBucketInventory(ServerRequest request) {
@@ -1074,32 +1107,35 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketInventory(ServerRequest request) {
-        var inventoryId = request.queryParam("inventoryId").orElse(null);
+        var inventoryId = resolveInventoryId(request);
         if (inventoryId == null || inventoryId.isBlank()) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MissingInventoryId",
-                "The inventoryId query parameter is required");
+                "The id query parameter is required");
         }
         return putConfig(request, ConfigType.INVENTORY);
     }
 
     public Mono<ServerResponse> deleteBucketInventory(ServerRequest request) {
-        var inventoryId = request.queryParam("inventoryId").orElse(null);
+        var inventoryId = resolveInventoryId(request);
         if (inventoryId == null || inventoryId.isBlank()) {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "MissingInventoryId",
-                "The inventoryId query parameter is required");
+                "The id query parameter is required");
         }
-        return deleteConfig(request, ConfigType.INVENTORY);
+        return findBucket(request, bucket ->
+            bucketService.updateBucket(bucket.withInventoryConfigurationDeleted(inventoryId))
+                .then(ServerResponse.noContent().build()));
     }
 
     public Mono<ServerResponse> listBucketInventoryConfigurations(ServerRequest request) {
-        return findBucket(request, bucket -> bucketConfig(bucket, BucketConfig::getInventoryConfiguration)
-            .filter(ic -> ic.inventoryId() != null && !ic.inventoryId().isBlank())
-            .map(ic -> ServerResponse.ok()
+        return findBucket(request, bucket -> {
+            var entries = bucket.bucketConfig() == null ? List.<BucketInventoryListQuery.InventoryConfigurationEntry>of()
+                : bucket.bucketConfig().getAllInventoryConfigurations().values().stream()
+                    .map(ic -> new BucketInventoryListQuery.InventoryConfigurationEntry(ic.inventoryId()))
+                    .toList();
+            return ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(new BucketInventoryListQuery(
-                    List.of(new BucketInventoryListQuery.InventoryConfigurationEntry(ic.inventoryId())))))
-            .orElseGet(() -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND,
-                "NoSuchInventoryConfiguration", "No inventory configurations exist")));
+                .bodyValue(new BucketInventoryListQuery(entries));
+        });
     }
 
     public Mono<ServerResponse> getBucketMetrics(ServerRequest request) {
@@ -1111,15 +1147,18 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> deleteBucketMetrics(ServerRequest request) {
-        return deleteConfig(request, ConfigType.METRICS);
+        var metricsId = request.queryParam("id").orElse(null);
+        return findBucket(request, bucket ->
+            bucketService.updateBucket(bucket.withMetricsConfigurationDeleted(metricsId))
+                .then(ServerResponse.noContent().build()));
     }
 
     public Mono<ServerResponse> listBucketMetricsConfigurations(ServerRequest request) {
         return findBucket(request, bucket -> {
-            var entries = bucketConfig(bucket, BucketConfig::getMetricsConfiguration)
-                .filter(mc -> mc.metricsId() != null && !mc.metricsId().isBlank())
-                .map(mc -> List.of(new BucketMetricsListQuery.MetricsConfigurationEntry(mc.metricsId())))
-                .orElse(List.of());
+            var entries = bucket.bucketConfig() == null ? List.<BucketMetricsListQuery.MetricsConfigurationEntry>of()
+                : bucket.bucketConfig().getAllMetricsConfigurations().values().stream()
+                    .map(mc -> new BucketMetricsListQuery.MetricsConfigurationEntry(mc.metricsId()))
+                    .toList();
             return ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(new BucketMetricsListQuery(false, entries));
@@ -1135,17 +1174,21 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> deleteBucketIntelligentTiering(ServerRequest request) {
-        return deleteConfig(request, ConfigType.INTELLIGENT_TIERING);
+        var tieringId = request.queryParam("id").orElse(null);
+        return findBucket(request, bucket ->
+            bucketService.updateBucket(bucket.withIntelligentTieringConfigurationDeleted(tieringId))
+                .then(ServerResponse.noContent().build()));
     }
 
     public Mono<ServerResponse> listBucketIntelligentTieringConfigurations(ServerRequest request) {
         return findBucket(request, bucket -> {
-            var entries = bucketConfig(bucket, BucketConfig::getIntelligentTieringConfiguration)
-                .filter(itc -> itc.tieringId() != null && !itc.tieringId().isBlank())
-                .map(itc -> List.of(new BucketIntelligentTieringListQuery.IntelligentTieringConfigurationEntry(
-                    itc.tieringId(),
-                    itc.autoTieringStatus() != null ? itc.autoTieringStatus() : "Enabled")))
-                .orElse(List.of());
+            var entries = bucket.bucketConfig() == null
+                ? List.<BucketIntelligentTieringListQuery.IntelligentTieringConfigurationEntry>of()
+                : bucket.bucketConfig().getAllIntelligentTieringConfigurations().values().stream()
+                    .map(itc -> new BucketIntelligentTieringListQuery.IntelligentTieringConfigurationEntry(
+                        itc.tieringId(),
+                        itc.autoTieringStatus() != null ? itc.autoTieringStatus() : "Enabled"))
+                    .toList();
             return ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(new BucketIntelligentTieringListQuery(false, entries));
@@ -1177,9 +1220,9 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketAbac(ServerRequest request) {
-        return findBucket(request, bucket -> request.bodyToMono(AbacConfigurationCommand.class)
+        return findBucket(request, bucket -> readXmlBody(request, AbacConfigurationCommand.class)
             .flatMap(command -> {
-                var rules = command.rules().stream()
+                var rules = list(command.rules()).stream()
                     .map(rule -> AbacConfiguration.AbacRule.of(
                         rule.id(), rule.principal(), rule.resource(), rule.action(),
                         rule.conditions() != null
@@ -1262,9 +1305,9 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketMetadataConfiguration(ServerRequest request) {
-        return findBucket(request, bucket -> request.bodyToMono(MetadataConfigurationCommand.class)
+        return findBucket(request, bucket -> readXmlBody(request, MetadataConfigurationCommand.class)
             .flatMap(command -> {
-                var rules = command.rules().stream()
+                var rules = list(command.rules()).stream()
                     .map(rule -> BucketMetadataConfiguration.MetadataRule.of(
                         rule.id(), rule.status(), rule.metadataResourceType(), rule.metadataResourceSubtype()))
                     .toList();
@@ -1304,9 +1347,9 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketMetadataTableConfiguration(ServerRequest request) {
-        return findBucket(request, bucket -> request.bodyToMono(MetadataTableConfigurationCommand.class)
+        return findBucket(request, bucket -> readXmlBody(request, MetadataTableConfigurationCommand.class)
             .flatMap(command -> {
-                var rules = command.rules().stream()
+                var rules = list(command.rules()).stream()
                     .map(rule -> BucketMetadataTableConfiguration.MetadataTableRule.of(
                         rule.id(), rule.status(), rule.metadataTableName(), rule.metadataTableDatabase()))
                     .toList();
@@ -1344,11 +1387,11 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketInventoryTableConfiguration(ServerRequest request) {
-        return findBucket(request, bucket -> request.bodyToMono(InventoryTableConfigurationCommand.class)
+        return findBucket(request, bucket -> readXmlBody(request, InventoryTableConfigurationCommand.class)
             .flatMap(command -> {
                 var config = BucketInventoryTableConfiguration.of(
                     command.id(), command.destinationFormat(), command.scheduleFrequency(),
-                    "true".equals(command.enabled()));
+                    "true".equalsIgnoreCase(command.enabled()));
                 return bucketService.updateBucket(
                         bucket.withBucketConfig(bucket.bucketConfig().withInventoryTableConfiguration(config)))
                     .then(ServerResponse.ok().build());
@@ -1377,11 +1420,11 @@ public class S3BucketConfigHandler {
     }
 
     public Mono<ServerResponse> putBucketJournalTableConfiguration(ServerRequest request) {
-        return findBucket(request, bucket -> request.bodyToMono(JournalTableConfigurationCommand.class)
+        return findBucket(request, bucket -> readXmlBody(request, JournalTableConfigurationCommand.class)
             .flatMap(command -> {
                 var config = BucketJournalTableConfiguration.of(
                     command.id(), command.destinationFormat(), command.scheduleFrequency(),
-                    "true".equals(command.enabled()));
+                    "true".equalsIgnoreCase(command.enabled()));
                 return bucketService.updateBucket(
                         bucket.withBucketConfig(bucket.bucketConfig().withJournalTableConfiguration(config)))
                     .then(ServerResponse.ok().build());

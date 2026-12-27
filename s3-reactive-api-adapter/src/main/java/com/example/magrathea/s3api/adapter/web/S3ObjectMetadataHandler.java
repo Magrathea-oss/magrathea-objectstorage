@@ -6,6 +6,8 @@ import com.example.magrathea.objectstore.domain.valueobject.ObjectTaggingConfigu
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
 import com.example.magrathea.objectstore.reactive.repository.application.DeleteMarkerMethodNotAllowedException;
 import com.example.magrathea.objectstore.reactive.repository.application.NoSuchVersionException;
+import com.example.magrathea.objectstore.domain.aggregate.Bucket;
+import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.headers.S3RequestExtractor;
 import com.example.magrathea.s3api.dto.command.LegalHoldCommand;
@@ -39,49 +41,85 @@ public class S3ObjectMetadataHandler {
 
     private final ReactiveObjectService objectService;
     private final S3ObjectAclStore objectAclStore;
+    private final ReactiveBucketService bucketService;
 
     public S3ObjectMetadataHandler(ReactiveObjectService objectService, S3ObjectAclStore objectAclStore) {
+        this(objectService, objectAclStore, null);
+    }
+
+    public S3ObjectMetadataHandler(ReactiveObjectService objectService,
+                                   S3ObjectAclStore objectAclStore,
+                                   ReactiveBucketService bucketService) {
         this.objectService = objectService;
         this.objectAclStore = objectAclStore;
+        this.bucketService = bucketService;
+    }
+
+    private Mono<java.util.Optional<Bucket>> findBucketOptional(String bucketName) {
+        if (bucketService == null) {
+            return Mono.just(java.util.Optional.empty());
+        }
+        return bucketService.findByName(bucketName)
+            .map(java.util.Optional::of)
+            .defaultIfEmpty(java.util.Optional.empty());
     }
 
     /** GET /{bucket}/{key}?acl — GetObjectAcl */
     public Mono<ServerResponse> getObjectAcl(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
-        return objectService.getObject(ObjectKey.of(bucketName, key))
-            .flatMap(obj -> {
-                var acl = objectAclStore.find(bucketName, key)
-                    .orElse(new S3ObjectAclStore.ObjectAcl("READ", "owner"));
-                return ServerResponse.ok()
+        return findBucketOptional(bucketName)
+            .flatMap(bucketOpt -> objectService.getObject(ObjectKey.of(bucketName, key))
+                .flatMap(obj -> {
+                    var bucket = bucketOpt.orElse(null);
+                    if (S3WebSupport.isBucketOwnerEnforced(bucket)) {
+                        return ServerResponse.ok()
+                            .contentType(MediaType.APPLICATION_XML)
+                            .bodyValue(AccessControlPolicyQuery.grant("FULL_CONTROL", "owner"));
+                    }
+                    var acl = objectAclStore.find(bucketName, key)
+                        .orElse(new S3ObjectAclStore.ObjectAcl("READ", "owner"));
+                    if (S3WebSupport.shouldIgnorePublicAcls(bucket)
+                            && S3WebSupport.isPublicGranteeValue(acl.grantee())) {
+                        return ServerResponse.ok()
+                            .contentType(MediaType.APPLICATION_XML)
+                            .bodyValue(AccessControlPolicyQuery.grant("FULL_CONTROL", "owner"));
+                    }
+                    return ServerResponse.ok()
+                        .contentType(MediaType.APPLICATION_XML)
+                        .bodyValue(AccessControlPolicyQuery.grant(acl.permission(), acl.grantee()));
+                })
+                .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                     .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(AccessControlPolicyQuery.grant(acl.permission(), acl.grantee()));
-            })
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")));
+                    .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found"))));
     }
 
     /** PUT /{bucket}/{key}?acl — PutObjectAcl */
     public Mono<ServerResponse> putObjectAcl(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
-        return objectService.getObject(ObjectKey.of(bucketName, key))
-            .flatMap(obj -> {
-                var grantFullControl = request.headers().firstHeader("x-amz-grant-full-control");
-                var acl = request.headers().firstHeader("x-amz-acl");
-                String permission = grantFullControl != null && !grantFullControl.isBlank()
-                    ? "FULL_CONTROL"
-                    : permissionForCannedAcl(acl);
-                String grantee = grantFullControl != null && !grantFullControl.isBlank()
-                    ? grantFullControl
-                    : "owner";
-                objectAclStore.save(bucketName, key, permission, grantee);
-                return ServerResponse.ok().build();
-            })
-            .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
-                .contentType(MediaType.APPLICATION_XML)
-                .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")));
+        return findBucketOptional(bucketName)
+            .flatMap(bucketOpt -> request.bodyToMono(String.class)
+                .defaultIfEmpty("")
+                .flatMap(bodyXml -> S3WebSupport.validateAclMutation(bucketOpt.orElse(null), request, bodyXml)
+                    .switchIfEmpty(Mono.defer(() -> objectService.getObject(ObjectKey.of(bucketName, key))
+                        .flatMap(obj -> {
+                            var grantFullControl = request.headers().firstHeader("x-amz-grant-full-control");
+                            var grantRead = request.headers().firstHeader("x-amz-grant-read");
+                            var acl = request.headers().firstHeader("x-amz-acl");
+                            String permission = grantFullControl != null && !grantFullControl.isBlank()
+                                ? "FULL_CONTROL"
+                                : (grantRead != null && !grantRead.isBlank() ? "READ" : permissionForCannedAcl(acl));
+                            String grantee = grantFullControl != null && !grantFullControl.isBlank()
+                                ? grantFullControl
+                                : (grantRead != null && !grantRead.isBlank() ? grantRead
+                                : (acl != null && !acl.isBlank() ? acl : "owner"));
+                            objectAclStore.save(bucketName, key, permission, grantee);
+                            return ServerResponse.ok().build();
+                        })
+                        .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
+                            .contentType(MediaType.APPLICATION_XML)
+                            .bodyValue(ErrorQuery.from("NoSuchKey", "Object not found")))))));
     }
 
     private static String permissionForCannedAcl(String acl) {

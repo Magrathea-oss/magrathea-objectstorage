@@ -1,30 +1,44 @@
 package com.example.magrathea.s3api.adapter.web;
 
+import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
 import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
+import com.example.magrathea.objectstore.domain.valueobject.BucketObjectLockConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.BucketReplicationConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.BucketWebsiteConfiguration;
 import com.example.magrathea.objectstore.domain.valueobject.CorsConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
+import com.example.magrathea.objectstore.domain.valueobject.ObjectLockConfiguration;
+import com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration;
 import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.dto.query.ErrorQuery;
 import com.example.magrathea.s3api.adapter.web.headers.S3Header;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.StringJoiner;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 final class S3WebSupport {
@@ -222,11 +236,361 @@ final class S3WebSupport {
     //  Runtime bucket configuration effects
     // ─────────────────────────────────────────────────────
 
+    private static final DefaultDataBufferFactory LOG_BUFFER_FACTORY = new DefaultDataBufferFactory();
+    private static final DateTimeFormatter ACCESS_LOG_KEY_TIME =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm-ss", Locale.US).withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter ACCESS_LOG_LINE_TIME =
+        DateTimeFormatter.ofPattern("dd/MMM/yyyy:HH:mm:ss '+0000'", Locale.US).withZone(ZoneOffset.UTC);
+
     static Mono<ServerResponse> validateRuntimeRequest(ServerRequest request, Bucket bucket) {
         return validateCorsOrigin(request, bucket)
             .switchIfEmpty(Mono.defer(() -> validateRequestPayment(request, bucket)))
             .switchIfEmpty(Mono.defer(() -> validatePublicAccessBlockRequest(request, bucket)));
     }
+
+    /**
+     * Validates data-plane bucket/object requests against RequestPayment (Requester Pays)
+     * and PublicAccessBlock (RestrictPublicBuckets).
+     */
+    static Mono<ServerResponse> validateDataPlaneAccess(ServerRequest request, Bucket bucket) {
+        if (bucket == null) {
+            return Mono.empty();
+        }
+        return validateRequestPayment(request, bucket)
+            .switchIfEmpty(Mono.defer(() -> validatePublicAccessBlockRequest(request, bucket)));
+    }
+
+    static Mono<Optional<ServerResponse>> validateDataPlaneAccess(
+            ReactiveBucketService bucketService, String bucketName, ServerRequest request) {
+        if (bucketService == null || bucketName == null || bucketName.isBlank()) {
+            return Mono.just(Optional.empty());
+        }
+        return bucketService.findByName(bucketName)
+            .flatMap(bucket -> validateDataPlaneAccess(request, bucket).map(Optional::of))
+            .defaultIfEmpty(Optional.empty());
+    }
+
+    static boolean isRequesterCharged(ServerRequest request, Bucket bucket) {
+        if (bucket == null || bucket.bucketConfig() == null) {
+            return false;
+        }
+        var requestPayment = bucket.bucketConfig().getRequestPaymentConfiguration().orElse(null);
+        if (requestPayment == null || !"Requester".equalsIgnoreCase(requestPayment.payer())) {
+            return false;
+        }
+        var payer = request.headers().firstHeader("x-amz-request-payer");
+        return payer != null && "requester".equalsIgnoreCase(payer);
+    }
+
+    static boolean isBucketOwnerEnforced(Bucket bucket) {
+        return bucket != null && bucket.bucketConfig() != null
+            && bucket.bucketConfig().getOwnershipControls()
+                .map(oc -> "BucketOwnerEnforced".equals(oc.ownership()))
+                .orElse(false);
+    }
+
+    static Mono<ServerResponse> validateAclMutation(Bucket bucket, ServerRequest request, String bodyXml) {
+        if (bucket == null) {
+            return Mono.empty();
+        }
+        if (isBucketOwnerEnforced(bucket)) {
+            return xmlError(HttpStatus.BAD_REQUEST, "AccessControlListNotSupported",
+                "The bucket does not allow ACLs");
+        }
+        var publicAccessBlock = bucket.bucketConfig() != null
+            ? bucket.bucketConfig().getPublicAccessBlockConfiguration().orElse(null) : null;
+        if (publicAccessBlock != null && publicAccessBlock.blockPublicAcls()
+                && isPublicAclRequest(request, bodyXml)) {
+            return xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                "Public ACLs are blocked by PublicAccessBlock");
+        }
+        return Mono.empty();
+    }
+
+    static Mono<ServerResponse> validatePutObjectInlineAcl(Bucket bucket, ServerRequest request) {
+        if (bucket == null) {
+            return Mono.empty();
+        }
+        String acl = request.headers().firstHeader("x-amz-acl");
+        boolean hasGrantHeader = hasAnyGrantHeader(request);
+        if ((acl == null || acl.isBlank()) && !hasGrantHeader) {
+            return Mono.empty();
+        }
+        if (isBucketOwnerEnforced(bucket)
+                && (hasGrantHeader || !"bucket-owner-full-control".equals(acl))) {
+            return xmlError(HttpStatus.BAD_REQUEST, "AccessControlListNotSupported",
+                "The bucket does not allow ACLs");
+        }
+        var publicAccessBlock = bucket.bucketConfig() != null
+            ? bucket.bucketConfig().getPublicAccessBlockConfiguration().orElse(null) : null;
+        if (publicAccessBlock != null && publicAccessBlock.blockPublicAcls()
+                && isPublicAclRequest(request, null)) {
+            return xmlError(HttpStatus.FORBIDDEN, "AccessDenied",
+                "Public ACLs are blocked by PublicAccessBlock");
+        }
+        return Mono.empty();
+    }
+
+    static boolean isPublicAclRequest(ServerRequest request, String bodyXml) {
+        String acl = request.headers().firstHeader("x-amz-acl");
+        if (isPublicAcl(acl)) {
+            return true;
+        }
+        for (String header : new String[]{
+                "x-amz-grant-read", "x-amz-grant-write",
+                "x-amz-grant-read-acp", "x-amz-grant-write-acp", "x-amz-grant-full-control"}) {
+            String val = request.headers().firstHeader(header);
+            if (isPublicGranteeValue(val)) {
+                return true;
+            }
+        }
+        return isPublicGranteeValue(bodyXml);
+    }
+
+    private static boolean hasAnyGrantHeader(ServerRequest request) {
+        for (String header : new String[]{
+                "x-amz-grant-read", "x-amz-grant-write",
+                "x-amz-grant-read-acp", "x-amz-grant-write-acp", "x-amz-grant-full-control"}) {
+            String val = request.headers().firstHeader(header);
+            if (val != null && !val.isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isPublicGranteeValue(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        return isPublicAcl(value)
+            || value.contains("AllUsers")
+            || value.contains("AuthenticatedUsers");
+    }
+
+    static boolean shouldIgnorePublicAcls(Bucket bucket) {
+        return bucket != null && bucket.bucketConfig() != null
+            && bucket.bucketConfig().getPublicAccessBlockConfiguration()
+                .map(com.example.magrathea.objectstore.domain.valueobject.PublicAccessBlockConfiguration::ignorePublicAcls)
+                .orElse(false);
+    }
+
+    static boolean isArchivalStorageClassRequiringRestore(String storageClass) {
+        return "GLACIER".equalsIgnoreCase(storageClass)
+            || "DEEP_ARCHIVE".equalsIgnoreCase(storageClass);
+    }
+
+    static String formatRestoreHeader(RestoreConfiguration restore) {
+        String expiryRfc1123 = DateTimeFormatter.RFC_1123_DATE_TIME
+            .withLocale(Locale.US)
+            .withZone(ZoneOffset.UTC)
+            .format(restore.expirationAt());
+        return "ongoing-request=\"false\", expiry-date=\"" + expiryRfc1123 + "\"";
+    }
+
+    /**
+     * Applies either explicit per-request object lock headers or the bucket's default
+     * {@link BucketObjectLockConfiguration} retention to a newly written object.
+     */
+    static Mono<Void> applyDefaultOrExplicitObjectRetention(
+            Bucket bucket,
+            ObjectKey objectKey,
+            ServerRequest request,
+            ReactiveObjectService objectService) {
+        String headerMode = request != null ? request.headers().firstHeader("x-amz-object-lock-mode") : null;
+        String headerUntil = request != null
+            ? request.headers().firstHeader("x-amz-object-lock-retain-until-date") : null;
+        Instant now = Instant.now();
+        if (headerMode != null && !headerMode.isBlank() && headerUntil != null && !headerUntil.isBlank()) {
+            Instant until;
+            try {
+                until = Instant.parse(headerUntil);
+            } catch (Exception ignored) {
+                return Mono.empty();
+            }
+            if (!until.isAfter(now)) {
+                return Mono.empty();
+            }
+            var mode = "COMPLIANCE".equalsIgnoreCase(headerMode)
+                ? ObjectLockConfiguration.ObjectLockMode.COMPLIANCE
+                : ObjectLockConfiguration.ObjectLockMode.GOVERNANCE;
+            var retention = ObjectLockConfiguration.RetentionPeriod.of(Duration.between(now, until), now);
+            var lockConfig = ObjectLockConfiguration.of(mode, retention);
+            return objectService.putObjectLockConfiguration(objectKey.bucket(), objectKey, lockConfig)
+                .then(objectService.putObjectRetention(objectKey.bucket(), objectKey, retention));
+        }
+        if (bucket == null || bucket.bucketConfig() == null) {
+            return Mono.empty();
+        }
+        BucketObjectLockConfiguration bucketLock = bucket.bucketConfig().getObjectLockConfiguration().orElse(null);
+        if (bucketLock == null || !bucketLock.enabled() || bucketLock.days() <= 0) {
+            return Mono.empty();
+        }
+        var mode = "COMPLIANCE".equalsIgnoreCase(bucketLock.mode())
+            ? ObjectLockConfiguration.ObjectLockMode.COMPLIANCE
+            : ObjectLockConfiguration.ObjectLockMode.GOVERNANCE;
+        var retention = ObjectLockConfiguration.RetentionPeriod.of(Duration.ofDays(bucketLock.days()), now);
+        var lockConfig = ObjectLockConfiguration.of(mode, retention);
+        return objectService.putObjectLockConfiguration(objectKey.bucket(), objectKey, lockConfig)
+            .then(objectService.putObjectRetention(objectKey.bucket(), objectKey, retention));
+    }
+
+    /**
+     * Evaluates local bucket-to-bucket replication rules configured via {@code PutBucketReplication}
+     * and replicates newly committed objects into the destination local bucket when matched.
+     * Returns the resulting {@code x-amz-replication-status} ({@code COMPLETED} or {@code FAILED}),
+     * or empty when no enabled replication rule applies.
+     */
+    static Mono<Optional<String>> replicateObjectIfConfigured(
+            Bucket sourceBucket,
+            S3Object savedSourceObject,
+            Map<String, String> tags,
+            ReactiveBucketService bucketService,
+            ReactiveObjectService objectService) {
+        if (sourceBucket == null || sourceBucket.bucketConfig() == null
+                || bucketService == null || !(savedSourceObject instanceof ActiveS3Object active)) {
+            return Mono.just(Optional.empty());
+        }
+        BucketReplicationConfiguration replication =
+            sourceBucket.bucketConfig().getReplicationConfiguration().orElse(null);
+        if (replication == null || replication.rules() == null || replication.rules().isEmpty()) {
+            return Mono.just(Optional.empty());
+        }
+        var matchingRuleOpt = replication.rules().stream()
+            .filter(rule -> "Enabled".equalsIgnoreCase(rule.status()))
+            .filter(rule -> rule.prefix() == null || rule.prefix().isEmpty()
+                || active.key().key().startsWith(rule.prefix()))
+            .findFirst();
+        if (matchingRuleOpt.isEmpty()) {
+            return Mono.just(Optional.empty());
+        }
+        var rule = matchingRuleOpt.get();
+        String rawDest = rule.destinationBucket();
+        if (rawDest == null || rawDest.isBlank()) {
+            return Mono.just(Optional.empty());
+        }
+        String destBucketName = rawDest.startsWith("arn:aws:s3:::")
+            ? rawDest.substring("arn:aws:s3:::".length())
+            : rawDest;
+        if (destBucketName.isBlank() || destBucketName.equals(sourceBucket.name())) {
+            return Mono.just(Optional.empty());
+        }
+        ObjectKey destKey = ObjectKey.of(destBucketName, active.key().key());
+        String destStorageClass = (rule.destinationStorageClass() != null && !rule.destinationStorageClass().isBlank())
+            ? rule.destinationStorageClass()
+            : (active.storageClass() != null ? active.storageClass() : "STANDARD");
+
+        return bucketService.findByName(destBucketName)
+            .flatMap(destBucket -> {
+                Map<String, String> replicaMeta = new LinkedHashMap<>(
+                    active.userMetadata() != null ? active.userMetadata() : Map.of());
+                replicaMeta.remove("x-magrathea-internal-sse");
+                replicaMeta.put("x-amz-replication-status", "REPLICA");
+                var replicaObj = ActiveS3Object.create(
+                        destKey,
+                        destStorageClass,
+                        replicaMeta,
+                        active.encryption(),
+                        active.checksum() != null ? active.checksum() : ObjectChecksum.of(Set.of()),
+                        active.size())
+                    .withEtag(active.etag() != null ? active.etag() : "\"\"")
+                    .withObjectTags(tags != null ? tags : active.objectTags());
+                return objectService.saveVersionedObjectWithContent(
+                        replicaObj, objectService.getContent(active.key()), destStorageClass)
+                    .then(updateSourceReplicationStatus(active, "COMPLETED", objectService))
+                    .thenReturn(Optional.of("COMPLETED"));
+            })
+            .switchIfEmpty(Mono.defer(() ->
+                updateSourceReplicationStatus(active, "FAILED", objectService)
+                    .thenReturn(Optional.of("FAILED"))))
+            .onErrorResume(err ->
+                updateSourceReplicationStatus(active, "FAILED", objectService)
+                    .thenReturn(Optional.of("FAILED")));
+    }
+
+    private static Mono<Void> updateSourceReplicationStatus(
+            ActiveS3Object active, String status, ReactiveObjectService objectService) {
+        Map<String, String> nextMeta = new LinkedHashMap<>(
+            active.userMetadata() != null ? active.userMetadata() : Map.of());
+        nextMeta.put("x-amz-replication-status", status);
+        var updated = ActiveS3Object.restoreActive(
+                active.key(),
+                active.storageClass(),
+                nextMeta,
+                active.encryption(),
+                active.checksum() != null ? active.checksum() : ObjectChecksum.of(Set.of()),
+                active.size(),
+                active.createdAt(),
+                active.domainEvents())
+            .withEtag(active.etag())
+            .withObjectTags(active.objectTags());
+        return objectService.saveObject(updated).then();
+    }
+
+    /**
+     * Writes an S3 Server Access Log object into the configured target bucket when
+     * {@code PutBucketLogging} is active on {@code sourceBucket}. Never throws on missing
+     * target bucket and never recurses onto internal log writes.
+     */
+    static Mono<Void> recordServerAccessLog(
+            Bucket sourceBucket,
+            String s3Operation,
+            ServerRequest request,
+            String objectKeyOrNull,
+            int httpStatus,
+            long bytesTransferred,
+            ReactiveBucketService bucketService,
+            ReactiveObjectService objectService) {
+        if (sourceBucket == null || sourceBucket.bucketConfig() == null
+                || bucketService == null || objectService == null) {
+            return Mono.empty();
+        }
+        var logging = sourceBucket.bucketConfig().getLoggingConfiguration().orElse(null);
+        if (logging == null || logging.targetBucket() == null || logging.targetBucket().isBlank()) {
+            return Mono.empty();
+        }
+        String targetBucketName = logging.targetBucket();
+        String targetPrefix = logging.targetPrefix() != null ? logging.targetPrefix() : "";
+        Instant now = Instant.now();
+        String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);
+        String logObjectKey = targetPrefix + ACCESS_LOG_KEY_TIME.format(now) + "-" + shortId;
+        if (targetBucketName.equals(sourceBucket.name()) && objectKeyOrNull != null
+                && !targetPrefix.isEmpty() && objectKeyOrNull.startsWith(targetPrefix)) {
+            return Mono.empty();
+        }
+
+        String remoteIp = request.remoteAddress()
+            .map(addr -> addr.getAddress() != null ? addr.getAddress().getHostAddress() : "127.0.0.1")
+            .orElse("127.0.0.1");
+        String userAgent = Optional.ofNullable(request.headers().firstHeader("User-Agent")).orElse("-");
+        String method = request.method().name();
+        String rawUri = request.uri().getRawPath()
+            + (request.uri().getRawQuery() != null ? "?" + request.uri().getRawQuery() : "");
+        String keyField = (objectKeyOrNull != null && !objectKeyOrNull.isBlank()) ? objectKeyOrNull : "-";
+        String logLine = sourceBucket.id().value() + " " + sourceBucket.name()
+            + " [" + ACCESS_LOG_LINE_TIME.format(now) + "] " + remoteIp
+            + " - " + shortId + " " + s3Operation + " " + keyField
+            + " \"" + method + " " + rawUri + " HTTP/1.1\" " + httpStatus
+            + " - " + Math.max(0L, bytesTransferred) + " - - - \"-\" \"" + userAgent + "\" -\n";
+        byte[] logBytes = logLine.getBytes(StandardCharsets.UTF_8);
+
+        return bucketService.findByName(targetBucketName)
+            .flatMap(targetBucket -> {
+                ObjectKey destKey = ObjectKey.of(targetBucketName, logObjectKey);
+                Flux<DataBuffer> content = Flux.defer(() ->
+                    Flux.just(LOG_BUFFER_FACTORY.wrap(logBytes.clone())));
+                return objectService.saveVersionedObjectWithContent(
+                        destKey, "STANDARD", ObjectChecksum.of(Set.of()),
+                        null, null, logBytes.length, Map.of(), content,
+                        ConditionalWritePrecondition_NONE)
+                    .then();
+            })
+            .onErrorResume(ignored -> Mono.empty());
+    }
+
+    private static final com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition
+        ConditionalWritePrecondition_NONE =
+            new com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition(null, null);
 
     static void applyRuntimeHeaders(ServerResponse.HeadersBuilder<?> builder,
                                     ServerRequest request,

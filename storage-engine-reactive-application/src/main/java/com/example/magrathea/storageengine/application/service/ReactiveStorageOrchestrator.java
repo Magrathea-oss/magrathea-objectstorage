@@ -363,13 +363,30 @@ public class ReactiveStorageOrchestrator {
                 .withStageDecision("validation", "complete-upload-accepted"));
     }
 
+    private static final Set<String> AWS_STANDARD_FALLBACK_STORAGE_CLASSES = Set.of(
+            "GLACIER", "DEEP_ARCHIVE", "GLACIER_IR", "STANDARD_IA",
+            "ONEZONE_IA", "REDUCED_REDUNDANCY", "INTELLIGENT_TIERING", "EXPRESS_ONEZONE");
+
     private Mono<StorageContext> resolveWritePolicy(StorageContext context) {
         CompleteUploadCommand command = context.command().orElseThrow();
+        var requestedClassId = command.context().storageClassId();
+        var fallbackStandardId = com.example.magrathea.storageengine.domain.valueobject.StorageClassId.of("STANDARD");
+        Mono<StoragePolicy> policyMono = storagePolicyCatalog.findBy(requestedClassId)
+                .switchIfEmpty(Mono.defer(() -> AWS_STANDARD_FALLBACK_STORAGE_CLASSES.contains(requestedClassId.value())
+                        ? storagePolicyCatalog.findBy(fallbackStandardId)
+                            .map(std -> StoragePolicy.of(
+                                requestedClassId, std.dedup(), std.compression(),
+                                std.encryption(), std.erasureCoding(), std.replication()))
+                        : Mono.empty()));
+        Mono<PolicyIdentity> identityMono = storagePolicyCatalog.findIdentityBy(requestedClassId)
+                .switchIfEmpty(Mono.defer(() -> AWS_STANDARD_FALLBACK_STORAGE_CLASSES.contains(requestedClassId.value())
+                        ? storagePolicyCatalog.findIdentityBy(fallbackStandardId)
+                        : Mono.empty()));
         // Resolve both the effective policy and the declared catalog identity (policyId + version)
         // so the committed manifest can record the applied policy identity/version (REQ-TRANSFORM-001),
         // not only the storage-class id and a derived configuration fingerprint.
-        return storagePolicyCatalog.findBy(command.context().storageClassId())
-                .zipWith(storagePolicyCatalog.findIdentityBy(command.context().storageClassId()))
+        return policyMono
+                .zipWith(identityMono)
                 .map(tuple -> {
                     StoragePolicy policy = tuple.getT1();
                     PolicyIdentity identity = tuple.getT2();
@@ -578,9 +595,12 @@ public class ReactiveStorageOrchestrator {
                 steps.add(new StepSpec.Dedup(d)));
         effectivePolicy.compression().ifPresent(c ->
                 steps.add(new StepSpec.Compress(c)));
-        effectivePolicy.encryption().ifPresent(ep ->
+        effectivePolicy.encryption().ifPresent(ep -> {
+            if (ep.algorithm() == EncryptionAlgorithm.AES_GCM && ep.defaultKeyReference().isPresent()) {
                 steps.add(new StepSpec.Encrypt(
-                        new EncryptionConfig(ep.algorithm(), ep.defaultKeyReference()))));
+                        new EncryptionConfig(ep.algorithm(), ep.defaultKeyReference())));
+            }
+        });
         effectivePolicy.erasureCoding().ifPresent(ec ->
                 steps.add(new StepSpec.EC(ec)));
         return new DataProcessingSpec(steps);

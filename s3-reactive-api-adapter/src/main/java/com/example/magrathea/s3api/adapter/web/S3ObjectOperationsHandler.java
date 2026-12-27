@@ -1,11 +1,13 @@
 package com.example.magrathea.s3api.adapter.web;
 
 import com.example.magrathea.objectstore.domain.aggregate.ActiveS3Object;
+import com.example.magrathea.objectstore.domain.aggregate.Bucket;
 import com.example.magrathea.objectstore.domain.aggregate.S3Object;
 import com.example.magrathea.objectstore.domain.valueobject.ConditionalWritePrecondition;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectChecksum;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectKey;
 import com.example.magrathea.objectstore.domain.valueobject.ObjectVersionEntry;
+import com.example.magrathea.reactive.application.service.ReactiveBucketService;
 import com.example.magrathea.reactive.application.service.ReactiveObjectService;
 import com.example.magrathea.s3api.adapter.web.headers.S3Header;
 import com.example.magrathea.s3api.capacity.S3CapacityProperties;
@@ -62,14 +64,46 @@ public class S3ObjectOperationsHandler {
 
     private final ReactiveObjectService objectService;
     private final S3CapacityProperties capacityProperties;
+    private final ReactiveBucketService bucketService;
 
     public S3ObjectOperationsHandler(ReactiveObjectService objectService) {
-        this(objectService, new S3CapacityProperties());
+        this(objectService, new S3CapacityProperties(), null);
     }
 
     public S3ObjectOperationsHandler(ReactiveObjectService objectService, S3CapacityProperties capacityProperties) {
+        this(objectService, capacityProperties, null);
+    }
+
+    public S3ObjectOperationsHandler(ReactiveObjectService objectService,
+                                     S3CapacityProperties capacityProperties,
+                                     ReactiveBucketService bucketService) {
         this.objectService = objectService;
         this.capacityProperties = capacityProperties;
+        this.bucketService = bucketService;
+    }
+
+    private Mono<Optional<Bucket>> resolveBucketOptional(String bucketName) {
+        if (bucketService == null || bucketName == null || bucketName.isBlank()) {
+            return Mono.just(Optional.empty());
+        }
+        return bucketService.findByName(bucketName)
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty());
+    }
+
+    private static Map<String, String> buildExtraHeaders(
+            ServerRequest request, Bucket bucket, String restoreHeader, String replicationStatus) {
+        var extra = new java.util.LinkedHashMap<String, String>();
+        if (S3WebSupport.isRequesterCharged(request, bucket)) {
+            extra.put("x-amz-request-charged", "requester");
+        }
+        if (restoreHeader != null && !restoreHeader.isBlank()) {
+            extra.put("x-amz-restore", restoreHeader);
+        }
+        if (replicationStatus != null && !replicationStatus.isBlank()) {
+            extra.put("x-amz-replication-status", replicationStatus);
+        }
+        return extra;
     }
 
     // ─────────────────────────────────────────────────────
@@ -97,16 +131,33 @@ public class S3ObjectOperationsHandler {
         if (websiteRedirect != null && !websiteRedirect.isBlank()) {
             effectiveMetadata.put(S3Header.X_AMZ_WEBSITE_REDIRECT_LOCATION.headerName(), websiteRedirect);
         }
+        boolean encryptedAtRest = request.attribute(
+                S3ServerSideEncryptionWebFilter.ENCRYPTED_AT_REST_ATTRIBUTE)
+            .filter(Boolean.TRUE::equals)
+            .isPresent();
+        if (encryptedAtRest) {
+            effectiveMetadata.put(S3ServerSideEncryptionWebFilter.INTERNAL_SSE_METADATA_KEY, "1");
+        }
         var plaintextMeasurements = request.attribute(
                 S3ServerSideEncryptionWebFilter.PLAINTEXT_MEASUREMENTS_ATTRIBUTE)
             .filter(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::isInstance)
             .map(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::cast)
             .orElse(null);
         var content = S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class));
-        var initialLength = plaintextMeasurements != null
-            ? plaintextMeasurements.length()
-            : request.headers().contentLength().orElse(0L);
+        var initialLength = request.headers().contentLength().orElse(
+            plaintextMeasurements != null ? plaintextMeasurements.length() : 0L);
         var encryption = S3RequestExtractor.extractEncryption(request);
+        if (encryptedAtRest) {
+            String sseAlgo = (encryption != null
+                && encryption.algorithm() == com.example.magrathea.objectstore.domain.valueobject.EncryptionAlgorithm.AWS_KMS)
+                ? "aws:kms" : "AES256";
+            effectiveMetadata.put("x-magrathea-internal-sse-algo", sseAlgo);
+            if (encryption != null && encryption.keyReference() != null
+                    && encryption.keyReference().keyId() != null
+                    && !encryption.keyReference().keyId().isBlank()) {
+                effectiveMetadata.put("x-magrathea-internal-sse-kms-key-id", encryption.keyReference().keyId());
+            }
+        }
         var checksum = S3RequestExtractor.extractChecksum(request);
         ConditionalWritePrecondition writePrecondition;
         try {
@@ -117,28 +168,43 @@ public class S3ObjectOperationsHandler {
             return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
                 invalidCondition.getMessage());
         }
-        return objectService.saveVersionedObjectWithContent(
-                objectKey,
-                effectiveStorageClass,
-                checksum,
-                encryption,
-                null,
-                initialLength,
-                effectiveMetadata,
-                content,
-                writePrecondition)
-            .flatMap(result -> persistComputedUploadMeasurements(
-                    result.object(), plaintextMeasurements)
-                .map(saved -> new ReactiveObjectService.VersionedObjectResult(saved, result.versionId())))
-            .flatMap(result -> {
-                var saved = result.object();
-                var versionId = result.versionId();
-                if (!inlineTags.isEmpty() && saved instanceof ActiveS3Object) {
-                    // Persist inline tags from x-amz-tagging header
-                    return objectService.updateObjectTags(objectKey, inlineTags)
-                        .flatMap(r -> S3ResponseBuilder.ok(r.aggregate(), versionId));
-                }
-                return S3ResponseBuilder.ok(saved, versionId);
+        return resolveBucketOptional(objectKey.bucket())
+            .flatMap(bucketOpt -> {
+                var bucket = bucketOpt.orElse(null);
+                return S3WebSupport.validateDataPlaneAccess(request, bucket)
+                    .switchIfEmpty(Mono.defer(() -> S3WebSupport.validatePutObjectInlineAcl(bucket, request)))
+                    .switchIfEmpty(Mono.defer(() -> objectService.saveVersionedObjectWithContent(
+                            objectKey,
+                            effectiveStorageClass,
+                            checksum,
+                            encryption,
+                            null,
+                            initialLength,
+                            effectiveMetadata,
+                            content,
+                            writePrecondition)
+                        .flatMap(result -> persistComputedUploadMeasurements(
+                                result.object(), plaintextMeasurements)
+                            .map(saved -> new ReactiveObjectService.VersionedObjectResult(saved, result.versionId())))
+                        .flatMap(result -> {
+                            var saved = result.object();
+                            var versionId = result.versionId();
+                            Mono<S3Object> taggedMono = (!inlineTags.isEmpty() && saved instanceof ActiveS3Object)
+                                ? objectService.updateObjectTags(objectKey, inlineTags).map(r -> r.aggregate())
+                                : Mono.just(saved);
+                            return taggedMono.flatMap(finalObj ->
+                                S3WebSupport.applyDefaultOrExplicitObjectRetention(
+                                        bucket, objectKey, request, objectService)
+                                    .then(S3WebSupport.replicateObjectIfConfigured(
+                                        bucket, finalObj, inlineTags, bucketService, objectService))
+                                    .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
+                                            bucket, "REST.PUT.OBJECT", request, objectKey.key(),
+                                            200, finalObj.size(), bucketService, objectService)
+                                        .then(S3ResponseBuilder.ok(
+                                            finalObj,
+                                            versionId,
+                                            buildExtraHeaders(request, bucket, null, replStatusOpt.orElse(null))))));
+                        })));
             })
             .onErrorResume(ObjectWritePreconditionFailedException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.PRECONDITION_FAILED,
@@ -230,54 +296,60 @@ public class S3ObjectOperationsHandler {
         var sourceObjectKey = ObjectKey.of(copySource.bucket(), copySource.key());
         var targetKey = S3RequestExtractor.extractObjectKey(request);
 
-        if (copySource.versionId() != null) {
-            return objectService.verifyBucketExists(targetKey.bucket())
-                .then(objectService.getObjectVersion(sourceObjectKey, copySource.versionId()))
-                .switchIfEmpty(Mono.error(new NoSuchVersionException(sourceObjectKey, copySource.versionId())))
-                .flatMap(sourceEntry -> {
-                    if (sourceEntry.deleteMarker()) {
-                        return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
-                            "The source of a copy request may not specifically refer to a delete marker by version id.");
+        return resolveBucketOptional(targetKey.bucket())
+            .flatMap(targetBucketOpt -> S3WebSupport.validateDataPlaneAccess(request, targetBucketOpt.orElse(null))
+                .switchIfEmpty(Mono.defer(() -> {
+                    if (copySource.versionId() != null) {
+                        return objectService.verifyBucketExists(targetKey.bucket())
+                            .then(objectService.getObjectVersion(sourceObjectKey, copySource.versionId()))
+                            .switchIfEmpty(Mono.error(new NoSuchVersionException(sourceObjectKey, copySource.versionId())))
+                            .flatMap(sourceEntry -> {
+                                if (sourceEntry.deleteMarker()) {
+                                    return S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidRequest",
+                                        "The source of a copy request may not specifically refer to a delete marker by version id.");
+                                }
+                                var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
+                                    request, sourceEntry.etag(), sourceEntry.lastModified());
+                                if (conditionFailure.isPresent()) {
+                                    return conditionFailure.get();
+                                }
+                                return copyObjectVersionWithContent(
+                                    sourceEntry, targetKey, request, replacementTags, targetBucketOpt.orElse(null));
+                            })
+                            .onErrorResume(NoSuchVersionException.class,
+                                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                    "The specified version does not exist."))
+                            .onErrorResume(BucketNotFoundException.class,
+                                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
+                            .onErrorResume(UnsupportedTransformCompositionException.class,
+                                e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                    "SSE request combined with storage-policy CRYPT is unsupported"));
                     }
-                    var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
-                        request, sourceEntry.etag(), sourceEntry.lastModified());
-                    if (conditionFailure.isPresent()) {
-                        return conditionFailure.get();
-                    }
-                    return copyObjectVersionWithContent(sourceEntry, targetKey, request, replacementTags);
-                })
-                .onErrorResume(NoSuchVersionException.class,
-                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
-                        "The specified version does not exist."))
-                .onErrorResume(BucketNotFoundException.class,
-                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
-                .onErrorResume(UnsupportedTransformCompositionException.class,
-                    e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
-                        "SSE request combined with storage-policy CRYPT is unsupported"));
-        }
 
-        return objectService.verifyBucketExists(targetKey.bucket())
-            .then(objectService.getObject(sourceObjectKey))
-            .flatMap(sourceObject -> {
-                var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
-                    request, sourceObject.etag(), sourceObject.createdAt());
-                if (conditionFailure.isPresent()) {
-                    return conditionFailure.get();
-                }
-                return copyObjectWithContent(sourceObject, targetKey, request, replacementTags);
-            })
-            .switchIfEmpty(S3WebSupport.xmlError(
-                HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
-            .onErrorResume(BucketNotFoundException.class,
-                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
-            .onErrorResume(UnsupportedTransformCompositionException.class,
-                e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
-                    "SSE request combined with storage-policy CRYPT is unsupported"));
+                    return objectService.verifyBucketExists(targetKey.bucket())
+                        .then(objectService.getObject(sourceObjectKey))
+                        .flatMap(sourceObject -> {
+                            var conditionFailure = S3WebSupport.evaluateCopySourceConditions(
+                                request, sourceObject.etag(), sourceObject.createdAt());
+                            if (conditionFailure.isPresent()) {
+                                return conditionFailure.get();
+                            }
+                            return copyObjectWithContent(
+                                sourceObject, targetKey, request, replacementTags, targetBucketOpt.orElse(null));
+                        })
+                        .switchIfEmpty(S3WebSupport.xmlError(
+                            HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
+                        .onErrorResume(BucketNotFoundException.class,
+                            e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
+                        .onErrorResume(UnsupportedTransformCompositionException.class,
+                            e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidArgument",
+                                "SSE request combined with storage-policy CRYPT is unsupported"));
+                })));
     }
 
     private Mono<ServerResponse> copyObjectVersionWithContent(
             ObjectVersionEntry sourceEntry, ObjectKey targetKey, ServerRequest request,
-            Optional<Map<String, String>> replacementTags) {
+            Optional<Map<String, String>> replacementTags, Bucket targetBucket) {
         var size = sourceEntry.size();
         if (capacityProperties.isEnabled() && size > capacityProperties.getMaxSinglePutBytes()) {
             return S3WebSupport.xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
@@ -289,6 +361,7 @@ public class S3ObjectOperationsHandler {
             : sourceEntry.userMetadata();
         var effectiveStorageClass = sourceEntry.storageClass() == null || sourceEntry.storageClass().isBlank()
             ? "STANDARD" : sourceEntry.storageClass();
+        var resolvedTags = replacementTags.orElseGet(sourceEntry::objectTags);
         var copiedObject = ActiveS3Object.create(
                 targetKey,
                 effectiveStorageClass,
@@ -297,7 +370,7 @@ public class S3ObjectOperationsHandler {
                 ObjectChecksum.of(java.util.Set.of()),
                 size)
             .withEtag(sourceEntry.etag() != null ? sourceEntry.etag() : "\"\"")
-            .withObjectTags(replacementTags.orElseGet(sourceEntry::objectTags));
+            .withObjectTags(resolvedTags);
 
         return objectService.getIntegrityVerifiedVersionWithContent(sourceEntry.key(), sourceEntry.versionId())
             .flatMap(vc -> objectService.saveVersionedObjectWithContent(
@@ -306,20 +379,33 @@ public class S3ObjectOperationsHandler {
                 var savedObj = result.object();
                 var etag = savedObj.etag() != null ? savedObj.etag()
                     : (sourceEntry.etag() != null ? sourceEntry.etag() : "\"\"");
-                var builder = ServerResponse.ok()
-                    .contentType(MediaType.APPLICATION_XML)
-                    .header("ETag", etag)
-                    .header("x-amz-copy-source-version-id", sourceEntry.versionId());
-                if (result.versionId() != null && !result.versionId().isBlank()) {
-                    builder.header("x-amz-version-id", result.versionId());
-                }
-                return builder.bodyValue(CopyObjectResultQuery.from(Instant.now().toString(), etag));
+                return S3WebSupport.applyDefaultOrExplicitObjectRetention(
+                        targetBucket, targetKey, request, objectService)
+                    .then(S3WebSupport.replicateObjectIfConfigured(
+                        targetBucket, savedObj, resolvedTags, bucketService, objectService))
+                    .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
+                            targetBucket, "REST.COPY.OBJECT", request, targetKey.key(),
+                            200, size, bucketService, objectService)
+                        .then(Mono.defer(() -> {
+                            var builder = ServerResponse.ok()
+                                .contentType(MediaType.APPLICATION_XML)
+                                .header("ETag", etag)
+                                .header("x-amz-copy-source-version-id", sourceEntry.versionId());
+                            if (result.versionId() != null && !result.versionId().isBlank()) {
+                                builder.header("x-amz-version-id", result.versionId());
+                            }
+                            replStatusOpt.ifPresent(st -> builder.header("x-amz-replication-status", st));
+                            if (S3WebSupport.isRequesterCharged(request, targetBucket)) {
+                                builder.header("x-amz-request-charged", "requester");
+                            }
+                            return builder.bodyValue(CopyObjectResultQuery.from(Instant.now().toString(), etag));
+                        })));
             });
     }
 
     private Mono<ServerResponse> copyObjectWithContent(
             S3Object sourceObject, ObjectKey targetKey, ServerRequest request,
-            Optional<Map<String, String>> replacementTags) {
+            Optional<Map<String, String>> replacementTags, Bucket targetBucket) {
         var size = sourceObject.size();
         if (capacityProperties.isEnabled() && size > capacityProperties.getMaxSinglePutBytes()) {
             return S3WebSupport.xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
@@ -334,6 +420,7 @@ public class S3ObjectOperationsHandler {
         var storageClass = sourceObject.storageClass();
 
         var effectiveStorageClass = storageClass == null || storageClass.isBlank() ? "STANDARD" : storageClass;
+        var resolvedTags = replacementTags.orElseGet(sourceObject::objectTags);
         var copiedObject = ActiveS3Object.create(
                 targetKey,
                 effectiveStorageClass,
@@ -342,7 +429,7 @@ public class S3ObjectOperationsHandler {
                 checksum != null ? checksum : ObjectChecksum.of(java.util.Set.of()),
                 size)
             .withEtag(sourceObject.etag() != null ? sourceObject.etag() : "\"\"")
-            .withObjectTags(replacementTags.orElseGet(sourceObject::objectTags));
+            .withObjectTags(resolvedTags);
 
         return objectService.saveVersionedObjectWithContent(
                 copiedObject,
@@ -353,8 +440,26 @@ public class S3ObjectOperationsHandler {
                 // Use the ETag computed by the repository; fall back to source ETag or empty
                 var etag = savedObj.etag() != null ? savedObj.etag()
                     : (sourceObject.etag() != null ? sourceObject.etag() : "\"\"");
-                return S3ResponseBuilder.okXml(etag, result.versionId(),
-                    CopyObjectResultQuery.from(Instant.now().toString(), etag));
+                return S3WebSupport.applyDefaultOrExplicitObjectRetention(
+                        targetBucket, targetKey, request, objectService)
+                    .then(S3WebSupport.replicateObjectIfConfigured(
+                        targetBucket, savedObj, resolvedTags, bucketService, objectService))
+                    .flatMap(replStatusOpt -> S3WebSupport.recordServerAccessLog(
+                            targetBucket, "REST.COPY.OBJECT", request, targetKey.key(),
+                            200, size, bucketService, objectService)
+                        .then(Mono.defer(() -> {
+                            var builder = ServerResponse.ok()
+                                .contentType(MediaType.APPLICATION_XML)
+                                .header("ETag", etag);
+                            if (result.versionId() != null && !result.versionId().isBlank()) {
+                                builder.header("x-amz-version-id", result.versionId());
+                            }
+                            replStatusOpt.ifPresent(st -> builder.header("x-amz-replication-status", st));
+                            if (S3WebSupport.isRequesterCharged(request, targetBucket)) {
+                                builder.header("x-amz-request-charged", "requester");
+                            }
+                            return builder.bodyValue(CopyObjectResultQuery.from(Instant.now().toString(), etag));
+                        })));
             });
     }
 
@@ -369,49 +474,58 @@ public class S3ObjectOperationsHandler {
         boolean bypassGovernance = "true".equalsIgnoreCase(
             request.headers().firstHeader("x-amz-bypass-governance-retention"));
         return objectService.verifyBucketExists(bucket)
-            .flatMap(resolvedBucket -> xmlRequest.bodyToMono(DeleteObjectsCommand.class)
-                .flatMap(cmd -> {
-                    var errors = new java.util.ArrayList<DeleteResultQuery.ErrorEntry>();
-                    var deletedEntries = new java.util.ArrayList<DeleteResultQuery.DeletedEntry>();
+            .flatMap(resolvedBucket -> S3WebSupport.validateDataPlaneAccess(request, resolvedBucket)
+                .switchIfEmpty(Mono.defer(() -> xmlRequest.bodyToMono(DeleteObjectsCommand.class)
+                    .flatMap(cmd -> {
+                        var errors = new java.util.ArrayList<DeleteResultQuery.ErrorEntry>();
+                        var deletedEntries = new java.util.ArrayList<DeleteResultQuery.DeletedEntry>();
 
-                    return Flux.fromIterable(cmd.objects())
-                        .concatMap(obj -> {
-                            var key = ObjectKey.of(bucket, obj.key());
-                            String requestedVersionId = obj.versionId();
-                            boolean enforceLock = requestedVersionId != null
-                                || !resolvedBucket.versioningEnabled();
-                            Mono<String> lockCheck = enforceLock
-                                ? objectLockDenialReason(key, bypassGovernance).defaultIfEmpty("")
-                                : Mono.just("");
-                            return lockCheck.flatMap(reason -> {
-                                if (!reason.isEmpty()) {
-                                    errors.add(new DeleteResultQuery.ErrorEntry(
-                                        obj.key(), requestedVersionId, "AccessDenied", reason));
-                                    return Mono.<Void>empty();
-                                }
-                                return objectService.deleteObjectVersioned(key, requestedVersionId)
-                                    .doOnSuccess(outcome -> {
-                                        if (!cmd.isQuiet()) {
-                                            deletedEntries.add(new DeleteResultQuery.DeletedEntry(
-                                                obj.key(),
-                                                outcome.versionId(),
-                                                outcome.deleteMarker() ? Boolean.TRUE : null,
-                                                outcome.deleteMarkerVersionId()));
-                                        }
-                                    })
-                                    .onErrorResume(NoSuchVersionException.class, e -> {
+                        return Flux.fromIterable(cmd.objects())
+                            .concatMap(obj -> {
+                                var key = ObjectKey.of(bucket, obj.key());
+                                String requestedVersionId = obj.versionId();
+                                boolean enforceLock = requestedVersionId != null
+                                    || !resolvedBucket.versioningEnabled();
+                                Mono<String> lockCheck = enforceLock
+                                    ? objectLockDenialReason(key, bypassGovernance).defaultIfEmpty("")
+                                    : Mono.just("");
+                                return lockCheck.flatMap(reason -> {
+                                    if (!reason.isEmpty()) {
                                         errors.add(new DeleteResultQuery.ErrorEntry(
-                                            obj.key(), requestedVersionId, "NoSuchVersion",
-                                            "The specified version does not exist."));
-                                        return Mono.empty();
-                                    })
-                                    .then();
-                            });
-                        })
-                        .then(Mono.defer(() -> ServerResponse.ok()
-                            .contentType(MediaType.APPLICATION_XML)
-                            .bodyValue(new DeleteResultQuery(List.copyOf(deletedEntries), List.copyOf(errors)))));
-                }))
+                                            obj.key(), requestedVersionId, "AccessDenied", reason));
+                                        return Mono.<Void>empty();
+                                    }
+                                    return objectService.deleteObjectVersioned(key, requestedVersionId)
+                                        .doOnSuccess(outcome -> {
+                                            if (!cmd.isQuiet()) {
+                                                deletedEntries.add(new DeleteResultQuery.DeletedEntry(
+                                                    obj.key(),
+                                                    outcome.versionId(),
+                                                    outcome.deleteMarker() ? Boolean.TRUE : null,
+                                                    outcome.deleteMarkerVersionId()));
+                                            }
+                                        })
+                                        .onErrorResume(NoSuchVersionException.class, e -> {
+                                            errors.add(new DeleteResultQuery.ErrorEntry(
+                                                obj.key(), requestedVersionId, "NoSuchVersion",
+                                                "The specified version does not exist."));
+                                            return Mono.empty();
+                                        })
+                                        .then();
+                                });
+                            })
+                            .then(S3WebSupport.recordServerAccessLog(
+                                resolvedBucket, "REST.POST.MULTI_OBJECT_DELETE", request,
+                                null, 200, 0L, bucketService, objectService))
+                            .then(Mono.defer(() -> {
+                                var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
+                                if (S3WebSupport.isRequesterCharged(request, resolvedBucket)) {
+                                    builder.header("x-amz-request-charged", "requester");
+                                }
+                                return builder.bodyValue(
+                                    new DeleteResultQuery(List.copyOf(deletedEntries), List.copyOf(errors)));
+                            }));
+                    }))))
             .onErrorResume(BucketNotFoundException.class,
                 e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
             .onErrorResume(Throwable.class,
@@ -423,74 +537,139 @@ public class S3ObjectOperationsHandler {
     //  GetObject
     // ─────────────────────────────────────────────────────
 
-    /** GET /{bucket}/{key} -- GetObject (supports ?versionId=...) */
+    /** GET /{bucket}/{key} -- GetObject (supports ?versionId=..., Requester Pays, Glacier Restore, Access Logging) */
     public Mono<ServerResponse> getObject(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var rangeHeader = request.headers().firstHeader("Range");
         var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
-        if (versionIdOpt.isPresent()) {
-            String versionId = versionIdOpt.get();
-            return objectService.getIntegrityVerifiedVersionWithContent(objectKey, versionId)
-                .flatMap(vc -> {
-                    var entry = vc.version();
-                    return evaluateVersionConditionals(entry, request, () -> {
-                        if (rangeHeader != null && !rangeHeader.isBlank()) {
-                            return serveVersionRange(entry, vc.content(), rangeHeader);
+        return resolveBucketOptional(objectKey.bucket())
+            .flatMap(bucketOpt -> {
+                var bucket = bucketOpt.orElse(null);
+                return S3WebSupport.validateDataPlaneAccess(request, bucket)
+                    .switchIfEmpty(Mono.defer(() -> {
+                        if (versionIdOpt.isPresent()) {
+                            String versionId = versionIdOpt.get();
+                            return objectService.getIntegrityVerifiedVersionWithContent(objectKey, versionId)
+                                .flatMap(vc -> {
+                                    var entry = vc.version();
+                                    return checkRestoreState(objectKey, entry.storageClass())
+                                        .flatMap(restoreOutcome -> {
+                                            if (restoreOutcome.blocked()) {
+                                                DataBufferUtilsRelease(vc.content());
+                                                return S3WebSupport.xmlError(HttpStatus.FORBIDDEN,
+                                                    "InvalidObjectState",
+                                                    "The operation is not valid for the object's storage class");
+                                            }
+                                            return evaluateVersionConditionals(entry, request, () ->
+                                                S3WebSupport.recordServerAccessLog(
+                                                        bucket, "REST.GET.OBJECT", request, objectKey.key(),
+                                                        200, entry.size(), bucketService, objectService)
+                                                    .then(Mono.defer(() -> {
+                                                        if (rangeHeader != null && !rangeHeader.isBlank()) {
+                                                            return serveVersionRange(entry, vc.content(), rangeHeader);
+                                                        }
+                                                        return S3ResponseBuilder.okWithBodyVersion(
+                                                            entry,
+                                                            S3StreamingBody.bounded(vc.content()),
+                                                            buildExtraHeaders(request, bucket,
+                                                                restoreOutcome.restoreHeader(), null));
+                                                    })));
+                                        });
+                                })
+                                .onErrorResume(DeleteMarkerMethodNotAllowedException.class,
+                                    e -> deleteMarkerMethodNotAllowed(e.versionId()))
+                                .onErrorResume(NoSuchVersionException.class,
+                                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                        "The specified version does not exist."))
+                                .onErrorResume(BucketNotFoundException.class,
+                                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
+                                .onErrorResume(StorageObjectUnavailableException.class,
+                                    e -> S3WebSupport.xmlError(HttpStatus.SERVICE_UNAVAILABLE,
+                                        "ServiceUnavailable",
+                                        "Object representation is temporarily unavailable"))
+                                .onErrorResume(StorageObjectIntegrityException.class,
+                                    e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
+                                        "XAmzChecksumMismatch",
+                                        "Object integrity check failed: " + e.getMessage()));
                         }
-                        return S3ResponseBuilder.okWithBodyVersion(entry, S3StreamingBody.bounded(vc.content()));
-                    });
-                })
-                .onErrorResume(DeleteMarkerMethodNotAllowedException.class,
-                    e -> deleteMarkerMethodNotAllowed(e.versionId()))
-                .onErrorResume(NoSuchVersionException.class,
-                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
-                        "The specified version does not exist."))
-                .onErrorResume(BucketNotFoundException.class,
-                    e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
-                .onErrorResume(StorageObjectUnavailableException.class,
-                    e -> S3WebSupport.xmlError(HttpStatus.SERVICE_UNAVAILABLE,
-                        "ServiceUnavailable",
-                        "Object representation is temporarily unavailable"))
-                .onErrorResume(StorageObjectIntegrityException.class,
-                    e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
-                        "XAmzChecksumMismatch",
-                        "Object integrity check failed: " + e.getMessage()));
+                        return objectService.getIntegrityVerifiedObjectWithContent(objectKey)
+                            .flatMap(oc -> {
+                                var obj = oc.object();
+                                return checkRestoreState(objectKey, obj.storageClass())
+                                    .flatMap(restoreOutcome -> {
+                                        if (restoreOutcome.blocked()) {
+                                            DataBufferUtilsRelease(oc.content());
+                                            return S3WebSupport.xmlError(HttpStatus.FORBIDDEN,
+                                                "InvalidObjectState",
+                                                "The operation is not valid for the object's storage class");
+                                        }
+                                        return objectService.findLatestVersionEntry(objectKey)
+                                            .map(ObjectVersionEntry::versionId)
+                                            .defaultIfEmpty("")
+                                            .flatMap(latestVersionId -> {
+                                                String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
+                                                return evaluateConditionals(obj, request, () ->
+                                                    S3WebSupport.recordServerAccessLog(
+                                                            bucket, "REST.GET.OBJECT", request, objectKey.key(),
+                                                            200, obj.size(), bucketService, objectService)
+                                                        .then(Mono.defer(() -> {
+                                                            if (rangeHeader != null && !rangeHeader.isBlank()) {
+                                                                return serveRange(obj, oc.content(), rangeHeader, effectiveVersionId);
+                                                            }
+                                                            return S3ResponseBuilder.okWithBody(
+                                                                obj,
+                                                                S3StreamingBody.bounded(oc.content()),
+                                                                effectiveVersionId,
+                                                                buildExtraHeaders(request, bucket,
+                                                                    restoreOutcome.restoreHeader(), null));
+                                                        })));
+                                            });
+                                    });
+                            })
+                            .switchIfEmpty(Mono.defer(() -> objectService.findLatestVersionEntry(objectKey)
+                                .filter(ObjectVersionEntry::deleteMarker)
+                                .flatMap(dm -> ServerResponse.status(HttpStatus.NOT_FOUND)
+                                    .header("x-amz-delete-marker", "true")
+                                    .header("x-amz-version-id", dm.versionId())
+                                    .contentType(MediaType.APPLICATION_XML)
+                                    .bodyValue(com.example.magrathea.s3api.dto.query.ErrorQuery.from(
+                                        "NoSuchKey", "Key not found")))
+                                .switchIfEmpty(S3WebSupport.xmlError(
+                                    HttpStatus.NOT_FOUND, "NoSuchKey", "Key not found"))))
+                            .onErrorResume(StorageObjectUnavailableException.class,
+                                e -> S3WebSupport.xmlError(HttpStatus.SERVICE_UNAVAILABLE,
+                                    "ServiceUnavailable",
+                                    "Object representation is temporarily unavailable"))
+                            .onErrorResume(StorageObjectIntegrityException.class,
+                                e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
+                                    "XAmzChecksumMismatch",
+                                    "Object integrity check failed: " + e.getMessage()))
+                            .onErrorResume(Throwable.class,
+                                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+                    }));
+            });
+    }
+
+    private record RestoreCheckOutcome(boolean blocked, String restoreHeader) {}
+
+    private Mono<RestoreCheckOutcome> checkRestoreState(ObjectKey objectKey, String storageClass) {
+        return objectService.getObjectRestore(objectKey.bucket(), objectKey)
+            .map(restore -> {
+                boolean active = restore.expirationAt() != null && restore.expirationAt().isAfter(Instant.now());
+                if (active) {
+                    return new RestoreCheckOutcome(false, S3WebSupport.formatRestoreHeader(restore));
+                }
+                return new RestoreCheckOutcome(
+                    S3WebSupport.isArchivalStorageClassRequiringRestore(storageClass), null);
+            })
+            .defaultIfEmpty(new RestoreCheckOutcome(
+                S3WebSupport.isArchivalStorageClassRequiringRestore(storageClass), null));
+    }
+
+    private static void DataBufferUtilsRelease(Flux<DataBuffer> content) {
+        if (content != null) {
+            content.subscribe(org.springframework.core.io.buffer.DataBufferUtils::release, ignored -> {});
         }
-        return objectService.getIntegrityVerifiedObjectWithContent(objectKey)
-            .flatMap(oc -> objectService.findLatestVersionEntry(objectKey)
-                .map(ObjectVersionEntry::versionId)
-                .defaultIfEmpty("")
-                .flatMap(latestVersionId -> {
-                    String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
-                    var obj = oc.object();
-                    return evaluateConditionals(obj, request, () -> {
-                        if (rangeHeader != null && !rangeHeader.isBlank()) {
-                            return serveRange(obj, oc.content(), rangeHeader, effectiveVersionId);
-                        }
-                        return S3ResponseBuilder.okWithBody(
-                            obj, S3StreamingBody.bounded(oc.content()), effectiveVersionId);
-                    });
-                }))
-            .switchIfEmpty(Mono.defer(() -> objectService.findLatestVersionEntry(objectKey)
-                .filter(ObjectVersionEntry::deleteMarker)
-                .flatMap(dm -> ServerResponse.status(HttpStatus.NOT_FOUND)
-                    .header("x-amz-delete-marker", "true")
-                    .header("x-amz-version-id", dm.versionId())
-                    .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(com.example.magrathea.s3api.dto.query.ErrorQuery.from(
-                        "NoSuchKey", "Key not found")))
-                .switchIfEmpty(S3WebSupport.xmlError(
-                    HttpStatus.NOT_FOUND, "NoSuchKey", "Key not found"))))
-            .onErrorResume(StorageObjectUnavailableException.class,
-                e -> S3WebSupport.xmlError(HttpStatus.SERVICE_UNAVAILABLE,
-                    "ServiceUnavailable",
-                    "Object representation is temporarily unavailable"))
-            .onErrorResume(StorageObjectIntegrityException.class,
-                e -> S3WebSupport.xmlError(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "XAmzChecksumMismatch",
-                    "Object integrity check failed: " + e.getMessage()))
-            .onErrorResume(Throwable.class,
-                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
     }
 
     private Mono<ServerResponse> serveRange(S3Object obj,
@@ -534,43 +713,67 @@ public class S3ObjectOperationsHandler {
     //  HeadObject
     // ─────────────────────────────────────────────────────
 
-    /** HEAD /{bucket}/{key} -- HeadObject (supports ?versionId=...) */
+    /** HEAD /{bucket}/{key} -- HeadObject (supports ?versionId=..., Requester Pays, Glacier x-amz-restore) */
     public Mono<ServerResponse> headObject(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var versionIdOpt = request.queryParam("versionId").filter(v -> !v.isBlank());
-        if (versionIdOpt.isPresent()) {
-            String versionId = versionIdOpt.get();
-            return objectService.getObjectVersion(objectKey, versionId)
-                .flatMap(entry -> {
-                    if (entry.deleteMarker()) {
-                        return ServerResponse.status(HttpStatus.METHOD_NOT_ALLOWED)
-                            .header("x-amz-delete-marker", "true")
-                            .header("x-amz-version-id", entry.versionId())
-                            .build();
-                    }
-                    return evaluateVersionConditionals(entry, request,
-                        () -> S3ResponseBuilder.headObjectVersion(entry));
-                })
-                .switchIfEmpty(Mono.defer(() -> ServerResponse.notFound().build()))
-                .onErrorResume(Throwable.class, e -> ServerResponse.notFound().build());
-        }
-        return objectService.getObject(objectKey)
-            .flatMap(obj -> objectService.findLatestVersionEntry(objectKey)
-                .map(ObjectVersionEntry::versionId)
-                .defaultIfEmpty("")
-                .flatMap(latestVersionId -> {
-                    String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
-                    return evaluateConditionals(obj, request,
-                        () -> S3ResponseBuilder.headObject(obj, effectiveVersionId));
-                }))
-            .switchIfEmpty(Mono.defer(() -> objectService.findLatestVersionEntry(objectKey)
-                .filter(ObjectVersionEntry::deleteMarker)
-                .flatMap(dm -> ServerResponse.notFound()
-                    .header("x-amz-delete-marker", "true")
-                    .header("x-amz-version-id", dm.versionId())
-                    .build())
-                .switchIfEmpty(Mono.defer(() -> ServerResponse.notFound().build()))))
-            .onErrorResume(Throwable.class, e -> ServerResponse.notFound().build());
+        return resolveBucketOptional(objectKey.bucket())
+            .flatMap(bucketOpt -> {
+                var bucket = bucketOpt.orElse(null);
+                return S3WebSupport.validateDataPlaneAccess(request, bucket)
+                    .map(ignored -> ServerResponse.status(HttpStatus.FORBIDDEN).build())
+                    .flatMap(Mono::from)
+                    .switchIfEmpty(Mono.defer(() -> {
+                        if (versionIdOpt.isPresent()) {
+                            String versionId = versionIdOpt.get();
+                            return objectService.getObjectVersion(objectKey, versionId)
+                                .flatMap(entry -> {
+                                    if (entry.deleteMarker()) {
+                                        return ServerResponse.status(HttpStatus.METHOD_NOT_ALLOWED)
+                                            .header("x-amz-delete-marker", "true")
+                                            .header("x-amz-version-id", entry.versionId())
+                                            .build();
+                                    }
+                                    return checkRestoreState(objectKey, entry.storageClass())
+                                        .flatMap(restoreOutcome -> evaluateVersionConditionals(entry, request,
+                                            () -> S3WebSupport.recordServerAccessLog(
+                                                    bucket, "REST.HEAD.OBJECT", request, objectKey.key(),
+                                                    200, 0L, bucketService, objectService)
+                                                .then(S3ResponseBuilder.headObjectVersion(
+                                                    entry,
+                                                    buildExtraHeaders(request, bucket,
+                                                        restoreOutcome.restoreHeader(), null)))));
+                                })
+                                .switchIfEmpty(Mono.defer(() -> ServerResponse.notFound().build()))
+                                .onErrorResume(Throwable.class, e -> ServerResponse.notFound().build());
+                        }
+                        return objectService.getObject(objectKey)
+                            .flatMap(obj -> checkRestoreState(objectKey, obj.storageClass())
+                                .flatMap(restoreOutcome -> objectService.findLatestVersionEntry(objectKey)
+                                    .map(ObjectVersionEntry::versionId)
+                                    .defaultIfEmpty("")
+                                    .flatMap(latestVersionId -> {
+                                        String effectiveVersionId = latestVersionId.isEmpty() ? null : latestVersionId;
+                                        return evaluateConditionals(obj, request,
+                                            () -> S3WebSupport.recordServerAccessLog(
+                                                    bucket, "REST.HEAD.OBJECT", request, objectKey.key(),
+                                                    200, 0L, bucketService, objectService)
+                                                .then(S3ResponseBuilder.headObject(
+                                                    obj,
+                                                    effectiveVersionId,
+                                                    buildExtraHeaders(request, bucket,
+                                                        restoreOutcome.restoreHeader(), null))));
+                                    })))
+                            .switchIfEmpty(Mono.defer(() -> objectService.findLatestVersionEntry(objectKey)
+                                .filter(ObjectVersionEntry::deleteMarker)
+                                .flatMap(dm -> ServerResponse.notFound()
+                                    .header("x-amz-delete-marker", "true")
+                                    .header("x-amz-version-id", dm.versionId())
+                                    .build())
+                                .switchIfEmpty(Mono.defer(() -> ServerResponse.notFound().build()))))
+                            .onErrorResume(Throwable.class, e -> ServerResponse.notFound().build());
+                    }));
+            });
     }
 
     private Mono<ServerResponse> evaluateVersionConditionals(ObjectVersionEntry entry, ServerRequest request,
@@ -728,14 +931,27 @@ public class S3ObjectOperationsHandler {
     /** GET /{bucket}/{key}?torrent -- GetObjectTorrent */
     public Mono<ServerResponse> getObjectTorrent(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
-        return objectService.getObjectTorrent(objectKey)
-            .flatMap(torrentData -> ServerResponse.ok()
-                .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .body(BodyInserters.fromDataBuffers(torrentData)))
-            .switchIfEmpty(S3WebSupport.xmlError(
-                HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
-            .onErrorResume(Throwable.class,
-                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+        return resolveBucketOptional(objectKey.bucket())
+            .flatMap(bucketOpt -> {
+                var bucket = bucketOpt.orElse(null);
+                return S3WebSupport.validateDataPlaneAccess(request, bucket)
+                    .switchIfEmpty(Mono.defer(() -> objectService.getObjectTorrent(objectKey)
+                        .flatMap(torrentData -> S3WebSupport.recordServerAccessLog(
+                                bucket, "REST.GET.TORRENT", request, objectKey.key(),
+                                200, 0L, bucketService, objectService)
+                            .then(Mono.defer(() -> {
+                                var builder = ServerResponse.ok()
+                                    .contentType(MediaType.APPLICATION_OCTET_STREAM);
+                                if (S3WebSupport.isRequesterCharged(request, bucket)) {
+                                    builder.header("x-amz-request-charged", "requester");
+                                }
+                                return builder.body(BodyInserters.fromDataBuffers(torrentData));
+                            })))
+                        .switchIfEmpty(S3WebSupport.xmlError(
+                            HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
+                        .onErrorResume(Throwable.class,
+                            e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))));
+            });
     }
 
     // ─────────────────────────────────────────────────────
@@ -745,36 +961,51 @@ public class S3ObjectOperationsHandler {
     /** POST /{bucket}/{key}?restore -- RestoreObject */
     public Mono<ServerResponse> restoreObject(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
-        return objectService.getObject(objectKey)
-            .flatMap(obj -> request.bodyToMono(RestoreObjectCommand.class)
-                .defaultIfEmpty(new RestoreObjectCommand(
-                    new RestoreObjectCommand.RestoreRequest(null, "STANDARD", 7, null, null)))
-                .flatMap(cmd -> {
-                    var restoreRequest = cmd.restoreRequest();
-                    var now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
-                    var requestedAt = restoreRequest != null && restoreRequest.requestedAt() != null
-                        ? java.time.Instant.parse(restoreRequest.requestedAt())
-                        : now;
-                    var expirationAt = restoreRequest != null && restoreRequest.expirationAt() != null
-                        ? java.time.Instant.parse(restoreRequest.expirationAt())
-                        : requestedAt.plus(java.time.Duration.ofDays(
-                            restoreRequest != null && restoreRequest.days() > 0 ? restoreRequest.days() : 7));
-                    var tierName = restoreRequest != null && restoreRequest.tier() != null
-                        ? restoreRequest.tier()
-                        : (restoreRequest != null && restoreRequest.glacierJobParameters() != null
-                            ? restoreRequest.glacierJobParameters().tier()
-                            : "STANDARD");
-                    var tier = com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration.RestoreTier.valueOf(
-                        tierName.toUpperCase(java.util.Locale.ROOT));
-                    var restore = com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration.of(
-                        requestedAt, expirationAt, tier);
-                    return objectService.restoreObject(objectKey.bucket(), objectKey, restore)
-                        .then(ServerResponse.ok().build());
-                }))
-            .switchIfEmpty(S3WebSupport.xmlError(
-                HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
-            .onErrorResume(Throwable.class,
-                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"));
+        var xmlRequest = S3WebSupport.xmlCommandRequest(request);
+        return resolveBucketOptional(objectKey.bucket())
+            .flatMap(bucketOpt -> {
+                var bucket = bucketOpt.orElse(null);
+                return S3WebSupport.validateDataPlaneAccess(request, bucket)
+                    .switchIfEmpty(Mono.defer(() -> objectService.getObject(objectKey)
+                        .flatMap(obj -> xmlRequest.bodyToMono(RestoreObjectCommand.class)
+                            .defaultIfEmpty(new RestoreObjectCommand(
+                                new RestoreObjectCommand.RestoreRequest(null, "STANDARD", 7, null, null)))
+                            .flatMap(cmd -> {
+                                var restoreRequest = cmd.restoreRequest();
+                                var now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+                                var requestedAt = restoreRequest != null && restoreRequest.requestedAt() != null
+                                    ? java.time.Instant.parse(restoreRequest.requestedAt())
+                                    : now;
+                                var expirationAt = restoreRequest != null && restoreRequest.expirationAt() != null
+                                    ? java.time.Instant.parse(restoreRequest.expirationAt())
+                                    : requestedAt.plus(java.time.Duration.ofDays(
+                                        restoreRequest != null && restoreRequest.days() > 0 ? restoreRequest.days() : 7));
+                                var tierName = restoreRequest != null && restoreRequest.tier() != null
+                                    ? restoreRequest.tier()
+                                    : (restoreRequest != null && restoreRequest.glacierJobParameters() != null
+                                        ? restoreRequest.glacierJobParameters().tier()
+                                        : "STANDARD");
+                                var tier = com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration.RestoreTier.valueOf(
+                                    tierName.toUpperCase(java.util.Locale.ROOT));
+                                var restore = com.example.magrathea.objectstore.domain.valueobject.RestoreConfiguration.of(
+                                    requestedAt, expirationAt, tier);
+                                return objectService.restoreObject(objectKey.bucket(), objectKey, restore)
+                                    .then(S3WebSupport.recordServerAccessLog(
+                                        bucket, "REST.POST.RESTORE", request, objectKey.key(),
+                                        200, 0L, bucketService, objectService))
+                                    .then(Mono.defer(() -> {
+                                        var builder = ServerResponse.ok();
+                                        if (S3WebSupport.isRequesterCharged(request, bucket)) {
+                                            builder.header("x-amz-request-charged", "requester");
+                                        }
+                                        return builder.build();
+                                    }));
+                            }))
+                        .switchIfEmpty(S3WebSupport.xmlError(
+                            HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
+                        .onErrorResume(Throwable.class,
+                            e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))));
+            });
     }
 
     // ─────────────────────────────────────────────────────
@@ -788,30 +1019,37 @@ public class S3ObjectOperationsHandler {
         boolean bypassGovernance = "true".equalsIgnoreCase(
             request.headers().firstHeader("x-amz-bypass-governance-retention"));
         return objectService.verifyBucketExists(objectKey.bucket())
-            .flatMap(bucket -> {
-                boolean enforceLock = versionId != null || !bucket.versioningEnabled();
-                Mono<String> lockCheck = enforceLock
-                    ? objectLockDenialReason(objectKey, bypassGovernance)
-                    : Mono.empty();
-                return lockCheck
-                    .flatMap(reason -> S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied", reason))
-                    .switchIfEmpty(Mono.defer(() -> objectService.deleteObjectVersioned(objectKey, versionId)
-                        .flatMap(outcome -> {
-                            var builder = ServerResponse.noContent();
-                            if (outcome.deleteMarker()) {
-                                builder.header("x-amz-delete-marker", "true");
-                                if (outcome.deleteMarkerVersionId() != null) {
-                                    builder.header("x-amz-version-id", outcome.deleteMarkerVersionId());
-                                }
-                            } else if (outcome.versionId() != null) {
-                                builder.header("x-amz-version-id", outcome.versionId());
-                            }
-                            return builder.build();
-                        })
-                        .onErrorResume(NoSuchVersionException.class, e ->
-                            S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
-                                "The specified version does not exist."))));
-            })
+            .flatMap(bucket -> S3WebSupport.validateDataPlaneAccess(request, bucket)
+                .switchIfEmpty(Mono.defer(() -> {
+                    boolean enforceLock = versionId != null || !bucket.versioningEnabled();
+                    Mono<String> lockCheck = enforceLock
+                        ? objectLockDenialReason(objectKey, bypassGovernance)
+                        : Mono.empty();
+                    return lockCheck
+                        .flatMap(reason -> S3WebSupport.xmlError(HttpStatus.FORBIDDEN, "AccessDenied", reason))
+                        .switchIfEmpty(Mono.defer(() -> objectService.deleteObjectVersioned(objectKey, versionId)
+                            .flatMap(outcome -> S3WebSupport.recordServerAccessLog(
+                                    bucket, "REST.DELETE.OBJECT", request, objectKey.key(),
+                                    204, 0L, bucketService, objectService)
+                                .then(Mono.defer(() -> {
+                                    var builder = ServerResponse.noContent();
+                                    if (outcome.deleteMarker()) {
+                                        builder.header("x-amz-delete-marker", "true");
+                                        if (outcome.deleteMarkerVersionId() != null) {
+                                            builder.header("x-amz-version-id", outcome.deleteMarkerVersionId());
+                                        }
+                                    } else if (outcome.versionId() != null) {
+                                        builder.header("x-amz-version-id", outcome.versionId());
+                                    }
+                                    if (S3WebSupport.isRequesterCharged(request, bucket)) {
+                                        builder.header("x-amz-request-charged", "requester");
+                                    }
+                                    return builder.build();
+                                })))
+                            .onErrorResume(NoSuchVersionException.class, e ->
+                                S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchVersion",
+                                    "The specified version does not exist."))));
+                })))
             .onErrorResume(BucketNotFoundException.class, e -> ServerResponse.noContent().build());
     }
 
@@ -844,34 +1082,57 @@ public class S3ObjectOperationsHandler {
     //  SelectObjectContent
     // ─────────────────────────────────────────────────────
 
-    /** POST /{bucket}/{key}?select -- SelectObjectContent */
+    /** POST /{bucket}/{key}?select -- SelectObjectContent (canonical AWS EventStream binary framing) */
     public Mono<ServerResponse> selectObjectContent(ServerRequest request) {
         var objectKey = S3RequestExtractor.extractObjectKey(request);
         var xmlRequest = S3WebSupport.xmlCommandRequest(request);
-        return objectService.getObject(objectKey)
-            .flatMap(obj -> xmlRequest.bodyToMono(SelectObjectContentCommand.class)
-                .defaultIfEmpty(new SelectObjectContentCommand("SELECT * FROM S3Object", "SQL", null, null, null))
-                .flatMap(cmd -> org.springframework.core.io.buffer.DataBufferUtils.join(
-                        objectService.getContent(obj.key()), 16 * 1024 * 1024)
-                    .map(buffer -> {
-                        byte[] raw = new byte[buffer.readableByteCount()];
-                        try {
-                            buffer.read(raw);
-                        } finally {
-                            org.springframework.core.io.buffer.DataBufferUtils.release(buffer);
-                        }
-                        return evaluateSelect(raw, cmd);
-                    })
-                    .defaultIfEmpty(SelectObjectContentQuery.of("", 0L, 0L))
-                    .flatMap(result -> ServerResponse.ok()
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(result))))
-            .switchIfEmpty(S3WebSupport.xmlError(
-                HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
-            .onErrorResume(BucketNotFoundException.class,
-                e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
-            .onErrorResume(IllegalArgumentException.class,
-                e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidExpression", e.getMessage()));
+        return resolveBucketOptional(objectKey.bucket())
+            .flatMap(bucketOpt -> {
+                var bucket = bucketOpt.orElse(null);
+                return S3WebSupport.validateDataPlaneAccess(request, bucket)
+                    .switchIfEmpty(Mono.defer(() -> objectService.getObject(objectKey)
+                        .flatMap(obj -> xmlRequest.bodyToMono(SelectObjectContentCommand.class)
+                            .defaultIfEmpty(new SelectObjectContentCommand("SELECT * FROM S3Object", "SQL", null, null, null))
+                            .flatMap(cmd -> org.springframework.core.io.buffer.DataBufferUtils.join(
+                                    objectService.getContent(obj.key()), 16 * 1024 * 1024)
+                                .map(buffer -> {
+                                    byte[] raw = new byte[buffer.readableByteCount()];
+                                    try {
+                                        buffer.read(raw);
+                                    } finally {
+                                        org.springframework.core.io.buffer.DataBufferUtils.release(buffer);
+                                    }
+                                    return evaluateSelect(raw, cmd);
+                                })
+                                .defaultIfEmpty(SelectObjectContentQuery.of("", 0L, 0L))
+                                .flatMap(result -> {
+                                    var p = result.payload();
+                                    byte[] recordsBytes = (p != null && p.records() != null && p.records().content() != null)
+                                        ? p.records().content().getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                                        : new byte[0];
+                                    long scanned = (p != null && p.stats() != null) ? p.stats().bytesScanned() : 0L;
+                                    long returned = (p != null && p.stats() != null) ? p.stats().bytesReturned() : 0L;
+                                    byte[] eventStreamBytes = AwsEventStreamEncoder.encodeSelectStream(
+                                        recordsBytes, scanned, returned);
+                                    return S3WebSupport.recordServerAccessLog(
+                                            bucket, "REST.POST.SELECT", request, objectKey.key(),
+                                            200, eventStreamBytes.length, bucketService, objectService)
+                                        .then(Mono.defer(() -> {
+                                            var builder = ServerResponse.ok()
+                                                .contentType(MediaType.APPLICATION_OCTET_STREAM);
+                                            if (S3WebSupport.isRequesterCharged(request, bucket)) {
+                                                builder.header("x-amz-request-charged", "requester");
+                                            }
+                                            return builder.bodyValue(eventStreamBytes);
+                                        }));
+                                })))
+                        .switchIfEmpty(S3WebSupport.xmlError(
+                            HttpStatus.NOT_FOUND, "NoSuchKey", "Object not found"))
+                        .onErrorResume(BucketNotFoundException.class,
+                            e -> S3WebSupport.xmlError(HttpStatus.NOT_FOUND, "NoSuchBucket", "Bucket not found"))
+                        .onErrorResume(IllegalArgumentException.class,
+                            e -> S3WebSupport.xmlError(HttpStatus.BAD_REQUEST, "InvalidExpression", e.getMessage()))));
+            });
     }
 
     private static SelectObjectContentQuery evaluateSelect(byte[] raw, SelectObjectContentCommand cmd) {
@@ -904,6 +1165,14 @@ public class S3ObjectOperationsHandler {
             limit = Integer.parseInt(limitMatcher.group(1));
         }
 
+        int whereColumnIndex = -1;
+        String whereExpectedValue = null;
+        var whereMatcher = Pattern.compile("(?i)\\bWHERE\\s+(?:[a-z]+\\.)?_(\\d+)\\s*=\\s*'([^']*)'").matcher(expression);
+        if (whereMatcher.find()) {
+            whereColumnIndex = Integer.parseInt(whereMatcher.group(1)) - 1;
+            whereExpectedValue = whereMatcher.group(2);
+        }
+
         var colMatcher = Pattern.compile("(?i)^SELECT\\s+(.+?)\\s+FROM\\s+S3Object").matcher(expression);
         List<Integer> columnIndices = null;
         if (colMatcher.find()) {
@@ -928,10 +1197,16 @@ public class S3ObjectOperationsHandler {
             if (emitted >= limit) {
                 break;
             }
+            String[] fields = line.split(Pattern.quote(delimiter), -1);
+            if (whereColumnIndex >= 0) {
+                String actual = whereColumnIndex < fields.length ? fields[whereColumnIndex] : "";
+                if (!actual.equals(whereExpectedValue)) {
+                    continue;
+                }
+            }
             if (columnIndices == null) {
                 out.append(line).append('\n');
             } else {
-                String[] fields = line.split(Pattern.quote(delimiter), -1);
                 for (int i = 0; i < columnIndices.size(); i++) {
                     if (i > 0) {
                         out.append(delimiter);
@@ -954,11 +1229,12 @@ public class S3ObjectOperationsHandler {
     //  WriteGetObjectResponse
     // ─────────────────────────────────────────────────────
 
-    /** PUT /{bucket}/{key}?x-id=WriteGetObjectResponse -- WriteGetObjectResponse */
+    /** POST /WriteGetObjectResponse (and legacy PUT ?x-id=WriteGetObjectResponse) -- WriteGetObjectResponse */
     public Mono<ServerResponse> writeGetObjectResponse(ServerRequest request) {
         var requestId = request.headers().firstHeader(
             S3Header.X_AMZ_REQUEST_ID.headerName());
         var requestRoute = request.headers().firstHeader("x-amz-request-route");
+        var requestToken = request.headers().firstHeader("x-amz-request-token");
 
         return Mono.defer(() -> {
             final java.security.MessageDigest md5;
@@ -987,6 +1263,9 @@ public class S3ObjectOperationsHandler {
                         .header("x-amz-bytes-written", String.valueOf(totalBytes[0]));
                     if (requestRoute != null && !requestRoute.isBlank()) {
                         builder.header("x-amz-request-route", requestRoute);
+                    }
+                    if (requestToken != null && !requestToken.isBlank()) {
+                        builder.header("x-amz-request-token", requestToken);
                     }
                     return builder.build();
                 }));

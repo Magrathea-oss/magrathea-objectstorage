@@ -17,6 +17,8 @@ import com.example.magrathea.s3api.dto.query.ListObjectsQuery;
 import com.example.magrathea.s3api.dto.query.ListObjectsV2ContinuationToken;
 import com.example.magrathea.s3api.dto.query.ListObjectsV2Query;
 import com.example.magrathea.s3api.dto.query.ListVersionsQuery;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.ServerRequest;
@@ -24,7 +26,9 @@ import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Bucket-context S3 operations.
@@ -47,9 +51,13 @@ public class S3BucketOperationsHandler {
         this.continuationTokenCodec = continuationTokenCodec;
     }
 
-    /** GET / — ListBuckets (XML) */
+    private static final Pattern LOCATION_CONSTRAINT_PATTERN =
+        Pattern.compile("<LocationConstraint>\\s*([^<\\s]+)\\s*</LocationConstraint>");
+
+    /** GET / — ListBuckets (XML, general-purpose buckets) */
     public Mono<ServerResponse> listBucketsXml(ServerRequest request) {
-        return ListAllMyBucketsResultQuery.from(bucketService.findAllBuckets())
+        return ListAllMyBucketsResultQuery.from(
+                bucketService.findAllBuckets().filter(b -> !b.directoryBucket()))
             .flatMap(result -> ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(result));
@@ -57,27 +65,65 @@ public class S3BucketOperationsHandler {
 
     /** GET / — ListBuckets (JSON, test convenience only) */
     public Mono<ServerResponse> listBucketsJson(ServerRequest request) {
-        return ListAllMyBucketsResultQuery.from(bucketService.findAllBuckets())
+        return ListAllMyBucketsResultQuery.from(
+                bucketService.findAllBuckets().filter(b -> !b.directoryBucket()))
             .flatMap(result -> ServerResponse.ok()
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(result));
     }
 
-    /** PUT /{bucket} — CreateBucket */
+    /** PUT /{bucket} — CreateBucket (supports general-purpose and S3 Express directory buckets) */
     public Mono<ServerResponse> createBucket(ServerRequest request) {
         var bucketName = request.pathVariable("bucket");
         return bucketService.findByName(bucketName)
             .flatMap(existing -> ServerResponse.status(HttpStatus.CONFLICT)
                 .bodyValue(ErrorQuery.from("BucketAlreadyExists", bucketName)))
-            .switchIfEmpty(Mono.defer(() -> {
-                // TODO: bucket name validation postponed
-                var bucketId = Bucket.Id.generate();
-                var bucket = Bucket.create(bucketId, bucketName, Region.US_EAST_1, StorageClass.STANDARD);
-                return bucketService.createBucket(bucket)
-                    .then(ServerResponse.ok()
-                        .header("Location", "/" + bucketName)
-                        .build());
-            }));
+            .switchIfEmpty(Mono.defer(() -> readCreateBucketXml(request)
+                .flatMap(xml -> {
+                    boolean directoryBucket = bucketName.endsWith("--x-s3")
+                        || xml.contains("<Type>Directory</Type>");
+                    Region region = parseRegionFromXml(xml);
+                    var bucketId = Bucket.Id.generate();
+                    var bucket = Bucket.create(
+                        bucketId, bucketName, region, StorageClass.STANDARD,
+                        directoryBucket, com.example.magrathea.objectstore.domain.valueobject.BucketConfig.EMPTY);
+                    return bucketService.createBucket(bucket)
+                        .then(ServerResponse.ok()
+                            .header("Location", "/" + bucketName)
+                            .build());
+                })));
+    }
+
+    private static Mono<String> readCreateBucketXml(ServerRequest request) {
+        return DataBufferUtils.join(request.bodyToFlux(DataBuffer.class), 64 * 1024)
+            .map(buffer -> {
+                byte[] bytes = new byte[buffer.readableByteCount()];
+                try {
+                    buffer.read(bytes);
+                } finally {
+                    DataBufferUtils.release(buffer);
+                }
+                return new String(bytes, StandardCharsets.UTF_8);
+            })
+            .defaultIfEmpty("");
+    }
+
+    private static Region parseRegionFromXml(String xml) {
+        if (xml == null || xml.isBlank()) {
+            return Region.US_EAST_1;
+        }
+        var matcher = LOCATION_CONSTRAINT_PATTERN.matcher(xml);
+        if (!matcher.find()) {
+            return Region.US_EAST_1;
+        }
+        String raw = matcher.group(1).trim().toLowerCase();
+        return switch (raw) {
+            case "eu-west-1" -> Region.EU_WEST_1;
+            case "eu-central-1" -> Region.EU_CENTRAL_1;
+            case "us-west-2" -> Region.US_WEST_2;
+            case "us-east-1" -> Region.US_EAST_1;
+            default -> new Region(raw, raw, true);
+        };
     }
 
     /** HEAD /{bucket} — HeadBucket */
@@ -133,13 +179,17 @@ public class S3BucketOperationsHandler {
     public Mono<ServerResponse> listObjectsXml(ServerRequest request) {
         var bucket = request.pathVariable("bucket");
         return bucketService.findByName(bucket)
-            .flatMap(b -> {
-                // TODO: runtime validation (CORS, request payment, public access block) postponed
-                return ListObjectsQuery.from(bucket, visibleObjects(bucket))
-                    .flatMap(result -> ServerResponse.ok()
-                        .contentType(MediaType.APPLICATION_XML)
-                        .bodyValue(result));
-            })
+            .flatMap(b -> S3WebSupport.validateDataPlaneAccess(request, b)
+                .switchIfEmpty(Mono.defer(() -> ListObjectsQuery.from(bucket, visibleObjects(bucket))
+                    .flatMap(result -> S3WebSupport.recordServerAccessLog(
+                            b, "REST.GET.BUCKET", request, null, 200, 0L, bucketService, objectService)
+                        .then(Mono.defer(() -> {
+                            var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
+                            if (S3WebSupport.isRequesterCharged(request, b)) {
+                                builder.header("x-amz-request-charged", "requester");
+                            }
+                            return builder.bodyValue(result);
+                        }))))))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
@@ -177,15 +227,22 @@ public class S3BucketOperationsHandler {
         final String pageAfterKey = afterKey;
 
         return bucketService.findByName(bucket)
-            .flatMap(b -> ListObjectsV2Query.page(bucket,
-                    objectService.findByBucketPage(new S3ObjectListingPageQuery(
-                            bucket, prefix, pageAfterKey, maxKeys + 1,
-                            List.of(S3InternalObjectKeys.PREFIX))),
-                    prefix, maxKeys, pageAfterKey, continuationToken, startAfter,
-                    continuationTokenCodec)
-                .flatMap(result -> ServerResponse.ok()
-                    .contentType(MediaType.APPLICATION_XML)
-                    .bodyValue(result)))
+            .flatMap(b -> S3WebSupport.validateDataPlaneAccess(request, b)
+                .switchIfEmpty(Mono.defer(() -> ListObjectsV2Query.page(bucket,
+                        objectService.findByBucketPage(new S3ObjectListingPageQuery(
+                                bucket, prefix, pageAfterKey, maxKeys + 1,
+                                List.of(S3InternalObjectKeys.PREFIX))),
+                        prefix, maxKeys, pageAfterKey, continuationToken, startAfter,
+                        continuationTokenCodec)
+                    .flatMap(result -> S3WebSupport.recordServerAccessLog(
+                            b, "REST.GET.BUCKET", request, null, 200, 0L, bucketService, objectService)
+                        .then(Mono.defer(() -> {
+                            var builder = ServerResponse.ok().contentType(MediaType.APPLICATION_XML);
+                            if (S3WebSupport.isRequesterCharged(request, b)) {
+                                builder.header("x-amz-request-charged", "requester");
+                            }
+                            return builder.bodyValue(result);
+                        }))))))
             .switchIfEmpty(ServerResponse.status(HttpStatus.NOT_FOUND)
                 .contentType(MediaType.APPLICATION_XML)
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
@@ -215,9 +272,10 @@ public class S3BucketOperationsHandler {
                 .bodyValue(ErrorQuery.from("NoSuchBucket", "Bucket not found")));
     }
 
-    /** GET /?directory-buckets — ListDirectoryBuckets */
+    /** GET /?directory-buckets — ListDirectoryBuckets (returns only S3 Express directory buckets) */
     public Mono<ServerResponse> listDirectoryBuckets(ServerRequest request) {
         return bucketService.findAllBuckets()
+            .filter(Bucket::directoryBucket)
             .map(b -> new ListDirectoryBucketsQuery.BucketEntry(
                 b.name(), b.id().value(), java.time.Instant.now().toString()))
             .collectList()

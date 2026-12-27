@@ -32,6 +32,7 @@ public class S3PathRouter {
     private final S3CorsHandler corsHandler;
     private final S3MultipartHandler multipartHandler;
     private final S3SessionHandler sessionHandler;
+    private final S3WebsiteHandler websiteHandler;
 
     public S3PathRouter(S3BucketOperationsHandler bucketOperations,
                          S3BucketMetadataHandler bucketMetadata,
@@ -41,6 +42,19 @@ public class S3PathRouter {
                          S3CorsHandler corsHandler,
                          S3MultipartHandler multipartHandler,
                          S3SessionHandler sessionHandler) {
+        this(bucketOperations, bucketMetadata, objectOperations, objectMetadata,
+            bucketConfig, corsHandler, multipartHandler, sessionHandler, null);
+    }
+
+    public S3PathRouter(S3BucketOperationsHandler bucketOperations,
+                         S3BucketMetadataHandler bucketMetadata,
+                         S3ObjectOperationsHandler objectOperations,
+                         S3ObjectMetadataHandler objectMetadata,
+                         S3BucketConfigHandler bucketConfig,
+                         S3CorsHandler corsHandler,
+                         S3MultipartHandler multipartHandler,
+                         S3SessionHandler sessionHandler,
+                         S3WebsiteHandler websiteHandler) {
         this.bucketOperations = bucketOperations;
         this.bucketMetadata = bucketMetadata;
         this.objectOperations = objectOperations;
@@ -49,18 +63,25 @@ public class S3PathRouter {
         this.corsHandler = corsHandler;
         this.multipartHandler = multipartHandler;
         this.sessionHandler = sessionHandler;
+        this.websiteHandler = websiteHandler;
     }
 
     public RouterFunction<ServerResponse> s3Routes() {
-        return RouterFunctions
+        RouterFunction<ServerResponse> coreRoutes = RouterFunctions
             .route()
             .route(S3CorsHandler::isPreflight, corsHandler::preflight)
+            .GET("/", queryParam("directory-buckets", v -> true),
+                iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listDirectoryBuckets))
+            .GET("/", headers(h -> {
+                    var host = h.firstHeader("Host");
+                    return host != null && host.toLowerCase().startsWith("s3express");
+                }),
+                iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listDirectoryBuckets))
             .GET("/", accept(APPLICATION_XML),
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsXml))
             .GET("/", accept(APPLICATION_JSON),
                 iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listBucketsJson))
-            .GET("/", queryParam("directory-buckets",v -> true),
-                iam("s3:ListAllMyBuckets", SERVICE, bucketOperations::listDirectoryBuckets))
+            .POST("/WriteGetObjectResponse", objectOperations::writeGetObjectResponse)
 
             .GET("/{bucket}", queryParam("acl",v -> true), bucketMetadata::getBucketAcl)
             .GET("/{bucket}", queryParam("tagging", v -> true),
@@ -89,30 +110,52 @@ public class S3PathRouter {
             .GET("/{bucket}", queryParam("ownershipControls", v -> true), bucketConfig::getBucketOwnershipControls)
             .GET("/{bucket}", queryParam("publicAccessBlock", v -> true), bucketConfig::getPublicAccessBlock)
             .GET("/{bucket}", queryParam("accelerate", v -> true), bucketConfig::getBucketAccelerate)
-            .GET("/{bucket}", queryParam("analytics", v -> true).and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketAnalytics)
-            .GET("/{bucket}", queryParam("analytics", v -> true).and(queryParam("list-type", v -> true)), bucketConfig::listBucketAnalyticsConfigurations)
-            .GET("/{bucket}", queryParam("inventory", v -> true).and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketInventory)
-            .GET("/{bucket}", queryParam("inventory", v -> true).and(queryParam("list-type", v -> true)), bucketConfig::listBucketInventoryConfigurations)
-            .GET("/{bucket}", queryParam("metrics", v -> true).and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketMetrics)
-            .GET("/{bucket}", queryParam("metrics", v -> true).and(queryParam("list-type", v -> true)), bucketConfig::listBucketMetricsConfigurations)
-            .GET("/{bucket}", queryParam("intelligent-tiering", v -> true).and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketIntelligentTiering)
-            .GET("/{bucket}", queryParam("intelligent-tiering", v -> true).and(queryParam("list-type", v -> true)), bucketConfig::listBucketIntelligentTieringConfigurations)
+            .GET("/{bucket}", queryParam("session", v -> true),
+                iam("s3:CreateSession", BUCKET, sessionHandler::createSession))
+            .GET("/{bucket}", queryParam("analytics", v -> true)
+                .and(queryParam("id", v -> true).or(queryParam("analyticsId", v -> true)))
+                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketAnalytics)
+            .GET("/{bucket}", queryParam("analytics", v -> true), bucketConfig::listBucketAnalyticsConfigurations)
+            .GET("/{bucket}", queryParam("inventory", v -> true)
+                .and(queryParam("id", v -> true).or(queryParam("inventoryId", v -> true)))
+                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketInventory)
+            .GET("/{bucket}", queryParam("inventory", v -> true), bucketConfig::listBucketInventoryConfigurations)
+            .GET("/{bucket}", queryParam("metrics", v -> true)
+                .and(queryParam("id", v -> true))
+                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketMetrics)
+            .GET("/{bucket}", queryParam("metrics", v -> true), bucketConfig::listBucketMetricsConfigurations)
+            .GET("/{bucket}", queryParam("intelligent-tiering", v -> true)
+                .and(queryParam("id", v -> true))
+                .and(queryParam("list-type", v -> true).negate()), bucketConfig::getBucketIntelligentTiering)
+            .GET("/{bucket}", queryParam("intelligent-tiering", v -> true), bucketConfig::listBucketIntelligentTieringConfigurations)
             .GET("/{bucket}", queryParam("uploads", v -> true),
                 iam("s3:ListBucketMultipartUploads", BUCKET, multipartHandler::listMultipartUploads))
             .GET("/{bucket}", queryParam("object-lock", v -> true), bucketConfig::getObjectLockConfiguration)
             .PUT("/{bucket}", queryParam("object-lock", v -> true), bucketConfig::putObjectLockConfiguration)
             .GET("/{bucket}", queryParam("abac", v -> true), bucketConfig::getBucketAbac)
             .PUT("/{bucket}", queryParam("abac", v -> true), bucketConfig::putBucketAbac)
-            .GET("/{bucket}", queryParam("metadata-config", v -> true), bucketConfig::getBucketMetadataConfiguration)
-            .PUT("/{bucket}", queryParam("metadata-config", v -> true), bucketConfig::putBucketMetadataConfiguration)
-            .DELETE("/{bucket}", queryParam("metadata-config", v -> true), bucketConfig::deleteBucketMetadataConfiguration)
-            .GET("/{bucket}", queryParam("metadata-table-config", v -> true), bucketConfig::getBucketMetadataTableConfiguration)
-            .PUT("/{bucket}", queryParam("metadata-table-config", v -> true), bucketConfig::putBucketMetadataTableConfiguration)
-            .DELETE("/{bucket}", queryParam("metadata-table-config", v -> true), bucketConfig::deleteBucketMetadataTableConfiguration)
-            .GET("/{bucket}", queryParam("inventory-table-config", v -> true), bucketConfig::getBucketInventoryTableConfiguration)
-            .PUT("/{bucket}", queryParam("inventory-table-config", v -> true), bucketConfig::putBucketInventoryTableConfiguration)
-            .GET("/{bucket}", queryParam("journal-table-config", v -> true), bucketConfig::getBucketJournalTableConfiguration)
-            .PUT("/{bucket}", queryParam("journal-table-config", v -> true), bucketConfig::putBucketJournalTableConfiguration)
+            .GET("/{bucket}", queryParam("metadataConfiguration", v -> true).or(queryParam("metadata-config", v -> true)),
+                bucketConfig::getBucketMetadataConfiguration)
+            .POST("/{bucket}", queryParam("metadataConfiguration", v -> true), bucketConfig::putBucketMetadataConfiguration)
+            .PUT("/{bucket}", queryParam("metadataConfiguration", v -> true).or(queryParam("metadata-config", v -> true)),
+                bucketConfig::putBucketMetadataConfiguration)
+            .DELETE("/{bucket}", queryParam("metadataConfiguration", v -> true).or(queryParam("metadata-config", v -> true)),
+                bucketConfig::deleteBucketMetadataConfiguration)
+            .GET("/{bucket}", queryParam("metadataTable", v -> true).or(queryParam("metadata-table-config", v -> true)),
+                bucketConfig::getBucketMetadataTableConfiguration)
+            .POST("/{bucket}", queryParam("metadataTable", v -> true), bucketConfig::putBucketMetadataTableConfiguration)
+            .PUT("/{bucket}", queryParam("metadataTable", v -> true).or(queryParam("metadata-table-config", v -> true)),
+                bucketConfig::putBucketMetadataTableConfiguration)
+            .DELETE("/{bucket}", queryParam("metadataTable", v -> true).or(queryParam("metadata-table-config", v -> true)),
+                bucketConfig::deleteBucketMetadataTableConfiguration)
+            .GET("/{bucket}", queryParam("metadataInventoryTable", v -> true).or(queryParam("inventory-table-config", v -> true)),
+                bucketConfig::getBucketInventoryTableConfiguration)
+            .PUT("/{bucket}", queryParam("metadataInventoryTable", v -> true).or(queryParam("inventory-table-config", v -> true)),
+                bucketConfig::putBucketInventoryTableConfiguration)
+            .GET("/{bucket}", queryParam("metadataJournalTable", v -> true).or(queryParam("journal-table-config", v -> true)),
+                bucketConfig::getBucketJournalTableConfiguration)
+            .PUT("/{bucket}", queryParam("metadataJournalTable", v -> true).or(queryParam("journal-table-config", v -> true)),
+                bucketConfig::putBucketJournalTableConfiguration)
             .GET("/{bucket}", accept(APPLICATION_XML),
                 iam("s3:ListBucket", BUCKET, bucketOperations::listObjectsXml))
             .PUT("/{bucket}", queryParam("acl", v -> true), bucketMetadata::putBucketAcl)
@@ -214,6 +257,19 @@ public class S3PathRouter {
             .POST(OBJECT_PATH, queryParam("restore", v -> true), objectOperations::restoreObject)
             .POST(OBJECT_PATH, queryParam("select", v -> true), objectOperations::selectObjectContent)
             .build();
+        if (websiteHandler == null) {
+            return coreRoutes;
+        }
+        RouterFunction<ServerResponse> websiteRoutes = RouterFunctions.route()
+            .route(S3WebsiteHandler.isVirtualHostedWebsiteRequest(), websiteHandler::handleVirtualHosted)
+            .GET("/_website/{bucket}", websiteHandler::handlePathHosted)
+            .HEAD("/_website/{bucket}", websiteHandler::handlePathHosted)
+            .GET("/_website/{bucket}/", websiteHandler::handlePathHosted)
+            .HEAD("/_website/{bucket}/", websiteHandler::handlePathHosted)
+            .GET("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
+            .HEAD("/_website/{bucket}/{*path}", websiteHandler::handlePathHosted)
+            .build();
+        return websiteRoutes.and(coreRoutes);
     }
 
     private static reactor.core.publisher.Mono<ServerResponse> unsupportedObjectLevelSubresource(

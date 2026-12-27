@@ -166,15 +166,57 @@ public final class S3ResponseBuilder {
         }
     }
 
+    private static final java.util.Set<String> ARCHIVAL_OR_TIERED_STORAGE_CLASSES = java.util.Set.of(
+        "GLACIER", "DEEP_ARCHIVE", "GLACIER_IR", "STANDARD_IA",
+        "ONEZONE_IA", "REDUCED_REDUNDANCY", "INTELLIGENT_TIERING", "EXPRESS_ONEZONE");
+
+    private static void applyStoredInternalEncryptionHeadersIfNeeded(
+            ServerResponse.HeadersBuilder<?> builder,
+            EncryptionConfiguration encryption,
+            Map<String, String> userMetadata) {
+        if (encryption != null) {
+            applyEncryptionHeaders(builder, encryption);
+            return;
+        }
+        if (userMetadata == null || userMetadata.isEmpty()) {
+            return;
+        }
+        String algo = userMetadata.get("x-magrathea-internal-sse-algo");
+        if (algo != null && !algo.isBlank()) {
+            builder.header(S3Header.X_AMZ_SERVER_SIDE_ENCRYPTION.headerName(), algo);
+            String kmsId = userMetadata.get("x-magrathea-internal-sse-kms-key-id");
+            if (kmsId != null && !kmsId.isBlank()) {
+                builder.header(S3Header.X_AMZ_SERVER_SIDE_ENCRYPTION_AWS_KMS_KEY_ID.headerName(), kmsId);
+            }
+        }
+    }
+    private static void applyStorageClassHeader(ServerResponse.HeadersBuilder<?> builder, String storageClass) {
+        if (storageClass != null && ARCHIVAL_OR_TIERED_STORAGE_CLASSES.contains(storageClass)) {
+            builder.header("x-amz-storage-class", storageClass);
+        }
+    }
+
     private static void applyUserMetadataHeaders(ServerResponse.HeadersBuilder<?> builder, S3Object obj) {
-        var userMetadata = obj.userMetadata();
+        applyUserMetadataHeaders(builder, obj.userMetadata(), false);
+    }
+
+    private static void applyUserMetadataHeaders(ServerResponse.HeadersBuilder<?> builder,
+                                                 Map<String, String> userMetadata,
+                                                 boolean includeInternalSseMarker) {
         if (userMetadata != null && !userMetadata.isEmpty()) {
             for (var entry : userMetadata.entrySet()) {
                 var key = entry.getKey();
                 var value = entry.getValue();
-                if (key != null && value != null) {
-                    builder.header(key, value);
+                if (key == null || value == null) {
+                    continue;
                 }
+                if (key.startsWith("x-magrathea-internal-")) {
+                    if (includeInternalSseMarker && "x-magrathea-internal-sse".equals(key)) {
+                        builder.header(key, value);
+                    }
+                    continue;
+                }
+                builder.header(key, value);
             }
         }
     }
@@ -207,15 +249,17 @@ public final class S3ResponseBuilder {
      * 200 OK with all S3 object headers and optional x-amz-version-id.
      */
     public static Mono<ServerResponse> ok(S3Object obj, String versionId) {
+        return ok(obj, versionId, Map.of());
+    }
+
+    public static Mono<ServerResponse> ok(S3Object obj, String versionId, Map<String, String> extraHeaders) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
-        var enc = obj.encryption();
-        if (enc != null) {
-            applyEncryptionHeaders(builder, enc);
-        }
+        applyStoredInternalEncryptionHeadersIfNeeded(builder, obj.encryption(), obj.userMetadata());
         applyChecksumHeaders(builder, obj);
         applyUserMetadataHeaders(builder, obj);
         applyVersionId(builder, versionId);
+        applyExtraHeaders(builder, extraHeaders);
         return builder.build();
     }
 
@@ -231,17 +275,20 @@ public final class S3ResponseBuilder {
      * 200 OK for HeadObject with optional x-amz-version-id.
      */
     public static Mono<ServerResponse> headObject(S3Object obj, String versionId) {
+        return headObject(obj, versionId, Map.of());
+    }
+
+    public static Mono<ServerResponse> headObject(S3Object obj, String versionId, Map<String, String> extraHeaders) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
-        var enc = obj.encryption();
-        if (enc != null) {
-            applyEncryptionHeaders(builder, enc);
-        }
+        applyStoredInternalEncryptionHeadersIfNeeded(builder, obj.encryption(), obj.userMetadata());
         applyChecksumHeaders(builder, obj);
         applyUserMetadataHeaders(builder, obj);
+        applyStorageClassHeader(builder, obj.storageClass());
         applyContentLength(builder, obj);
         applyContentType(builder, obj, null);
         applyVersionId(builder, versionId);
+        applyExtraHeaders(builder, extraHeaders);
         return builder.build();
     }
 
@@ -249,12 +296,19 @@ public final class S3ResponseBuilder {
      * 200 OK for version-targeted HeadObject (?versionId=...).
      */
     public static Mono<ServerResponse> headObjectVersion(ObjectVersionEntry entry) {
+        return headObjectVersion(entry, Map.of());
+    }
+
+    public static Mono<ServerResponse> headObjectVersion(ObjectVersionEntry entry, Map<String, String> extraHeaders) {
         var builder = ServerResponse.ok();
         builder.header("ETag", entry.etag() != null ? entry.etag() : "\"\"");
-        applyUserMetadataEntries(builder, entry.userMetadata());
+        applyStoredInternalEncryptionHeadersIfNeeded(builder, null, entry.userMetadata());
+        applyUserMetadataHeaders(builder, entry.userMetadata(), false);
+        applyStorageClassHeader(builder, entry.storageClass());
         builder.header("Content-Length", String.valueOf(entry.size()));
         builder.header("Content-Type", "application/octet-stream");
         applyVersionId(builder, entry.versionId());
+        applyExtraHeaders(builder, extraHeaders);
         return builder.build();
     }
 
@@ -271,17 +325,21 @@ public final class S3ResponseBuilder {
      * 200 OK with all S3 object headers, optional x-amz-version-id, and streaming body.
      */
     public static Mono<ServerResponse> okWithBody(S3Object obj, Flux<DataBuffer> body, String versionId) {
+        return okWithBody(obj, body, versionId, Map.of());
+    }
+
+    public static Mono<ServerResponse> okWithBody(S3Object obj, Flux<DataBuffer> body,
+                                                  String versionId, Map<String, String> extraHeaders) {
         var builder = ServerResponse.ok();
         applyEtag(builder, obj);
-        var enc = obj.encryption();
-        if (enc != null) {
-            applyEncryptionHeaders(builder, enc);
-        }
+        applyStoredInternalEncryptionHeadersIfNeeded(builder, obj.encryption(), obj.userMetadata());
         applyChecksumHeaders(builder, obj);
-        applyUserMetadataHeaders(builder, obj);
+        applyUserMetadataHeaders(builder, obj.userMetadata(), true);
+        applyStorageClassHeader(builder, obj.storageClass());
         applyContentLength(builder, obj);
         applyContentType(builder, obj, null);
         applyVersionId(builder, versionId);
+        applyExtraHeaders(builder, extraHeaders);
         return builder.body(BodyInserters.fromDataBuffers(body));
     }
 
@@ -289,12 +347,20 @@ public final class S3ResponseBuilder {
      * 200 OK for version-targeted GetObject (?versionId=...).
      */
     public static Mono<ServerResponse> okWithBodyVersion(ObjectVersionEntry entry, Flux<DataBuffer> body) {
+        return okWithBodyVersion(entry, body, Map.of());
+    }
+
+    public static Mono<ServerResponse> okWithBodyVersion(ObjectVersionEntry entry, Flux<DataBuffer> body,
+                                                         Map<String, String> extraHeaders) {
         var builder = ServerResponse.ok();
         builder.header("ETag", entry.etag() != null ? entry.etag() : "\"\"");
-        applyUserMetadataEntries(builder, entry.userMetadata());
+        applyStoredInternalEncryptionHeadersIfNeeded(builder, null, entry.userMetadata());
+        applyUserMetadataHeaders(builder, entry.userMetadata(), true);
+        applyStorageClassHeader(builder, entry.storageClass());
         builder.header("Content-Length", String.valueOf(entry.size()));
         builder.header("Content-Type", "application/octet-stream");
         applyVersionId(builder, entry.versionId());
+        applyExtraHeaders(builder, extraHeaders);
         return builder.body(BodyInserters.fromDataBuffers(body));
     }
 
@@ -331,6 +397,17 @@ public final class S3ResponseBuilder {
             .header("ETag", etag);
         applyVersionId(builder, versionId);
         return builder.bodyValue(bodyValue);
+    }
+
+    private static void applyExtraHeaders(ServerResponse.HeadersBuilder<?> builder,
+                                          Map<String, String> extraHeaders) {
+        if (extraHeaders != null && !extraHeaders.isEmpty()) {
+            extraHeaders.forEach((k, v) -> {
+                if (k != null && v != null && !v.isBlank()) {
+                    builder.header(k, v);
+                }
+            });
+        }
     }
 
     private static void applyVersionId(ServerResponse.HeadersBuilder<?> builder, String versionId) {

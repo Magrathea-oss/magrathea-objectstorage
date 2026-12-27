@@ -588,11 +588,15 @@ public record Bucket(
      * Remove analytics configuration. Returns new instance with a {@link ObjectStoreEvent.BucketAnalyticsDeleted} event.
      */
     public Bucket withAnalyticsConfigurationDeleted() {
-        var newConfig = clearConfigField(12);
+        return withAnalyticsConfigurationDeleted(null);
+    }
+
+    public Bucket withAnalyticsConfigurationDeleted(String id) {
+        var newConfig = bucketConfig.withoutAnalyticsConfiguration(id);
         var newEvents = appendEvent(
-            new ObjectStoreEvent.BucketAnalyticsDeleted(id, Instant.now())
+            new ObjectStoreEvent.BucketAnalyticsDeleted(id(), Instant.now())
         );
-        return new Bucket(id, name, region, storageClass, versioningEnabled, encryptionEnabled,
+        return new Bucket(id(), name, region, storageClass, versioningEnabled, encryptionEnabled,
             directoryBucket, newConfig, newEvents);
     }
 
@@ -613,11 +617,15 @@ public record Bucket(
      * Remove inventory configuration. Returns new instance with a {@link ObjectStoreEvent.BucketInventoryDeleted} event.
      */
     public Bucket withInventoryConfigurationDeleted() {
-        var newConfig = clearConfigField(13);
+        return withInventoryConfigurationDeleted(null);
+    }
+
+    public Bucket withInventoryConfigurationDeleted(String id) {
+        var newConfig = bucketConfig.withoutInventoryConfiguration(id);
         var newEvents = appendEvent(
-            new ObjectStoreEvent.BucketInventoryDeleted(id, Instant.now())
+            new ObjectStoreEvent.BucketInventoryDeleted(id(), Instant.now())
         );
-        return new Bucket(id, name, region, storageClass, versioningEnabled, encryptionEnabled,
+        return new Bucket(id(), name, region, storageClass, versioningEnabled, encryptionEnabled,
             directoryBucket, newConfig, newEvents);
     }
 
@@ -638,11 +646,15 @@ public record Bucket(
      * Remove metrics configuration. Returns new instance with a {@link ObjectStoreEvent.BucketMetricsDeleted} event.
      */
     public Bucket withMetricsConfigurationDeleted() {
-        var newConfig = clearConfigField(14);
+        return withMetricsConfigurationDeleted(null);
+    }
+
+    public Bucket withMetricsConfigurationDeleted(String id) {
+        var newConfig = bucketConfig.withoutMetricsConfiguration(id);
         var newEvents = appendEvent(
-            new ObjectStoreEvent.BucketMetricsDeleted(id, Instant.now())
+            new ObjectStoreEvent.BucketMetricsDeleted(id(), Instant.now())
         );
-        return new Bucket(id, name, region, storageClass, versioningEnabled, encryptionEnabled,
+        return new Bucket(id(), name, region, storageClass, versioningEnabled, encryptionEnabled,
             directoryBucket, newConfig, newEvents);
     }
 
@@ -663,11 +675,15 @@ public record Bucket(
      * Remove intelligent-tiering configuration. Returns new instance with a {@link ObjectStoreEvent.BucketIntelligentTieringDeleted} event.
      */
     public Bucket withIntelligentTieringConfigurationDeleted() {
-        var newConfig = clearConfigField(15);
+        return withIntelligentTieringConfigurationDeleted(null);
+    }
+
+    public Bucket withIntelligentTieringConfigurationDeleted(String id) {
+        var newConfig = bucketConfig.withoutIntelligentTieringConfiguration(id);
         var newEvents = appendEvent(
-            new ObjectStoreEvent.BucketIntelligentTieringDeleted(id, Instant.now())
+            new ObjectStoreEvent.BucketIntelligentTieringDeleted(id(), Instant.now())
         );
-        return new Bucket(id, name, region, storageClass, versioningEnabled, encryptionEnabled,
+        return new Bucket(id(), name, region, storageClass, versioningEnabled, encryptionEnabled,
             directoryBucket, newConfig, newEvents);
     }
 
@@ -743,9 +759,21 @@ public record Bucket(
             case 15 -> new BucketConfig(cfg.loggingConfiguration(), cfg.websiteConfiguration(), cfg.notificationConfiguration(), cfg.accelerateConfiguration(), cfg.analyticsConfiguration(), cfg.inventoryConfiguration(), cfg.metricsConfiguration(), null, cfg.encryptionConfiguration(), cfg.lifecycleConfiguration(), cfg.replicationConfiguration(), cfg.requestPaymentConfiguration(), cfg.ownershipControls(), cfg.publicAccessBlockConfiguration(), cfg.corsConfiguration(), cfg.bucketPolicy(), cfg.abacConfiguration(), cfg.metadataConfiguration(), cfg.metadataTableConfiguration(), cfg.objectLockConfiguration(), cfg.inventoryTableConfiguration(), cfg.journalTableConfiguration());
             default -> cfg;
         };
-        return cfg.bucketTaggingConfiguration() == null
-            ? cleared
-            : cleared.withBucketTaggingConfiguration(cfg.bucketTaggingConfiguration());
+        var preserved = new BucketConfig(
+            cleared.loggingConfiguration(), cleared.websiteConfiguration(), cleared.notificationConfiguration(),
+            cleared.accelerateConfiguration(), cleared.analyticsConfiguration(), cleared.inventoryConfiguration(),
+            cleared.metricsConfiguration(), cleared.intelligentTieringConfiguration(), cleared.encryptionConfiguration(),
+            cleared.lifecycleConfiguration(), cleared.replicationConfiguration(), cleared.requestPaymentConfiguration(),
+            cleared.ownershipControls(), cleared.publicAccessBlockConfiguration(), cleared.corsConfiguration(),
+            cleared.bucketPolicy(), cleared.abacConfiguration(), cleared.metadataConfiguration(),
+            cleared.metadataTableConfiguration(), cleared.objectLockConfiguration(),
+            cleared.inventoryTableConfiguration(), cleared.journalTableConfiguration(),
+            cfg.bucketTaggingConfiguration(),
+            fieldIndex == 12 ? null : cfg.analyticsConfigurations(),
+            fieldIndex == 13 ? null : cfg.inventoryConfigurations(),
+            fieldIndex == 14 ? null : cfg.metricsConfigurations(),
+            fieldIndex == 15 ? null : cfg.intelligentTieringConfigurations());
+        return preserved;
     }
 
     // ── Event management ──
