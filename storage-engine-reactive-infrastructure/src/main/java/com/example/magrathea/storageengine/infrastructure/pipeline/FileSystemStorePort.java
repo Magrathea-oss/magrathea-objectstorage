@@ -243,10 +243,89 @@ public class FileSystemStorePort implements StorePort, AutoCloseable {
                                 trace.storedSize(), trace.locations(), Optional.of(layout),
                                 evidence.compressionDescriptor(), evidence.encryptionDescriptor()));
             }
-            case StorageUnit.PartUnit ignored     -> Mono.error(
-                new UnsupportedOperationException(
-                    "PartUnit storage not yet implemented — future multipart support"));
+            case StorageUnit.PartUnit partUnit    -> streamToStore(partUnit, chunksRoot, "part");
         };
+    }
+
+    @Override
+    public Mono<Optional<StorageTrace>> linkPrepersistedPart(
+            com.example.magrathea.storageengine.domain.valueobject.StorageUnitInfo info,
+            PrepersistedPart part) {
+        java.util.Objects.requireNonNull(info, "info must not be null");
+        java.util.Objects.requireNonNull(part, "part must not be null");
+        if (localFaultAdapter != null) {
+            return Mono.just(Optional.empty());
+        }
+        if (asyncFileExecutor != null) {
+            return Mono.create(sink -> asyncFileExecutor.execute(() -> {
+                try {
+                    sink.success(Optional.of(linkPartToChunksSync(info, part)));
+                } catch (Throwable failure) {
+                    sink.error(failure);
+                }
+            }));
+        }
+        return Mono.fromCallable(() -> Optional.of(linkPartToChunksSync(info, part)))
+            .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic());
+    }
+
+    private StorageTrace linkPartToChunksSync(
+            com.example.magrathea.storageengine.domain.valueobject.StorageUnitInfo info,
+            PrepersistedPart part) throws IOException {
+        ChunkId chunkId = ChunkId.generate();
+        AtomicChunkWriteProtocol.PendingWrite pending =
+            AtomicChunkWriteProtocol.prepare(chunksRoot, chunkId);
+        try {
+            try {
+                Files.createLink(pending.tempData(), part.sourceFile());
+            } catch (IOException | UnsupportedOperationException crossDeviceOrUnsupported) {
+                copyBoundedBlocks(part.sourceFile(), pending.tempData());
+            }
+            long actualSize = Files.size(pending.tempData());
+            if (actualSize != part.size()) {
+                throw new IOException("Stitched multipart part size mismatch: expected "
+                    + part.size() + " but found " + actualSize);
+            }
+            AtomicChunkWriteProtocol.commit(pending, part.sha256Hex());
+            Fingerprint fingerprint = Fingerprint.of(FingerprintAlgorithm.SHA256, part.sha256Hex());
+            return new StorageTrace(
+                info,
+                "part",
+                Optional.of(fingerprint),
+                Optional.of(chunkId.value().toString()),
+                false,
+                part.size(),
+                part.size(),
+                List.of(nodeId));
+        } catch (IOException | RuntimeException failure) {
+            AtomicChunkWriteProtocol.cleanupUncommitted(pending, false);
+            throw failure;
+        }
+    }
+
+    private static void copyBoundedBlocks(Path source, Path destination) throws IOException {
+        try (java.nio.channels.FileChannel in = java.nio.channels.FileChannel.open(source, READ);
+             java.nio.channels.FileChannel out = java.nio.channels.FileChannel.open(
+                 destination, CREATE_NEW, WRITE)) {
+            long size = in.size();
+            long pos = 0;
+            while (pos < size) {
+                long transferred = in.transferTo(pos, Math.min(VERIFICATION_BUFFER_SIZE, size - pos), out);
+                if (transferred <= 0) {
+                    ByteBuffer buf = ByteBuffer.allocate(VERIFICATION_BUFFER_SIZE);
+                    int r = in.read(buf, pos);
+                    if (r <= 0) {
+                        break;
+                    }
+                    buf.flip();
+                    while (buf.hasRemaining()) {
+                        pos += out.write(buf);
+                    }
+                } else {
+                    pos += transferred;
+                }
+            }
+        }
     }
 
     /** Stores a FileUnit in the dedicated whole-object namespace. */

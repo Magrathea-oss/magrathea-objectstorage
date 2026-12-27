@@ -144,8 +144,8 @@ public class S3ObjectOperationsHandler {
             .map(S3ServerSideEncryptionWebFilter.PlaintextMeasurements.class::cast)
             .orElse(null);
         var content = S3StreamingBody.bounded(request.bodyToFlux(DataBuffer.class));
-        var initialLength = request.headers().contentLength().orElse(
-            plaintextMeasurements != null ? plaintextMeasurements.length() : 0L);
+        var initialLength = request.headers().contentLength().orElseGet(
+            () -> plaintextMeasurements != null ? plaintextMeasurements.length() : 0L);
         var encryption = S3RequestExtractor.extractEncryption(request);
         if (encryptedAtRest) {
             String sseAlgo = (encryption != null
@@ -1237,12 +1237,7 @@ public class S3ObjectOperationsHandler {
         var requestToken = request.headers().firstHeader("x-amz-request-token");
 
         return Mono.defer(() -> {
-            final java.security.MessageDigest md5;
-            try {
-                md5 = java.security.MessageDigest.getInstance("MD5");
-            } catch (Exception ex) {
-                return Mono.error(new IllegalStateException("MD5 unavailable", ex));
-            }
+            final java.security.MessageDigest md5 = ETagComputer.newMd5Digest();
             long[] totalBytes = new long[]{0L};
             return request.bodyToFlux(DataBuffer.class)
                 .doOnNext(buffer -> {

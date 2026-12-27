@@ -19,9 +19,10 @@ import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -29,8 +30,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered {
 
@@ -129,40 +133,53 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
 
     private Mono<Void> encryptPut(ServerWebExchange exchange, WebFilterChain chain,
                                   RequestResource resource, ResolvedEncryption resolvedEncryption) {
-        return bufferBody(exchange)
-            .flatMap(plainBody -> {
-                byte[] encrypted = keyManagementService.encryptObject(resource.bucket(), resource.key(), plainBody);
-                writeInspectionCopy(resource, encrypted);
-                PlaintextMeasurements measurements = new PlaintextMeasurements(
-                    plainBody.length, quotedMd5(plainBody));
-                String existingSse = exchange.getRequest().getHeaders().getFirst("x-amz-server-side-encryption");
-                String effectiveSse = (existingSse != null && !existingSse.isBlank())
-                    ? existingSse : resolvedEncryption.sseAlgorithm();
-                String existingKms = exchange.getRequest().getHeaders()
-                    .getFirst("x-amz-server-side-encryption-aws-kms-key-id");
-                String effectiveKms = (existingKms != null && !existingKms.isBlank())
-                    ? existingKms : resolvedEncryption.kmsKeyId();
-                var requestBuilder = exchange.getRequest().mutate()
-                    .headers(headers -> {
-                        headers.setContentLength(encrypted.length);
-                        headers.set("x-amz-server-side-encryption", effectiveSse);
-                        if (effectiveKms != null && !effectiveKms.isBlank()) {
-                            headers.set("x-amz-server-side-encryption-aws-kms-key-id", effectiveKms);
-                        }
-                    });
-                var originalRequest = requestBuilder.build();
-                var decoratedRequest = new ServerHttpRequestDecorator(originalRequest) {
-                    @Override
-                    public Flux<DataBuffer> getBody() {
-                        return Flux.just(exchange.getResponse().bufferFactory().wrap(encrypted));
-                    }
-                };
-                ServerWebExchange securedExchange = exchange.mutate().request(decoratedRequest).build();
-                securedExchange.getAttributes().put(PLAINTEXT_MEASUREMENTS_ATTRIBUTE, measurements);
-                securedExchange.getAttributes().put(ENCRYPTED_AT_REST_ATTRIBUTE, Boolean.TRUE);
-                return chain.filter(securedExchange)
-                    .then(recordEncryptionAudit(resource));
+        PlaintextMeasurements measurements = PlaintextMeasurements.streaming();
+        long declaredPlaintextLength = exchange.getRequest().getHeaders().getContentLength();
+        long encryptedContentLength = declaredPlaintextLength >= 0
+            ? keyManagementService.encryptedStreamLength(declaredPlaintextLength)
+            : -1L;
+        String existingSse = exchange.getRequest().getHeaders().getFirst("x-amz-server-side-encryption");
+        String effectiveSse = (existingSse != null && !existingSse.isBlank())
+            ? existingSse : resolvedEncryption.sseAlgorithm();
+        String existingKms = exchange.getRequest().getHeaders()
+            .getFirst("x-amz-server-side-encryption-aws-kms-key-id");
+        String effectiveKms = (existingKms != null && !existingKms.isBlank())
+            ? existingKms : resolvedEncryption.kmsKeyId();
+        var requestBuilder = exchange.getRequest().mutate()
+            .headers(headers -> {
+                if (encryptedContentLength >= 0) {
+                    headers.setContentLength(encryptedContentLength);
+                } else {
+                    headers.remove(HttpHeaders.CONTENT_LENGTH);
+                }
+                headers.set("x-amz-server-side-encryption", effectiveSse);
+                if (effectiveKms != null && !effectiveKms.isBlank()) {
+                    headers.set("x-amz-server-side-encryption-aws-kms-key-id", effectiveKms);
+                }
             });
+        var originalRequest = requestBuilder.build();
+        Flux<DataBuffer> plaintextBody = exchange.getRequest().getBody();
+        var decoratedRequest = new ServerHttpRequestDecorator(originalRequest) {
+            @Override
+            public Flux<DataBuffer> getBody() {
+                return Flux.using(
+                    () -> openInspectionChannel(resource),
+                    inspectionChannel -> keyManagementService.encryptObjectStream(
+                            resource.bucket(),
+                            resource.key(),
+                            plaintextBody,
+                            exchange.getResponse().bufferFactory(),
+                            measurements::update,
+                            inspectionChannel == null ? null : chunk -> appendInspectionChunk(inspectionChannel, chunk))
+                        .doOnComplete(measurements::finish),
+                    S3ServerSideEncryptionWebFilter::closeInspectionChannel);
+            }
+        };
+        ServerWebExchange securedExchange = exchange.mutate().request(decoratedRequest).build();
+        securedExchange.getAttributes().put(PLAINTEXT_MEASUREMENTS_ATTRIBUTE, measurements);
+        securedExchange.getAttributes().put(ENCRYPTED_AT_REST_ATTRIBUTE, Boolean.TRUE);
+        return chain.filter(securedExchange)
+            .then(recordEncryptionAudit(resource));
     }
 
     private Mono<Void> decryptGet(ServerWebExchange exchange, WebFilterChain chain,
@@ -183,20 +200,12 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
                         || (!staticEncryptedBucket && !markedAtRestEncrypted)) {
                     return super.writeWith(body);
                 }
-                return DataBufferUtils.join(Flux.from(body))
-                    .flatMap(buffer -> {
-                        byte[] encrypted = new byte[buffer.readableByteCount()];
-                        try {
-                            buffer.read(encrypted);
-                        } finally {
-                            DataBufferUtils.release(buffer);
-                        }
-                        byte[] plaintext = keyManagementService.decryptObject(
-                            resource.bucket(), resource.key(), encrypted);
-                        getHeaders().setContentLength(plaintext.length);
-                        getHeaders().remove(HttpHeaders.TRANSFER_ENCODING);
-                        return super.writeWith(Mono.just(bufferFactory().wrap(plaintext)));
-                    });
+                Flux<DataBuffer> decryptedStream = keyManagementService.decryptObjectStream(
+                    resource.bucket(),
+                    resource.key(),
+                    Flux.from(body),
+                    bufferFactory());
+                return super.writeWith(decryptedStream);
             }
         };
         ServerWebExchange securedExchange = exchange.mutate().response(decoratedResponse).build();
@@ -234,45 +243,89 @@ public final class S3ServerSideEncryptionWebFilter implements WebFilter, Ordered
         return rule != null && rule.isDefaultSseS3();
     }
 
-    private void writeInspectionCopy(RequestResource resource, byte[] encrypted) {
+    private FileChannel openInspectionChannel(RequestResource resource) {
         if (properties.getEncryptedInspectionRoot() == null || properties.getEncryptedInspectionRoot().isBlank()) {
-            return;
+            return null;
         }
         try {
             Path root = Path.of(properties.getEncryptedInspectionRoot());
             Path file = root.resolve(resource.bucket()).resolve(resource.key());
             Files.createDirectories(file.getParent());
-            Files.write(file, encrypted, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            return FileChannel.open(file,
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
         } catch (IOException e) {
-            throw new UncheckedIOException("Failed to write encrypted inspection copy", e);
+            throw new UncheckedIOException("Failed to open encrypted inspection copy", e);
         }
     }
 
-    private static String quotedMd5(byte[] plaintext) {
+    private static void appendInspectionChunk(FileChannel channel, byte[] chunk) {
         try {
-            return "\"" + java.util.HexFormat.of().formatHex(
-                MessageDigest.getInstance("MD5").digest(plaintext)) + "\"";
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("MD5 unavailable", failure);
+            ByteBuffer buf = ByteBuffer.wrap(chunk);
+            while (buf.hasRemaining()) {
+                channel.write(buf);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write encrypted inspection chunk", e);
         }
     }
 
-    private static Mono<byte[]> bufferBody(ServerWebExchange exchange) {
-        return exchange.getRequest().getBody()
-            .collectList()
-            .map(buffers -> {
-                ByteArrayOutputStream output = new ByteArrayOutputStream();
-                for (DataBuffer buffer : buffers) {
-                    byte[] chunk = new byte[buffer.readableByteCount()];
-                    buffer.read(chunk);
-                    output.writeBytes(chunk);
-                    DataBufferUtils.release(buffer);
-                }
-                return output.toByteArray();
-            });
+    private static void closeInspectionChannel(FileChannel channel) {
+        if (channel == null) {
+            return;
+        }
+        try {
+            channel.close();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to close encrypted inspection copy", e);
+        }
     }
 
-    public record PlaintextMeasurements(long length, String etag) {
+    public static final class PlaintextMeasurements {
+        private final AtomicLong streamedLength = new AtomicLong();
+        private final MessageDigest md5;
+        private final AtomicBoolean finished = new AtomicBoolean();
+        private volatile long finalLength;
+        private volatile String finalEtag;
+
+        public PlaintextMeasurements(long length, String etag) {
+            this.md5 = null;
+            this.finished.set(true);
+            this.finalLength = length;
+            this.finalEtag = etag;
+        }
+
+        private PlaintextMeasurements() {
+            try {
+                this.md5 = MessageDigest.getInstance("MD5");
+            } catch (NoSuchAlgorithmException failure) {
+                throw new IllegalStateException("MD5 unavailable", failure);
+            }
+        }
+
+        static PlaintextMeasurements streaming() {
+            return new PlaintextMeasurements();
+        }
+
+        void update(byte[] chunk) {
+            streamedLength.addAndGet(chunk.length);
+            md5.update(chunk);
+        }
+
+        void finish() {
+            if (finished.compareAndSet(false, true)) {
+                finalLength = streamedLength.get();
+                finalEtag = "\"" + HexFormat.of().formatHex(md5.digest()) + "\"";
+            }
+        }
+
+        public long length() {
+            return finished.get() ? finalLength : streamedLength.get();
+        }
+
+        public String etag() {
+            finish();
+            return finalEtag;
+        }
     }
 
     private record ResolvedEncryption(String sseAlgorithm, String kmsKeyId) {

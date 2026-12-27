@@ -64,6 +64,8 @@
         <maven-enforcer-plugin.version>3.6.2</maven-enforcer-plugin.version>
         <!-- Keep the annotation dependency aligned with the pinned gRPC transport. -->
         <error-prone-annotations.version>2.48.0</error-prone-annotations.version>
+        <zstd-jni.version>1.5.7-9</zstd-jni.version>
+        <commons-compress.version>1.28.0</commons-compress.version>
     </properties>
 
     <build>
@@ -187,6 +189,16 @@
                 <groupId>org.testcontainers</groupId>
                 <artifactId>testcontainers</artifactId>
                 <version>${testcontainers.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.luben</groupId>
+                <artifactId>zstd-jni</artifactId>
+                <version>${zstd-jni.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-compress</artifactId>
+                <version>${commons-compress.version}</version>
             </dependency>
             <!-- Internal module dependencies -->
             <dependency>

@@ -68,6 +68,16 @@
             <artifactId>slf4j-api</artifactId>
         </dependency>
 
+        <!-- High-throughput physical Zstandard (RFC-8878) and LZ4 Frame storage codecs -->
+        <dependency>
+            <groupId>com.github.luben</groupId>
+            <artifactId>zstd-jni</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-compress</artifactId>
+        </dependency>
+
         <!-- Testing -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

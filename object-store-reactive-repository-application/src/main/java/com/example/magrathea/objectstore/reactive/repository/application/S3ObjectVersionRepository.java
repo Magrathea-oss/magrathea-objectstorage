@@ -9,7 +9,9 @@ import org.springframework.core.io.buffer.DataBuffer;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Optional reactive repository port providing durable multi-version object history,
@@ -30,6 +32,25 @@ public interface S3ObjectVersionRepository {
         String storageClass,
         ConditionalWritePrecondition precondition,
         boolean bucketVersioningEnabled);
+
+    /**
+     * Completes a multipart upload via zero-copy manifest stitching when supported by the
+     * target storage policy, falling back lazily to {@code fallbackStreamSupplier} when
+     * whole-stream transformation (such as erasure coding, compression, or encryption) is required.
+     */
+    default Mono<VersionedWriteResult> stitchMultipartWithFallback(
+            S3Object object,
+            List<StitchedMultipartPart> parts,
+            Supplier<Flux<DataBuffer>> fallbackStreamSupplier,
+            String storageClass,
+            boolean bucketVersioningEnabled) {
+        return saveVersionedWithContent(
+            object,
+            fallbackStreamSupplier.get(),
+            storageClass,
+            ConditionalWritePrecondition.unconditional(),
+            bucketVersioningEnabled);
+    }
 
     /** Returns the latest version entry (object version or delete marker) for a key, if version history exists. */
     Mono<ObjectVersionEntry> findLatestVersionEntry(ObjectKey key);

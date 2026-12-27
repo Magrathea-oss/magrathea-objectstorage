@@ -22,6 +22,7 @@ import com.example.magrathea.objectstore.reactive.repository.application.S3Objec
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.StitchedMultipartPart;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import com.example.magrathea.objectstore.reactive.repository.application.StorageObjectIntegrityException;
 import com.example.magrathea.objectstore.reactive.repository.application.ObjectStorageCapacityException;
@@ -34,6 +35,8 @@ import com.example.magrathea.storageengine.application.port.S3LifecycleMaintenan
 import com.example.magrathea.objectstorage.repository.storageengine.acl.ChecksumDescriptor;
 import com.example.magrathea.objectstorage.repository.storageengine.acl.EncryptionDescriptor;
 import com.example.magrathea.objectstorage.repository.storageengine.acl.ObjectStoreToStorageEngineTranslator;
+import com.example.magrathea.objectstorage.repository.storageengine.acl.PartDescriptorS3;
+import com.example.magrathea.storageengine.application.pipeline.StorePort;
 import com.example.magrathea.storageengine.application.service.ReactiveStorageOrchestrator;
 import com.example.magrathea.storageengine.domain.aggregate.ObjectState;
 import com.example.magrathea.storageengine.domain.aggregate.StoredObject;
@@ -1187,8 +1190,18 @@ public class StorageEngineReactiveS3ObjectRepository
         return current.map(reference -> reference.etag() == null ? "" : reference.etag());
     }
 
+    private static final java.util.regex.Pattern COMPOSITE_MULTIPART_ETAG =
+        java.util.regex.Pattern.compile("^\"[0-9a-fA-F]{32}-[0-9]+\"$");
+
+    private static boolean isCompositeMultipartEtag(String etag) {
+        return etag != null && COMPOSITE_MULTIPART_ETAG.matcher(etag).matches();
+    }
+
     private static S3Object committedObject(
             S3Object object, String effectiveStorageClass, UploadMeasurement measurement) {
+        String effectiveEtag = isCompositeMultipartEtag(object.etag())
+            ? object.etag()
+            : measurement.etag();
         return ActiveS3Object.restoreActive(
                 object.key(),
                 effectiveStorageClass,
@@ -1198,7 +1211,7 @@ public class StorageEngineReactiveS3ObjectRepository
                 measurement.size(),
                 object.createdAt(),
                 java.util.List.of())
-            .withEtag(measurement.etag())
+            .withEtag(effectiveEtag)
             .withObjectTags(object.objectTags());
     }
 
@@ -1308,6 +1321,132 @@ public class StorageEngineReactiveS3ObjectRepository
     }
 
     // ── S3ObjectVersionRepository (durable multi-versioning & delete markers) ──
+
+    @Override
+    public Mono<VersionedWriteResult> stitchMultipartWithFallback(
+            S3Object object,
+            java.util.List<StitchedMultipartPart> parts,
+            java.util.function.Supplier<Flux<DataBuffer>> fallbackStreamSupplier,
+            String storageClass,
+            boolean bucketVersioningEnabled) {
+        if (parts == null || parts.isEmpty() || object.encryption() != null) {
+            return saveVersionedWithContent(
+                object,
+                fallbackStreamSupplier.get(),
+                storageClass,
+                ConditionalWritePrecondition.unconditional(),
+                bucketVersioningEnabled);
+        }
+        String bucket = object.key().bucket();
+        String key = object.key().key();
+        var effectiveStorageClass = effectiveStorageClass(storageClass, object.storageClass());
+        long totalSize = parts.stream().mapToLong(StitchedMultipartPart::size).reduce(0L, Math::addExact);
+
+        var s3PartDescriptors = new java.util.ArrayList<PartDescriptorS3>(parts.size());
+        var prepersistedParts = new java.util.ArrayList<StorePort.PrepersistedPart>(parts.size());
+        for (int i = 0; i < parts.size(); i++) {
+            StitchedMultipartPart part = parts.get(i);
+            int sequentialPartIndex = i + 1;
+            s3PartDescriptors.add(PartDescriptorS3.of(
+                sequentialPartIndex, part.size(), part.etag(), Optional.empty()));
+            prepersistedParts.add(new StorePort.PrepersistedPart(
+                part.sourceFile(), part.size(), part.sha256Hex(), sequentialPartIndex));
+        }
+        var checksumOpt = object.checksum() != null
+            ? Optional.of(convertChecksum(object.checksum()))
+            : Optional.<ChecksumDescriptor>empty();
+        var command = translator.translateCompleteMultipart(
+            object.key(),
+            effectiveStorageClass,
+            object.userMetadata(),
+            totalSize,
+            "application/octet-stream",
+            checksumOpt,
+            Optional.empty(),
+            s3PartDescriptors);
+
+        boolean recordVersionHistory = bucketVersioningEnabled || versionStore.hasHistory(bucket, key);
+
+        return withManifestPublication(withCapacityReservation(
+                bucket, key, totalSize,
+                reservation -> orchestrator.tryStitchMultipartParts(command, prepersistedParts)
+                    .flatMap(stitchedOpt -> {
+                        if (stitchedOpt.isEmpty()) {
+                            return Mono.just(Optional.<VersionedWriteResult>empty());
+                        }
+                        StoredObject storedObject = stitchedOpt.get();
+                        var storeKey = storeKey(bucket, key);
+                        String finalEtag = object.etag() != null ? object.etag() : "\"\"";
+                        S3Object committed = ActiveS3Object.restoreActive(
+                                object.key(),
+                                effectiveStorageClass,
+                                object.userMetadata(),
+                                object.encryption(),
+                                object.checksum(),
+                                totalSize,
+                                object.createdAt(),
+                                java.util.List.of())
+                            .withEtag(finalEtag)
+                            .withObjectTags(object.objectTags());
+                        String assignedVersionId = recordVersionHistory
+                            ? (bucketVersioningEnabled ? java.util.UUID.randomUUID().toString() : "null")
+                            : null;
+
+                        return bucketCapacity.resize(reservation, totalSize)
+                            .flatMap(adjusted -> referenceStore.commitLatest(
+                                    bucket, key,
+                                    current -> {
+                                        if (recordVersionHistory) {
+                                            var newVersion = S3ObjectVersionStore.StoredVersion.objectVersion(
+                                                assignedVersionId,
+                                                storedObject.manifestId(),
+                                                storedObject.versionId(),
+                                                committed.etag(),
+                                                committed.size(),
+                                                effectiveStorageClass,
+                                                committed.createdAt(),
+                                                committed.userMetadata(),
+                                                committed.objectTags());
+                                            Optional<S3ObjectVersionStore.StoredVersion> preExisting =
+                                                (!versionStore.hasHistory(bucket, key) && current.isPresent())
+                                                    ? Optional.of(S3ObjectVersionStore.StoredVersion
+                                                        .fromReference("null", current.get()))
+                                                    : Optional.empty();
+                                            versionStore.recordPutVersion(
+                                                bucket, key, newVersion, preExisting, !bucketVersioningEnabled);
+                                        }
+                                        storeByKey.put(storeKey, committed);
+                                        manifestByKey.put(storeKey, storedObject.manifestId());
+                                        return Optional.of(S3ObjectManifestReferenceStore.Reference.from(
+                                            committed, storedObject.manifestId(), storedObject.versionId()));
+                                    })
+                                    .onErrorResume(error -> {
+                                        storeByKey.remove(storeKey);
+                                        manifestByKey.remove(storeKey);
+                                        if (error instanceof DurableCommitUncertainException uncertain) {
+                                            return uncertain.replacementVisible()
+                                                ? bucketCapacity.commit(adjusted, totalSize)
+                                                    .then(Mono.<Void>error(error))
+                                                : Mono.error(error);
+                                        }
+                                        return Mono.error(error);
+                                    })
+                                    .then(bucketCapacity.commit(adjusted, totalSize)))
+                            .thenReturn(Optional.of(new VersionedWriteResult(committed, assignedVersionId)));
+                    })))
+            .onErrorMap(BucketQuotaExceededException.class,
+                error -> capacityFailure(ObjectStorageCapacityException.Kind.QUOTA, error))
+            .onErrorMap(StorageCapacityException.class,
+                error -> capacityFailure(ObjectStorageCapacityException.Kind.BACKEND, error))
+            .flatMap(resultOpt -> resultOpt
+                .map(Mono::just)
+                .orElseGet(() -> saveVersionedWithContent(
+                    object,
+                    fallbackStreamSupplier.get(),
+                    storageClass,
+                    ConditionalWritePrecondition.unconditional(),
+                    bucketVersioningEnabled)));
+    }
 
     @Override
     public Mono<VersionedWriteResult> saveVersionedWithContent(

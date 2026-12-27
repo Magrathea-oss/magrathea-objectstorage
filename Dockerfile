@@ -71,6 +71,9 @@ COPY object-store-reactive-application/pom.xml ./object-store-reactive-applicati
 COPY object-store-reactive-infrastructure/pom.xml ./object-store-reactive-infrastructure/
 COPY object-store-reactive-repository-storage-engine-infrastructure/pom.xml ./object-store-reactive-repository-storage-engine-infrastructure/
 COPY s3-reactive-api-adapter/pom.xml ./s3-reactive-api-adapter/
+COPY webdav-reactive-api-adapter/pom.xml ./webdav-reactive-api-adapter/
+COPY samba-vfs-gateway-protocol/pom.xml ./samba-vfs-gateway-protocol/
+COPY samba-vfs-gateway-grpc-adapter/pom.xml ./samba-vfs-gateway-grpc-adapter/
 COPY admin-api-adapter/pom.xml ./admin-api-adapter/
 COPY bootstrap-application/pom.xml ./bootstrap-application/
 COPY coverage-report/pom.xml ./coverage-report/
@@ -112,6 +115,9 @@ COPY object-store-reactive-application/src ./object-store-reactive-application/s
 COPY object-store-reactive-infrastructure/src ./object-store-reactive-infrastructure/src/
 COPY object-store-reactive-repository-storage-engine-infrastructure/src ./object-store-reactive-repository-storage-engine-infrastructure/src/
 COPY s3-reactive-api-adapter/src ./s3-reactive-api-adapter/src/
+COPY webdav-reactive-api-adapter/src ./webdav-reactive-api-adapter/src/
+COPY samba-vfs-gateway-protocol/src ./samba-vfs-gateway-protocol/src/
+COPY samba-vfs-gateway-grpc-adapter/src ./samba-vfs-gateway-grpc-adapter/src/
 COPY bootstrap-application/src ./bootstrap-application/src/
 
 # Gherkin requirements appendix quality gate and deterministic regeneration.

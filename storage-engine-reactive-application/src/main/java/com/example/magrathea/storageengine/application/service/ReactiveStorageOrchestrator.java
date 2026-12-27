@@ -233,6 +233,78 @@ public class ReactiveStorageOrchestrator {
     }
 
     /**
+     * Zero-copy multipart manifest stitching fast-path.
+     *
+     * <p>When the effective storage policy contains no active transform step (no dedup,
+     * compression, encryption, or erasure coding — e.g. {@code PLAIN}) and the uploaded parts
+     * are already durably persisted with verified SHA-256 digests, links each part into the
+     * typed {@link StorageArtifactKind#MULTIPART_PART} chunk namespace in {@code O(parts)}
+     * metadata operations without reading or rewriting payload bytes. Returns
+     * {@link Optional#empty()} whenever any transform step is active so the caller falls back
+     * to streaming the concatenated parts through {@link #store}.</p>
+     */
+    public Mono<Optional<StoredObject>> tryStitchMultipartParts(
+            CompleteUploadCommand command,
+            List< com.example.magrathea.storageengine.application.pipeline.StorePort.PrepersistedPart> parts) {
+        if (parts == null || parts.isEmpty()) {
+            return Mono.just(Optional.empty());
+        }
+        return validateWrite(StorageContext.write(command, Flux.empty()))
+            .flatMap(this::resolveWritePolicy)
+            .flatMap(context -> {
+                PersistencePlan plan = context.plan().orElseThrow();
+                if (stepIsExecuted(plan, StepId.DEDUP)
+                        || stepIsExecuted(plan, StepId.COMPRESS)
+                        || stepIsExecuted(plan, StepId.CRYPT)
+                        || stepIsExecuted(plan, StepId.ERASURE_CODING)) {
+                    return Mono.just(Optional.<StoredObject>empty());
+                }
+                DataProcessingPipeline pipeline = dataPipelinePort.build(
+                    buildDataProcessingSpec(plan.effectivePolicy()));
+                long totalSize = command.context().contentDescriptor().objectSize();
+                StorageUnitInfo info = StorageUnitInfo.of(
+                    command.context(), totalSize, plan.deviceHash());
+                return Mono.usingWhen(
+                    Mono.fromSupplier(PersistedTraceState::new),
+                    state -> Flux.fromIterable(parts)
+                        .concatMap(part -> pipeline.linkPrepersistedPart(info, part), 1)
+                        .collectList()
+                        .flatMap(linkedOptionals -> {
+                            if (linkedOptionals.stream().anyMatch(Optional::isEmpty)) {
+                                List<StorageTrace> linkedSoFar = linkedOptionals.stream()
+                                    .flatMap(Optional::stream)
+                                    .toList();
+                                return cleanupPersistedStorageTraces(context, linkedSoFar)
+                                    .thenReturn(Optional.<StoredObject>empty());
+                            }
+                            List<StorageTrace> linkedTraces = linkedOptionals.stream()
+                                .map(Optional::orElseThrow)
+                                .toList();
+                            state.traces().addAll(linkedTraces);
+                            List<PersistedArtifactTrace> persistedArtifacts = linkedTraces.stream()
+                                .map(trace -> toPersistedArtifactTrace(trace, plan))
+                                .toList();
+                            List<ChunkPersistenceTrace> chunkTraces = persistedArtifacts.stream()
+                                .map(PersistedArtifactTrace::persistenceTrace)
+                                .toList();
+                            List<StorageArtifactReferenceDescriptor> descriptors =
+                                buildDescriptors(context, persistedArtifacts, totalSize);
+                            StorageContext withChunks = context
+                                .withChunkTraces(chunkTraces)
+                                .withChunkDescriptors(descriptors)
+                                .withStageDecision("chunk-persistence",
+                                    "zero-copy-multipart-stitched-parts=" + chunkTraces.size());
+                            return persistManifest(withChunks)
+                                .flatMap(this::persistObjectIndex)
+                                .map(StorageContext::storedObject);
+                        }),
+                    ignored -> Mono.empty(),
+                    (state, error) -> cleanupPersistedStorageTraces(context, state.traces()),
+                    state -> cleanupPersistedStorageTraces(context, state.traces()));
+            });
+    }
+
+    /**
      * Reads the content for a persisted manifest by assembling a staged read pipeline and
      * streaming referenced chunks in manifest order.
      */
@@ -1155,6 +1227,7 @@ public class ReactiveStorageOrchestrator {
             FramedCompressionDescriptor descriptor = compression.get();
             stream = compressionDecoderPort.decode(
                     stream,
+                    descriptor.algorithm(),
                     descriptor.decodedLength(),
                     descriptor.maxExpansionBytes(),
                     descriptor.frameDecodedLimit());

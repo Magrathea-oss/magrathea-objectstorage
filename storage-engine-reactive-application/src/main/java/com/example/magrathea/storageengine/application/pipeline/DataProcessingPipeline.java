@@ -71,4 +71,17 @@ public class DataProcessingPipeline {
 
         return current.concatMap(unit -> storePort.write(unit, evidence));
     }
+
+    /**
+     * Zero-copy multipart part linking fast-path: delegates to {@link StorePort#linkPrepersistedPart}
+     * exclusively when this pipeline contains zero transform steps (no dedup, compress, crypt, or EC).
+     */
+    public Mono<java.util.Optional<StorageTrace>> linkPrepersistedPart(
+            com.example.magrathea.storageengine.domain.valueobject.StorageUnitInfo info,
+            StorePort.PrepersistedPart part) {
+        if (!steps.isEmpty()) {
+            return Mono.just(java.util.Optional.empty());
+        }
+        return storePort.linkPrepersistedPart(info, part);
+    }
 }

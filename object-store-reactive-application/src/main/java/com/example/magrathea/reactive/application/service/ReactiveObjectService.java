@@ -26,6 +26,7 @@ import com.example.magrathea.objectstore.reactive.repository.application.S3Objec
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectQueryRepository;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectListingPageQuery;
 import com.example.magrathea.objectstore.reactive.repository.application.S3ObjectVersionRepository;
+import com.example.magrathea.objectstore.reactive.repository.application.StitchedMultipartPart;
 import com.example.magrathea.objectstore.reactive.repository.application.CommandResult;
 import com.example.magrathea.objectstore.reactive.repository.application.BucketNotFoundException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -466,6 +467,30 @@ public class ReactiveObjectService {
                     .map(r -> new VersionedObjectResult(r.object(), r.versionId()));
             }
             return commandRepository.saveWithContent(object, content, storageClass)
+                .map(r -> new VersionedObjectResult(r.aggregate(), null));
+        });
+    }
+
+    /**
+     * Completes a multipart upload using zero-copy manifest stitching when supported by the
+     * storage backend and policy, falling back lazily to the concatenated part stream otherwise.
+     */
+    public Mono<VersionedObjectResult> completeMultipartObject(
+            S3Object object,
+            java.util.List<StitchedMultipartPart> stitchedParts,
+            java.util.function.Supplier<Flux<DataBuffer>> fallbackStreamSupplier,
+            String storageClass) {
+        return verifyBucketExists(object.key().bucket()).flatMap(bucket -> {
+            if (commandRepository instanceof S3ObjectVersionRepository versionRepo) {
+                return versionRepo.stitchMultipartWithFallback(
+                        object,
+                        stitchedParts == null ? java.util.List.of() : stitchedParts,
+                        fallbackStreamSupplier,
+                        storageClass,
+                        bucket.versioningEnabled())
+                    .map(r -> new VersionedObjectResult(r.object(), r.versionId()));
+            }
+            return commandRepository.saveWithContent(object, fallbackStreamSupplier.get(), storageClass)
                 .map(r -> new VersionedObjectResult(r.aggregate(), null));
         });
     }

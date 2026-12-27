@@ -17,6 +17,7 @@ import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemS
 import com.example.magrathea.storageengine.infrastructure.filesystem.FileSystemWriteFaultInjector;
 import com.example.magrathea.storageengine.infrastructure.pipeline.AesGcmEncryptionDecoder;
 import com.example.magrathea.storageengine.infrastructure.pipeline.BoundedEcReconstructionAdapter;
+import com.example.magrathea.storageengine.infrastructure.pipeline.CompositeCompressionDecoder;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingPipelineFactory;
 import com.example.magrathea.storageengine.infrastructure.pipeline.DataProcessingSpecBuilder;
 import com.example.magrathea.storageengine.infrastructure.pipeline.FileSystemStorePort;
@@ -72,7 +73,7 @@ public class StorageEnginePipelineConfig {
 
     @Bean
     public CompressionDecoderPort compressionDecoderPort() {
-        return new GzipCompressionDecoder();
+        return new CompositeCompressionDecoder();
     }
 
     /**

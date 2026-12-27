@@ -127,11 +127,13 @@ public class DataProcessingPipelineFactory implements DataProcessingPipelinePort
                         yield fallbackDeduplicationStep;
                     }
                 }
-                case StepSpec.Compress c -> {
+                case StepSpec.Compress c -> switch (c.config().algorithm()) {
                     // Create a fresh physical compression step per spec so the configured
-                    // algorithm and level are honoured (same per-spec pattern as dedup).
-                    yield new GzipCompressionStep(c.config());
-                }
+                    // algorithm (GZIP, ZSTD, or LZ4) and level are honoured.
+                    case GZIP -> new GzipCompressionStep(c.config());
+                    case ZSTD -> new ZstdCompressionStep(c.config());
+                    case LZ4  -> new Lz4CompressionStep(c.config());
+                };
                 case StepSpec.Encrypt e -> {
                     // Create a fresh physical CRYPT step per spec so the configured algorithm and
                     // non-secret key reference are honoured (same per-spec pattern as dedup/compress).

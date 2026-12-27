@@ -52,7 +52,7 @@ x-node-environment: &node-environment
   S3_SECURITY_KEY_FILE: /run/magrathea/security/s3-master.key
   S3_SECURITY_AUDIT_FILE: /app/data/node/runtime/s3-security-audit.jsonl
   ADMIN_SECURITY_ENABLED: "false"
-  JAVA_TOOL_OPTIONS: "${MAGRATHEA_JAVA_TOOL_OPTIONS:--Xms128m -Xmx512m -XX:+ExitOnOutOfMemoryError}"
+  JAVA_TOOL_OPTIONS: "${MAGRATHEA_JAVA_TOOL_OPTIONS:--Xms128m -Xmx512m -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:+UseStringDeduplication -XX:+ExitOnOutOfMemoryError}"
 
 x-node: &node
   image: ${MAGRATHEA_IMAGE:-magrathea/objectstorage}:${MAGRATHEA_IMAGE_TAG:-ha3-local}

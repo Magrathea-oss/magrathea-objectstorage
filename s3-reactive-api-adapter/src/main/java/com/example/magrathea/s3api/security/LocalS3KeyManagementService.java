@@ -6,6 +6,12 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.core.io.buffer.DataBufferFactory;
+import org.springframework.core.io.buffer.DataBufferUtils;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
@@ -19,13 +25,16 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
@@ -46,6 +55,17 @@ public final class LocalS3KeyManagementService {
 
     static final byte[] OBJECT_ENVELOPE_MAGIC = "MAGSSE1".getBytes(StandardCharsets.US_ASCII);
     static final byte[] OBJECT_ENVELOPE_MAGIC_V2 = "MAGSSE2".getBytes(StandardCharsets.US_ASCII);
+    static final byte[] STREAM_ENVELOPE_MARKER = "\0STRM1".getBytes(StandardCharsets.US_ASCII);
+    static final byte[] OBJECT_STREAM_MAGIC_V1 = "MAGSSE1\0STRM1".getBytes(StandardCharsets.US_ASCII);
+    static final byte[] OBJECT_STREAM_MAGIC_V2 = "MAGSSE2\0STRM1".getBytes(StandardCharsets.US_ASCII);
+    public static final int STREAM_FRAME_PLAINTEXT_BYTES = 64 * 1024;
+    private static final int STREAM_ID_BYTES = 12;
+    private static final int STREAM_FRAME_PREFIX_BYTES = Integer.BYTES;
+    private static final int STREAM_FRAME_FINAL_FLAG_BYTES = 1;
+    private static final int STREAM_FRAME_BODY_MIN_BYTES =
+        STREAM_FRAME_FINAL_FLAG_BYTES + 12 + 16;
+    private static final int STREAM_FRAME_OVERHEAD_BYTES =
+        STREAM_FRAME_PREFIX_BYTES + STREAM_FRAME_BODY_MIN_BYTES;
     static final byte[] SECRET_ENVELOPE_MAGIC = "MAGSEC1".getBytes(StandardCharsets.US_ASCII);
     static final byte[] SECRET_ENVELOPE_MAGIC_V2 = "MAGSEC2".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] SECRET_ASSOCIATED_DATA =
@@ -114,6 +134,10 @@ public final class LocalS3KeyManagementService {
 
     public byte[] decryptObject(String bucket, String key, byte[] ciphertext) {
         byte[] associatedData = objectAssociatedData(bucket, key);
+        if (startsWith(ciphertext, OBJECT_STREAM_MAGIC_V2)
+                || startsWith(ciphertext, OBJECT_STREAM_MAGIC_V1)) {
+            return decryptFramedStreamBytes(ciphertext, associatedData);
+        }
         if (startsWith(ciphertext, OBJECT_ENVELOPE_MAGIC_V2)) {
             return decryptEnvelopeV2(OBJECT_ENVELOPE_MAGIC_V2, ciphertext, associatedData);
         }
@@ -122,6 +146,95 @@ public final class LocalS3KeyManagementService {
                 associatedData);
         }
         throw new S3EncryptionException("Authenticated ciphertext envelope is malformed");
+    }
+
+    /**
+     * Deterministic ciphertext byte length for a known plaintext byte count encoded via
+     * {@link #encryptObjectStream}, enabling exact Content-Length propagation without buffering.
+     */
+    public long encryptedStreamLength(long plaintextLength) {
+        if (plaintextLength < 0) {
+            return -1L;
+        }
+        KeyRing ring = keyRing;
+        int headerLength = ring.versioned()
+            ? OBJECT_STREAM_MAGIC_V2.length + 1
+                + ring.currentKeyId().getBytes(StandardCharsets.US_ASCII).length + STREAM_ID_BYTES
+            : OBJECT_STREAM_MAGIC_V1.length + STREAM_ID_BYTES;
+        long frameCount = plaintextLength == 0L
+            ? 1L
+            : ((plaintextLength + STREAM_FRAME_PLAINTEXT_BYTES - 1L) / STREAM_FRAME_PLAINTEXT_BYTES);
+        return Math.addExact(
+            headerLength,
+            Math.addExact(Math.multiplyExact(frameCount, STREAM_FRAME_OVERHEAD_BYTES), plaintextLength));
+    }
+
+    /**
+     * Streams plaintext {@link DataBuffer}s through bounded 64 KiB AES-256-GCM authenticated
+     * frames without materializing the complete object in heap.
+     */
+    public Flux<DataBuffer> encryptObjectStream(
+            String bucket,
+            String key,
+            Flux<DataBuffer> plaintextStream,
+            DataBufferFactory bufferFactory,
+            Consumer<byte[]> plaintextChunkObserver,
+            Consumer<byte[]> ciphertextChunkObserver) {
+        return Flux.defer(() -> {
+            KeyRing ring = keyRing;
+            byte[] associatedData = objectAssociatedData(bucket, key);
+            byte[] streamId = new byte[STREAM_ID_BYTES];
+            RANDOM.nextBytes(streamId);
+            SecretKey secretKey = ring.currentKey();
+            byte[] header;
+            if (!ring.versioned()) {
+                header = ByteBuffer.allocate(OBJECT_STREAM_MAGIC_V1.length + STREAM_ID_BYTES)
+                    .put(OBJECT_STREAM_MAGIC_V1)
+                    .put(streamId)
+                    .array();
+            } else {
+                byte[] keyIdBytes = ring.currentKeyId().getBytes(StandardCharsets.US_ASCII);
+                if (keyIdBytes.length == 0 || keyIdBytes.length > 255) {
+                    throw new S3EncryptionException("Local S3 key identifier length is invalid");
+                }
+                header = ByteBuffer.allocate(OBJECT_STREAM_MAGIC_V2.length + 1 + keyIdBytes.length + STREAM_ID_BYTES)
+                    .put(OBJECT_STREAM_MAGIC_V2)
+                    .put((byte) keyIdBytes.length)
+                    .put(keyIdBytes)
+                    .put(streamId)
+                    .array();
+            }
+            StreamEncryptAccumulator accumulator = new StreamEncryptAccumulator(
+                secretKey, header, associatedData, plaintextChunkObserver, ciphertextChunkObserver);
+            return plaintextStream
+                .concatMap(buffer -> Flux.fromIterable(accumulator.onNext(buffer))
+                    .map(bufferFactory::wrap), 1)
+                .concatWith(Mono.fromCallable(() -> bufferFactory.wrap(accumulator.onComplete())))
+                .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+        });
+    }
+
+    /**
+     * Authenticates and decrypts an SSE-S3 ciphertext stream in bounded 64 KiB frames, while
+     * transparently falling back to legacy single-envelope decoding for historical MAGSSE1/MAGSSE2 blobs.
+     */
+    public Flux<DataBuffer> decryptObjectStream(
+            String bucket,
+            String key,
+            Flux<DataBuffer> ciphertextStream,
+            DataBufferFactory bufferFactory) {
+        return Flux.defer(() -> {
+            byte[] associatedData = objectAssociatedData(bucket, key);
+            StreamDecryptParser parser = new StreamDecryptParser(keyRing, associatedData);
+            return ciphertextStream
+                .concatMap(buffer -> Flux.fromIterable(parser.onNext(buffer))
+                    .map(bufferFactory::wrap), 1)
+                .concatWith(Mono.defer(() -> {
+                    byte[] trailing = parser.onComplete();
+                    return trailing.length == 0 ? Mono.empty() : Mono.just(bufferFactory.wrap(trailing));
+                }))
+                .doOnDiscard(DataBuffer.class, DataBufferUtils::release);
+        });
     }
 
     public Path keyFile() {
@@ -278,6 +391,326 @@ public final class LocalS3KeyManagementService {
     private static byte[] authenticatedHeader(byte[] envelopeHeader, byte[] associatedData) {
         return ByteBuffer.allocate(envelopeHeader.length + Integer.BYTES + associatedData.length)
             .put(envelopeHeader).putInt(associatedData.length).put(associatedData).array();
+    }
+
+    private static byte[] authenticatedStreamFrameAad(
+            byte[] streamHeader, byte[] associatedData, int frameOrdinal, byte finalFlag) {
+        return ByteBuffer.allocate(
+                streamHeader.length + Integer.BYTES + associatedData.length + Integer.BYTES + 1)
+            .put(streamHeader)
+            .putInt(associatedData.length)
+            .put(associatedData)
+            .putInt(frameOrdinal)
+            .put(finalFlag)
+            .array();
+    }
+
+    private byte[] decryptFramedStreamBytes(byte[] ciphertext, byte[] associatedData) {
+        StreamDecryptParser parser = new StreamDecryptParser(keyRing, associatedData);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (byte[] chunk : parser.consumeBytes(ciphertext)) {
+            out.writeBytes(chunk);
+        }
+        byte[] tail = parser.onComplete();
+        if (tail.length > 0) {
+            out.writeBytes(tail);
+        }
+        return out.toByteArray();
+    }
+
+    private static final class StreamEncryptAccumulator {
+        private final SecretKey key;
+        private final byte[] header;
+        private final byte[] associatedData;
+        private final Consumer<byte[]> plaintextObserver;
+        private final Consumer<byte[]> ciphertextObserver;
+        private final byte[] lookahead = new byte[STREAM_FRAME_PLAINTEXT_BYTES + 1];
+        private int buffered;
+        private int frameOrdinal;
+        private boolean headerEmitted;
+
+        private StreamEncryptAccumulator(
+                SecretKey key,
+                byte[] header,
+                byte[] associatedData,
+                Consumer<byte[]> plaintextObserver,
+                Consumer<byte[]> ciphertextObserver) {
+            this.key = key;
+            this.header = header;
+            this.associatedData = associatedData;
+            this.plaintextObserver = plaintextObserver;
+            this.ciphertextObserver = ciphertextObserver;
+        }
+
+        List<byte[]> onNext(DataBuffer buffer) {
+            List<byte[]> emitted = new ArrayList<>();
+            try {
+                int readable = buffer.readableByteCount();
+                if (readable == 0) {
+                    return emitted;
+                }
+                byte[] chunk = new byte[readable];
+                buffer.read(chunk);
+                if (plaintextObserver != null) {
+                    plaintextObserver.accept(chunk);
+                }
+                int offset = 0;
+                while (offset < chunk.length) {
+                    int space = lookahead.length - buffered;
+                    int toCopy = Math.min(space, chunk.length - offset);
+                    System.arraycopy(chunk, offset, lookahead, buffered, toCopy);
+                    buffered += toCopy;
+                    offset += toCopy;
+                    if (buffered > STREAM_FRAME_PLAINTEXT_BYTES) {
+                        byte[] plainFrame = Arrays.copyOf(lookahead, STREAM_FRAME_PLAINTEXT_BYTES);
+                        lookahead[0] = lookahead[STREAM_FRAME_PLAINTEXT_BYTES];
+                        buffered = 1;
+                        emitted.add(encodeFrame(plainFrame, (byte) 0));
+                    }
+                }
+                return emitted;
+            } finally {
+                DataBufferUtils.release(buffer);
+            }
+        }
+
+        byte[] onComplete() {
+            byte[] finalPlain = Arrays.copyOf(lookahead, buffered);
+            buffered = 0;
+            return encodeFrame(finalPlain, (byte) 1);
+        }
+
+        private byte[] encodeFrame(byte[] plainFrame, byte finalFlag) {
+            if (frameOrdinal < 0) {
+                throw new S3EncryptionException("SSE-S3 stream frame count overflow");
+            }
+            int ordinal = frameOrdinal++;
+            byte[] nonce = randomNonce();
+            byte[] aad = authenticatedStreamFrameAad(header, associatedData, ordinal, finalFlag);
+            byte[] cipherAndTag = encryptGcm(key, nonce, aad, plainFrame);
+            int frameBodyLen = STREAM_FRAME_FINAL_FLAG_BYTES + nonce.length + cipherAndTag.length;
+            int prefixHeaderLen = headerEmitted ? 0 : header.length;
+            ByteBuffer packet = ByteBuffer.allocate(prefixHeaderLen + STREAM_FRAME_PREFIX_BYTES + frameBodyLen);
+            if (!headerEmitted) {
+                packet.put(header);
+                headerEmitted = true;
+            }
+            packet.putInt(frameBodyLen);
+            packet.put(finalFlag);
+            packet.put(nonce);
+            packet.put(cipherAndTag);
+            byte[] out = packet.array();
+            if (ciphertextObserver != null) {
+                ciphertextObserver.accept(out);
+            }
+            return out;
+        }
+    }
+
+    private final class StreamDecryptParser {
+        private static final int MODE_DETECT = 0;
+        private static final int MODE_FRAMED = 1;
+        private static final int MODE_LEGACY = 2;
+        private static final int MAX_FRAME_BODY_BYTES =
+            STREAM_FRAME_BODY_MIN_BYTES + STREAM_FRAME_PLAINTEXT_BYTES;
+
+        private final KeyRing ring;
+        private final byte[] associatedData;
+        private int mode = MODE_DETECT;
+        private ByteArrayOutputStream legacyBuffer;
+        private byte[] window = new byte[STREAM_FRAME_PREFIX_BYTES + MAX_FRAME_BODY_BYTES + 256];
+        private int length;
+        private SecretKey streamKey;
+        private byte[] streamHeader;
+        private int frameOrdinal;
+        private boolean finalFrameSeen;
+
+        private StreamDecryptParser(KeyRing ring, byte[] associatedData) {
+            this.ring = ring;
+            this.associatedData = associatedData;
+        }
+
+        List<byte[]> onNext(DataBuffer buffer) {
+            try {
+                int readable = buffer.readableByteCount();
+                if (readable == 0) {
+                    return List.of();
+                }
+                byte[] chunk = new byte[readable];
+                buffer.read(chunk);
+                return consumeBytes(chunk);
+            } finally {
+                DataBufferUtils.release(buffer);
+            }
+        }
+
+        List<byte[]> consumeBytes(byte[] chunk) {
+            if (mode == MODE_LEGACY) {
+                legacyBuffer.writeBytes(chunk);
+                return List.of();
+            }
+            List<byte[]> out = new ArrayList<>();
+            int offset = 0;
+            while (offset < chunk.length) {
+                if (mode == MODE_LEGACY) {
+                    legacyBuffer.write(chunk, offset, chunk.length - offset);
+                    return out;
+                }
+                int space = window.length - length;
+                if (space <= 0) {
+                    throw new S3EncryptionException("Authenticated ciphertext frame window overflow");
+                }
+                int toCopy = Math.min(space, chunk.length - offset);
+                System.arraycopy(chunk, offset, window, length, toCopy);
+                length += toCopy;
+                offset += toCopy;
+                if (mode == MODE_DETECT) {
+                    if (!tryDetectMode()) {
+                        continue;
+                    }
+                    if (mode == MODE_LEGACY) {
+                        continue;
+                    }
+                }
+                extractFrames(out);
+            }
+            return out;
+        }
+
+        byte[] onComplete() {
+            if (mode == MODE_DETECT) {
+                if (length == 0) {
+                    throw new S3EncryptionException("Authenticated ciphertext envelope is empty");
+                }
+                byte[] raw = Arrays.copyOf(window, length);
+                length = 0;
+                return decryptLegacySingleEnvelope(raw);
+            }
+            if (mode == MODE_LEGACY) {
+                byte[] raw = legacyBuffer.toByteArray();
+                legacyBuffer = null;
+                return decryptLegacySingleEnvelope(raw);
+            }
+            if (!finalFrameSeen || length != 0) {
+                throw new S3EncryptionException("Authenticated ciphertext stream ended prematurely");
+            }
+            return new byte[0];
+        }
+
+        private boolean tryDetectMode() {
+            if (length < OBJECT_STREAM_MAGIC_V1.length) {
+                return false;
+            }
+            if (startsWith(window, OBJECT_STREAM_MAGIC_V1)) {
+                int headerLen = OBJECT_STREAM_MAGIC_V1.length + STREAM_ID_BYTES;
+                if (length < headerLen) {
+                    return false;
+                }
+                streamHeader = Arrays.copyOf(window, headerLen);
+                streamKey = ring.legacyKey();
+                consumeWindowPrefix(headerLen);
+                mode = MODE_FRAMED;
+                return true;
+            }
+            if (startsWith(window, OBJECT_STREAM_MAGIC_V2)) {
+                if (length < OBJECT_STREAM_MAGIC_V2.length + 1) {
+                    return false;
+                }
+                int keyIdLen = Byte.toUnsignedInt(window[OBJECT_STREAM_MAGIC_V2.length]);
+                if (keyIdLen == 0) {
+                    throw new S3EncryptionException("Authenticated ciphertext key id is empty");
+                }
+                int headerLen = OBJECT_STREAM_MAGIC_V2.length + 1 + keyIdLen + STREAM_ID_BYTES;
+                if (length < headerLen) {
+                    return false;
+                }
+                String keyId = new String(
+                    window, OBJECT_STREAM_MAGIC_V2.length + 1, keyIdLen, StandardCharsets.US_ASCII);
+                if (!KEY_ID_PATTERN.matcher(keyId).matches()) {
+                    throw new S3EncryptionException("Authenticated ciphertext key id is malformed");
+                }
+                SecretKey resolved = ring.keys().get(keyId);
+                if (resolved == null) {
+                    throw new S3EncryptionException("Authenticated ciphertext names an unknown key id");
+                }
+                streamHeader = Arrays.copyOf(window, headerLen);
+                streamKey = resolved;
+                consumeWindowPrefix(headerLen);
+                mode = MODE_FRAMED;
+                return true;
+            }
+            mode = MODE_LEGACY;
+            legacyBuffer = new ByteArrayOutputStream(Math.max(256, length * 2));
+            legacyBuffer.write(window, 0, length);
+            length = 0;
+            return true;
+        }
+
+        private void extractFrames(List<byte[]> out) {
+            int consumed = 0;
+            while (true) {
+                int remaining = length - consumed;
+                if (remaining == 0) {
+                    break;
+                }
+                if (finalFrameSeen) {
+                    throw new S3EncryptionException(
+                        "Authenticated ciphertext stream has trailing bytes after final frame");
+                }
+                if (remaining < STREAM_FRAME_PREFIX_BYTES) {
+                    break;
+                }
+                int frameBodyLen = ByteBuffer.wrap(window, consumed, STREAM_FRAME_PREFIX_BYTES).getInt();
+                if (frameBodyLen < STREAM_FRAME_BODY_MIN_BYTES || frameBodyLen > MAX_FRAME_BODY_BYTES) {
+                    throw new S3EncryptionException(
+                        "Authenticated ciphertext stream declares an invalid frame length");
+                }
+                if (remaining < STREAM_FRAME_PREFIX_BYTES + frameBodyLen) {
+                    break;
+                }
+                int bodyStart = consumed + STREAM_FRAME_PREFIX_BYTES;
+                byte finalFlag = window[bodyStart];
+                if (finalFlag != 0 && finalFlag != 1) {
+                    throw new S3EncryptionException(
+                        "Authenticated ciphertext stream carries an invalid frame finality flag");
+                }
+                byte[] nonce = Arrays.copyOfRange(
+                    window, bodyStart + 1, bodyStart + 1 + GCM_NONCE_BYTES);
+                byte[] cipherAndTag = Arrays.copyOfRange(
+                    window, bodyStart + 1 + GCM_NONCE_BYTES, bodyStart + frameBodyLen);
+                byte[] aad = authenticatedStreamFrameAad(
+                    streamHeader, associatedData, frameOrdinal++, finalFlag);
+                byte[] plain = decryptGcm(streamKey, nonce, aad, cipherAndTag);
+                if (finalFlag == 1) {
+                    finalFrameSeen = true;
+                }
+                if (plain.length > 0) {
+                    out.add(plain);
+                }
+                consumed += STREAM_FRAME_PREFIX_BYTES + frameBodyLen;
+            }
+            if (consumed > 0) {
+                consumeWindowPrefix(consumed);
+            }
+        }
+
+        private void consumeWindowPrefix(int count) {
+            int remaining = length - count;
+            if (remaining > 0) {
+                System.arraycopy(window, count, window, 0, remaining);
+            }
+            length = remaining;
+        }
+
+        private byte[] decryptLegacySingleEnvelope(byte[] raw) {
+            if (startsWith(raw, OBJECT_ENVELOPE_MAGIC_V2)) {
+                return decryptEnvelopeV2(OBJECT_ENVELOPE_MAGIC_V2, raw, associatedData);
+            }
+            if (startsWith(raw, OBJECT_ENVELOPE_MAGIC)) {
+                return decryptEnvelopeV1(OBJECT_ENVELOPE_MAGIC, ring.legacyKey(), raw, associatedData);
+            }
+            throw new S3EncryptionException("Authenticated ciphertext envelope is malformed");
+        }
     }
 
     private static byte[] objectAssociatedData(String bucket, String key) {

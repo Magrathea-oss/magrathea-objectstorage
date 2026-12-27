@@ -1,5 +1,6 @@
 package com.example.magrathea.storageengine.application.pipeline;
 
+import com.example.magrathea.storageengine.domain.valueobject.CompressionAlgorithm;
 import org.springframework.core.io.buffer.DataBuffer;
 import reactor.core.publisher.Flux;
 
@@ -32,4 +33,17 @@ public interface CompressionDecoderPort {
             long committedLogicalLength,
             long maxExpansionBytes,
             long frameDecodedLimit);
+
+    /**
+     * Decodes a framed compressed stream while verifying that every frame matches the
+     * {@code expectedAlgorithm} recorded in the committed manifest descriptor.
+     */
+    default Flux<DataBuffer> decode(
+            Flux<DataBuffer> framed,
+            CompressionAlgorithm expectedAlgorithm,
+            long committedLogicalLength,
+            long maxExpansionBytes,
+            long frameDecodedLimit) {
+        return decode(framed, committedLogicalLength, maxExpansionBytes, frameDecodedLimit);
+    }
 }

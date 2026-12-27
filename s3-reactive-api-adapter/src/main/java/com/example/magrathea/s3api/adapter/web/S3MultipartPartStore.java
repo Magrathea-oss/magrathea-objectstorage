@@ -3,6 +3,8 @@ package com.example.magrathea.s3api.adapter.web;
 import com.example.magrathea.objectstore.domain.aggregate.MultipartUpload;
 import com.example.magrathea.objectstore.domain.valueobject.PartNumber;
 import com.example.magrathea.objectstore.domain.valueobject.UploadId;
+import com.example.magrathea.objectstore.domain.valueobject.UploadPart;
+import com.example.magrathea.objectstore.reactive.repository.application.StitchedMultipartPart;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
@@ -29,11 +31,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
@@ -59,6 +63,10 @@ public class S3MultipartPartStore {
     private final String processSession;
     private final ConcurrentSkipListMap<String, OrphanProvenance> provenances =
             new ConcurrentSkipListMap<>();
+    private final ConcurrentHashMap<String, String> partSha256ByKey =
+            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> uploadStorageClasses =
+            new ConcurrentHashMap<>();
 
     protected S3MultipartPartStore() {
         this.root = null;
@@ -96,13 +104,16 @@ public class S3MultipartPartStore {
     public Mono<StoredPart> savePart(UploadId uploadId, PartNumber partNumber, Flux<DataBuffer> content) {
         return Mono.defer(() -> {
             var digest = md5();
+            var sha256 = sha256();
             var size = new AtomicLong();
             Path uploadDir = uploadDirectory(uploadId);
             Path target = partPath(uploadId, partNumber);
             Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
             var measuredContent = S3StreamingBody.bounded(content).doOnNext(buffer -> {
                 size.addAndGet(buffer.readableByteCount());
-                digest.update(buffer.toByteBuffer().asReadOnlyBuffer());
+                ByteBuffer ro = buffer.toByteBuffer().asReadOnlyBuffer();
+                digest.update(ro.duplicate());
+                sha256.update(ro);
             });
 
             return Mono.fromRunnable(() -> {
@@ -115,6 +126,8 @@ public class S3MultipartPartStore {
                 .then(Mono.fromCallable(() -> {
                     forceFile(tmp);
                     moveAtomically(tmp, target);
+                    String shaHex = HexFormat.of().formatHex(sha256.digest());
+                    partSha256ByKey.put(partCacheKey(uploadId, partNumber), shaHex);
                     return new StoredPart("\"" + ETagComputer.toHex(digest.digest()) + "\"", size.get());
                 }).subscribeOn(Schedulers.boundedElastic()))
                 .doOnError(error -> deleteIfExists(tmp))
@@ -148,9 +161,85 @@ public class S3MultipartPartStore {
         return Mono.fromRunnable(() -> {
                 deleteRecursively(uploadDirectory(uploadId));
                 deleteProvenance(uploadId, Optional.empty());
+                clearUploadCaches(uploadId);
             })
             .subscribeOn(Schedulers.boundedElastic())
             .then();
+    }
+
+    public void recordUploadStorageClass(UploadId uploadId, String storageClass) {
+        if (uploadId != null && storageClass != null && !storageClass.isBlank()) {
+            uploadStorageClasses.put(uploadId.value(), storageClass.trim());
+        }
+    }
+
+    public Optional<String> resolveUploadStorageClass(UploadId uploadId) {
+        return uploadId == null
+            ? Optional.empty()
+            : Optional.ofNullable(uploadStorageClasses.get(uploadId.value()));
+    }
+
+    /**
+     * Resolves locally persisted part files and their SHA-256 digests for zero-copy manifest
+     * stitching. Returns an empty list for non-local/cluster subclasses where {@code root == null}.
+     */
+    public Mono<List<StitchedMultipartPart>> resolveStitchedParts(
+            UploadId uploadId, List<UploadPart> sortedParts) {
+        if (root == null || sortedParts == null || sortedParts.isEmpty()) {
+            return Mono.just(List.of());
+        }
+        return Mono.fromCallable(() -> {
+            List<StitchedMultipartPart> resolved = new ArrayList<>(sortedParts.size());
+            for (UploadPart part : sortedParts) {
+                Path file = partPath(uploadId, part.partNumber());
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    return List.<StitchedMultipartPart>of();
+                }
+                String shaHex = partSha256ByKey.get(partCacheKey(uploadId, part.partNumber()));
+                if (shaHex == null) {
+                    shaHex = computeBoundedSha256Hex(file);
+                    partSha256ByKey.put(partCacheKey(uploadId, part.partNumber()), shaHex);
+                }
+                resolved.add(new StitchedMultipartPart(
+                    part.partNumber().value(),
+                    file,
+                    part.size(),
+                    part.etag(),
+                    shaHex));
+            }
+            return List.copyOf(resolved);
+        }).subscribeOn(Schedulers.boundedElastic());
+    }
+
+    private static String partCacheKey(UploadId uploadId, PartNumber partNumber) {
+        return uploadId.value() + ":" + partNumber.value();
+    }
+
+    private void clearUploadCaches(UploadId uploadId) {
+        String prefix = uploadId.value() + ":";
+        partSha256ByKey.keySet().removeIf(k -> k.startsWith(prefix));
+        uploadStorageClasses.remove(uploadId.value());
+    }
+
+    private static String computeBoundedSha256Hex(Path file) throws IOException {
+        MessageDigest digest = sha256();
+        ByteBuffer block = ByteBuffer.allocate(READ_BUFFER_SIZE);
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            while (channel.read(block) > 0) {
+                block.flip();
+                digest.update(block);
+                block.clear();
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     /**
@@ -336,6 +425,8 @@ public class S3MultipartPartStore {
         deleteRecursively(root);
         deleteRecursively(provenanceRoot);
         provenances.clear();
+        partSha256ByKey.clear();
+        uploadStorageClasses.clear();
     }
 
     private Path uploadDirectory(UploadId uploadId) {

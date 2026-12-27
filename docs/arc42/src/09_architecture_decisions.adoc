@@ -530,4 +530,8 @@ All architectural decisions are documented as Architecture Decision Records (ADR
 |S3 runtime enforcement, botocore wire contracts, and honest config-only classification
 |✅ Accepted (2026-12-27, G07)
 
+|link:../../adr/0132-streaming-sse-zero-copy-multipart-zstd-lz4-and-gc-ergonomics.md[0132]
+|Streaming 64 KiB SSE-S3, zero-copy multipart manifest stitching, physical ZSTD/LZ4 codecs, and container GC ergonomics
+|✅ Accepted (2026-12-27)
+
 |===

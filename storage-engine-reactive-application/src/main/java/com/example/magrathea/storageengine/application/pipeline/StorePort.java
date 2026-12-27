@@ -1,5 +1,8 @@
 package com.example.magrathea.storageengine.application.pipeline;
 
+import java.nio.file.Path;
+import java.util.Optional;
+import com.example.magrathea.storageengine.domain.valueobject.StorageUnitInfo;
 import reactor.core.publisher.Mono;
 
 /**
@@ -24,5 +27,33 @@ public interface StorePort {
     default Mono<StorageTrace> write(
             StorageUnit unit, TransformBoundaryEvidence evidence) {
         return write(unit);
+    }
+
+    /**
+     * Descriptor for an already-persisted local multipart part file eligible for zero-copy
+     * manifest stitching when no whole-object transform step is active.
+     */
+    record PrepersistedPart(Path sourceFile, long size, String sha256Hex, int partNumber) {
+        public PrepersistedPart {
+            java.util.Objects.requireNonNull(sourceFile, "sourceFile must not be null");
+            if (size < 0) {
+                throw new IllegalArgumentException("size must be >= 0: " + size);
+            }
+            if (sha256Hex == null || sha256Hex.length() != 64) {
+                throw new IllegalArgumentException("sha256Hex must be a 64-character hex digest");
+            }
+            if (partNumber < 1) {
+                throw new IllegalArgumentException("partNumber must be >= 1: " + partNumber);
+            }
+        }
+    }
+
+    /**
+     * Links an already-persisted part artifact into the chunk store without copying payload bytes.
+     * Implementations that do not support zero-copy filesystem linking return {@link Optional#empty()}.
+     */
+    default Mono<Optional<StorageTrace>> linkPrepersistedPart(
+            StorageUnitInfo info, PrepersistedPart part) {
+        return Mono.just(Optional.empty());
     }
 }

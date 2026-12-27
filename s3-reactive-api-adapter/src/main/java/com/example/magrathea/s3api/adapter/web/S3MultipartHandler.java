@@ -106,16 +106,21 @@ public class S3MultipartHandler {
         var bucket = request.pathVariable("bucket");
         var key = S3RequestExtractor.extractObjectKeyValue(request);
         var uploadId = UploadId.generate();
+        var requestedStorageClass = S3RequestExtractor.extractStorageClass(request);
         // TODO: bucket check postponed — service/repository handles bucket resolution
         var upload = MultipartUpload.create(
             MultipartUpload.Id.generate(), Bucket.Id.of(bucket), ObjectKey.of(bucket, key), uploadId
         );
-        return withForegroundFence(uploadId, () ->
-            multipartUploadService.saveUpload(upload)
+        return withForegroundFence(uploadId, () -> {
+            if (requestedStorageClass != null && !requestedStorageClass.isBlank()) {
+                partStore.recordUploadStorageClass(uploadId, requestedStorageClass);
+            }
+            return multipartUploadService.saveUpload(upload)
                 .then(ServerResponse.ok()
                     .contentType(MediaType.APPLICATION_XML)
                     .bodyValue(InitiateMultipartUploadQuery.from(
-                        bucket, key, upload.uploadId().value()))));
+                        bucket, key, upload.uploadId().value())));
+        });
     }
 
     /** PUT /{bucket}/{key}?uploadId=...&partNumber=... + x-amz-copy-source — UploadPartCopy */
@@ -342,17 +347,18 @@ public class S3MultipartHandler {
                                     .then(xmlError(HttpStatus.PAYLOAD_TOO_LARGE, "EntityTooLarge",
                                         "The assembled object exceeds the configured maximum allowed object size"));
                             }
+                            var effectiveStorageClass = partStore.resolveUploadStorageClass(uploadId)
+                                .orElse("STANDARD");
                             var completedObject = ActiveS3Object.create(
                                     objectKey,
-                                    "STANDARD",
+                                    effectiveStorageClass,
                                     Map.of(),
                                     null,
                                     ObjectChecksum.of(Set.of()),
                                     totalSize)
                                 .withEtag(finalEtag);
-                            var assembledContent = Flux.concat(sortedParts.stream()
-                                .map(part -> partStore.readPart(upload, part.partNumber()))
-                                .toList());
+                            Supplier<Flux<DataBuffer>> lazyFallbackStream = () -> Flux.fromIterable(sortedParts)
+                                .concatMap(part -> partStore.readPart(upload, part.partNumber()), 1);
                             var completed = upload.withCompleted();
                             var result = CompleteMultipartUploadQuery.from(bucket, key, finalEtag);
 
@@ -361,8 +367,9 @@ public class S3MultipartHandler {
                                     ? bucketService.findByName(bucket).map(java.util.Optional::of)
                                         .defaultIfEmpty(java.util.Optional.empty())
                                     : Mono.just(java.util.Optional.<Bucket>empty()))
-                                .flatMap(bucketOpt -> objectService.saveVersionedObjectWithContent(
-                                        completedObject, assembledContent, "STANDARD")
+                                .flatMap(bucketOpt -> partStore.resolveStitchedParts(upload.uploadId(), sortedParts)
+                                    .flatMap(stitchedParts -> objectService.completeMultipartObject(
+                                        completedObject, stitchedParts, lazyFallbackStream, effectiveStorageClass))
                                     .flatMap(saved -> S3WebSupport.applyDefaultOrExplicitObjectRetention(
                                             bucketOpt.orElse(null), objectKey, request, objectService)
                                         .then(S3WebSupport.replicateObjectIfConfigured(
